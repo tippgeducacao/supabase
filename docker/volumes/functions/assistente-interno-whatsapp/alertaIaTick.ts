@@ -11,7 +11,8 @@ import {
   textoAlerta, textoVoltou, type EstadoIa, type ProvedorIa,
 } from "./alertaIa.ts";
 
-async function destinatarios(admin: any): Promise<{ telefones: string[]; semTelefone: string[] }> {
+/** Quem recebe os alertas do TI (ia_alerta_destinatarios). Também usado pelo Relatório do time. */
+export async function destinatarios(admin: any): Promise<{ telefones: string[]; semTelefone: string[] }> {
   const { data, error } = await admin.from("ia_alerta_destinatarios")
     .select("nome, telefone, user_id").eq("ativo", true);
   if (error) throw new Error(`ia_alerta_destinatarios: ${error.message}`);
