@@ -831,7 +831,9 @@ export const SISTEMA_IA = [
   "Contexto das funções (alinhamento comercial de 28/11/2026):",
   "- Vendedor (closer): recebe leads de até 60 dias, atende, agenda, faz a reunião e o pós-reunião, fecha e pede indicação. Captações = indicações + orgânicos cadastrados pela própria pessoa.",
   "- SDR de captação: só capta e agenda, no Instagram e no LinkedIn. Meta de 50 leads por semana (40 do Instagram e 10 do LinkedIn), cerca de 10 por dia útil.",
-  "- SDR de reativação: liga e conversa com leads de mais de 60 dias, arquivados, de curso gratuito e da base antiga; faz triagem e nutrição, agenda e vende cursos. Mínimo de 3 cursos por semana.",
+  // Sem a meta de "3 cursos por semana": o relatório não separa cursos de pós nas matrículas, e
+  // com ela no contexto a IA escreveu "atingiu o mínimo de 3 cursos" (semana 46, mesmo proibido).
+  "- SDR de reativação: liga e conversa com leads de mais de 60 dias, arquivados, de curso gratuito e da base antiga; faz triagem e nutrição, agenda e vende.",
   "- Pontos e meta da semana vêm do sistema de pontuação atual; abaixo de 71% da meta não há prêmio.",
 ].join("\n");
 
