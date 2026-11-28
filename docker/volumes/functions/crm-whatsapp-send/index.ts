@@ -13,7 +13,7 @@ import { linhaDaMensagemReagida } from "./linhaDaReacao.ts";
 // (media_id) ou REPASSA (link de reserva, cabeçalho de template, linha Web) é assinado antes
 // pela service role. O que se grava na mensagem continua sendo o link original.
 import { MidiaInvalida } from "../_shared/midiaRecebida.ts";
-import { criarMidiaEnvio, type MidiaEnvio } from "../_shared/midiaEnvioAutorizada.ts";
+import { criarMidiaEnvio, ehEnvioAutomatico, type MidiaEnvio } from "../_shared/midiaEnvioAutorizada.ts";
 import { conferirUrlPublica } from "../_shared/urlMidiaPublica.ts";
 import { linkDaAgendaNoEnvio, linkDeAgendamentoComNumero } from "../_shared/agendaLeadLink.ts";
 import { marcarComponentsDoModelo, marcarLinksNoTexto, utmDoWhatsapp } from "../_shared/utmEnvio.ts";
@@ -442,6 +442,8 @@ Deno.serve(async (req) => {
       base: SUPABASE_URL, chaveAnon: Deno.env.get("SUPABASE_ANON_KEY") ?? "", chaveServico: SERVICE_ROLE,
       publico: Deno.env.get("PUBLIC_SUPABASE_URL") || "https://api.ppgeducacao.site",
       conferirExterna: async (url) => { await conferirUrlPublica(url); },
+      // Fila, fluxo e automação: a chave de serviço só abre o acervo das automações.
+      soAcervoDeAutomacao: ehEnvioAutomatico(body),
     }, body?.midia_origem);
     // Também vale para a faixa de ensaio: não gravar referência forjada para depois
     // usá-la como prova de acesso numa renovação. O cache evita repetir a assinatura.

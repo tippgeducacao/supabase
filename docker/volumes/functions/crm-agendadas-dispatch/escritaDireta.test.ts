@@ -9,7 +9,11 @@ import { describe, expect, it } from "vitest";
  * (papel authenticated + JWT), antes de aplicar: ver docs/SECURITY.md.
  */
 const pasta = join(process.cwd(), "supabase", "migrations");
-const sql = readFileSync(join(pasta, readdirSync(pasta).find((m) => m.endsWith("_crm_fila_escrita_direta.sql"))!), "utf8");
+const ler = (fim: string) => readFileSync(join(pasta, readdirSync(pasta).find((m) => m.endsWith(fim))!), "utf8");
+// A 1ª migration criou a regra e fechou os grants do visitante; a de reforço (2ª revisão de
+// acesso, no mesmo dia) redefiniu a função e o gatilho. Vale a ÚLTIMA definição da função.
+const primeira = ler("_crm_fila_escrita_direta.sql");
+const sql = ler("_crm_fila_escrita_direta_reforco.sql");
 const funcao = sql.slice(sql.indexOf("create or replace function public.crm_fila_escrita_direta()"), sql.indexOf("revoke execute on function public.crm_fila_escrita_direta()"));
 const tela = readFileSync(join(process.cwd(), "src", "components", "crm-comercial", "hooks", "useCrmMensagensAgendadas.ts"), "utf8");
 
@@ -25,10 +29,25 @@ describe("fila do WhatsApp: escrita direta de pessoa", () => {
       expect(funcao).toContain(`new.${campo} := null;`);
     }
     expect(funcao).toContain("new.criado_por := auth.uid();");
+    // o autor que aparece na lista vem do cadastro, não do navegador
+    expect(funcao).toContain("new.criado_por_nome := (select p.name from public.profiles p where p.id = auth.uid());");
     expect(funcao).toContain("new.status := 'agendado';");
-    // arquivo no cabeçalho do template sai: o envio usa a mídia fixa do modelo
-    expect(funcao).toContain(`@.type == "document"`);
-    expect(funcao).toContain("'$.**.link'");
+    // arquivo no cabeçalho do template sai (sem diferenciar maiúsculas): vale a mídia fixa do modelo
+    expect(funcao).toContain(`lower(c.x::text) !~ '"(image|video|document|audio|sticker|link)"\\s*:'`);
+    expect(funcao).toContain(`lower(c.x::text) !~ '"type"\\s*:\\s*"(image|video|document|audio|sticker)"'`);
+  });
+
+  it("apagar pela tela não passa, e a exclusão do sistema não é engolida", () => {
+    expect(funcao).toMatch(/if tg_op = 'DELETE' then\s+return old;\s+end if;\s+return new;\s+end if;/);
+    expect(funcao).toMatch(/raise exception 'Pela tela, mensagem agendada não é apagada: cancele a que ainda não saiu\.' using errcode = '42501';/);
+    expect(sql).toContain("before insert or update or delete on public.crm_mensagens_agendadas");
+  });
+
+  it("funções do motor deixam de ser executáveis por qualquer logado", () => {
+    for (const f of ["crm_fluxo_avancar(uuid, integer)", "sac_automacao_processar(uuid, uuid)", "crm_oport_automacao_processar(uuid, uuid)"]) {
+      expect(sql).toContain(`revoke execute on function public.${f} from anon, authenticated, public;`);
+      expect(sql).toContain(`grant execute on function public.${f} to service_role;`);
+    }
   });
 
   it("pela tela só existe texto ou template, e só cancelar o que ainda não saiu", () => {
@@ -51,7 +70,6 @@ describe("fila do WhatsApp: escrita direta de pessoa", () => {
 
   it("roda antes dos outros gatilhos da fila (a ordem é a do nome)", () => {
     expect(sql).toContain("create trigger trg_crm_a_fila_escrita_direta");
-    expect(sql).toContain("before insert or update on public.crm_mensagens_agendadas");
     for (const outro of ["trg_crm_cadencia_email_fila", "trg_crm_cobranca_fila_quitada", "trg_crm_fila_bloqueia_disparo", "trg_crm_v2_msg_chave_dedup"]) {
       expect("trg_crm_a_fila_escrita_direta" < outro).toBe(true);
     }
@@ -59,8 +77,8 @@ describe("fila do WhatsApp: escrita direta de pessoa", () => {
 
   it("o visitante sem login perde os grants que sobravam", () => {
     for (const tabela of ["crm_v2_automacoes", "crm_v2_automacao_acoes", "crm_v2_automacao_execucoes", "crm_whatsapp_template_media"]) {
-      expect(sql).toContain(`revoke all on table public.${tabela} from anon;`);
+      expect(primeira).toContain(`revoke all on table public.${tabela} from anon;`);
     }
-    expect(sql).toContain("revoke execute on function public.crm_lead_responsavel_nome(uuid, uuid) from anon, public;");
+    expect(primeira).toContain("revoke execute on function public.crm_lead_responsavel_nome(uuid, uuid) from anon, public;");
   });
 });

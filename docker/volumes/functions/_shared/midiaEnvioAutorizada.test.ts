@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { criarMidiaEnvio, type ReferenciaMidia } from "./midiaEnvioAutorizada";
+import { arquivoDeAutomacaoPermitido, criarMidiaEnvio, ehEnvioAutomatico, type ReferenciaMidia } from "./midiaEnvioAutorizada";
 
 const usuario = { tipo: "usuario" as const, usuarioId: "usuario", token: "jwt-do-usuario", papel: "authenticated" as const };
 const url = (bucket: string, caminho = "pasta/arquivo.pdf") => `https://api.ppgeducacao.site/storage/v1/object/public/${bucket}/${caminho}`;
@@ -61,6 +61,75 @@ describe("arquivo do envio precisa ser autorizado para o solicitante", () => {
     const { midia } = preparar(fetchImpl, undefined, true);
     await midia.conferir(url("whatsapp-anexos"));
     expect(fetchImpl.mock.calls[0][1]?.headers).toMatchObject({ Authorization: "Bearer servico" });
+  });
+
+  describe("envio automático (fila, fluxo, automação) só abre o acervo das automações — 28/11/2026", () => {
+    function automatico(fetchImpl: typeof fetch) {
+      const conferirExterna = vi.fn(async (_url: string) => {});
+      const midia = criarMidiaEnvio({ tipo: "servico" }, {
+        base: "http://kong:8000", publico: "https://api.ppgeducacao.site", chaveAnon: "anon",
+        chaveServico: "servico", fetchImpl, conferirExterna, soAcervoDeAutomacao: true,
+      });
+      return { midia, conferirExterna };
+    }
+    const assinado = (caminho: string) => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => resposta({ signedURL: `/object/sign/whatsapp-anexos/${caminho}?token=t` }));
+
+    it.each(["template-headers/capa.jpg", "fluxos/material.pdf", "integracao-aluno/cronograma.pdf"])("assina arquivo de %s", async (caminho) => {
+      const fetchImpl = assinado(caminho);
+      const { midia } = automatico(fetchImpl);
+      expect(await midia.conferir(url("whatsapp-anexos", caminho))).toContain(`/object/sign/whatsapp-anexos/${caminho}`);
+      expect(fetchImpl.mock.calls[0][1]?.headers).toMatchObject({ Authorization: "Bearer servico" });
+    });
+
+    it.each([
+      url("whatsapp-recebidos", "5511999990000/documento.pdf"),
+      url("whatsapp-anexos", "chat/de-outro-atendente.pdf"),
+      url("whatsapp-anexos", "template-headersX/arquivo.pdf"),
+      url("gt-doc-assets", "contrato.pdf"),
+      url("gt-chat-media", "foto.jpg"),
+    ])("não assina arquivo de conversa nem do Gestor, e não faz pedido de rede: %s", async (alvo) => {
+      const fetchImpl = vi.fn();
+      const { midia } = automatico(fetchImpl);
+      await expect(midia.conferir(alvo)).rejects.toMatchObject({ status: 403 });
+      await expect(midia.componentes([{ type: "header", parameters: [{ type: "document", document: { link: alvo } }] }])).rejects.toMatchObject({ status: 403 });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("bucket público e endereço externo seguem como sempre", async () => {
+      const fetchImpl = vi.fn();
+      const { midia, conferirExterna } = automatico(fetchImpl);
+      const pdf = url("ementas", "producao-suinos.pdf");
+      expect(await midia.conferir(pdf)).toBe(pdf);
+      expect(await midia.conferir(url("materiais-comerciais", "folder.pdf"))).toBe(url("materiais-comerciais", "folder.pdf"));
+      expect(await midia.conferir("https://site-externo.example/arquivo.pdf")).toBe("https://site-externo.example/arquivo.pdf");
+      expect(conferirExterna).toHaveBeenCalledWith("https://site-externo.example/arquivo.pdf");
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("travessia para fora da pasta permitida é recusada antes de tudo", async () => {
+      const { midia } = automatico(vi.fn());
+      await expect(midia.conferir(url("whatsapp-anexos", "template-headers/../chat/x.pdf"))).rejects.toThrow();
+      await expect(midia.conferir(url("whatsapp-anexos", "template-headers/%2e%2e/chat/x.pdf"))).rejects.toThrow();
+    });
+
+    it("sem a marca de envio automático (agentes, crons), a chave de serviço segue como antes", async () => {
+      const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => resposta({ signedURL: "/object/sign/whatsapp-recebidos/x/doc.pdf?token=t" }));
+      const { midia } = preparar(fetchImpl, undefined, true);
+      expect(await midia.conferir(url("whatsapp-recebidos", "x/doc.pdf"))).toContain("/object/sign/whatsapp-recebidos/");
+    });
+
+    it("o que marca um envio como automático", () => {
+      expect(ehEnvioAutomatico({ mensagem_agendada_id: "fila-1" })).toBe(true);
+      expect(ehEnvioAutomatico({ fluxo_id: "f-1", anexo_url: "x" })).toBe(true);
+      expect(ehEnvioAutomatico({ automacao_id: "a-1" })).toBe(true);
+      for (const b of [{}, null, undefined, "x", { fluxo_id: "" }, { fluxo_id: "  " }, { mensagem_agendada_id: null }, { origem: "automacao" }]) {
+        expect(ehEnvioAutomatico(b)).toBe(false);
+      }
+      expect(arquivoDeAutomacaoPermitido({ bucket: "ementas", caminho: "a.pdf" })).toBe(true);
+      expect(arquivoDeAutomacaoPermitido({ bucket: "whatsapp-anexos", caminho: "fluxos/a.pdf" })).toBe(true);
+      expect(arquivoDeAutomacaoPermitido({ bucket: "whatsapp-anexos", caminho: "fluxos" })).toBe(false);
+      expect(arquivoDeAutomacaoPermitido({ bucket: "whatsapp-recebidos", caminho: "template-headers/a.pdf" })).toBe(false);
+    });
   });
 
   it("recusa travessia sem qualquer pedido de rede", async () => {

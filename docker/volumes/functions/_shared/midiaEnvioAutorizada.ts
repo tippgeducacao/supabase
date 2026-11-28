@@ -3,7 +3,32 @@
 // Para mídia recebida, exige referência à mensagem lida com o JWT; nos demais buckets o
 // próprio Storage decide com a RLS da pessoa. Automação autenticada mantém a via de serviço.
 import { AcessoNegado, type Chamador } from "./acessoRegra.ts";
-import { BUCKET_RECEBIDOS, MidiaInvalida, objetoDoStorage, paraHostPublico, urlBaixavel } from "./midiaRecebida.ts";
+import { BUCKET_RECEBIDOS, BUCKETS_PRIVADOS, MidiaInvalida, objetoDoStorage, paraHostPublico, urlBaixavel } from "./midiaRecebida.ts";
+
+/**
+ * Acervo dos envios AUTOMÁTICOS (28/11/2026, revisão de acesso da fila do WhatsApp).
+ *
+ * Fluxo, automação e fila chamam o envio com a chave de serviço, e o arquivo que eles mandam vem
+ * de uma configuração que gente edita (o passo de um fluxo, a ação de uma automação). Sem trava,
+ * bastava apontar essa configuração para um arquivo de conversa (`whatsapp-recebidos`, anexo de
+ * outro atendente, documento do Gestor) e o sistema o assinava e entregava pelo número oficial —
+ * exatamente o que a regra de 31/10 proíbe para a pessoa.
+ *
+ * Em envio automático, a chave de serviço só abre arquivo PRIVADO das pastas em que as telas de
+ * automação gravam: cabeçalhos de template, anexos de fluxo e os PDFs da integração do aluno.
+ * Bucket público e endereço externo seguem como sempre (não há o que vazar). Medido em 120 dias
+ * de fila: 100% dos arquivos já estavam nessas pastas.
+ */
+export const PASTAS_DE_AUTOMACAO = ["template-headers/", "fluxos/", "integracao-aluno/"] as const;
+export function arquivoDeAutomacaoPermitido(o: { bucket: string; caminho: string }): boolean {
+  if (!(BUCKETS_PRIVADOS as readonly string[]).includes(o.bucket)) return true;
+  return o.bucket === "whatsapp-anexos" && PASTAS_DE_AUTOMACAO.some((pasta) => o.caminho.startsWith(pasta));
+}
+/** O pedido é de envio automático? (linha da fila, passo de fluxo ou ação de automação) */
+export function ehEnvioAutomatico(body: unknown): boolean {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  return [b.mensagem_agendada_id, b.fluxo_id, b.automacao_id].some((v) => typeof v === "string" && v.trim() !== "");
+}
 
 export interface ReferenciaMidia { tabela?: unknown; id?: unknown }
 export interface DepsMidiaEnvio {
@@ -13,6 +38,8 @@ export interface DepsMidiaEnvio {
   publico: string;
   fetchImpl?: typeof fetch;
   conferirExterna: (url: string) => Promise<void>;
+  /** Envio automático (ver PASTAS_DE_AUTOMACAO): a chave de serviço só abre o acervo das automações. */
+  soAcervoDeAutomacao?: boolean;
 }
 export interface MidiaEnvio {
   baixar: (url: string) => Promise<Response>;
@@ -35,6 +62,9 @@ export function criarMidiaEnvio(quem: Chamador, deps: DepsMidiaEnvio, origem?: R
       return url;
     }
     if (quem.tipo !== "usuario") {
+      if (deps.soAcervoDeAutomacao && !arquivoDeAutomacaoPermitido(o)) {
+        throw new AcessoNegado(403, "Este arquivo não está nas pastas que as automações podem enviar.");
+      }
       return await urlBaixavel(url, { base, chave: deps.chaveServico, fetchImpl });
     }
     let token = quem.token;
