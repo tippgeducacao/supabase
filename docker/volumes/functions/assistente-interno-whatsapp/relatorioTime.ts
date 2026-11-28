@@ -825,6 +825,8 @@ export const SISTEMA_IA = [
   "- pessoas: para CADA pessoa da lista, com o mesmo id: leitura (1 frase de até 180 caracteres, o que os números dela dizem) e sugestao (1 frase de até 180 caracteres, uma ação concreta que o gestor pode alinhar com ela).",
   "- No relatório diário um dia só tem pouca reunião: não tire conclusão forte de 1 ou 2 casos; use os pontos da semana como contexto.",
   "- zerados_sem_atividade: pessoas sem nenhuma reunião, matrícula, captação, mensagem ou ligação no período. Não escreva sobre elas individualmente.",
+  "- matriculas soma pós, cursos livres e módulos (o relatório não separa): nunca diga se a pessoa bateu a meta de cursos ou de pós; a única meta que você julga é a de pontos da semana.",
+  "- leads_contatados inclui leads antigos e pode passar dos leads recebidos no período: não compare um com o outro.",
   "",
   "Contexto das funções (alinhamento comercial de 28/11/2026):",
   "- Vendedor (closer): recebe leads de até 60 dias, atende, agenda, faz a reunião e o pós-reunião, fecha e pede indicação. Captações = indicações + orgânicos cadastrados pela própria pessoa.",
