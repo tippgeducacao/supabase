@@ -1,5 +1,5 @@
 import {
-  avisarConvidado, convidadoDaReuniao, convidadosDoEvento, corpoEventoB2B, hashConteudoB2B,
+  avisarConvidado, convidadosDaReuniao, convidadosDoEvento, corpoEventoB2B, hashConteudoB2B,
   idEventoB2B, reuniaoCancelada, type ReuniaoB2B,
 } from './regras.ts';
 
@@ -116,10 +116,10 @@ export async function sincronizarReunioes(
       throw new Error('O identificador Google já pertence a outro evento; nenhuma alteração realizada.');
     }
     const comMeet = !reuniao.link_reuniao && !existente.json.hangoutLink && !existente.json.conferenceData?.createRequest;
-    // Convite do lead (24/11/2026): mexe só no convidado que o sistema pôs e só avisa o lead
+    // Convite do lead (24/11/2026): mexe só nos convidados que o sistema pôs e só avisa o lead
     // por e-mail quando o convite é novo, troca de pessoa ou muda o horário.
     const noGoogle = existente.ok ? existente.json : null;
-    const convidados = convidadosDoEvento(noGoogle, convidadoDaReuniao(reuniao));
+    const convidados = convidadosDoEvento(noGoogle, convidadosDaReuniao(reuniao));
     const aviso = avisarConvidado(noGoogle, corpo as { start?: { dateTime?: string }; end?: { dateTime?: string } }, convidados);
     const privado = (corpo.extendedProperties as { private: Record<string, string> }).private;
     const base = {

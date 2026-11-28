@@ -11,14 +11,19 @@ export interface ReuniaoB2B {
   link_reuniao: string | null;
   google_event_id: string | null;
   updated_at: string;
-  /** E-mail do lead que recebe o convite do Google (24/11/2026). Ausente/null = sem convite. */
+  /** E-mails que recebem o convite do Google, separados por vírgula. Ausente/null = sem convite. */
   convidado_email?: string | null;
 }
 
-/** Convidado da reunião, já normalizado; `null` quando não há (ou não é e-mail). */
-export function convidadoDaReuniao(reuniao: Pick<ReuniaoB2B, 'convidado_email'>): string | null {
-  const email = (reuniao.convidado_email ?? '').trim().toLowerCase();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : null;
+/** Lista "a@x.com,b@y.com" → e-mails normalizados, sem repetição e só os que são e-mail. */
+function listaDeEmails(valor: string | null | undefined): string[] {
+  const partes = (valor ?? '').toLowerCase().split(/[,;]/).map(e => e.trim());
+  return [...new Set(partes.filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)))];
+}
+
+/** Convidados da reunião; lista vazia quando não há. */
+export function convidadosDaReuniao(reuniao: Pick<ReuniaoB2B, 'convidado_email'>): string[] {
+  return listaDeEmails(reuniao.convidado_email);
 }
 
 export function reuniaoCancelada(status: string): boolean {
@@ -39,7 +44,7 @@ export function corpoEventoB2B(reuniao: ReuniaoB2B): Record<string, unknown> {
     throw new Error('A reunião precisa ter início e fim válidos.');
   }
   const produto = reuniao.produto_b2b || reuniao.pos_graduacao_interesse;
-  const convidado = convidadoDaReuniao(reuniao);
+  const convidados = convidadosDaReuniao(reuniao);
   return {
     summary: `Reunião B2B — ${reuniao.nome_empresa || 'Empresa'}${produto ? ` (${produto})` : ''}`,
     description: [
@@ -50,12 +55,12 @@ export function corpoEventoB2B(reuniao: ReuniaoB2B): Record<string, unknown> {
     location: reuniao.link_reuniao || '',
     start: { dateTime: inicio.toISOString(), timeZone: 'America/Sao_Paulo' },
     end: { dateTime: fim.toISOString(), timeZone: 'America/Sao_Paulo' },
-    // `ppg_convidado` marca QUAL convidado o sistema pôs: trocar ou tirar o e-mail mexe só
-    // nele, e os convidados que a dona da agenda acrescentou à mão ficam. Sem convite, a
+    // `ppg_convidado` marca QUAIS convidados o sistema pôs: trocar ou tirar um e-mail mexe só
+    // neles, e os convidados que a dona da agenda acrescentou à mão ficam. Sem convite, a
     // chave nem existe — assim o conteúdo (e o hash) das reuniões antigas não muda.
     extendedProperties: { private: {
       ppg_agendamento_id: reuniao.id, ppg_responsavel_id: reuniao.vendedor_id,
-      ...(convidado ? { ppg_convidado: convidado } : {}),
+      ...(convidados.length ? { ppg_convidado: convidados.join(',') } : {}),
     } },
   };
 }
@@ -69,23 +74,26 @@ type EventoComConvidados = {
 };
 
 /**
- * Convidados que o evento deve ter, a partir do que JÁ está no Google: tira o convidado que o
- * sistema pôs antes (marca `ppg_convidado`), põe o atual e preserva o resto (inclusive a
- * resposta "sim/não" do próprio lead, quando o e-mail não mudou).
+ * Convidados que o evento deve ter, a partir do que JÁ está no Google: tira os que o sistema
+ * pôs antes (marca `ppg_convidado`), põe os atuais e preserva o resto (inclusive a resposta
+ * "sim/não" de quem continua na lista).
  * `gerido = false` ⇒ o sistema nunca convidou ninguém aqui: não mandar `attendees`, para não
  * apagar convidado posto à mão.
  */
-export function convidadosDoEvento(existente: EventoComConvidados | null | undefined, convidado: string | null) {
-  const anterior = (existente?.extendedProperties?.private?.ppg_convidado ?? '').trim().toLowerCase() || null;
-  if (!anterior && !convidado) return { gerido: false as const, attendees: undefined, mudou: false, limparMarca: false };
+export function convidadosDoEvento(existente: EventoComConvidados | null | undefined, convidados: string[]) {
+  const anteriores = listaDeEmails(existente?.extendedProperties?.private?.ppg_convidado);
+  if (!anteriores.length && !convidados.length) {
+    return { gerido: false as const, attendees: undefined, mudou: false, limparMarca: false };
+  }
   const atuais = existente?.attendees ?? [];
-  const mesmo = (p: Participante, email: string | null) => !!email && (p.email ?? '').trim().toLowerCase() === email;
-  const outros = atuais.filter(p => !mesmo(p, anterior) && !mesmo(p, convidado));
-  const doConvidado = convidado ? (atuais.find(p => mesmo(p, convidado)) ?? { email: convidado }) : null;
-  const attendees = doConvidado ? [...outros, doConvidado] : outros;
-  const tinha = !!convidado && atuais.some(p => mesmo(p, convidado));
-  const mudou = anterior !== convidado || (!!convidado && !tinha);
-  return { gerido: true as const, attendees, mudou, limparMarca: !!anterior && !convidado };
+  const emailDe = (p: Participante) => (p.email ?? '').trim().toLowerCase();
+  const outros = atuais.filter(p => !anteriores.includes(emailDe(p)) && !convidados.includes(emailDe(p)));
+  const doSistema: Participante[] = convidados.map(email => atuais.find(p => emailDe(p) === email) ?? { email });
+  const attendees = [...outros, ...doSistema];
+  // Só a ORDEM mudar não é novidade para ninguém.
+  const mudou = anteriores.length !== convidados.length
+    || convidados.some(email => !anteriores.includes(email) || !atuais.some(p => emailDe(p) === email));
+  return { gerido: true as const, attendees, mudou, limparMarca: !!anteriores.length && !convidados.length };
 }
 
 /**

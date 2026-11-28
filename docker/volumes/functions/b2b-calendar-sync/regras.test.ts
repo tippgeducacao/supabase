@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  avisarConvidado, convidadoDaReuniao, convidadosDoEvento, corpoEventoB2B, hashConteudoB2B,
+  avisarConvidado, convidadosDaReuniao, convidadosDoEvento, corpoEventoB2B, hashConteudoB2B,
   idEventoB2B, reuniaoCancelada, type ReuniaoB2B,
 } from './regras';
 
@@ -44,10 +44,22 @@ describe('espelho da reunião B2B na agenda pessoal', () => {
 });
 
 describe('convidado da reunião B2B (24/11/2026)', () => {
-  it('normaliza o e-mail e ignora o que não é e-mail', () => {
-    expect(convidadoDaReuniao({ convidado_email: '  Fulana@Empresa.COM ' })).toBe('fulana@empresa.com');
-    expect(convidadoDaReuniao({ convidado_email: 'sem-arroba' })).toBeNull();
-    expect(convidadoDaReuniao({ convidado_email: null })).toBeNull();
+  it('normaliza a lista de e-mails e ignora o que não é e-mail', () => {
+    expect(convidadosDaReuniao({ convidado_email: '  Fulana@Empresa.COM ' })).toEqual(['fulana@empresa.com']);
+    expect(convidadosDaReuniao({ convidado_email: 'a@x.com, B@y.com,a@x.com,sem-arroba' })).toEqual(['a@x.com', 'b@y.com']);
+    expect(convidadosDaReuniao({ convidado_email: 'sem-arroba' })).toEqual([]);
+    expect(convidadosDaReuniao({ convidado_email: null })).toEqual([]);
+  });
+  it('com vários e-mails: só entrada ou saída de alguém avisa; reordenar não', () => {
+    const existente = {
+      attendees: [{ email: 'a@x.com', responseStatus: 'accepted' }, { email: 'b@y.com' }, { email: 'mao@ppg.com' }],
+      extendedProperties: { private: { ppg_convidado: 'a@x.com,b@y.com' } },
+    };
+    expect(convidadosDoEvento(existente, ['b@y.com', 'a@x.com']).mudou).toBe(false);
+    expect(convidadosDoEvento(existente, ['a@x.com', 'b@y.com', 'c@z.com']).mudou).toBe(true);
+    const saiu = convidadosDoEvento(existente, ['a@x.com']);
+    expect(saiu.mudou).toBe(true);
+    expect(saiu.attendees).toEqual([{ email: 'mao@ppg.com' }, { email: 'a@x.com', responseStatus: 'accepted' }]);
   });
   it('só marca o evento quando há convite — o hash das reuniões antigas não muda', async () => {
     const sem = corpoEventoB2B(reuniao);
@@ -57,7 +69,7 @@ describe('convidado da reunião B2B (24/11/2026)', () => {
     expect(await hashConteudoB2B(com)).not.toBe(await hashConteudoB2B(sem));
   });
   it('sem convite agora nem antes, não mexe nos convidados do evento', () => {
-    expect(convidadosDoEvento({ attendees: [{ email: 'mao@ppg.com' }] }, null)).toMatchObject({ gerido: false });
+    expect(convidadosDoEvento({ attendees: [{ email: 'mao@ppg.com' }] }, [])).toMatchObject({ gerido: false });
   });
   it('o aviso por e-mail só sai em convite novo, troca de pessoa ou novo horário', () => {
     const existente = {
@@ -67,10 +79,10 @@ describe('convidado da reunião B2B (24/11/2026)', () => {
     };
     const mesmoHorario = { start: { dateTime: '2026-09-14T14:00:00.000Z' }, end: { dateTime: '2026-09-14T15:00:00.000Z' } };
     const outroHorario = { start: { dateTime: '2026-09-14T16:00:00.000Z' }, end: { dateTime: '2026-09-14T17:00:00.000Z' } };
-    expect(avisarConvidado(existente, mesmoHorario, convidadosDoEvento(existente, 'lead@empresa.com'))).toBe('none');
-    expect(avisarConvidado(existente, outroHorario, convidadosDoEvento(existente, 'lead@empresa.com'))).toBe('all');
-    expect(avisarConvidado(existente, mesmoHorario, convidadosDoEvento(existente, 'outro@empresa.com'))).toBe('all');
-    expect(avisarConvidado(null, mesmoHorario, convidadosDoEvento(null, 'lead@empresa.com'))).toBe('all');
-    expect(avisarConvidado(null, mesmoHorario, convidadosDoEvento(null, null))).toBe('none');
+    expect(avisarConvidado(existente, mesmoHorario, convidadosDoEvento(existente, ['lead@empresa.com']))).toBe('none');
+    expect(avisarConvidado(existente, outroHorario, convidadosDoEvento(existente, ['lead@empresa.com']))).toBe('all');
+    expect(avisarConvidado(existente, mesmoHorario, convidadosDoEvento(existente, ['outro@empresa.com']))).toBe('all');
+    expect(avisarConvidado(null, mesmoHorario, convidadosDoEvento(null, ['lead@empresa.com']))).toBe('all');
+    expect(avisarConvidado(null, mesmoHorario, convidadosDoEvento(null, []))).toBe('none');
   });
 });

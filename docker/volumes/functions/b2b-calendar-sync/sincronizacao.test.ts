@@ -346,6 +346,16 @@ describe('sincronização B2B com banco e Google simulados', () => {
       expect(avisos(semConvite.google)).toEqual(['POST:none', 'DELETE:none']);
     });
 
+    it('convida todos os e-mails da lista e o cancelamento avisa', async () => {
+      const { banco, google, rodar } = ambiente();
+      banco.reuniao.convidado_email = 'a@empresa.com,b@empresa.com';
+      await rodar();
+      expect(google.porMetodo('POST')[0].corpo?.attendees).toEqual([{ email: 'a@empresa.com' }, { email: 'b@empresa.com' }]);
+      banco.reuniao.status = 'cancelado';
+      await rodar();
+      expect(avisos(google)).toEqual(['POST:all', 'DELETE:all']);
+    });
+
     it('reunião antiga sem convite não muda de conteúdo (nada de PATCH em massa)', async () => {
       const { banco, google, rodar } = ambiente();
       await rodar();
