@@ -11,6 +11,9 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
+const PUBLIC_SUPABASE_URL = Deno.env.get('PUBLIC_SUPABASE_URL') || 'https://api.ppgeducacao.site';
+/** URL interna do Kong → host público (o navegador não enxerga `kong:8000`). Mesma regra de ies-portal-documento. */
+const urlPublica = (u: string) => u.replace(/^https?:\/\/(?:supabase-)?kong:8000/i, PUBLIC_SUPABASE_URL);
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -51,7 +54,8 @@ Deno.serve(async (req) => {
     }
 
     const { data: signed } = await admin.storage.from('email-anexos').createSignedUrl(anexo.storage_path, 3600);
-    return new Response(JSON.stringify({ success: true, url: signed?.signedUrl }), {
+    if (!signed?.signedUrl) throw new Error('signed_url_failed');
+    return new Response(JSON.stringify({ success: true, url: urlPublica(signed.signedUrl) }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (e) {
