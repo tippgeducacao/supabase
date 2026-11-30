@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  classificarErroIa, decidirAcao, duracao, falhasDoChat, horaSP, LIMIAR_FALHAS, resumirFalhas, telefoneParaEnvio,
+  classificarErroIa, decidirAcao, duracao, falhasDaMimosa, falhasDoChat, horaSP, LIMIAR_FALHAS, LIMIAR_SOBRECARGA, resumirFalhas, telefoneParaEnvio,
   textoAlerta, textoVoltou, type ResumoFalhas,
 } from './alertaIa';
 
@@ -29,9 +29,14 @@ describe('classificarErroIa', () => {
     expect(classificarErroIa('Anthropic: HTTP 403: {"error":{"type":"permission_error","message":"x"}}'))
       .toEqual({ provedor: 'anthropic', motivo: 'conta_bloqueada' });
   });
-  it('ignora o que se cura sozinho: sobrecarga, rate limit comum, 400 de pedido, erro do Meta', () => {
-    expect(classificarErroIa('Anthropic: HTTP 529: {"error":{"type":"overloaded_error"}}')).toBeNull();
-    expect(classificarErroIa('OpenAI: HTTP 429: {"error":{"type":"rate_limit_exceeded"}}')).toBeNull();
+  it('sobrecarga e rate limit comum viram "sobrecarga" (só alertam em rajada)', () => {
+    expect(classificarErroIa('Anthropic: HTTP 529: {"error":{"type":"overloaded_error"}}')).toEqual({ provedor: 'anthropic', motivo: 'sobrecarga' });
+    expect(classificarErroIa('OpenAI: HTTP 429: {"error":{"type":"rate_limit_exceeded"}}')).toEqual({ provedor: 'openai', motivo: 'sobrecarga' });
+    // Texto real do apagão de 25/11/2026 (151 rodadas).
+    expect(classificarErroIa('OpenAI: HTTP 429: {"error":{}}')).toEqual({ provedor: 'openai', motivo: 'sobrecarga' });
+    expect(classificarErroIa('OpenAI: HTTP 503: upstream')).toEqual({ provedor: 'openai', motivo: 'sobrecarga' });
+  });
+  it('ignora 400 de pedido e erro do Meta', () => {
     expect(classificarErroIa('Anthropic: HTTP 400: {"error":{"message":"messages: text content blocks must be non-empty"}}')).toBeNull();
     expect(classificarErroIa('HTTP 422: {"error":"(#130429) Rate limit hit"}')).toBeNull();
     expect(classificarErroIa(null)).toBeNull();
@@ -47,18 +52,46 @@ describe('resumirFalhas', () => {
       { erro: 'Anthropic: HTTP 529: overloaded', remotejid: 'c', criado_em: '2026-09-22T13:09:30Z' },
     ]);
     expect([...r.keys()]).toEqual(['anthropic']);
+    // A grave tem prioridade: a 529 do lead "c" não entra na conta (igual a antes).
     expect(r.get('anthropic')).toEqual({
       provedor: 'anthropic', motivo: 'sem_credito', n: 3, leads: 2,
-      primeira: '2026-09-22T13:04:00Z', ultima: '2026-09-22T13:09:00Z',
+      primeira: '2026-09-22T13:04:00Z', ultima: '2026-09-22T13:09:00Z', origens: ['João (Agente SDR)'],
     });
+  });
+  it('só sobrecarga: o resumo é da sobrecarga', () => {
+    const r = resumirFalhas([
+      { erro: 'OpenAI: HTTP 429: {"error":{}}', remotejid: 'a', criado_em: '2026-11-25T12:00:00Z' },
+      { erro: 'OpenAI: HTTP 429: {"error":{}}', remotejid: 'b', criado_em: '2026-11-25T12:01:00Z' },
+    ]);
+    expect(r.get('openai')).toMatchObject({ motivo: 'sobrecarga', n: 2, leads: 2 });
+  });
+});
+
+describe('falhasDaMimosa', () => {
+  // Formato real de mimosa_vendas_uso.erro (16/11/2026): erro do SDK sem o nome do provedor.
+  const linhas = [
+    { erro: '400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}', modelo: 'claude-sonnet-5-5', conversa_id: 'c1', iniciado_em: '2026-11-16T13:59:00Z' },
+    { erro: '400 {"type":"error","error":{"message":"Your credit balance is too low"}}', modelo: 'claude-opus-5', conversa_id: 'c2', iniciado_em: '2026-11-16T13:58:00Z' },
+    { erro: 'cancelado', modelo: 'claude-sonnet-5-5', conversa_id: 'c3', iniciado_em: '2026-11-16T13:57:00Z' },
+    { erro: null, modelo: 'claude-sonnet-5-5', conversa_id: 'c4', iniciado_em: '2026-11-16T13:56:00Z' },
+  ];
+  it('crédito zerado da Mimosa vira falha grave da Anthropic e dispara', () => {
+    const r = resumirFalhas(falhasDaMimosa(linhas)).get('anthropic')!;
+    expect(r).toMatchObject({ motivo: 'sem_credito', n: 2, leads: 2, origens: ['Mimosa'] });
+    expect(decidirAcao({ falhas: r, estado: undefined, ultimoSucesso: null, agora: Date.parse('2026-11-16T14:00:00Z') })).toBe('alertar');
+  });
+  it('"cancelado" e linha sem erro não contam', () => {
+    expect(falhasDaMimosa(linhas.slice(2))).toEqual([{ erro: 'Anthropic: HTTP cancelado', remotejid: 'mimosa:c3', criado_em: '2026-11-16T13:57:00Z' }]);
+    expect(resumirFalhas(falhasDaMimosa(linhas.slice(2))).size).toBe(0);
   });
 });
 
 const AGORA = Date.parse('2026-09-22T14:00:00Z');
 const falhas = (n: number): ResumoFalhas => ({
   provedor: 'anthropic', motivo: 'sem_credito', n, leads: n,
-  primeira: '2026-09-22T13:52:00Z', ultima: '2026-09-22T13:59:00Z',
+  primeira: '2026-09-22T13:52:00Z', ultima: '2026-09-22T13:59:00Z', origens: ['João (Agente SDR)'],
 });
+const sobrecarga = (n: number): ResumoFalhas => ({ ...falhas(n), provedor: 'openai', motivo: 'sobrecarga' });
 
 describe('falhasDoChat (chat do site)', () => {
   // Formato real de webchat_sessoes.falhas (jsonb_build_object com timestamptz).
@@ -90,6 +123,10 @@ describe('decidirAcao (dedupe e recuperação)', () => {
   it('uma falha só não alerta', () => {
     expect(decidirAcao({ falhas: falhas(1), estado: undefined, ultimoSucesso: null, agora: AGORA })).toBe('nada');
   });
+  it('sobrecarga só alerta em rajada (LIMIAR_SOBRECARGA na janela)', () => {
+    expect(decidirAcao({ falhas: sobrecarga(LIMIAR_SOBRECARGA - 1), estado: undefined, ultimoSucesso: null, agora: AGORA })).toBe('nada');
+    expect(decidirAcao({ falhas: sobrecarga(LIMIAR_SOBRECARGA), estado: undefined, ultimoSucesso: null, agora: AGORA })).toBe('alertar');
+  });
   it('não repete dentro de 1 h e lembra depois de 1 h', () => {
     const estado = { provedor: 'anthropic', falhando_desde: '2026-09-22T13:04:00Z', ultima_falha_em: '2026-09-22T13:59:00Z', ultimo_alerta_em: '2026-09-22T13:05:00Z' };
     expect(decidirAcao({ falhas: falhas(30), estado, ultimoSucesso: null, agora: AGORA })).toBe('nada');
@@ -118,10 +155,24 @@ describe('textos', () => {
     expect(t).toContain('IA FORA DO AR — Anthropic');
     expect(t).toContain('sem crédito');
     expect(t).toContain('22/09 10:04');
-    expect(t).toContain('12 rodadas em 12 leads');
+    expect(t).toContain('12 falhas em 12 leads');
+    expect(t).toContain('(João (Agente SDR))');
     expect(t).toContain('console.anthropic.com');
     expect(t).not.toContain('credit balance');
     expect(textoAlerta(falhas(12), '2026-09-22T13:04:00Z', true)).toContain('AINDA FORA');
+  });
+  it('sobrecarga aponta a página de status, não a cobrança', () => {
+    const t = textoAlerta(sobrecarga(20), '2026-11-25T11:00:00Z', false);
+    expect(t).toContain('IA FORA DO AR — OpenAI');
+    expect(t).toContain('sobrecarregado');
+    expect(t).toContain('status.openai.com');
+    expect(t).not.toContain('Billing');
+  });
+  it('falha só da Mimosa diz Mimosa, não "leads sem resposta"', () => {
+    const t = textoAlerta({ ...falhas(3), origens: ['Mimosa'] }, '2026-11-16T13:58:00Z', false);
+    expect(t).toContain('(Mimosa)');
+    expect(t).toContain('3 falhas em 3 conversas');
+    expect(t).not.toContain('SEM resposta');
   });
   it('voltou traz a duração e os números do apagão', () => {
     const t = textoVoltou('anthropic', '2026-09-22T13:04:00Z', '2026-09-22T19:47:00Z', 867, 268);

@@ -7,7 +7,7 @@
 // `telefone` ou, vazia, do rh_dados_pessoais do user_id.
 import { carregarLinha, enviarTexto } from "./wa.ts";
 import {
-  JANELA_MIN, REPETIR_MIN, classificarErroIa, decidirAcao, falhasDoChat, resumirFalhas, telefoneParaEnvio,
+  JANELA_MIN, REPETIR_MIN, classificarErroIa, decidirAcao, falhasDaMimosa, falhasDoChat, resumirFalhas, telefoneParaEnvio,
   textoAlerta, textoVoltou, type EstadoIa, type ProvedorIa,
 } from "./alertaIa.ts";
 
@@ -86,7 +86,13 @@ export async function processarAlertaIa(admin: any): Promise<Record<string, unkn
   const { data: sessoes, error: eChat } = await admin.from("webchat_sessoes")
     .select("id, falhas").gte("ultima_atividade", desde).eq("modo_teste", false);
   if (eChat) throw new Error(`webchat_sessoes: ${eChat.message}`);
-  const resumo = resumirFalhas([...((eventos ?? []) as any[]), ...falhasDoChat(sessoes ?? [], desde)]);
+  const { data: mimosa, error: eMimosa } = await admin.from("mimosa_vendas_uso")
+    .select("erro, modelo, conversa_id, iniciado_em").gte("iniciado_em", desde).not("erro", "is", null).limit(1000);
+  // Leitura da Mimosa é extra: se falhar, o alerta do João e do chat segue de pé.
+  if (eMimosa) console.error(`[alerta_ia] mimosa_vendas_uso: ${eMimosa.message}`);
+  const resumo = resumirFalhas([
+    ...((eventos ?? []) as any[]), ...falhasDoChat(sessoes ?? [], desde), ...falhasDaMimosa((mimosa ?? []) as Parameters<typeof falhasDaMimosa>[0]),
+  ]);
 
   const { data: est, error: e2 } = await admin.from("ia_alerta_estado").select("*");
   if (e2) throw new Error(`ia_alerta_estado: ${e2.message}`);
@@ -117,6 +123,14 @@ export async function processarAlertaIa(admin: any): Promise<Record<string, unkn
         .gt("criado_em", estado.ultima_falha_em ?? estado.falhando_desde)
         .order("criado_em", { ascending: false }).limit(1).maybeSingle();
       ultimoSucesso = ok?.criado_em ?? null;
+      // O João não usa mais a Anthropic: sem isto, apagão só da Mimosa nunca "voltava".
+      if (!ultimoSucesso && p === "anthropic") {
+        const { data: okM } = await admin.from("mimosa_vendas_uso").select("iniciado_em")
+          .is("erro", null).ilike("modelo", "claude%")
+          .gt("iniciado_em", estado.ultima_falha_em ?? estado.falhando_desde)
+          .order("iniciado_em", { ascending: false }).limit(1).maybeSingle();
+        ultimoSucesso = okM?.iniciado_em ?? null;
+      }
     }
 
     const acao = decidirAcao({ falhas, estado, ultimoSucesso, agora });

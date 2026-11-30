@@ -6,17 +6,21 @@
 // horas no vácuo até alguém estranhar. A falha já estava gravada em crm_agente_sdr_eventos.erro
 // ("Anthropic: HTTP 400: ... credit balance is too low ..."); faltava alguém olhar.
 //
-// Só entra aqui falha que NÃO se cura sozinha: sem crédito/quota, chave inválida e conta
-// bloqueada. Sobrecarga (529), rate limit comum (429 sem quota) e timeout passam sozinhos e
-// não geram alerta: alerta que grita sem motivo vira ruído e para de ser lido.
+// Falha que NÃO se cura sozinha (sem crédito/quota, chave inválida, conta bloqueada) alerta com
+// 2 na janela. Sobrecarga e rate limit (429 sem quota, 5xx, 529) só alertam em RAJADA
+// (LIMIAR_SOBRECARGA): falha isolada passa sozinha e alerta que grita sem motivo vira ruído.
+// A rajada entrou em 30/11/2026: 15–16/11 (~12 h, até 63 leads por janela) e 25/11 (151 rodadas)
+// foram 429 da OpenAI e ninguém soube. Em 30 dias, fora desses apagões, o máximo foi 9 em 10 min.
 
 export type ProvedorIa = "anthropic" | "openai" | "deepseek";
-export type MotivoIa = "sem_credito" | "chave_invalida" | "conta_bloqueada";
+export type MotivoIa = "sem_credito" | "chave_invalida" | "conta_bloqueada" | "sobrecarga";
 
 /** Janela olhada a cada tick. O cron roda a cada 2 min; 10 min cobre tick perdido. */
 export const JANELA_MIN = 10;
 /** Falhas na janela para disparar. Crédito zerado é determinístico: 2 já é certeza. */
 export const LIMIAR_FALHAS = 2;
+/** Sobrecarga/rate limit só alerta em rajada: 10 na janela (ver o porquê no topo). */
+export const LIMIAR_SOBRECARGA = 10;
 /** Enquanto continuar falhando, no máximo 1 mensagem por provedor a cada 60 min. */
 export const REPETIR_MIN = 60;
 /** Estado "falhando" sem nenhuma falha nova por 24 h é esquecido em silêncio (provedor desligado). */
@@ -27,12 +31,24 @@ const MOTIVO_TXT: Record<MotivoIa, string> = {
   sem_credito: "sem crédito / quota esgotada",
   chave_invalida: "chave de API inválida ou revogada",
   conta_bloqueada: "conta ou organização bloqueada",
+  sobrecarga: "provedor sobrecarregado ou limite de uso (erro 429/5xx em rajada)",
 };
 const ONDE_RESOLVER: Record<ProvedorIa, string> = {
   anthropic: "console.anthropic.com → Settings → Billing (recarregar crédito) / API Keys",
   openai: "platform.openai.com → Settings → Billing / API keys",
   deepseek: "platform.deepseek.com → Top up / API keys",
 };
+const ONDE_VER_SOBRECARGA: Record<ProvedorIa, string> = {
+  anthropic: "status.anthropic.com e console.anthropic.com → Settings → Limits",
+  openai: "status.openai.com e platform.openai.com → Settings → Limits",
+  deepseek: "status.deepseek.com e platform.deepseek.com",
+};
+/** Quem falhou, pelo prefixo do remotejid (sem prefixo = conversa do João no WhatsApp). */
+function origemDoJid(jid: string | null): string {
+  if (jid?.startsWith("webchat:")) return "chat do site";
+  if (jid?.startsWith("mimosa:")) return "Mimosa";
+  return "João (Agente SDR)";
+}
 
 /**
  * Lê o texto de erro que o crm-agente-sdr grava (agente.ts: `${provedor}: HTTP <status>: <corpo>`)
@@ -56,6 +72,7 @@ export function classificarErroIa(erro: string | null | undefined): { provedor: 
   if (/HTTP 403/.test(t) && /permission_error|account_deactivated|organization.*(disabled|deactivated)|access_terminated/i.test(t)) {
     return { provedor, motivo: "conta_bloqueada" };
   }
+  if (/HTTP (429|5\d\d)\b/.test(t)) return { provedor, motivo: "sobrecarga" };
   return null;
 }
 
@@ -67,6 +84,8 @@ export interface ResumoFalhas {
   leads: number;
   primeira: string;
   ultima: string;
+  /** Quem falhou: "João (Agente SDR)", "chat do site", "Mimosa". */
+  origens: string[];
 }
 
 /** Agrupa os erros da janela por provedor. O motivo é o mais frequente (empate: o mais recente). */
@@ -88,28 +107,56 @@ export function falhasDoChat(sessoes: { id: string; falhas: unknown }[], desde: 
   return out;
 }
 
+/**
+ * Falhas da Mimosa (mimosa_vendas_uso), no formato dos eventos do SDR. A Mimosa grava o erro do
+ * SDK sem o nome do provedor ("400 {…credit balance is too low…}"); o provedor sai do modelo.
+ * Existe porque o crédito da Anthropic acabou em 29/10, 09/11 e 16/11/2026 e só a Mimosa sentiu
+ * (o João já roda na OpenAI). "cancelado" (o usuário parou) não vira falha.
+ */
+export function falhasDaMimosa(linhas: { erro: string | null; modelo: string | null; conversa_id: string | null; iniciado_em: string }[]): EventoErro[] {
+  const out: EventoErro[] = [];
+  for (const l of linhas) {
+    if (!l.erro || !/^\s*claude/i.test(l.modelo ?? "")) continue;
+    out.push({ erro: `Anthropic: HTTP ${l.erro}`, remotejid: `mimosa:${l.conversa_id ?? "?"}`, criado_em: l.iniciado_em });
+  }
+  return out;
+}
+
+type Acumulado = { n: number; jids: Set<string>; primeira: string; ultima: string; motivos: Map<MotivoIa, number>; motivoUltimo: MotivoIa; origens: Set<string> };
+
+/**
+ * Agrupa os erros da janela por provedor. Falha grave (crédito, chave, conta) tem prioridade:
+ * havendo alguma, o resumo conta SÓ as graves (igual a antes da sobrecarga existir) e o motivo é
+ * o mais frequente entre elas (empate: o mais recente). Sem grave, o resumo é da sobrecarga.
+ */
 export function resumirFalhas(eventos: EventoErro[]): Map<ProvedorIa, ResumoFalhas> {
-  const acc = new Map<ProvedorIa, { n: number; jids: Set<string>; primeira: string; ultima: string; motivos: Map<MotivoIa, number>; motivoUltimo: MotivoIa }>();
+  const graves = new Map<ProvedorIa, Acumulado>();
+  const sobrecarga = new Map<ProvedorIa, Acumulado>();
   for (const ev of eventos) {
     const c = classificarErroIa(ev.erro);
     if (!c) continue;
+    const acc = c.motivo === "sobrecarga" ? sobrecarga : graves;
     let a = acc.get(c.provedor);
     if (!a) {
-      a = { n: 0, jids: new Set(), primeira: ev.criado_em, ultima: ev.criado_em, motivos: new Map(), motivoUltimo: c.motivo };
+      a = { n: 0, jids: new Set(), primeira: ev.criado_em, ultima: ev.criado_em, motivos: new Map(), motivoUltimo: c.motivo, origens: new Set() };
       acc.set(c.provedor, a);
     }
     a.n++;
     if (ev.remotejid) a.jids.add(ev.remotejid);
+    a.origens.add(origemDoJid(ev.remotejid));
     if (ev.criado_em < a.primeira) a.primeira = ev.criado_em;
     if (ev.criado_em >= a.ultima) { a.ultima = ev.criado_em; a.motivoUltimo = c.motivo; }
     a.motivos.set(c.motivo, (a.motivos.get(c.motivo) ?? 0) + 1);
   }
   const out = new Map<ProvedorIa, ResumoFalhas>();
-  for (const [provedor, a] of acc) {
+  for (const provedor of new Set([...graves.keys(), ...sobrecarga.keys()])) {
+    const a = graves.get(provedor) ?? sobrecarga.get(provedor)!;
     let motivo = a.motivoUltimo;
     let max = a.motivos.get(motivo) ?? 0;
     for (const [m, q] of a.motivos) if (q > max) { motivo = m; max = q; }
-    out.set(provedor, { provedor, motivo, n: a.n, leads: a.jids.size, primeira: a.primeira, ultima: a.ultima });
+    out.set(provedor, {
+      provedor, motivo, n: a.n, leads: a.jids.size, primeira: a.primeira, ultima: a.ultima, origens: [...a.origens].sort(),
+    });
   }
   return out;
 }
@@ -137,7 +184,7 @@ export function decidirAcao(opts: {
   agora: number;
 }): AcaoIa {
   const { falhas, estado, ultimoSucesso, agora } = opts;
-  if (falhas && falhas.n >= LIMIAR_FALHAS) {
+  if (falhas && falhas.n >= (falhas.motivo === "sobrecarga" ? LIMIAR_SOBRECARGA : LIMIAR_FALHAS)) {
     const ult = estado?.ultimo_alerta_em ? new Date(estado.ultimo_alerta_em).getTime() : null;
     if (ult !== null && agora - ult < REPETIR_MIN * 60000) return "nada";
     return estado?.falhando_desde ? "lembrar" : "alertar";
@@ -167,12 +214,16 @@ export function duracao(deIso: string, ateIso: string): string {
 export function textoAlerta(f: ResumoFalhas, falhandoDesde: string | null, lembrete: boolean): string {
   const desde = falhandoDesde ?? f.primeira;
   const titulo = lembrete ? `⚠️ *IA AINDA FORA — ${NOME[f.provedor]}*` : `🚨 *IA FORA DO AR — ${NOME[f.provedor]}*`;
+  const quem = f.origens?.length ? f.origens.join(", ") : "João (Agente SDR)";
+  const soMimosa = f.origens?.length === 1 && f.origens[0] === "Mimosa";
+  const efeito = soMimosa ? "A Mimosa está devolvendo erro para quem usa." : "Os leads estão ficando SEM resposta.";
+  const sobrecarga = f.motivo === "sobrecarga";
   return [
     titulo,
     `Motivo: ${MOTIVO_TXT[f.motivo]}.`,
-    `O João (Agente SDR) está falhando desde ${horaSP(desde)}: ${f.n} rodada${f.n === 1 ? "" : "s"} em ${f.leads} lead${f.leads === 1 ? "" : "s"} nos últimos ${JANELA_MIN} min. Os leads estão ficando SEM resposta.`,
-    `Resolver em: ${ONDE_RESOLVER[f.provedor]}.`,
-    `O crédito é da conta inteira: outras IAs do sistema também param.`,
+    `Falhando desde ${horaSP(desde)} (${quem}): ${f.n} falha${f.n === 1 ? "" : "s"} em ${f.leads} ${soMimosa ? "conversa" : "lead"}${f.leads === 1 ? "" : "s"} nos últimos ${JANELA_MIN} min. ${efeito}`,
+    sobrecarga ? `Ver: ${ONDE_VER_SOBRECARGA[f.provedor]}.` : `Resolver em: ${ONDE_RESOLVER[f.provedor]}.`,
+    sobrecarga ? `Costuma passar sozinho; se durar, avaliar outro modelo ou provedor.` : `O crédito é da conta inteira: outras IAs do sistema também param.`,
     `Novo aviso em ${REPETIR_MIN} min se continuar; aviso quando voltar.`,
   ].join("\n");
 }
