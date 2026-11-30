@@ -64,9 +64,16 @@ const WEBCHAT_WA_CONEXAO_ID = Deno.env.get("WEBCHAT_WA_CONEXAO_ID") ?? "";
 // não depender de número Web (Uazapi), que vive caindo ou sendo restringido.
 // Default no código pra funcionar sem mexer no .env da VPS; env sobrescreve se precisar.
 const WEBCHAT_TEMPLATE_CRONOGRAMA = Deno.env.get("WEBCHAT_TEMPLATE_CRONOGRAMA")
-  ?? "confirmacao_de_provas_alunos_pdf_utility_pos_ia";
-// Conta "PPGVET Pós-graduação" (+55 46 99158-928, BM 01) — é a WABA onde os dois templates
-// abaixo estão aprovados. Template vive POR WABA: trocar de número exige recriar lá.
+  ?? "confirmacao_de_provas_alunos_pdf_utility";
+// Conta "João PPGVET" (`4968e8d3…`, WABA 1394641369305322), escolhida pelo usuário em
+// 30/11/2026. Template vive POR WABA: trocar de número exige recriar lá.
+//   · cronograma: `confirmacao_de_provas_alunos_pdf_utility`, já aprovado nessa WABA, mesmo
+//     corpo e mesmas 2 variáveis do `_pos_ia` antigo;
+//   · continuidade: `webchat_continuar_conversa_utility`, enviado à Meta em 30/11 (id
+//     1763216838103351). Até aprovar, a passagem falha com erro registrado, como antes.
+//
+// ⚠️ 2026-09-04: a conta abaixo (BM01, `ad1de0bb…`) foi DESATIVADA e a ponte parou calada:
+// de setembro a novembro, 0 cronogramas e 0 passagens pelo site.
 //
 // ⚠️ 2026-08-28: era a conta "PPGVET - Pós-graduação IA" (`d2984495…`, +55 46 99907-1093),
 // da BM Ppgagro. A Ppgagro levou restrição de política no portfólio e a ponte pro WhatsApp
@@ -75,7 +82,7 @@ const WEBCHAT_TEMPLATE_CRONOGRAMA = Deno.env.get("WEBCHAT_TEMPLATE_CRONOGRAMA")
 // não recebia nada. Migrado para a BM 01, onde os dois templates foram recriados com a
 // mesma casca (mesmo nome, mesmas 2 variáveis, mesmo cabeçalho/botões).
 export const WEBCHAT_WA_ACCOUNT_ID = Deno.env.get("WEBCHAT_WA_ACCOUNT_ID")
-  ?? "ad1de0bb-5c36-4ebf-8486-4a20e450f53d";
+  ?? "4968e8d3-effc-42d0-a5b8-64e248cc3735";
 // TEMPLATE DA PONTE PRO WHATSAPP (fase 4). Mesma WABA do cronograma acima — template vive
 // POR WABA, então trocar de número exige recriá-lo lá.
 export const WEBCHAT_TEMPLATE_CONTINUIDADE = Deno.env.get("WEBCHAT_TEMPLATE_CONTINUIDADE")
