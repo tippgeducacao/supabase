@@ -48,6 +48,8 @@ export type EntradaSimulacao = {
   mocks: Record<string, unknown>;
   agente_override: string;
   sem_presente_escola: boolean;
+  /** Ensaio da chave cache_prefixo_fixo (prefixoFixo.ts): nome e curso como marcador nas instruções. */
+  cache_prefixo_fixo: boolean;
   /** A pessoa JÁ tem a tag da Escola: o prompt leva o aviso (NOTA_JA_ESTA_NA_ESCOLA) no lugar do convite. */
   esta_na_escola: boolean;
   prompt_extra: string;
@@ -178,7 +180,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     if (Object.keys(m).some((k) => k !== 'role' && k !== 'content')) throw new Error('histórico aceita somente role e content');
     return { role: m.role, content: texto(m.content, 'content', true) };
   });
-  for (const campo of ['usar_router', 'sem_presente_escola', 'esta_na_escola', 'ficha', 'ferramentas_reais', 'formacao_sim_pela_conversa']) {
+  for (const campo of ['usar_router', 'sem_presente_escola', 'esta_na_escola', 'ficha', 'ferramentas_reais', 'formacao_sim_pela_conversa', 'cache_prefixo_fixo']) {
     if (body[campo] !== undefined && typeof body[campo] !== 'boolean') throw new Error(`${campo} deve ser booleano`);
   }
   if (body.agente_atual != null && body.agente_atual !== 'agente_validacao' && body.agente_atual !== 'agente_qualificador') {
@@ -231,6 +233,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     mocks: (body.mocks as Record<string, unknown>) ?? {},
     agente_override: texto(body.agente_override, 'agente_override').trim(),
     sem_presente_escola: body.sem_presente_escola === true,
+    cache_prefixo_fixo: body.cache_prefixo_fixo === true,
     esta_na_escola: body.esta_na_escola === true,
     prompt_extra: texto(body.prompt_extra, 'prompt_extra').trim(),
     v2: validarV2(body.v2, persona as string, provedor as string),

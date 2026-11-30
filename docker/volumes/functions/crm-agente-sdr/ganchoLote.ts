@@ -14,6 +14,8 @@
 // para os textos da produção (campanha direta e o João do Claude quando cai no canário). Assim o
 // .md da Luna mostra exatamente o que ela lê, sem camada escondida.
 
+import { MARCADOR_CURSO } from './prefixoFixo.ts';
+
 export const TITULO_SECAO_GANCHO = '## Gancho e convite (primeiro lote promocional)';
 
 const TROCAS_DO_GANCHO: [RegExp, string][] = [
@@ -50,6 +52,8 @@ export function cursoDaConversa(curso: string | null | undefined): string {
   return c ? cursoComArtigo(c) : 'da pós';
 }
 function cursoComArtigo(curso: string): string {
+  // Marcador das instruções fixas (prefixoFixo.ts) já é "da pós do lead": passa como está.
+  if (curso === MARCADOR_CURSO) return curso;
   const nome = nomeDeConversa(curso);
   return nome.startsWith('MBA ') ? `do ${nome}` : `da pós em ${nome}`;
 }

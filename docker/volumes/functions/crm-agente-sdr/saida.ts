@@ -7,6 +7,7 @@
 // código puro. O modo padrão continua sendo o modelo para os demais chamadores.
 
 // deno-lint-ignore-file no-explicit-any
+import { trocarMarcadores } from './prefixoFixo.ts';
 import { CHUNKING_SYSTEM } from './prompts.ts';
 import type { CtxConversa } from './tools.ts';
 import type { Telemetria } from './eventos.ts';
@@ -509,6 +510,8 @@ export async function enviarResposta(
   modoFracionamento: ModoFracionamento = 'modelo',
   abertura?: ControleAceiteAbertura,
 ): Promise<ResultadoEnvioResposta> {
+  // Marcador das instruções fixas (prefixoFixo.ts) que escapou vira o valor antes de tudo.
+  texto = trocarMarcadores(texto, ctx.marcadores);
   // Rótulo da tool (</mensagem>) vazando no texto: fora antes de tudo (16/09/2026).
   const semTagDoCanal = limparTagsDoCanal(texto);
   const tagCanalRemovida = semTagDoCanal !== texto.trim();

@@ -51,6 +51,7 @@ import {
 } from '../crm-agente-sdr/fichaAtendimento.ts';
 import { leadConfirmouConclusao } from '../crm-agente-sdr/confirmacaoPelaConversa.ts';
 import { comGanchoDoLote, cursoDaConversa } from '../crm-agente-sdr/ganchoLote.ts';
+import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from '../crm-agente-sdr/prefixoFixo.ts';
 import { bloqueioProximaTurmaDeEstudante, type CtxConversa, executarTool } from '../crm-agente-sdr/tools.ts';
 import { consultarAprovacao, recusaElegibilidade } from '../crm-agente-sdr/elegibilidadeAgendamento.ts';
 import { TOOLS_REAIS_NO_TESTE } from '../crm-webchat/modoTeste.ts';
@@ -514,7 +515,9 @@ Deno.serve(async (req) => {
           curso_com_artigo: cursoDaConversa(cursoDoLead),
           pergunta_formacao: montarPerguntaFormacao(encontrarFormacao(estado.formacao)),
         };
-        let promptAgente = renderPrompt(promptBase, vars);
+        // Ensaio da chave cache_prefixo_fixo: o mesmo caminho do index.ts da produção.
+        const marcadores = entrada.cache_prefixo_fixo ? { nome: vars.nome, curso_com_artigo: vars.curso_com_artigo } : null;
+        let promptAgente = renderPrompt(promptBase, marcadores ? varsComMarcadores(vars) : vars);
         // Mesma escolha da produção (index.ts → comBlocoDaEscola): quem já está na Escola
         // recebe o aviso, não o convite. Sem isto o caso Leandro (2026-09-11) não é testável.
         if (entrada.esta_na_escola) promptAgente = comBlocoDaEscola(promptAgente, true);
@@ -533,13 +536,14 @@ Deno.serve(async (req) => {
           ? entrada.v2.ferramentas.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters, ...(t.strict ? { strict: true } : {}) }))
           : await toolsDaVez(toolsDe, agenteTools, fechamentoCampanha);
         // Canário: gancho do primeiro lote + CONVITE DE AGENDA, como em crm-agente-sdr/index.ts.
-        const promptFinal = fichaSim && !aulaPiloto ? comGanchoDoLote(promptAgente, { nome: vars.nome, curso: vars.curso_interesse_original }).prompt : promptAgente;
+        const promptFinal = fichaSim && !aulaPiloto ? comGanchoDoLote(promptAgente, marcadores ? { nome: MARCADOR_NOME, curso: MARCADOR_CURSO } : { nome: vars.nome, curso: vars.curso_interesse_original }).prompt : promptAgente;
         // Dias fechados só com as ferramentas REAIS: a agenda simulada (simulacao.ts) não os conhece e
         // ofereceria horário num dia que o contexto diz estar sem atendimento.
         const diasFechados = ctxReal ? await carregarDiasSemAtendimento(supabase) : [];
         const contextoBase = comNotaNoContexto(montarContextoTemporal(diasFechados) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
           + (provedorAlternativo?.nome === 'openai' ? contextoEspecialidadeCannabis(vars.curso_interesse_original) : '')
-          + (aberturaControlada ? '\n\n' + NOTA_ABERTURA_CONTROLADA : ''), notaTroca);
+          + (aberturaControlada ? '\n\n' + NOTA_ABERTURA_CONTROLADA : '')
+          + (marcadores ? notaDosMarcadores(marcadores) : ''), notaTroca);
         // Agentes V2: o conhecimento da pós chega como dado (bloco CARREIRA, tabela sdr_carreira_pos).
         const carreira = entrada.v2 && entrada.aula?.curso_nome
           ? blocoCarreira(await carregarCarreiraPorNome(supabase, entrada.aula.curso_nome), entrada.aula.curso_nome) : '';

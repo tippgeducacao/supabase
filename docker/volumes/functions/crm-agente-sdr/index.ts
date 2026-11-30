@@ -59,6 +59,7 @@ import {
   aplicarDeclaracaoNaJornada, carregarFicha, declaracaoDeConclusao, detectarPedidoDeCronograma, marcarPerguntasDaFicha, registrarNaJornada,
 } from './fichaAtendimento.ts';
 import { comGanchoDoLote, cursoDaConversa, TITULO_SECAO_GANCHO } from './ganchoLote.ts';
+import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from './prefixoFixo.ts';
 import { aberturaMapaLigada, blocoDaAbertura, comPassoDoMapa, faseDaAbertura } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { mapaDoLead } from './followupMapa.ts';
@@ -498,6 +499,11 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     vars.curso_com_artigo = 'da pós';
     tel.registrar('lead_sem_pos_definida', { cadastro: String(lead?.curso_interesse_original ?? '').slice(0, 80) });
   }
+  // Instruções iguais para todos os leads (prefixoFixo.ts, 30/11/2026): com a chave, nome e curso
+  // viram marcador nas instruções e o valor vai no bloco do fim, para o cache valer entre leads.
+  if (await chaveDeEnsaioLigada(supabase, 'cache_prefixo_fixo', telefone)) {
+    ctx.marcadores = { nome: vars.nome, curso_com_artigo: vars.curso_com_artigo };
+  }
   // PERSONA AULA (16/09/2026, PRD — Persona por disparo): o disparo grava `contexto_campanha`
   // no lead do SDR. Com persona 'aula' e aula cadastrada em crm_aulas, a ABERTURA usa o
   // prompt da aula com os dados dela (quando ocorre, link, pós vinculada); o fechamento
@@ -551,7 +557,8 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     + notaDaInscricao(lead?.jornada, vars.curso_interesse_original, agoraDaRodada)
     + contextoEspecialidadeCannabis(vars.curso_interesse_original)
     + notaReunioes
-    + await notaDoCliqueDaRodada(telefone, itens, agoraDaRodada, tel);
+    + await notaDoCliqueDaRodada(telefone, itens, agoraDaRodada, tel)
+    + (ctx.marcadores ? notaDosMarcadores(ctx.marcadores) : '');
 
   // Persona: LEAD em modo_recontato manda (independe do número — espelha o gate de
   // entrada); senão vale a persona do número (relay/buffer). 'recontato' = no-show:
@@ -660,6 +667,8 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   const { remotejid, ctx, lead, vars, campanha, aulaPiloto, aulaDaCampanha, contextoTemporal, persona, ehCampanha,
     agenteAnterior, notaTroca, aberturaControlada, sinalTroca } = pre;
   const textosDoPrompt = blocosDoPrompt(pre.conjuntoPrompt);
+  // Com a chave cache_prefixo_fixo, nome e curso vão como marcador (prefixoFixo.ts).
+  const varsPrompt = ctx.marcadores ? varsComMarcadores(vars) : vars;
   const extrasDaDecisao = { ...(decisao?.jev ? { jev: decisao.jev } : {}), ...(decisao?.fonte ? { fonte: decisao.fonte } : {}) };
   let promptAgente: string;
   let tools: any[];
@@ -686,7 +695,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   // ▸ Caminho A — recontato (no-show): missão fixa, NÃO passa pelo router.
   if (persona === 'recontato') {
     agenteEfetivo = 'agente_recontato';
-    promptAgente = renderPrompt(AGENTE_RECONTATO, vars);
+    promptAgente = renderPrompt(AGENTE_RECONTATO, varsPrompt);
     tools = await toolsDoAgente('agente_recontato', provedor);
     const dossie = montarDossieRecontato(lead?.contexto_recontato);
     if (dossie) contextoEfetivo = `${contextoTemporal}\n\n${dossie}`;
@@ -729,7 +738,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     }, decisao?.ms ?? 0);
     promptAgente = renderPrompt(
       agenteAtual === 'agente_qualificador' ? textosDoPrompt.qualificador : AGENTE_CAMPANHA_DIRETA,
-      vars,
+      varsPrompt,
     );
     tools = await toolsDaVez((a) => toolsDoAgente(a, provedor), agenteAtual, true);
   } else {
@@ -776,7 +785,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     } else {
       promptAgente = renderPrompt(
         agenteAtual === 'agente_qualificador' ? textosDoPrompt.qualificador : abrirComAula ? AGENTE_AULA : textosDoPrompt.validacao,
-        vars,
+        varsPrompt,
       );
       tools = await toolsDoAgente(abrirComAula ? 'agente_aula' : agenteAtual, provedor);
     }
@@ -807,7 +816,8 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   // Canário (19/09/2026): gancho do "primeiro lote promocional" no lugar da "secretaria", a 2ª
   // abordagem com o nome e o CONVITE DE AGENDA (ganchoLote.ts). Produção segue com o texto antigo.
   if (ctx.ficha && !aulaPiloto && !regrasSubstitutas) {
-    const gancho = comGanchoDoLote(promptAgente, { nome: vars.nome, curso: vars.curso_interesse_original });
+    const gancho = comGanchoDoLote(promptAgente, ctx.marcadores
+      ? { nome: MARCADOR_NOME, curso: MARCADOR_CURSO } : { nome: vars.nome, curso: vars.curso_interesse_original });
     promptAgente = gancho.prompt;
     tel.registrar('gancho_lote', gancho.trocas);
   }
