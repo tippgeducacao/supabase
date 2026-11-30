@@ -462,7 +462,13 @@ export async function gerarFollowup(
   };
   // Sem reserva no Claude desde 09/11/2026 (ver a rodada principal no index.ts): falhou, o erro
   // sobe e o toque não é consumido.
-  const provedor = opcoes?.provedor ?? null;
+  let provedor = opcoes?.provedor ?? null;
+  // Instruções fixas no cache (30/11/2026, chave cache_followup_developer): o follow-up gravava ~6.500
+  // tokens por chamada e lia 0, porque `instructions` de topo ficam fora do cache (provedorOpenai.ts).
+  if (provedor?.formato === 'openai' && !provedor.cacheDeveloper
+    && await chaveDeEnsaioLigada(supabase, 'cache_followup_developer', lead.numero_formatado ?? remotejid)) {
+    provedor = { ...provedor, cacheDeveloper: true };
+  }
   const resp = await chamarAnthropic(pedido, {}, provedor);
   let out = ['max_tokens', 'refusal'].includes(resp?.stop_reason)
     ? { message: '', final_answer: 'resposta_incompleta', pergunta_id: '' } : parseResposta(resp);

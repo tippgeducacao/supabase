@@ -365,7 +365,9 @@ Deno.serve(async (req) => {
     try {
       // Não passar supabase real: a geração recebe um banco bloqueado e telemetria
       // em memória. Nenhuma função da esteira, elegibilidade, lock ou envio é chamada.
-      const resultado = await executarFollowupSimulado(entrada, { gerar: gerarFollowup, humanizar: humanizarTexto, provedor: provedorAlternativo });
+      const provedorFollowup = entrada.cache_followup_developer && provedorAlternativo?.formato === 'openai'
+        ? { ...provedorAlternativo, cacheDeveloper: true } : provedorAlternativo;
+      const resultado = await executarFollowupSimulado(entrada, { gerar: gerarFollowup, humanizar: humanizarTexto, provedor: provedorFollowup });
       return json({ ...resultado, modelo: resultado.eventos.at(-1)?.modelo ?? provedorAlternativo?.modelo ?? MODELO_AGENTE,
         provedor: resultado.provedorResposta ?? entrada.provedor,
         esforco: provedorAlternativo?.formato === 'openai' ? 'none' : null, memoria_versao: VERSAO_MEMORIA_HUMANA });

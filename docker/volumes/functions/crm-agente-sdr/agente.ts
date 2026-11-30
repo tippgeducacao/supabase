@@ -55,6 +55,8 @@ export type ProvedorIA =
     conversa?: { modelo: string; esforco: string };
     /** Devolve o raciocínio cifrado junto com o resultado das tools (provedorOpenai.ts). */
     raciocinio?: boolean;
+    /** Parte fixa das instruções como mensagem developer com ponto de cache (provedorOpenai.ts). */
+    cacheDeveloper?: boolean;
     /** Privada da rodada: nunca vai para histórico, telemetria ou outro provedor. */
     memoriaRaciocinio?: MemoriaRaciocinio;
     /** Por que o lead caiu no canário (pilotoOpenai.ts): só para a telemetria. */

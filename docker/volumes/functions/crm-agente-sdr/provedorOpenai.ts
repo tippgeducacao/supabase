@@ -43,6 +43,14 @@ export type ConfigOpenai = {
   esforco: string;
   raciocinio?: boolean;
   memoriaRaciocinio?: MemoriaRaciocinio;
+  /**
+   * Parte fixa das instruções numa mensagem `developer` no começo do input, com ponto de cache
+   * explícito, no lugar de `instructions` (30/11/2026, chave cache_followup_developer). Doc oficial
+   * (developers.openai.com/api/docs/guides/prompt-caching): `instructions` de topo ficam fora do
+   * cache nos modelos novos; o follow-up (gpt-6-luna) gravava ~6.500 tokens por chamada e lia 0.
+   * Fixo = blocos do system até o último com cache_control; o resto (relógio) vai depois.
+   */
+  cacheDeveloper?: boolean;
 };
 
 /** Bloco transitório do tradutor; na produção nunca atravessa para o histórico do lead. */
@@ -197,6 +205,21 @@ function itensDaMensagem(m: any, raciocinio = false): any[] {
   return itens;
 }
 
+/** System em blocos → mensagens developer: fixo (com ponto de cache) + variável. null = sem divisão possível. */
+export function instrucoesNoInput(system: unknown): unknown[] | null {
+  if (!Array.isArray(system)) return null;
+  const ultimoFixo = system.map((b: any) => Boolean(b?.cache_control)).lastIndexOf(true);
+  if (ultimoFixo < 0) return null;
+  const juntar = (blocos: any[]) => blocos.map((b) => String(b?.text ?? '')).join('\n');
+  const fixo = juntar(system.slice(0, ultimoFixo + 1));
+  const variavel = juntar(system.slice(ultimoFixo + 1));
+  if (!fixo) return null;
+  return [
+    { role: 'developer', content: [{ type: 'input_text', text: fixo, prompt_cache_breakpoint: { mode: 'explicit' } }] },
+    ...(variavel ? [{ role: 'developer', content: [{ type: 'input_text', text: variavel }] }] : []),
+  ];
+}
+
 export function paraPedidoOpenai(body: Record<string, any>, cfg: ConfigOpenai): Record<string, unknown> {
   const esforco = body.thinking?.type === 'disabled' ? 'none' : cfg.esforco;
   const pedido: Record<string, unknown> = {
@@ -212,8 +235,13 @@ export function paraPedidoOpenai(body: Record<string, any>, cfg: ConfigOpenai): 
   };
   // Com store:false o item já vem cifrado; o include é o pedido explícito, aceito pela API.
   if (cfg.raciocinio === true) pedido.include = ['reasoning.encrypted_content'];
-  const instrucoes = textoDe(body.system);
-  if (instrucoes) pedido.instructions = instrucoes;
+  const fixoNoInput = cfg.cacheDeveloper === true ? instrucoesNoInput(body.system) : null;
+  if (fixoNoInput) {
+    pedido.input = [...fixoNoInput, ...(pedido.input as unknown[])];
+  } else {
+    const instrucoes = textoDe(body.system);
+    if (instrucoes) pedido.instructions = instrucoes;
+  }
   if (Array.isArray(body.tools) && body.tools.length) {
     pedido.tools = body.tools.map((t: any) => ({
       type: 'function', name: t.name, description: t.description ?? '',
