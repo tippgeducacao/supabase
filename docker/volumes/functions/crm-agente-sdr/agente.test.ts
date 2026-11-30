@@ -6,7 +6,6 @@ import { AGENTE_QUALIFICADOR, AGENTE_VALIDACAO, PROMPT_ROUTER } from './prompts'
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta';
 import { AGENTE_RECONTATO } from './prompts-recontato';
 import { FOLLOWUP_SYSTEM } from './prompts-followup';
-import { montarContextoEntregaMateriais } from './entregaMateriais';
 import { INSTRUCAO_DISPONIBILIDADE_CONTATO } from './disponibilidadeContato';
 import { INSTRUCAO_EVENTOS } from './instrucaoEventos';
 import { INSTRUCAO_FATOS_DO_LEAD } from './fatosLead';
@@ -309,10 +308,9 @@ describe('instrução de memória no system enviado à Anthropic', () => {
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'envio-antigo', content: 'Cronograma enviado com sucesso no WhatsApp do lead.' }] },
     ];
     const original = structuredClone(messages);
-    const contextoFalha = montarContextoEntregaMateriais([{
-      id: 'material-1', tipo: 'document', status_entrega: 'failed',
-      created_at: '2026-09-09T12:00:00Z', anexos: [{ filename: 'cronograma.pdf' }],
-    }]);
+    // Texto do estado dos materiais (o de produção vem de envioMateriais.ts; aqui importa onde ele entra).
+    const contextoFalha = '[ESTADO ATUAL DOS MATERIAIS]\n- "cronograma.pdf" | FALHOU\n'
+      + 'Este estado atual prevalece sobre confirmações antigas de envio no histórico e em tool_result.';
     await chamarAgentePrincipal({
       promptAgente: AGENTE_QUALIFICADOR, contextoTemporal: 'DATA SINTÉTICA',
       contextoEntregaMateriais: contextoFalha, messages, tools: [],
