@@ -248,7 +248,7 @@ export function friendlyGmailError(err: unknown): string {
         return `O Gmail rejeitou o destinatário: ${detail}`;
       }
       if (detail) return `Gmail recusou o envio: ${detail}`;
-    } catch {}
+    } catch { /* corpo do erro não é JSON: cai na mensagem genérica abaixo */ }
   }
   const httpMatch = msg.match(/gmail_(\d{3}):\s*(.+)/);
   if (httpMatch) {
@@ -263,7 +263,7 @@ export async function markCaixaTokenRevoked(admin: any, caixaId: string) {
       last_sync_error: 'token_revoked',
       last_sync_at: new Date().toISOString(),
     }).eq('id', caixaId);
-  } catch (_) {}
+  } catch (_) { /* marcar o status é extra: quem chamou já trata a falha do Gmail */ }
 }
 
 /**
@@ -277,7 +277,7 @@ export async function markCaixaEscopoInsuficiente(admin: any, caixaId: string) {
       last_sync_error: 'scope_insuficiente',
       last_sync_at: new Date().toISOString(),
     }).eq('id', caixaId);
-  } catch (_) {}
+  } catch (_) { /* marcar o status é extra: quem chamou já trata a falha do Gmail */ }
 }
 
 /**
@@ -290,5 +290,5 @@ export async function markCaixaTransient(admin: any, caixaId: string) {
       last_sync_error: 'transient',
       last_sync_at: new Date().toISOString(),
     }).eq('id', caixaId);
-  } catch (_) {}
+  } catch (_) { /* marcar o status é extra: quem chamou já trata a falha do Gmail */ }
 }

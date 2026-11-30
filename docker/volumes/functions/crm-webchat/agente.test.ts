@@ -521,12 +521,14 @@ describe('responderWebchat: elegibilidade isolada do harness', () => {
 
   it('troca de curso usa executor real, invalida aprovação e não escreve interesse no SDR', async () => {
     restaurarLogs(aprovada);
+    // Desde 16/11/2026 "Cannabis Medicinal" sozinho é ambíguo (curso livre × pós) e a ferramenta
+    // só pergunta; a troca de interesse precisa do nome oficial da pós.
     const resposta = await sequencia([
-      chamada('consulta_pos_disponiveis', { trocar_para: 'Cannabis Medicinal' }),
-      chamada('confirmar_agendamento', { curso_escolhido: 'Cannabis Medicinal' }, 'confirmar-2'),
+      chamada('consulta_pos_disponiveis', { trocar_para: 'PÓS | Cannabis Medicinal' }),
+      chamada('confirmar_agendamento', { curso_escolhido: 'PÓS | Cannabis Medicinal' }, 'confirmar-2'),
     ]);
     expect(resposta.tools[0]).toMatchObject({ mockado: false, elegibilidade_teste: {
-      curso: 'Cannabis Medicinal', decisao: 'pendente', motivo: 'dados_alterados',
+      curso: 'PÓS | Cannabis Medicinal', decisao: 'pendente', motivo: 'dados_alterados',
     } });
     expect(resposta.tools[1].resultado).toContain('RECUSADO');
     expect(mocks.escreverLead).not.toHaveBeenCalled();

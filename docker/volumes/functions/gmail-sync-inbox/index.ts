@@ -481,7 +481,7 @@ async function syncCaixa(admin: any, caixaId: string, forceInitial: boolean, soz
     try {
       const profile = await gmail('/profile', token);
       newHistoryId = profile.historyId;
-    } catch {}
+    } catch { /* sem /profile: mantém o history_id anterior da caixa (gravado logo abaixo) */ }
   }
   await admin.from('email_caixas_conectadas').update({
     history_id: newHistoryId || caixa.history_id,

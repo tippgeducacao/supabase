@@ -489,7 +489,10 @@ async function executeTool(
                   if (urlData?.publicUrl) videoUrl = urlData.publicUrl;
                 }
               }
-            } catch (_) { }
+            } catch (e) {
+              // segue com a URL do Google (temporária); só registra para dar para investigar
+              console.error("[ai-orchestrator] falha ao copiar o vídeo gerado para o storage:", e);
+            }
           }
           break;
         }
@@ -1292,7 +1295,7 @@ serve(async (req) => {
                   stripped.message = stripped.message || "Relatório gerado com sucesso. HTML omitido aqui para economizar tokens.";
                   toolResultForModel = JSON.stringify(stripped);
                 }
-              } catch (_) { }
+              } catch (_) { /* resultado da ferramenta não é JSON: vai ao modelo como veio */ }
 
               toolResults.push({
                 type: "tool_result",
