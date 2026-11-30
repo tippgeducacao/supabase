@@ -12,6 +12,7 @@
 // Todo output inclui o id do tool_use (mesmo formato que o n8n devolvia ao Claude).
 
 // deno-lint-ignore-file no-explicit-any
+import { resumoParaVendedor, type ResumoParaVendedor } from './resumoParaVendedor.ts';
 import { MATRIZ_SYSTEM, MATRIZ_USER_TEMPLATE } from './prompts.ts';
 import { carregarDiasSemAtendimento, extrairPrimeiroNome, isoMaisDias, renderPrompt } from './contexto.ts';
 import {
@@ -577,9 +578,23 @@ async function confirmarAgendamento(supabase: any, input: any, ctx: CtxConversa,
     // e o modelo chamou confirmar_agendamento CINCO vezes até estourar o loop. O
     // visitante escolheu o horário e a reunião nunca nasceu. Com o lead_id em mãos a
     // busca nem roda; o `nome` fica como último recurso.
+    // O que a IA já sabe do lead vai junto, para o vendedor não repetir as perguntas
+    // (resumoParaVendedor.ts, 30/11/2026). Leitura falhou = agenda igual, sem o resumo.
+    let resumo: ResumoParaVendedor = { principal_dor_objetivo: null, local_trabalho: null, observacoes: null };
+    try {
+      const { data: leadSdr } = await supabase.from('cliente_ppg_leads_sdr')
+        .select('objetivos_profissionais, situacao_trabalho_atual, vinculo_trabalho, experiencia_area, formacao_academica, jornada')
+        .eq('remotejid', ctx.remotejid).maybeSingle();
+      resumo = resumoParaVendedor(leadSdr);
+    } catch (e) {
+      console.log(`[confirmar_agendamento] resumo para o vendedor falhou (segue sem): ${(e as Error).message}`);
+    }
     const post = await sdrApi('agendamentos-agente', {
       method: 'POST',
       body: JSON.stringify({
+        ...(resumo.principal_dor_objetivo ? { principal_dor_objetivo: resumo.principal_dor_objetivo } : {}),
+        ...(resumo.local_trabalho ? { local_trabalho: resumo.local_trabalho } : {}),
+        ...(resumo.observacoes ? { observacoes: resumo.observacoes } : {}),
         ...(ctx.leadId ? { lead_id: ctx.leadId } : {}),
         lead: { whatsapp: ctx.telefone, ...(ctx.nome ? { nome: ctx.nome } : {}) },
         pos_graduacao_interesse: input.curso_escolhido,
