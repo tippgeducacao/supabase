@@ -36,7 +36,7 @@ export function emailDeReuniao(a: AvisoPendente, urlDaAgenda: string) {
     : `A reunião de ${a.indicado}${sobre}${com} ${a.tipo === "remarcada" ? "passou para" : "é"} ${quando} (horário de Brasília).`;
   const participe = a.tipo === "cancelada"
     ? ""
-    : "Entre no horário e se apresente ao indicado: com a sua participação, a matrícula vale o dobro. O consultor não espera.";
+    : "Entre no horário e se apresente ao indicado. A matrícula vale o dobro quando você participa da reunião em que ela é fechada: se houver uma segunda reunião, participe dela também. O consultor não espera.";
   const sala = a.tipo !== "cancelada" && a.link ? a.link : null;
   const botao = (href: string, rotulo: string) =>
     `<p style="margin:0 0 14px"><a href="${esc(href)}" style="display:inline-block;padding:10px 18px;background:#7B2D7E;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">${rotulo}</a></p>`;
