@@ -139,7 +139,7 @@ async function processarMensagens(admin: any, contaId: string | null, igUserId: 
       // Reação a uma mensagem
       if (reaction) {
         const contato = ev?.sender?.id === igUserId ? ev?.recipient?.id : ev?.sender?.id;
-        await admin.from("ig_mensagens").upsert({
+        const { error: erroReacao } = await admin.from("ig_mensagens").upsert({
           conta_id: contaId, ig_user_id: igUserId,
           contato_igsid: contato, direcao: "inbound", tipo: "reaction",
           conteudo: reaction?.emoji ?? reaction?.reaction ?? null,
@@ -147,6 +147,8 @@ async function processarMensagens(admin: any, contaId: string | null, igUserId: 
           mid: reaction?.mid ? `${reaction.mid}:react:${ev?.sender?.id}` : null,
           metadata: { reaction, timestamp: ev?.timestamp },
         }, { onConflict: "mid", ignoreDuplicates: true });
+        // supabase-js não lança: sem isto a falha ao gravar sumia sem rastro (auditoria 04/09).
+        if (erroReacao) throw new Error(`gravar reação ${reaction?.mid ?? "?"}: ${erroReacao.message}`);
         continue;
       }
       if (!msg) continue;
@@ -162,7 +164,7 @@ async function processarMensagens(admin: any, contaId: string | null, igUserId: 
       } else if (msg.reply_to?.story) {
         tipo = "story_reply";
       }
-      await admin.from("ig_mensagens").upsert({
+      const { error: erroMsg } = await admin.from("ig_mensagens").upsert({
         conta_id: contaId, ig_user_id: igUserId,
         contato_igsid: contato, direcao, tipo,
         conteudo: msg.text ?? null,
@@ -175,6 +177,7 @@ async function processarMensagens(admin: any, contaId: string | null, igUserId: 
           ...(msg.reply_to ? { reply_to: msg.reply_to } : {}),
         },
       }, { onConflict: "mid", ignoreDuplicates: true });
+      if (erroMsg) throw new Error(`gravar DM ${msg.mid ?? "?"}: ${erroMsg.message}`);
     } catch (e) {
       console.error("[ig-webhook] erro msg:", e instanceof Error ? e.message : String(e));
     }

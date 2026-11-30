@@ -78,6 +78,8 @@ type Conversa = {
   token: string;
   nome: string;
   username: string;
+  /** ig_agente_config.modo ≠ 'ligado'. Até 30/11/2026 toda saída ia com modo_teste: true. */
+  modoTeste: boolean;
 };
 
 type Reserva = {
@@ -116,6 +118,7 @@ async function abrirConversa(
       token,
       nome: String(perfil?.nome || perfil?.username || "").trim(),
       username: String(perfil?.username ?? "").trim(),
+      modoTeste: cfg?.modo !== "ligado",
     },
     debounceS: Number(cfg?.debounce_segundos ?? 5),
   };
@@ -354,7 +357,7 @@ async function responderRodada(c: Conversa, tokenReserva: string, reserva: Reser
 
   const metadata = {
     origem: erroCerebro ? "sistema" : "ia",
-    modo_teste: true,
+    modo_teste: c.modoTeste,
     fluxo_etapa: passo?.proximaEtapa ?? etapa,
     ...(erroCerebro ? { erro_cerebro: erroCerebro } : {}),
   };
