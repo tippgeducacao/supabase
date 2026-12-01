@@ -6,7 +6,7 @@
 // Erro = 503: o build falha de propósito e a versão anterior do site segue no ar.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { EMENTA_SIGLA_TO_SLUG } from "../_shared/siglasDasPos.ts";
-import { intercalarAoRedor, primeiraFrase } from "../_shared/landingPages.ts";
+import { bioUtil, intercalarAoRedor, primeiraFrase } from "../_shared/landingPages.ts";
 
 const PDFS = "https://api.ppgeducacao.site/storage/v1/object/public/ementas";
 const EMENTAS_PRONTAS = true;
@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
     // aparece na próxima atualização.
     // Ordem do banco: coordenador → destaque (estrela do Pedagógico) → nome. O carrossel abre com o
     // 1º no centro, então a lista vai intercalada (destaques dos dois lados).
-    professores[sigla] = intercalarAoRedor(((data ?? []) as Linha[]).filter((p) => p.foto_url && p.bio)).map((p) => ({
+    professores[sigla] = intercalarAoRedor(((data ?? []) as Linha[]).filter((p) => p.foto_url && bioUtil(p.bio))).map((p) => ({
       nome: p.nome,
       titulacao: p.titulacao,
       foto_url: p.foto_url,

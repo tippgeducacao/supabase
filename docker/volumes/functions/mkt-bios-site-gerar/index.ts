@@ -6,7 +6,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
-import { bioSiteValida, LIMITE_BIO_SITE, pedidoDaBio } from "../_shared/landingPages.ts";
+import { bioSiteValida, bioUtil, LIMITE_BIO_SITE, pedidoDaBio } from "../_shared/landingPages.ts";
 
 const MODELO = "claude-sonnet-5-5";
 const POR_CHAMADA = 30;
@@ -41,7 +41,8 @@ Deno.serve(async (req) => {
 
   const { data: pendentes, error } = await admin.rpc("mkt_bios_site_pendentes", { p_limite: POR_CHAMADA });
   if (error) return json({ ok: false, erro: error.message }, 500);
-  const fila = (pendentes ?? []) as { professor_id: string; nome: string; bio: string; fonte_hash: string }[];
+  // Recusa da IA do Pedagógico no lugar da bio não vira resumo (o professor fica fora do site).
+  const fila = ((pendentes ?? []) as { professor_id: string; nome: string; bio: string; fonte_hash: string }[]).filter((p) => bioUtil(p.bio));
 
   let feitos = 0, falhas = 0;
   const motivos: Record<string, number> = {};

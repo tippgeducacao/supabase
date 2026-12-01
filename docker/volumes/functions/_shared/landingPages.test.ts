@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bioSiteValida, intercalarAoRedor, LIMITE_BIO_SITE, primeiraFrase } from "./landingPages";
+import { bioSiteValida, bioUtil, intercalarAoRedor, LIMITE_BIO_SITE, primeiraFrase } from "./landingPages";
 
 describe("landingPages", () => {
   it("1ª frase sem cortar no Dr. do meio", () => {
@@ -32,5 +32,14 @@ describe("intercalarAoRedor", () => {
     expect(intercalarAoRedor(["a", "b", "c", "d", "e"])).toEqual(["a", "b", "d", "e", "c"]);
     expect(intercalarAoRedor(["a", "b"])).toEqual(["a", "b"]);
     expect(intercalarAoRedor([])).toEqual([]);
+  });
+});
+
+describe("bioUtil", () => {
+  it("recusa da IA do Pedagógico não conta como bio", () => {
+    expect(bioUtil("Não há dados suficientes no cadastro para gerar uma mini-biografia.")).toBe(false);
+    expect(bioUtil("Infelizmente, o cadastro não apresenta informações suficientes para gerar uma bio.")).toBe(false);
+    expect(bioUtil("Médica veterinária, mestre em Sanidade e Produção Animal pelo IFC, com 16 anos na BRF.")).toBe(true);
+    expect(bioUtil(null)).toBe(false);
   });
 });

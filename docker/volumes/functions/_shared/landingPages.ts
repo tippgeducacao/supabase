@@ -63,3 +63,11 @@ export function intercalarAoRedor<T>(lista: T[]): T[] {
   lista.slice(1).forEach((x, i) => (i % 2 === 0 ? direita : esquerda).push(x));
   return lista.length ? [lista[0], ...direita, ...esquerda.reverse()] : [];
 }
+
+// Recusa da IA de bio do Pedagógico gravada no lugar da bio (achado em 01/12/2026 na RNGB:
+// "Não consigo gerar a mini-biografia…", "Não há dados suficientes no cadastro…").
+const RECUSA_DA_IA = /n[ãa]o consigo gerar|n[ãa]o h[áa] dados suficientes|informa[çc][õo]es suficientes|mini-?biografia|\bbrief\b|^infelizmente/i;
+
+/** A bio do Pedagógico serve para o site? Vazia ou recusa da IA = não (o professor fica fora do site). */
+export const bioUtil = (bio: string | null | undefined): boolean =>
+  !!bio && bio.trim().length >= 40 && !RECUSA_DA_IA.test(bio);
