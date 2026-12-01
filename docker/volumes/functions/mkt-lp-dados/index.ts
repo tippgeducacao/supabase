@@ -9,7 +9,7 @@ import { EMENTA_SIGLA_TO_SLUG } from "../_shared/siglasDasPos.ts";
 import { primeiraFrase } from "../_shared/landingPages.ts";
 
 const PDFS = "https://api.ppgeducacao.site/storage/v1/object/public/ementas";
-const EMENTAS_PRONTAS = false;
+const EMENTAS_PRONTAS = true;
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -50,8 +50,8 @@ Deno.serve(async (req) => {
     }));
   }
 
-  // Desligado até o gerador do PDF ficar certo (página fixa, sem o botão do sistema, comprimido e
-  // linearizado): decisão do usuário, 01/12/2026 — os sites ficam com o PDF otimizado que já têm.
+  // Ligado em 01/12/2026 depois de o usuário aprovar o PDF novo (16:9, sem o Resumo Geral, qpdf).
+  // `false` volta os sites ao PDF que eles já têm.
   const ementas = EMENTAS_PRONTAS
     ? Object.fromEntries(
       Object.entries(EMENTA_SIGLA_TO_SLUG).map(([sigla, slug]) => [sigla, `${PDFS}/${slug}.pdf`]),
