@@ -8,9 +8,9 @@
 // Todo texto passa por `paraPdf` (inclusive o da IA). As taxas são "Lead>Agend.".
 // Nada de addImage/addFont aqui (CVE-2025-68428 no build Node do jsPDF).
 import {
-  ATENCAO_COMPARECIMENTO_PCT, ATENCAO_CONVERSAO_PCT, BASE_MINIMA_ALERTA, LEGENDA_NUMEROS, PCT_MINIMO_PREMIO, ROTULO_SELO,
-  fmtDec, fmtInt, fmtMoeda, fmtPct, fmtTempo, nomeArquivoPdf, nomeCurto, paraPdf, textoMeta, tituloPeriodo,
-  type ColunaAlerta, type LinhaRelatorio, type Selo, type SnapshotRelatorio, type TextosIa,
+  ATENCAO_COMPARECIMENTO_PCT, ATENCAO_CONVERSAO_PCT, BASE_MINIMA_ALERTA, LEGENDA_NUMEROS, LEGENDA_QUADRO, PCT_MINIMO_PREMIO, ROTULO_SELO,
+  colunasQuadro, fmtDec, fmtInt, fmtMoeda, fmtPct, fmtTempo, nomeArquivoPdf, nomeCurto, paraPdf, textoMeta, tituloPeriodo,
+  type CelulaQuadro, type ColunaAlerta, type LinhaRelatorio, type Selo, type SnapshotRelatorio, type TextosIa,
 } from "./relatorioTime.ts";
 
 export interface DepsPdf {
@@ -36,6 +36,10 @@ const CINZA: Rgb = [110, 104, 98];
 const BEGE: Rgb = [245, 238, 228];
 const BEGE_ESCURO: Rgb = [236, 225, 210];
 const LINHA: Rgb = [220, 210, 196];
+const LARANJA: Rgb = [192, 94, 40];
+
+/** Quadro vendedor a vendedor: verde melhorou, laranja piorou (as cores do quadro manual de 30/11). */
+const COR_COMPARACAO: Record<"melhorou" | "piorou", Rgb> = { melhorou: VERDE, piorou: LARANJA };
 
 const MARGEM = 28;
 
@@ -228,6 +232,47 @@ export function renderRelatorioPdf(
   tabela("Vendedor", [...COLS_FUNIL, ...COLS_VENDA], [{ linhas: s.vendedores.linhas }], s.vendedores.total);
   tabela("Vendedor · atividade", colsAtividade(comLeadsDia), [{ linhas: s.vendedores.linhas }], s.vendedores.total);
   legenda(LEGENDA);
+
+  // ── Vendedor a vendedor (contra o período anterior) ────────────────────────────────────────
+  const q = s.quadro;
+  if (q && q.linhas.length) {
+    precisa(110);
+    y += 10;
+    texto(`Vendedor a vendedor, contra ${q.anterior.rotulo}`, MARGEM, y, { tam: 10, negrito: true });
+    y += 8;
+    const cols = colunasQuadro(q);
+    // Cada célula tem duas linhas (o número e o "era"): o autoTable reserva a altura e o texto é
+    // desenhado à mão em didDrawCell, para só o número ganhar a cor.
+    deps.autoTable(doc, {
+      startY: y,
+      head: [["Vendedor", ...cols.map((c) => c.titulo)]],
+      body: q.linhas.map((l) => [
+        pdf(`${nomeCurto(l.nome)}${l.ativo ? "" : " (inativo)"}`),
+        ...cols.map((c) => ({ content: "", cel: c.celula(l) })),
+      ]),
+      theme: "plain",
+      styles: { fontSize: 7.5, minCellHeight: 25, cellPadding: { top: 4, bottom: 4, left: 3, right: 4 }, textColor: TEXTO, lineColor: LINHA, lineWidth: { bottom: 0.4 }, valign: "middle" },
+      headStyles: { fontStyle: "bold", fontSize: 6.8, textColor: CINZA, fillColor: BEGE, halign: "right", minCellHeight: 0 },
+      columnStyles: { 0: { cellWidth: 118, fontStyle: "bold", halign: "left" } },
+      rowPageBreak: "avoid",
+      showHead: "everyPage",
+      // deno-lint-ignore no-explicit-any
+      didParseCell: (h: any) => {
+        if (h.section === "head" && h.column.index === 0) h.cell.styles.halign = "left";
+      },
+      // deno-lint-ignore no-explicit-any
+      didDrawCell: (h: any) => {
+        const cel: CelulaQuadro | undefined = h.cell.raw?.cel;
+        if (h.section !== "body" || !cel) return;
+        const x = h.cell.x + h.cell.width - 4;
+        texto(cel.valor, x, h.cell.y + 11, { tam: 8.5, negrito: true, cor: cel.cor ? COR_COMPARACAO[cel.cor] : TEXTO, alinhar: "right" });
+        if (cel.embaixo) texto(cel.embaixo, x, h.cell.y + 20, { tam: 6.5, cor: CINZA, alinhar: "right" });
+      },
+      margin: { left: MARGEM, right: MARGEM, top: MARGEM, bottom: 40 },
+    });
+    y = (doc.lastAutoTable?.finalY ?? y) + 8;
+    legenda(LEGENDA_QUADRO(q));
+  }
 
   secao("3. SDRs");
   y += 4;

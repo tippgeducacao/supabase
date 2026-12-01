@@ -80,3 +80,53 @@ export function dadosSemana(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
+
+/**
+ * O formato que comercial_relatorio_time_comparativo devolve, para o semanal de 18–24/11 da fixture
+ * (atual) e para a semana anterior, 11–17/11 (anterior). Números inventados em torno do quadro
+ * manual de 30/11/2026.
+ */
+export function comparativoSemana() {
+  const semanas = [
+    { inicio: "2026-10-28", fim: "2026-11-03", numero: 43, parcial: false },
+    { inicio: "2026-11-04", fim: "2026-11-10", numero: 44, parcial: false },
+    { inicio: "2026-11-11", fim: "2026-11-17", numero: 45, parcial: false },
+    { inicio: "2026-11-18", fim: "2026-11-24", numero: 46, parcial: false },
+    { inicio: "2026-11-25", fim: "2026-12-01", numero: 47, parcial: true },
+  ].slice(0, 4);
+  const atual = {
+    periodo: { de: "2026-11-18", ate: "2026-11-24" },
+    conversas: [
+      { user_id: V("1"), mensagens: 806, audios: 155, leads_conversa: 84, dias_com_mensagem: 3, msg_por_lead: 5.2, escreveu: 100, r15: 57.67, sem24: 15.63 },
+      // Poucas vezes em que o lead escreveu: a taxa sai, mas sem cor.
+      { user_id: V("2"), mensagens: 40, audios: 10, leads_conversa: 8, dias_com_mensagem: 2, msg_por_lead: 4.65, escreveu: 2, r15: 100, sem24: 0 },
+      { user_id: V("4"), mensagens: 300, audios: 60, leads_conversa: 120, dias_com_mensagem: 2, msg_por_lead: 1.68, escreveu: 40, r15: 66.03, sem24: 10.9 },
+      { user_id: V("5"), mensagens: 90, audios: 30, leads_conversa: 30, dias_com_mensagem: 3, msg_por_lead: 4.13, escreveu: 20, r15: 51.88, sem24: 29.32 },
+    ],
+    resultado: [
+      { user_id: V("1"), matriculas: 5, agenda: 18, marcou: 6, agenda_propria: 33.33 },
+      { user_id: V("2"), matriculas: 0, agenda: 13, marcou: 2, agenda_propria: 15.38 },
+      { user_id: V("4"), matriculas: 1, agenda: 3, marcou: 1, agenda_propria: 33.33 },
+    ],
+    semanas,
+    metas: [
+      { user_id: V("1"), pontos: [8.9, 13, 4.3, 6], meta: [8, 8, 8, 8] },
+      { user_id: V("2"), pontos: [2, 3, 0.2, 0], meta: [9, 9, 9, 9] },
+    ],
+  };
+  const anterior = {
+    periodo: { de: "2026-11-11", ate: "2026-11-17" },
+    conversas: [
+      { user_id: V("1"), mensagens: 600, audios: 120, leads_conversa: 60, dias_com_mensagem: 3, msg_por_lead: 5.1, escreveu: 90, r15: 50, sem24: 20 },
+      { user_id: V("2"), mensagens: 50, audios: 12, leads_conversa: 10, dias_com_mensagem: 2, msg_por_lead: 4.6, escreveu: 30, r15: 60, sem24: 10 },
+      { user_id: V("5"), mensagens: 70, audios: 25, leads_conversa: 20, dias_com_mensagem: 3, msg_por_lead: 4, escreveu: 15, r15: 40, sem24: 30 },
+    ],
+    resultado: [
+      { user_id: V("1"), matriculas: 3, agenda: 15, marcou: 3, agenda_propria: 20 },
+      { user_id: V("2"), matriculas: 0, agenda: 2, marcou: 0, agenda_propria: 0 },
+    ],
+    semanas: semanas.slice(0, 3),
+    metas: [],
+  };
+  return { atual, anterior };
+}

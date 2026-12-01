@@ -491,6 +491,8 @@ export interface SnapshotRelatorio {
   /** Nome e meta de quem está na validação (pode não ter linha na tabela). */
   nomesValidacao: Record<string, { nome: string; meta: MetaSemana | null }>;
   avisos: string[];
+  /** Quadro "Vendedor a vendedor" contra o período anterior (desde 01/12/2026; foto antiga não tem). */
+  quadro?: QuadroVendedores | null;
 }
 
 const ordemVendedor = (a: LinhaRelatorio, b: LinhaRelatorio) =>
@@ -635,6 +637,201 @@ export function montarSnapshot(dados: Json, tipo: TipoRelatorio): SnapshotRelato
     avisos,
   };
 }
+
+// ── Quadro "Vendedor a vendedor" ─────────────────────────────────────────────────────────────
+//
+// Pedido do Welinton em 01/12/2026, sobre o comparativo manual de 25 a 29/11 contra 18 a 24/11:
+// cada vendedor com o número do período e, embaixo, o do período anterior (semana anterior no
+// semanal; dia útil anterior no diário). Contas da aba Desempenho (comercial_desempenho_conversas e
+// _resultado, via comercial_relatorio_time_comparativo). Cores e tolerâncias são as do quadro
+// manual, para não pintar ruído: o que mudou menos que a tolerância fica sem cor.
+
+export type CorComparacao = "melhorou" | "piorou" | "igual";
+export interface Comparacao { agora: number | null; antes: number | null; cor: CorComparacao | null }
+export interface LinhaQuadro {
+  id: string;
+  nome: string;
+  ativo: boolean;
+  vendas: Comparacao;
+  pontos: Comparacao & { meta: number | null };
+  r15: Comparacao;
+  sem24: Comparacao;
+  conversaDia: Comparacao;
+  msgLead: Comparacao;
+  audiosDia: Comparacao;
+  agendaPropria: Comparacao;
+}
+export interface QuadroVendedores {
+  anterior: { de: string; ate: string; rotulo: string };
+  /** Só no semanal: às 07:45 as conversas de ontem ainda não completaram 24 horas. */
+  comSem24: boolean;
+  /** O diário mostra os pontos da semana até agora sem comparar (a semana ainda está correndo). */
+  comparaPontos: boolean;
+  linhas: LinhaQuadro[];
+}
+
+interface RegraComparacao { maiorMelhor: boolean; abs?: number; rel?: number }
+export const REGRAS_QUADRO = {
+  vendas: { maiorMelhor: true, abs: 0 },
+  pontos: { maiorMelhor: true, abs: 0.2 },
+  r15: { maiorMelhor: true, abs: 2 },
+  sem24: { maiorMelhor: false, abs: 2 },
+  conversaDia: { maiorMelhor: true, rel: 0.05 },
+  msgLead: { maiorMelhor: true, rel: 0.05 },
+  audiosDia: { maiorMelhor: true, rel: 0.05 },
+  agendaPropria: { maiorMelhor: true, abs: 5 },
+} as const satisfies Record<string, RegraComparacao>;
+
+/** Período com que o quadro compara: a semana anterior, ou o dia útil anterior (segunda volta à sexta). */
+export function periodoAnterior(tipo: TipoRelatorio, de: string, ate: string): { de: string; ate: string; rotulo: string } {
+  if (tipo === "semanal") {
+    const a = { de: addDias(de, -7), ate: addDias(ate, -7) };
+    return { ...a, rotulo: `a semana anterior (${ddmm(a.de)} a ${ddmm(a.ate)})` };
+  }
+  const d = addDias(de, diaDaSemana(de) === 1 ? -3 : -1);
+  return { de: d, ate: d, rotulo: `o dia útil anterior (${nomeDoDia(d)}, ${ddmm(d)})` };
+}
+
+/** Verde, laranja ou sem cor. Sem um dos dois números (ou sem base), não compara. */
+export function compararValores(antes: number | null, agora: number | null, regra: RegraComparacao): CorComparacao | null {
+  if (antes === null || agora === null || !Number.isFinite(antes) || !Number.isFinite(agora)) return null;
+  // Na casa dos centavos: 5,60 → 5,80 é 0,2 exato, não 0,2000000001.
+  const d = Math.round((agora - antes) * 100) / 100;
+  const limite = regra.abs ?? (regra.rel ?? 0.05) * (antes ? Math.abs(antes) : 1);
+  if (Math.abs(d) <= limite + 1e-9) return "igual";
+  return (regra.maiorMelhor ? d > 0 : d < 0) ? "melhorou" : "piorou";
+}
+
+const porUsuario = (lista: Json): Map<string, Json> =>
+  new Map((Array.isArray(lista) ? lista : []).filter((x) => x?.user_id).map((x: Json) => [String(x.user_id), x]));
+const porDia = (n: unknown, dias: unknown): number | null => {
+  const d = numOuNulo(dias);
+  const v = numOuNulo(n);
+  return v === null || !d ? null : Math.round((v / d) * 100) / 100;
+};
+
+/**
+ * Monta o quadro para as MESMAS pessoas (e na mesma ordem) da tabela de vendedores. Vendas e pontos
+ * do período saem da própria tabela/meta do relatório, para o PDF nunca mostrar dois números para a
+ * mesma coisa; o resto, das contas do Desempenho. Quem foi cadastrado depois do período anterior
+ * (criadoEm) fica sem "era".
+ *
+ * Vendas do diário: o "era" vem da FOTO do diário anterior (vendasAntes), a que o Welinton recebeu.
+ * O diário sai às 07:45, antes de a secretaria aprovar todas as vendas do dia; recalculado um dia
+ * depois, o dia anterior já tem mais vendas aprovadas e pintaria laranja sem queda nenhuma (revisão
+ * de 01/12/2026: o 27/11 saiu com Ana Ligia 1 e no dia seguinte já dava 2). Sem essa foto, o número
+ * do Desempenho aparece, mas sem cor.
+ */
+export function montarQuadro(
+  s: Pick<SnapshotRelatorio, "tipo" | "periodo" | "vendedores">,
+  atual: Json,
+  anterior: Json,
+  opts: { criadoEm?: Map<string, string>; vendasAntes?: Map<string, number> | null } = {},
+): QuadroVendedores {
+  const criadoEm = opts.criadoEm ?? new Map<string, string>();
+  const ant = periodoAnterior(s.tipo, s.periodo.de, s.periodo.ate);
+  const semanal = s.tipo === "semanal";
+  const conv = [porUsuario(anterior?.conversas), porUsuario(atual?.conversas)];
+  const res = [porUsuario(anterior?.resultado), porUsuario(atual?.resultado)];
+  const metas = porUsuario(atual?.metas);
+  // Os pontos da semana anterior estão nas semanas da chamada do período atual (a da semana de
+  // p_ate e as 4 anteriores): acha a semana que termina no fim do período anterior.
+  const semanas: Json[] = Array.isArray(atual?.semanas) ? atual.semanas : [];
+  const iSemanaAnterior = semanas.findIndex((w) => String(w?.fim ?? "") === ant.ate);
+
+  const comp = (antes: number | null, agora: number | null, regra: RegraComparacao, temBase = true): Comparacao => ({
+    agora, antes, cor: temBase ? compararValores(antes, agora, regra) : null,
+  });
+
+  const linhas = s.vendedores.linhas.map((l): LinhaQuadro => {
+    const existia = !(criadoEm.get(l.id) && criadoEm.get(l.id)! > ant.ate);
+    const [cA, cN] = conv.map((m) => m.get(l.id) ?? null);
+    const [rA, rN] = res.map((m) => m.get(l.id) ?? null);
+    const v = <T>(x: T | null): T | null => (existia ? x : null);
+
+    // Base mínima (a mesma do vermelho das tabelas): taxa sobre 1 ou 2 casos não ganha cor.
+    const baseConversa = (num(cA?.escreveu) >= BASE_MINIMA_ALERTA) && (num(cN?.escreveu) >= BASE_MINIMA_ALERTA);
+    const baseAgenda = (num(rA?.agenda) >= BASE_MINIMA_ALERTA) && (num(rN?.agenda) >= BASE_MINIMA_ALERTA);
+
+    const m = metas.get(l.id);
+    const pontosAntes = semanal && iSemanaAnterior >= 0 && Array.isArray(m?.pontos) ? numOuNulo(m.pontos[iSemanaAnterior]) : null;
+    const pontosAgora = l.meta ? l.meta.pontos : null;
+
+    return {
+      id: l.id,
+      nome: l.nome,
+      ativo: l.ativo,
+      vendas: semanal || opts.vendasAntes
+        ? comp(v(semanal ? (rA ? num(rA.matriculas) : 0) : (opts.vendasAntes!.get(l.id) ?? 0)), l.matriculas, REGRAS_QUADRO.vendas)
+        : comp(v(rA ? num(rA.matriculas) : 0), l.matriculas, REGRAS_QUADRO.vendas, false),
+      pontos: {
+        ...comp(semanal ? v(pontosAntes) : null, pontosAgora, REGRAS_QUADRO.pontos),
+        meta: l.meta && l.meta.meta > 0 ? l.meta.meta : null,
+      },
+      r15: comp(v(numOuNulo(cA?.r15)), numOuNulo(cN?.r15), REGRAS_QUADRO.r15, baseConversa),
+      sem24: semanal
+        ? comp(v(numOuNulo(cA?.sem24)), numOuNulo(cN?.sem24), REGRAS_QUADRO.sem24, baseConversa)
+        : { agora: null, antes: null, cor: null },
+      conversaDia: comp(v(porDia(cA?.leads_conversa, cA?.dias_com_mensagem)), porDia(cN?.leads_conversa, cN?.dias_com_mensagem), REGRAS_QUADRO.conversaDia),
+      msgLead: comp(v(numOuNulo(cA?.msg_por_lead)), numOuNulo(cN?.msg_por_lead), REGRAS_QUADRO.msgLead),
+      audiosDia: comp(v(porDia(cA?.audios, cA?.dias_com_mensagem)), porDia(cN?.audios, cN?.dias_com_mensagem), REGRAS_QUADRO.audiosDia),
+      agendaPropria: comp(v(numOuNulo(rA?.agenda_propria)), numOuNulo(rN?.agenda_propria), REGRAS_QUADRO.agendaPropria, baseAgenda),
+    };
+  });
+
+  return { anterior: ant, comSem24: semanal, comparaPontos: semanal, linhas };
+}
+
+/** Cadastro de cada pessoa com meta (dados.metas.criado_em), para o quadro não dar "era" a quem não existia. */
+export function criadoEmDasMetas(dados: Json): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const x of Array.isArray(dados?.metas) ? dados.metas : []) {
+    if (x?.usuario_id && typeof x.criado_em === "string") m.set(String(x.usuario_id), x.criado_em.slice(0, 10));
+  }
+  return m;
+}
+
+/** O que cada célula mostra: o número, o "era" embaixo e a cor (só melhorou/piorou pintam). */
+export interface CelulaQuadro { valor: string; embaixo: string | null; cor: "melhorou" | "piorou" | null }
+export interface ColunaQuadro { chave: string; titulo: string; dica: string; celula: (l: LinhaQuadro) => CelulaQuadro }
+
+const celula = (c: Comparacao, fmt: (n: number | null) => string, extra?: string | null): CelulaQuadro => ({
+  valor: fmt(c.agora),
+  embaixo: [`era ${fmt(c.antes)}`, extra].filter(Boolean).join(" · "),
+  cor: c.cor === "melhorou" || c.cor === "piorou" ? c.cor : null,
+});
+
+/** As colunas do quadro manual de 30/11, na mesma ordem (o diário não tem a de 24 horas). */
+export function colunasQuadro(q: QuadroVendedores): ColunaQuadro[] {
+  const meta = (l: LinhaQuadro) => (l.pontos.meta === null ? "sem meta" : `meta ${fmtDec(l.pontos.meta)}`);
+  const cols: Array<ColunaQuadro | null> = [
+    { chave: "vendas", titulo: "Vendas", dica: "Matrículas aprovadas pela data da assinatura (a mesma da coluna Matr.).", celula: (l) => celula(l.vendas, fmtInt) },
+    {
+      chave: "pontos",
+      titulo: "Pontos da semana",
+      dica: q.comparaPontos ? "Pontos da semana comercial (quarta a terça) e a meta dela." : "Pontos da semana comercial até agora e a meta dela.",
+      celula: (l) => (q.comparaPontos
+        ? celula(l.pontos, fmtDec, meta(l))
+        : { valor: fmtDec(l.pontos.agora), embaixo: meta(l), cor: null }),
+    },
+    { chave: "r15", titulo: "Resposta em 15 min", dica: "Das vezes em que o lead escreveu em horário comercial e a IA não respondeu primeiro, % respondidas por uma pessoa em até 15 minutos.", celula: (l) => celula(l.r15, fmtPct) },
+    q.comSem24
+      ? { chave: "sem24", titulo: "Sem resposta em 24 h", dica: "Das mesmas vezes, % que ficaram sem resposta de uma pessoa por 24 horas. Quanto menor, melhor.", celula: (l) => celula(l.sem24, fmtPct) }
+      : null,
+    { chave: "conversaDia", titulo: "Leads com conversa por dia", dica: "Leads em que, no mesmo dia, o lead escreveu e o vendedor respondeu, ÷ dias em que o vendedor mandou mensagem.", celula: (l) => celula(l.conversaDia, fmtDec) },
+    { chave: "msgLead", titulo: "Mensagens por lead", dica: "Mensagens do vendedor ÷ leads que receberam alguma mensagem dele (inclui o celular pela linha Web).", celula: (l) => celula(l.msgLead, fmtDec) },
+    { chave: "audiosDia", titulo: "Áudios por dia", dica: "Áudios mandados ÷ dias em que o vendedor mandou mensagem.", celula: (l) => celula(l.audiosDia, fmtDec) },
+    { chave: "agendaPropria", titulo: "Agenda própria", dica: "Reuniões do período na agenda do vendedor, sem as canceladas, que ele mesmo marcou.", celula: (l) => celula(l.agendaPropria, fmtPct) },
+  ];
+  return cols.filter((c): c is ColunaQuadro => c !== null);
+}
+
+export const LEGENDA_QUADRO = (q: QuadroVendedores): string => [
+  `Número de cima: este período. Embaixo, ${q.anterior.rotulo}. Verde melhorou e laranja piorou; sem cor, ficou igual ou a base é pequena demais para comparar (menos de ${BASE_MINIMA_ALERTA} reuniões na agenda ou ${BASE_MINIMA_ALERTA} vezes em que o lead escreveu).`,
+  "Contas da aba Desempenho: resposta em 15 min e sem resposta em 24 h contam as vezes em que o lead escreveu em horário comercial (seg a sex, 8h às 18h) e a IA não respondeu primeiro; \"por dia\" divide pelos dias em que a pessoa mandou mensagem; mensagens por lead inclui o que foi digitado no celular pela linha Web (por isso difere de Int./lead); agenda própria = reuniões do período, sem as canceladas, que o próprio vendedor marcou.",
+  q.comSem24 ? "Sem resposta em 24 h conta só as conversas que já completaram 24 horas." : "Sem resposta em 24 h sai só no semanal: às 8h as conversas de ontem ainda não completaram 24 horas.",
+  q.comparaPontos ? "" : "Pontos: a semana comercial até agora (quarta a terça), sem comparar.",
+].filter(Boolean).join(" ");
 
 // ── Textos ───────────────────────────────────────────────────────────────────────────────────
 

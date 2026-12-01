@@ -38,7 +38,7 @@ import { carregarLinha, carregarLinhaDe, enviarDocumento, enviarTexto, type Linh
 import { logMensagem } from "./db.ts";
 import { destinatarios as destinatariosDoTi } from "./alertaIaTick.ts";
 import {
-  classificarEnvio, hhmm, janelasDoDia, montarSnapshot, nomeArquivoPdf, periodoValido, relatoriosDevidos, textoAlerta,
+  classificarEnvio, criadoEmDasMetas, hhmm, janelasDoDia, montarQuadro, montarSnapshot, nomeArquivoPdf, periodoAnterior, periodoValido, relatoriosDevidos, textoAlerta,
   textoWhatsapp, URL_APP_RELATORIO, type JanelaRelatorio, type PeriodoRelatorio, type ResultadoEnvio,
   type SnapshotRelatorio, type TextosIa, type TipoRelatorio,
 } from "./relatorioTime.ts";
@@ -156,22 +156,85 @@ async function carregarPdf() {
   return { jsPDF: mJs.jsPDF ?? mJs.default?.jsPDF ?? mJs.default, autoTable: mAuto.autoTable ?? mAuto.default };
 }
 
+/**
+ * Números do quadro "Vendedor a vendedor" de um período (contas da aba Desempenho). Uma chamada por
+ * período: a semana leva de 1,5 s a 5 s e as duas juntas passariam dos 8 s do PostgREST.
+ */
+async function lerComparativo(admin: Admin, como: string, de: string, ate: string): Promise<unknown> {
+  // A semana mediu 5 a 6 s e teve pico de 10 s em 01/12 (revisão): até 3 tentativas, todas dentro
+  // do tempo da IA, que roda em paralelo (20 a 35 s).
+  let ultimo: unknown = null;
+  for (let i = 0; i < 3; i++) {
+    const { data, error } = await admin.rpc("comercial_relatorio_time_comparativo", { p_como: como, p_de: de, p_ate: ate });
+    if (!error) return data;
+    ultimo = error;
+  }
+  throw new Error(`comercial_relatorio_time_comparativo ${de}..${ate}: ${(ultimo as { message?: string })?.message ?? ultimo}`);
+}
+
+/** Vendas de cada vendedor na FOTO do diário daquele dia (a que foi enviada), para o "era" do diário. */
+async function vendasDoDiario(admin: Admin, dia: string): Promise<Map<string, number> | null> {
+  const { data, error } = await admin.from(TABELA).select("status, dados")
+    .eq("tipo", "diario").eq("periodo_de", dia).eq("periodo_ate", dia).maybeSingle();
+  const linhas = (data as { dados?: SnapshotRelatorio | null } | null)?.dados?.vendedores?.linhas;
+  if (error || !data || !["gerado", "enviado"].includes((data as { status: string }).status) || !Array.isArray(linhas)) return null;
+  return new Map(linhas.map((x) => [String(x.id), Number(x.matriculas) || 0]));
+}
+
+const QUADRO_ERRO = "quadro: ";
+
 async function gerar(admin: Admin, l: Linha): Promise<Linha> {
+  // Rodada anterior caiu só pelo quadro, com a IA pronta: reaproveita os textos (ela não lê o
+  // quadro) em vez de pagar a IA de novo e arriscar sair sem eles (revisão de 01/12/2026).
+  const iaGuardada = l.status === "erro" && l.erro?.startsWith(QUADRO_ERRO) ? l.ia : null;
+  let ia: TextosIa | null = null;
   try {
     const como = await diretorDono(admin);
     const dados = await lerDados(admin, como, l.periodo_de, l.periodo_ate);
     const snap = montarSnapshot(dados, l.tipo);
 
-    let ia: TextosIa | null = null;
+    // O quadro corre junto com a IA (ela não lê o quadro). Esta promessa nunca rejeita: o erro vem
+    // no resultado e é tratado depois da IA, dentro deste try.
+    const ant = periodoAnterior(l.tipo, l.periodo_de, l.periodo_ate);
+    const comparativo = Promise.all([
+      lerComparativo(admin, como, l.periodo_de, l.periodo_ate),
+      lerComparativo(admin, como, ant.de, ant.ate),
+      l.tipo === "diario" ? vendasDoDiario(admin, ant.de) : Promise.resolve(null),
+    ]).then(
+      ([atual, anterior, vendasAntes]) => ({ atual, anterior, vendasAntes, erro: null as string | null }),
+      (e) => ({ atual: null, anterior: null, vendasAntes: null, erro: msg(e) }),
+    );
+
     let iaErro: string | null = null;
-    try {
-      const r = await escreverTextos(admin, snap);
-      ia = r.textos;
-      console.log(`[relatorio-time] ${l.tipo} ${l.periodo_de}: textos pelo ${r.modelo}`);
-    } catch (e) {
-      iaErro = msg(e);
-      // 1ª tentativa: tenta a IA de novo na próxima rodada, em vez de sair sem ela.
-      if (l.tentativas + 1 < 2) throw new Error(`IA: ${iaErro}`);
+    if (iaGuardada) {
+      ia = iaGuardada;
+      console.log(`[relatorio-time] ${l.tipo} ${l.periodo_de}: textos da IA da rodada anterior`);
+    } else {
+      try {
+        const r = await escreverTextos(admin, snap);
+        ia = r.textos;
+        console.log(`[relatorio-time] ${l.tipo} ${l.periodo_de}: textos pelo ${r.modelo}`);
+      } catch (e) {
+        iaErro = msg(e);
+        // 1ª tentativa: tenta a IA de novo na próxima rodada, em vez de sair sem ela.
+        if (l.tentativas + 1 < 2) throw new Error(`IA: ${iaErro}`);
+      }
+    }
+
+    const cp = await comparativo;
+    if (cp.erro) {
+      // Na 1ª tentativa espera a próxima rodada (com a IA guardada); depois sai sem o quadro,
+      // avisando no PDF e ao TI.
+      if (l.tentativas + 1 < 2) throw new Error(`${QUADRO_ERRO}${cp.erro}`);
+      console.error(`[relatorio-time] ${l.tipo} ${l.periodo_de}: quadro fora (${cp.erro})`);
+      const tempo = /statement timeout|canceling statement|timeout/i.test(cp.erro);
+      snap.avisos.push(tempo
+        ? "O quadro Vendedor a vendedor ficou de fora deste envio: a consulta dos números não respondeu a tempo."
+        : "O quadro Vendedor a vendedor ficou de fora deste envio por um erro na consulta dos números. O TI foi avisado.");
+      await alertar(admin, l, { tipo: l.tipo, de: l.periodo_de, ate: l.periodo_ate }, "quadro",
+        `O relatório saiu sem o quadro Vendedor a vendedor. Erro: ${cp.erro}`);
+    } else {
+      snap.quadro = montarQuadro(snap, cp.atual, cp.anterior, { criadoEm: criadoEmDasMetas(dados), vendasAntes: cp.vendasAntes });
     }
 
     const pdf = renderRelatorioPdf(await carregarPdf(), snap, ia, {
@@ -191,8 +254,13 @@ async function gerar(admin: Admin, l: Linha): Promise<Linha> {
     if (error) throw new Error(`gravar relatório: ${error.message}`);
     return data as Linha;
   } catch (e) {
+    const erro = msg(e);
     await admin.from(TABELA)
-      .update({ status: "erro", erro: msg(e), reivindicado_em: null, atualizado_em: new Date().toISOString() })
+      .update({
+        status: "erro", erro, reivindicado_em: null, atualizado_em: new Date().toISOString(),
+        // Caiu só pelo quadro: guarda os textos da IA para a próxima rodada.
+        ...(erro.startsWith(QUADRO_ERRO) && ia ? { ia } : {}),
+      })
       .eq("id", l.id);
     throw e;
   }

@@ -3,6 +3,7 @@ import {
   alertasDaLinha, calcularIndicadores, cplCentavos, entradaIa, fmtDec, fmtMoeda, fmtPct, fmtTempo,
   lerTextosIa, linhasSdrs, linhasVendedores, montarSnapshot, nomeArquivoPdf, nomeCurto, periodoValido,
   classificarEnvio, janelasDoDia, paraPdf, relatoriosDevidos, seloDaMeta, textoAlerta, textoWhatsapp, tituloPeriodo, totalizar, TETO_LEGENDA, type LinhaTime,
+  colunasQuadro, compararValores, criadoEmDasMetas, montarQuadro, periodoAnterior, REGRAS_QUADRO,
 } from "./relatorioTime.ts";
 import { limparSaidaIA } from "../_shared/limparSaidaIA.ts";
 import * as jspdfMod from "jspdf";
@@ -11,7 +12,7 @@ import { renderRelatorioPdf } from "./relatorioTimePdf.ts";
 // A conta da planilha de Métricas do Time: o relatório tem de dar o MESMO número.
 import { calcularIndicadores as calcularPlanilha, totalizarPlanilha, type LinhaPlanilhaVendedor } from "@/lib/metricasComerciais/planilhaVendedores";
 
-import { dadosSemana, V } from "./relatorioTime.fixture.ts";
+import { comparativoSemana, dadosSemana, V } from "./relatorioTime.fixture.ts";
 
 describe("quando sai cada relatório", () => {
   const h = (hh: number, mm = 0) => hh * 60 + mm;
@@ -368,6 +369,118 @@ describe("textos", () => {
   });
 });
 
+describe("quadro vendedor a vendedor (pedido do Welinton, 01/12)", () => {
+  it("cores e tolerâncias do quadro manual de 30/11 (mesmos casos da imagem)", () => {
+    // Suéli: 55,74% -> 53,33% em 15 min caiu 2,41 pontos: piorou.
+    expect(compararValores(55.74, 53.33, REGRAS_QUADRO.r15)).toBe("piorou");
+    // Wellyngton: 85,19% -> 87,22% (2,03 pontos): dentro dos 2 pontos? Não, passa: melhorou.
+    expect(compararValores(85.19, 87.22, REGRAS_QUADRO.r15)).toBe("melhorou");
+    expect(compararValores(69.71, 68.39, REGRAS_QUADRO.r15)).toBe("igual");
+    // Sem resposta em 24 h: menor é melhor (Amanda 7,59% -> 4,81%).
+    expect(compararValores(7.59, 4.81, REGRAS_QUADRO.sem24)).toBe("melhorou");
+    expect(compararValores(11.31, 14.19, REGRAS_QUADRO.sem24)).toBe("piorou");
+    // Médias: 5% de tolerância (Lucas 5,16 -> 5,03 é igual; Adones 5,20 -> 5,00 também).
+    expect(compararValores(5.16, 5.03, REGRAS_QUADRO.msgLead)).toBe("igual");
+    expect(compararValores(5.2, 5.0, REGRAS_QUADRO.msgLead)).toBe("igual");
+    expect(compararValores(4.65, 5.93, REGRAS_QUADRO.msgLead)).toBe("melhorou");
+    // Agenda própria: Letícia 15,38% -> 62,50%.
+    expect(compararValores(15.38, 62.5, REGRAS_QUADRO.agendaPropria)).toBe("melhorou");
+    // Pontos: 0,2 de tolerância, sem erro de ponto flutuante (5,60 -> 5,80 fica igual).
+    expect(compararValores(5.6, 5.8, REGRAS_QUADRO.pontos)).toBe("igual");
+    expect(compararValores(5.6, 5.81, REGRAS_QUADRO.pontos)).toBe("melhorou");
+    // Vendas: qualquer diferença pinta; sem o número de antes, não compara.
+    expect(compararValores(4, 5, REGRAS_QUADRO.vendas)).toBe("melhorou");
+    expect(compararValores(5, 5, REGRAS_QUADRO.vendas)).toBe("igual");
+    expect(compararValores(null, 5, REGRAS_QUADRO.vendas)).toBeNull();
+  });
+
+  it("compara com a semana anterior, ou com o dia útil anterior (segunda volta à sexta)", () => {
+    expect(periodoAnterior("semanal", "2026-11-25", "2026-12-01")).toMatchObject({ de: "2026-11-18", ate: "2026-11-24", rotulo: "a semana anterior (18/11 a 24/11)" });
+    expect(periodoAnterior("diario", "2026-11-30", "2026-11-30")).toMatchObject({ de: "2026-11-27", ate: "2026-11-27", rotulo: "o dia útil anterior (sexta, 27/11)" });
+    expect(periodoAnterior("diario", "2026-11-27", "2026-11-27")).toMatchObject({ de: "2026-11-26", ate: "2026-11-26" });
+  });
+
+  const s = montarSnapshot(dadosSemana(), "semanal");
+  const { atual, anterior } = comparativoSemana();
+
+  it("semanal: as mesmas pessoas e na mesma ordem da tabela de vendedores", () => {
+    const q = montarQuadro(s, atual, anterior);
+    expect(q.linhas.map((l) => l.id)).toEqual(s.vendedores.linhas.map((l) => l.id));
+    expect(q.anterior.rotulo).toBe("a semana anterior (11/11 a 17/11)");
+    expect(q.comSem24).toBe(true);
+    const adones = q.linhas.find((l) => l.id === V("1"))!;
+    const tabela = s.vendedores.linhas.find((l) => l.id === V("1"))!;
+    // Vendas e pontos do período são os da própria tabela/meta (nunca dois números no mesmo PDF).
+    expect(adones.vendas).toEqual({ agora: tabela.matriculas, antes: 3, cor: "melhorou" });
+    expect(adones.pontos).toMatchObject({ agora: 6, antes: 4.3, cor: "melhorou", meta: 8 });
+    expect(adones.r15).toEqual({ agora: 57.67, antes: 50, cor: "melhorou" });
+    expect(adones.sem24).toEqual({ agora: 15.63, antes: 20, cor: "melhorou" });
+    expect(adones.conversaDia).toEqual({ agora: 28, antes: 20, cor: "melhorou" });
+    expect(adones.msgLead.cor).toBe("igual");
+    expect(adones.audiosDia).toEqual({ agora: 51.67, antes: 40, cor: "melhorou" });
+    expect(adones.agendaPropria).toEqual({ agora: 33.33, antes: 20, cor: "melhorou" });
+  });
+
+  it("base pequena mostra o número sem cor; quem não estava no período anterior vende 0 e o resto fica sem 'era'", () => {
+    const q = montarQuadro(s, atual, anterior);
+    const leticia = q.linhas.find((l) => l.id === V("2"))!;
+    expect(leticia.r15).toEqual({ agora: 100, antes: 60, cor: null }); // 2 vezes no período
+    expect(leticia.agendaPropria).toEqual({ agora: 15.38, antes: 0, cor: null }); // 2 reuniões antes
+    const jp = q.linhas.find((l) => l.id === V("4"))!;
+    expect(jp.vendas.antes).toBe(0);
+    expect(jp.r15).toEqual({ agora: 66.03, antes: null, cor: null });
+  });
+
+  it("cadastrado depois do período anterior: nenhum 'era'", () => {
+    const q = montarQuadro(s, atual, anterior, { criadoEm: new Map([[V("5"), "2026-11-20"]]) });
+    const ana = q.linhas.find((l) => l.id === V("5"))!;
+    expect([ana.vendas.antes, ana.r15.antes, ana.conversaDia.antes, ana.agendaPropria.antes]).toEqual([null, null, null, null]);
+    expect(ana.r15.cor).toBeNull();
+    // A data de cadastro vem das metas da foto (comercial_relatorio_time_dados).
+    expect(criadoEmDasMetas(dadosSemana()).get(V("9"))).toBe("2026-11-26");
+  });
+
+  it("diário: sem a coluna de 24 horas e com os pontos da semana até agora, sem comparar", () => {
+    const d = dadosSemana({ periodo: { de: "2026-11-27", ate: "2026-11-27" } });
+    const sd = montarSnapshot(d, "diario");
+    const q = montarQuadro(sd, atual, anterior);
+    expect(q.anterior.rotulo).toBe("o dia útil anterior (quinta, 26/11)");
+    expect(q.comSem24).toBe(false);
+    expect(colunasQuadro(q).map((c) => c.chave)).not.toContain("sem24");
+    const adones = q.linhas.find((l) => l.id === V("1"))!;
+    expect(adones.pontos).toMatchObject({ agora: 6, antes: null, cor: null });
+    const cel = colunasQuadro(q).find((c) => c.chave === "pontos")!.celula(adones);
+    expect(cel).toEqual({ valor: "6,00", embaixo: "meta 8,00", cor: null });
+  });
+
+  it("diário: o 'era' das vendas é o da FOTO do diário anterior; sem ela, o número aparece sem cor", () => {
+    const sd = montarSnapshot(dadosSemana({ periodo: { de: "2026-11-27", ate: "2026-11-27" } }), "diario");
+    const tabela = sd.vendedores.linhas.find((l) => l.id === V("1"))!;
+    // Sem a foto anterior: o Desempenho recalculado um dia depois tem mais vendas aprovadas.
+    const semFoto = montarQuadro(sd, atual, anterior).linhas.find((l) => l.id === V("1"))!;
+    expect(semFoto.vendas).toEqual({ agora: tabela.matriculas, antes: 3, cor: null });
+    // Com a foto: o mesmo número que o Welinton recebeu no dia anterior, e compara.
+    const comFoto = montarQuadro(sd, atual, anterior, { vendasAntes: new Map([[V("1"), tabela.matriculas + 1]]) });
+    expect(comFoto.linhas.find((l) => l.id === V("1"))!.vendas).toEqual({ agora: tabela.matriculas, antes: tabela.matriculas + 1, cor: "piorou" });
+    // Quem não estava na foto anterior vendeu 0 naquele dia.
+    expect(comFoto.linhas.find((l) => l.id === V("4"))!.vendas.antes).toBe(0);
+  });
+
+  it("célula: número de cima, 'era' embaixo, duas casas; igual não pinta", () => {
+    const q = montarQuadro(s, atual, anterior);
+    const adones = q.linhas.find((l) => l.id === V("1"))!;
+    const col = (k: string) => colunasQuadro(q).find((c) => c.chave === k)!;
+    expect(col("r15").celula(adones)).toEqual({ valor: "57,67%", embaixo: "era 50,00%", cor: "melhorou" });
+    expect(col("pontos").celula(adones)).toEqual({ valor: "6,00", embaixo: "era 4,30 · meta 8,00", cor: "melhorou" });
+    expect(col("msgLead").celula(adones).cor).toBeNull();
+    const jp = q.linhas.find((l) => l.id === V("4"))!;
+    expect(col("r15").celula(jp).embaixo).toBe("era \u2014");
+    expect(colunasQuadro(q).map((c) => c.titulo)).toEqual([
+      "Vendas", "Pontos da semana", "Resposta em 15 min", "Sem resposta em 24 h", "Leads com conversa por dia", "Mensagens por lead", "Áudios por dia", "Agenda própria",
+    ]);
+  });
+});
+
 describe("PDF", () => {
   // jspdf no Node é CJS: o nome pode vir no namespace ou no default (padrão do cronograma).
   // deno-lint-ignore no-explicit-any
@@ -386,6 +499,21 @@ describe("PDF", () => {
       expect(t).toContain(trecho);
     }
     // A Helvetica do PDF não tem o travessão: valor ausente sai como hífen.
+    expect(t).not.toContain("\u2014");
+  });
+
+  it("semanal com o quadro vendedor a vendedor, depois das tabelas dos vendedores", () => {
+    const s = montarSnapshot(dadosSemana(), "semanal");
+    const { atual, anterior } = comparativoSemana();
+    s.quadro = montarQuadro(s, atual, anterior);
+    const t = textoDoPdf(renderRelatorioPdf(deps, s, null, { geradoEm: new Date(), comprimir: false }).bytes);
+    // O PDF escapa os parênteses das strings: procura sem eles.
+    const i = t.indexOf("Vendedor a vendedor, contra a semana anterior");
+    expect(i).toBeGreaterThan(t.indexOf("2. Vendedores"));
+    expect(i).toBeLessThan(t.indexOf("3. SDRs"));
+    for (const trecho of ["Resposta em 15 min", "Agenda pr", "57,67%", "era 50,00%", "era 4,30 \u00b7 meta 8,00", "Verde melhorou"]) {
+      expect(t).toContain(trecho);
+    }
     expect(t).not.toContain("\u2014");
   });
 
