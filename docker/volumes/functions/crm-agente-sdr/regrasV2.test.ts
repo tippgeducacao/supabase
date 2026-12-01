@@ -17,7 +17,7 @@ import { varsComMarcadores } from './prefixoFixo';
 import { AGENTE_AULA, montarVarsAula } from './prompts-aula';
 import { AGENTE_RECONTATO } from './prompts-recontato';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta';
-import { CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, correcaoDaEspera, entradaSemParcela, parcelaDesejada, soEsperaOLead, textoDaMensagem } from './regrasV2';
+import { CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2';
 import { PERGUNTA_PARCELA, RESPOSTA_ROTINA_ESTUDO, RESPOSTA_SEM_DINHEIRO, RESPOSTA_VIU_VALOR, RESPOSTA_VIU_VALOR_V2, respostaAprovadaV2 } from './objecoesAprovadas';
 import { resumoParaVendedor } from './resumoParaVendedor';
 import { instrucaoPosPausa } from './regrasDaRodada';
@@ -269,5 +269,31 @@ describe('regras v2: trava da fala que só espera o lead (ensaio de 01/12)', () 
     const c = correcaoDaEspera('aguardo seu contato.');
     expect(c.startsWith('[CORRECAO_INTERNA_AUTO_IGNORE]')).toBe(true);
     expect(c).toContain('aguardo seu contato.');
+  });
+});
+
+describe('regras v2: rebate sem horário (2ª rodada do ensaio, 01/12)', () => {
+  const tool = (o: unknown) => ({ role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: 't', content: JSON.stringify(o) }] });
+  const lead = (t: string) => ({ role: 'user' as const, content: t });
+  const usou = { role: 'assistant' as const, content: [{ type: 'tool_use', id: 't', name: 'x', input: {} }] };
+  const objecao = tool({ resposta_objecao: 'paulo, entendo o momento. ... quer ver se ela cabe pra vc?' });
+  const aprovado = tool({ compativel: true, pode_cursar: true });
+  const semHorario = 'tranquilo. a condição do primeiro lote tem parcelamento mais leve. quer ver se ela cabe pra vc?';
+
+  it('barra rebate desta rodada, com APROVADO e sem horário', () => {
+    expect(rebateSemHorario(semHorario, [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado])).toBe(true);
+  });
+  it('passa com horário, período, pergunta da parcela, sem APROVADO ou sem rebate nesta rodada', () => {
+    const h = [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado];
+    expect(rebateSemHorario('... tenho 18h ou 19h. qual fica melhor?', h)).toBe(false);
+    expect(rebateSemHorario('... fica melhor de manhã ou à tarde?', h)).toBe(false);
+    expect(rebateSemHorario(`... ${PERGUNTA_PARCELA}`, h)).toBe(false);
+    expect(rebateSemHorario(semHorario, [lead('agora não tenho dinheiro'), usou, objecao])).toBe(false);
+    expect(rebateSemHorario(semHorario, [lead('sem dinheiro'), usou, objecao, usou, aprovado, lead('e é online?')])).toBe(false);
+  });
+  it('a correção interna não conta como fala do lead', () => {
+    const h = [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado, lead(correcaoDaEspera('aguardo seu contato'))];
+    expect(rebateSemHorario(semHorario, h)).toBe(true);
+    expect(correcaoDoRebateSemHorario(semHorario).startsWith('[CORRECAO_INTERNA_AUTO_IGNORE]')).toBe(true);
   });
 });

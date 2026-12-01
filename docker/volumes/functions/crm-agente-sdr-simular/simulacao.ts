@@ -6,7 +6,7 @@ import type { Telemetria } from '../crm-agente-sdr/eventos.ts';
 import type { ProvedorIA } from '../crm-agente-sdr/agente.ts';
 import { type ConfigRouterJev, LIMIAR_PADRAO } from '../crm-agente-sdr/routerJev.ts';
 import type { ConjuntoPrompt } from '../crm-agente-sdr/conjuntoPrompt.ts';
-import { correcaoDaEspera, soEsperaOLead } from '../crm-agente-sdr/regrasV2.ts';
+import { correcaoDaEspera, correcaoDoRebateSemHorario, rebateSemHorario, soEsperaOLead } from '../crm-agente-sdr/regrasV2.ts';
 import { modeloOpenaiEnsaioPermitido, modeloOpenaiPermitido } from '../crm-agente-sdr/modelosOpenai.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao } from '../crm-agente-sdr/evidenciaFormacao.ts';
@@ -479,7 +479,8 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       confirmacaoPendente = null;
     };
     const consultasDoTurno = rodada.comFicha ? new MemoriaDeConsultas() : null;
-    let corrigiuEspera = false; // espelho da trava da v2 (index.ts/passosRodada.ts)
+    let corrigiuEspera = false; // espelho das travas da v2 (index.ts/passosRodada.ts)
+    let corrigiuSemHorario = false;
     for (let volta = 0; volta < 6; volta++) {
       const contextoFicha = deps.fichaDaVolta?.(sanitizarHistorico(messages));
       const resp = await deps.chamarPrincipal({
@@ -504,6 +505,13 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
         messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
         messages.push({ role: 'user', content: correcaoDaEspera(texto) });
         transcript.push({ quem: 'trava', motivo: 'espera', texto, turno });
+        continue;
+      }
+      if (!toolUses.length && texto && entrada.prompt === 'luna-v2' && !corrigiuSemHorario && rebateSemHorario(texto, messages)) {
+        corrigiuSemHorario = true;
+        messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
+        messages.push({ role: 'user', content: correcaoDoRebateSemHorario(texto) });
+        transcript.push({ quem: 'trava', motivo: 'sem_horario', texto, turno });
         continue;
       }
       // Thinking permanece só na memória necessária para a cadeia ativa de tools.

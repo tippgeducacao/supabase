@@ -37,7 +37,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
-import { conjuntoDaRodada, contextoTemporalV2, correcaoDaEspera, entradaSemParcela, parcelaDesejada, soEsperaOLead, textoDaMensagem } from './regrasV2.ts';
+import { conjuntoDaRodada, contextoTemporalV2, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -976,7 +976,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const levaSoReacao = ehLevaSoReacao(conteudo);
   if (levaSoReacao) tel.registrar('leva_so_reacao', { conteudo: conteudo.slice(0, 40) });
   let corrigiuHorario = false; // guarda de horário inventado: re-instrui só 1x
-  const corrigiuTrava = new Set<'valor' | 'reuniao' | 'abertura' | 'espera'>(); // canário: travas de valor/reunião, 1x cada
+  const corrigiuTrava = new Set<'valor' | 'reuniao' | 'abertura' | 'espera' | 'sem_horario'>(); // canário: travas de valor/reunião, 1x cada
   let corrigiuVazio = false;   // resposta 100% bastidor: pede de novo 1x antes de calar
   let corrigiuSilencio = false; // silêncio explícito com pergunta do lead no ar: pede a fala 1x
   // CONFIRMAÇÃO DE AGENDAMENTO EM CÓDIGO (24/09/2026): a reunião criada por confirmar_agendamento
@@ -1455,6 +1455,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         corrigiuTrava.add('espera');
         tel.registrar('trava_fala', { motivo: 'espera', acao: 'reinstruido', texto: resumir(texto, 600) });
         await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDaEspera(texto) });
+        continue;
+      }
+      if (conjuntoPrompt === 'luna-v2' && !corrigiuTrava.has('sem_horario') && lead?.agendado !== true && rebateSemHorario(texto, messages)) {
+        corrigiuTrava.add('sem_horario');
+        tel.registrar('trava_fala', { motivo: 'sem_horario', acao: 'reinstruido', texto: resumir(texto, 600) });
+        await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDoRebateSemHorario(texto) });
         continue;
       }
       // Resposta que só existia como bastidor: pede de novo em vez de calar.

@@ -8,6 +8,9 @@ import type { ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';
 import { PERGUNTA_PARCELA } from './objecoesAprovadas.ts';
+import type { Msg } from './historico.ts';
+import { resultadosDeFerramenta } from './travasDeterministicas.ts';
+import { aprovadoNaConversa } from './agendaEscolhida.ts';
 
 export const CHAVE_REGRAS_V2 = 'regras_v2';
 
@@ -114,4 +117,38 @@ export function correcaoDaEspera(texto: string): string {
     + 'tipo=analise); ou, com APROVADO, 2 horários reais de consulta_disponibilidade. Repita a mensagem como estava só se '
     + 'for a 2ª recusa clara dele nesta conversa, se ele pediu pra parar (aí use pausa_ia tipo=nao_perturbe) ou se a '
     + 'reunião já está marcada. Não mencione esta correção ao lead.';
+}
+
+// 2ª rodada do ensaio (01/12): com o lead APROVADO e os horários já consultados, a v2 copiava o texto aprovado
+// até o fim ("quer ver se ela cabe pra vc?") e não oferecia os 2 horários (14 de 41 falhas). Mesmo trato da
+// espera: volta UMA vez para a IA trocar só a pergunta final pelos 2 horários.
+const RE_HORARIO_OU_PERIODO = /\b\d{1,2}\s*h(\d{2})?\b|\b\d{1,2}:\d{2}\b|\b(manh[aã]|tarde|noite|cedo)\b[^?\n]{0,40}\?/i;
+
+/** Mensagens desde a última fala do lead (correção interna e tool_result não contam como fala). */
+function desdeAUltimaFalaDoLead(historico: readonly Msg[]): Msg[] {
+  for (let i = historico.length - 1; i >= 0; i--) {
+    const m = historico[i];
+    if (m.role !== 'user') continue;
+    const blocos = Array.isArray(m.content) ? m.content as Record<string, unknown>[] : null;
+    if (blocos?.some((b) => b?.type === 'tool_result')) continue;
+    if (textoDaMensagem(m).startsWith('[CORRECAO_INTERNA')) continue;
+    return historico.slice(i + 1);
+  }
+  return [...historico];
+}
+
+export function rebateSemHorario(resposta: string, historico: readonly Msg[]): boolean {
+  if (RE_HORARIO_OU_PERIODO.test(resposta) || resposta.includes(PERGUNTA_PARCELA)) return false;
+  const rebateu = resultadosDeFerramenta(desdeAUltimaFalaDoLead(historico)).some((r) => typeof r?.resposta_objecao === 'string');
+  return rebateu && aprovadoNaConversa(historico);
+}
+
+/** Correção interna (não vai ao lead). */
+export function correcaoDoRebateSemHorario(texto: string): string {
+  return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela rebate a objeção, o lead já está '
+    + 'APROVADO e ela termina sem horário. O texto barrado foi:\n"""\n' + texto.slice(0, 600) + '\n"""\n'
+    + 'Refaça PRESERVANDO o acolhimento e o argumento. Troque só a pergunta final pela escolha entre 2 horários reais de '
+    + 'consulta_disponibilidade (chame a ferramenta se ainda não chamou nesta conversa): "pra ver isso com o monitor, tenho '
+    + '18h ou 19h. qual fica melhor?", com os horários que ela devolver. Repita a mensagem como estava só se ele pediu pra '
+    + 'parar ou se é a 2ª recusa clara dele nesta conversa. Não mencione esta correção ao lead.';
 }
