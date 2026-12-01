@@ -283,3 +283,11 @@ describe('o bloco que o modelo lê', () => {
     expect(bloco).not.toContain('undefined');
   });
 });
+
+describe('formulário "Administrador / contador" (01/12/2026)', () => {
+  it('é ambíguo: pergunta a graduação em vez de afirmar Administração', () => {
+    expect(grupoDoCadastro('Administrador / contador')).toEqual({ grupo: 'desconhecido', profissao: null });
+    expect(grupoDoCadastro('Contadora')).toEqual({ grupo: 'desconhecido', profissao: null });
+    expect(grupoDoCadastro('Administrador (a)')).toEqual({ grupo: 'profissao', profissao: 'Administração' });
+  });
+});

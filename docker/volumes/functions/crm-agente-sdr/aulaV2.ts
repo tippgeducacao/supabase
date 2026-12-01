@@ -12,6 +12,7 @@ import { TOOL_RESPONDER_AO_CLIENTE } from './canalResposta.ts';
 import { contextoAulaPiloto } from './contextoAulaPiloto.ts';
 import { baldeDoLead } from './pilotoOpenai.ts';
 import { jidsDoTelefone } from './historico.ts';
+import { registrarNaJornada } from './fichaAtendimento.ts';
 import type { AulaParaPrompt } from './prompts-aula.ts';
 
 /**
@@ -38,8 +39,9 @@ export async function buscaCarreiraDaAula(supabase: any, remotejid: string, perf
     if (!r) return { encontrado: false, perfil, pos: nomePos, resultado: 'Fora do público desta pós: siga o desvio de estudante ou de outra área.' };
     // Ramo decidido: guarda na jornada para a nota do ramo sair do contexto (precisaNotaDoRamo).
     if (r.ramo !== RAMO_INDEFINIDO && lead) {
-      await supabase.from('cliente_ppg_leads_sdr').update({ jornada: { ...(lead.jornada ?? {}), ramo_carreira: r.ramo } })
-        .in('remotejid', jidsDoTelefone(remotejid));
+      // Lê a jornada ATUAL e só acrescenta o ramo: a cópia de `lead` (início da rodada) apagava o que a rodada
+      // gravou depois, como a coleta e a parcela (01/12/2026).
+      await registrarNaJornada(supabase, remotejid, (j) => ({ ...j, ramo_carreira: r.ramo }));
     }
     return { encontrado: true, pos: nomePos, ...r, objecoes: c?.objecoes ?? [] };
   }

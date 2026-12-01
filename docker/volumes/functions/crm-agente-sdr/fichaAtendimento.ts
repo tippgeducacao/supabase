@@ -98,6 +98,9 @@ export function grupoDoCadastro(cadastro: string | null | undefined): { grupo: G
   const bruto = String(cadastro ?? '').trim();
   if (!bruto || /^n[ãa]o informad[oa]$/i.test(bruto)) return { grupo: 'desconhecido', profissao: null };
   if (RE_ESTUDANTE.test(bruto)) return { grupo: 'estudante', profissao: null };
+  // "Administrador / contador" (opção do formulário) junta duas profissões: a IA afirmava "já se formou em
+  // administração?" a contadores (01/12/2026, finais 1621 e 0135). Ambígua = pergunta qual é a graduação.
+  if (/contador|contab/i.test(bruto)) return { grupo: 'desconhecido', profissao: null };
   const oficial = encontrarFormacao(bruto);
   if (oficial === 'Estudante') return { grupo: 'estudante', profissao: null };
   if (VAGAS.has(oficial)) return { grupo: 'vago', profissao: null };
