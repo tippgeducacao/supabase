@@ -158,7 +158,10 @@ function mapearAlerta(field: string, value: any): AlertaConta | null {
     case "message_template_status_update": {
       const nome = value?.message_template_name ?? value?.message_template_id ?? "template";
       const ev = upper(value?.event);
-      const sev = ["REJECTED", "DISABLED", "PENDING_DELETION"].includes(ev)
+      // PENDING_DELETION é o eco de uma exclusão que NÓS pedimos (limpeza de modelos): fica
+      // registrado como informação, fora da faixa vermelha. Excluir em lote acendia mais de mil
+      // "críticos" de uma vez e escondia os alertas de verdade (01/12/2026).
+      const sev = ["REJECTED", "DISABLED"].includes(ev)
         ? "critico"
         : ["PAUSED", "FLAGGED"].includes(ev) ? "aviso" : "info";
       const reason = value?.reason && value.reason !== "NONE" ? ` Motivo: ${value.reason}.` : "";
