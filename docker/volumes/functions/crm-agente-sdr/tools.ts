@@ -30,7 +30,7 @@ import { chamarAnthropic } from './agente.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
-import { respostaAprovada } from './objecoesAprovadas.ts';
+import { INSTRUCAO_RESPOSTA_APROVADA, respostaAprovada } from './objecoesAprovadas.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
@@ -1370,7 +1370,7 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
       const dor = ctx?.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem);
       const aprovada = respostaAprovada(mensagem, String(input?.tipo_objecao ?? ''), dor);
       if (aprovada && await chaveDeEnsaioLigada(supabase, 'objecoes_novas', ctx?.telefone)) {
-        return { resposta_objecao: comNomeDoLead(aprovada, ctx?.nome), id: toolUseId, aprovada_01_12: true };
+        return { resposta_objecao: comNomeDoLead(aprovada, ctx?.nome), instrucao: INSTRUCAO_RESPOSTA_APROVADA, id: toolUseId };
       }
     }
     // Modalidade e existência são fatos por curso. A base legada dizia que a

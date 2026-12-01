@@ -22,6 +22,11 @@ export const RESPOSTA_ROTINA_ESTUDO = '{{nome}}, faz sentido pensar nisso antes.
 
 const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+/** Vai junto da resposta: no ensaio de 01/12 a IA "adaptava" (regra geral do roteiro) e tirava o argumento. */
+export const INSTRUCAO_RESPOSTA_APROVADA = 'Resposta aprovada pelo comercial para esta objeção: responda ao lead com este texto e as mesmas '
+  + 'informações. Pode abrir com uma reação curta ao que ele acabou de dizer e ajustar o tom, mas não tire o argumento, não troque '
+  + 'por uma pergunta sobre o que ele já respondeu e não acrescente valor ou condição que o texto não traz.';
+
 /** A objeção de dinheiro fala de um valor que ele viu (achou caro) ou só da situação dele (sem dinheiro agora)? */
 export function falaDoValorVisto(mensagem: string): boolean {
   return /\b(valor|valores|preco|caro|salgad\w*|orcamento|investimento|acima d\w*|longe d\w*|mensalidade|parcela)\b/.test(sem(mensagem));
