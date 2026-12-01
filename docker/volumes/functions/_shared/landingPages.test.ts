@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { bioSiteValida, LIMITE_BIO_SITE, primeiraFrase } from "./landingPages";
+
+describe("landingPages", () => {
+  it("1ª frase sem cortar no Dr. do meio", () => {
+    const bio = "Médico Veterinário e Doutor em Ciências pela USP, com Mestrado pela UFPR. Professor do IFC há 11 anos.";
+    expect(primeiraFrase(bio)).toBe("Médico Veterinário e Doutor em Ciências pela USP, com Mestrado pela UFPR.");
+    expect(primeiraFrase("Atua com o Dr. Fulano em aves e suínos há muitos anos no Brasil. Outra frase.")).toBe(
+      "Atua com o Dr. Fulano em aves e suínos há muitos anos no Brasil.",
+    );
+  });
+
+  it("frase longa corta na palavra e fica no limite", () => {
+    const longa = `${"palavra ".repeat(60)}fim.`;
+    const r = primeiraFrase(longa)!;
+    expect(r.length).toBeLessThanOrEqual(LIMITE_BIO_SITE);
+    expect(r.endsWith("…")).toBe(true);
+    expect(primeiraFrase("  ")).toBeNull();
+  });
+
+  it("resumo do modelo: tamanho, ponto final e sem travessão", () => {
+    expect(bioSiteValida("Médica Veterinária, Mestre pelo IFC, com 16 anos na BRF em sanidade de matrizes.")).toBeTruthy();
+    expect(bioSiteValida("Curto.")).toBeNull();
+    expect(bioSiteValida("Médica Veterinária — Mestre pelo IFC, com 16 anos na BRF em sanidade.")).toBeNull();
+    expect(bioSiteValida(`${"a".repeat(300)}.`)).toBeNull();
+  });
+});

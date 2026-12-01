@@ -1,0 +1,112 @@
+// mkt-grupos-whatsapp-conferir — ocupação e "funciona / quebrado" dos grupos de WhatsApp dos sites
+// (Landing Pages › Grupos de WhatsApp, 01/12/2026).
+//
+// Lê cada convite pela Uazapi `POST /group/inviteInfo`, que mostra o grupo SEM entrar nele e sem mandar
+// nada, pela linha Web SDRs (decisão do usuário, 01/12/2026). Quem chama:
+//   - o cron mkt-grupos-whatsapp-diario (todo dia de manhã), com o segredo do cofre no cabeçalho
+//     x-mkt-grupos-cron: confere até 40 grupos não conferidos nas últimas 20 horas por chamada;
+//   - o botão "Conferir" da tela (Marketing logado), com { ids: [...] } (até 40).
+// Mapa: docs/Marketing — Portal e Conteúdo.md.
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
+import { corsHeaders } from "../_shared/cors.ts";
+import { lerInviteInfo } from "./regras.ts";
+
+/** Linha Web SDRs (wa_conexoes, instancia_nome "SDR"). Só consulta: não entra nem envia. */
+const LINHA_CONSULTA = "95106a87-ef41-45bd-8ae5-d4421c66943b";
+const MAX_POR_CHAMADA = 40;
+const INTERVALO_MS = 1500;
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return json({ ok: false, erro: "Método não permitido" }, 405);
+
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    auth: { persistSession: false },
+  });
+
+  const segredoCron = req.headers.get("x-mkt-grupos-cron");
+  if (segredoCron) {
+    const { data, error } = await admin.rpc("mkt_grupos_validar_cron", { p_segredo: segredoCron });
+    if (error || data !== true) return json({ ok: false, erro: "Não autorizado" }, 401);
+  } else {
+    try {
+      await exigirAcesso(req, { usuario: true, rpcPermissao: "is_marketing_user" });
+    } catch (e) {
+      return respostaAcessoNegado(e, corsHeaders);
+    }
+  }
+
+  let ids: string[] = [];
+  try {
+    const corpo = await req.json();
+    if (Array.isArray(corpo?.ids)) ids = corpo.ids.filter((x: unknown) => typeof x === "string").slice(0, MAX_POR_CHAMADA);
+  } catch { /* corpo vazio = lote do cron */ }
+
+  let consulta = admin.from("mkt_grupos_whatsapp").select("id, url");
+  consulta = ids.length
+    ? consulta.in("id", ids)
+    : consulta
+        .eq("ativo", true)
+        .or(`conferido_em.is.null,conferido_em.lt.${new Date(Date.now() - 20 * 3600000).toISOString()}`)
+        .order("conferido_em", { ascending: true, nullsFirst: true })
+        .limit(MAX_POR_CHAMADA);
+  const { data: grupos, error: erroGrupos } = await consulta;
+  if (erroGrupos) return json({ ok: false, erro: erroGrupos.message }, 500);
+  if (!grupos?.length) return json({ ok: true, conferidos: 0, funcionam: 0, quebrados: 0, falhas: 0 });
+
+  const { data: linha } = await admin
+    .from("wa_conexoes")
+    .select("server_url, status_conexao, wa_conexoes_secrets(token)")
+    .eq("id", LINHA_CONSULTA)
+    .maybeSingle();
+  type Segredo = { token?: string | null };
+  const segredos = (linha as { wa_conexoes_secrets?: Segredo | Segredo[] | null } | null)?.wa_conexoes_secrets;
+  const token = Array.isArray(segredos) ? segredos[0]?.token : segredos?.token;
+  if (!linha?.server_url || !token || linha.status_conexao !== "conectado") {
+    return json({ ok: false, erro: "A linha Web SDRs está desconectada. Reconecte em WhatsApp Web e confira de novo." }, 503);
+  }
+
+  let ok = 0, quebrados = 0, falhas = 0;
+  for (const [i, g] of grupos.entries()) {
+    if (i > 0) await esperar(INTERVALO_MS);
+    let status = 0, corpo: unknown = null;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      const r = await fetch(`${String(linha.server_url).replace(/\/+$/, "")}/group/inviteInfo`, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", token },
+        body: JSON.stringify({ invitecode: g.url }),
+        signal: ctrl.signal,
+      }).finally(() => clearTimeout(timer));
+      status = r.status;
+      corpo = await r.json().catch(() => ({}));
+    } catch (e) {
+      corpo = { error: e instanceof Error ? e.message : String(e) };
+    }
+    const c = lerInviteInfo(status, corpo);
+    const agora = new Date().toISOString();
+    const mudanca = c.situacao === "ok"
+      ? { situacao: "ok", nome_grupo: c.nome, participantes: c.participantes, erro: null, conferido_em: agora }
+      : c.situacao === "quebrado"
+        ? { situacao: "quebrado", participantes: null, erro: c.erro, conferido_em: agora }
+        // Falhou: guarda o motivo e NÃO marca conferido, para o próximo lote do cron tentar de novo.
+        : { erro: c.erro };
+    // Grava pelo id E pelo link lido: se alguém trocou o link no meio, o resultado velho não entra.
+    await admin.from("mkt_grupos_whatsapp").update(mudanca).eq("id", g.id).eq("url", g.url);
+    if (c.situacao === "ok") ok++;
+    else if (c.situacao === "quebrado") quebrados++;
+    else falhas++;
+    // Três falhas seguidas no começo = a linha ou a Uazapi está com problema: para e tenta no próximo lote.
+    if (falhas >= 3 && ok + quebrados === 0) break;
+  }
+  console.log(`[mkt-grupos-whatsapp-conferir] ok=${ok} quebrados=${quebrados} falhas=${falhas}`);
+  return json({ ok: true, conferidos: ok + quebrados, funcionam: ok, quebrados, falhas });
+});
