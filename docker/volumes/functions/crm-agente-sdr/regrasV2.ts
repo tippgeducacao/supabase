@@ -87,3 +87,31 @@ export function entradaSemParcela<T extends { jornada?: unknown }>(entrada: T): 
   const { parcela_desejada: _fora, ...resto } = j;
   return { ...entrada, jornada: resto };
 }
+
+// Ensaio às cegas de 01/12: com a regra "objeção não é recusa" no prompt, a v2 ainda respondia só "aguardo seu
+// contato" / "olhe com calma" em 16 de 104 objeções. A fala que só espera o lead volta UMA vez para a IA refazer;
+// na reincidência sai como está (2ª recusa, pedido de parar e reunião marcada são dela decidir).
+const RE_SO_ESPERA = new RegExp([
+  String.raw`\baguardo\s+(o\s+)?(seu|teu)\s+(contato|retorno)`,
+  String.raw`\bfico\s+no\s+aguardo`,
+  String.raw`\b(olhar|olhe|olhada|ver|veja|avaliar|avalie|analisar|analise)\b[^.?!\n]{0,30}\bcom\s+calma`,
+  String.raw`\bme\s+cham(a|e|ar)\s+(quando|depois)`,
+  String.raw`\bconversamos\s+depois`,
+  String.raw`\brespeito\s+sua\s+decis[aã]o`,
+  String.raw`\bobrigad[ao]\s+por\s+avisar`,
+].join('|'), 'i');
+
+export function soEsperaOLead(resposta: string): boolean {
+  return !resposta.includes('?') && RE_SO_ESPERA.test(resposta);
+}
+
+/** Correção interna (não vai ao lead). */
+export function correcaoDaEspera(texto: string): string {
+  return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela só se despede ou espera ele voltar, '
+    + 'sem próximo passo. O texto barrado foi:\n"""\n' + texto.slice(0, 600) + '\n"""\n'
+    + 'Uma objeção não é recusa. Refaça curto, terminando com UMA pergunta que avança: o que ele quer ver com mais calma '
+    + '(rotina, investimento ou conteúdo); o prazo dele, se disse que vai ver depois (de 1 a 7 dias: agendar_retorno '
+    + 'tipo=analise); ou, com APROVADO, 2 horários reais de consulta_disponibilidade. Repita a mensagem como estava só se '
+    + 'for a 2ª recusa clara dele nesta conversa, se ele pediu pra parar (aí use pausa_ia tipo=nao_perturbe) ou se a '
+    + 'reunião já está marcada. Não mencione esta correção ao lead.';
+}

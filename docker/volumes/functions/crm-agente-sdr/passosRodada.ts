@@ -16,7 +16,7 @@
 // Enquanto a produção roda no rodadaAgente, mudança de regra lá precisa vir para cá também — até a
 // produção passar a usar este motor (docs/Agente SDR — Mapa de execução.md).
 // deno-lint-ignore-file no-explicit-any
-import { entradaSemParcela } from './regrasV2.ts';
+import { correcaoDaEspera, entradaSemParcela, soEsperaOLead } from './regrasV2.ts';
 import type { Telemetria } from './eventos.ts';
 import { resumir } from './eventos.ts';
 import {
@@ -93,7 +93,7 @@ export type EstadoRodada = {
   retornoPorFormatura: boolean;
   encerramento: Encerramento | null;
   corrigiuHorario: boolean;
-  corrigiuTrava: ('valor' | 'reuniao')[];
+  corrigiuTrava: ('valor' | 'reuniao' | 'espera')[];
   corrigiuVazio: boolean;
   corrigiuSilencio: boolean;
   confirmacaoPendente: ConfirmacaoAgendamento | null;
@@ -537,6 +537,12 @@ async function processarResposta(
       tel.registrar('trava_fala', { motivo: motivoTrava, acao: 'descartado', valores, texto: resumir(texto, 600) });
       return descartar(deps, e, ctx, motivoTrava);
     }
+  }
+  if (e.conjuntoPrompt === 'luna-v2' && !e.corrigiuTrava.includes('espera') && !e.leadAgendado && soEsperaOLead(texto)) {
+    e.corrigiuTrava.push('espera');
+    tel.registrar('trava_fala', { motivo: 'espera', acao: 'reinstruido', texto: resumir(texto, 600) });
+    await gravarMensagem(supabase, e.remotejid, { role: 'user', content: correcaoDaEspera(texto) });
+    return await corrigir(deps, e, ctx, 'so_espera', texto);
   }
   if (!humanizarTexto(texto) && !e.corrigiuVazio) {
     e.corrigiuVazio = true;

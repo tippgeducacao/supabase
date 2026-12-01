@@ -63,8 +63,9 @@ export const RESPOSTA_VIU_VALOR_V2 = '{{nome}}, esse valor que vc viu é o integ
 
 export const INSTRUCAO_RESPOSTA_APROVADA_V2 = 'Resposta aprovada pelo comercial para esta objeção: responda ao lead com este texto e as mesmas '
   + 'informações (pode abrir com uma reação curta). Não tire o argumento nem acrescente valor ou condição que o texto não traz. '
-  + 'Na mesma mensagem, leve à conversa: com a compatibilidade APROVADA, 2 horários reais de consulta_disponibilidade; sem ela, '
-  + 'a pendência da elegibilidade. Se o texto termina com a pergunta da parcela, ela é a pergunta desta mensagem: quando ele '
+  + 'Na mesma mensagem, leve à conversa: com a compatibilidade APROVADA, a pergunta final do texto ("quer ver se ela cabe pra vc?", '
+  + '"quer que o monitor te mostre...") vira a escolha entre 2 horários reais de consulta_disponibilidade ("pra ver isso com o '
+  + 'monitor, tenho 18h ou 19h. qual fica melhor?"); sem ela, vira a pendência da elegibilidade. Se o texto termina com a pergunta da parcela, ela é a pergunta desta mensagem: quando ele '
   + 'responder um valor, não diga se cabe, não repita o número e ofereça 2 horários reais.';
 
 /** A resposta aprovada da v2 (sem chave). "achou caro" leva a pergunta da parcela. */

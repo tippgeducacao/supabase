@@ -17,7 +17,7 @@ import { varsComMarcadores } from './prefixoFixo';
 import { AGENTE_AULA, montarVarsAula } from './prompts-aula';
 import { AGENTE_RECONTATO } from './prompts-recontato';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta';
-import { CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, textoDaMensagem } from './regrasV2';
+import { CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, correcaoDaEspera, entradaSemParcela, parcelaDesejada, soEsperaOLead, textoDaMensagem } from './regrasV2';
 import { PERGUNTA_PARCELA, RESPOSTA_ROTINA_ESTUDO, RESPOSTA_SEM_DINHEIRO, RESPOSTA_VIU_VALOR, RESPOSTA_VIU_VALOR_V2, respostaAprovadaV2 } from './objecoesAprovadas';
 import { resumoParaVendedor } from './resumoParaVendedor';
 import { instrucaoPosPausa } from './regrasDaRodada';
@@ -244,5 +244,30 @@ describe('DADOS COLETADOS da aula piloto (revisão de 01/12)', () => {
     expect(limpa.jornada).toEqual({ coleta: { formacao: 'vet' } });
     expect(entrada.jornada.parcela_desejada.valor).toBe('R$ 300');
     expect(entradaSemParcela({ jornada: null })).toEqual({ jornada: null });
+  });
+});
+
+describe('regras v2: trava da fala que só espera o lead (ensaio de 01/12)', () => {
+  it('pega as falas do ensaio que desistiram na 1ª objeção', () => {
+    for (const t of [
+      'tranquilo, pode ver com calma. aguardo seu contato por aqui.',
+      'bom dia, tudo bem também. desculpa pela insistência.  tranquilo, avalie com calma. aguardo seu contato quando vc decidir.',
+      'tranquilo, cileide. dá uma olhada com calma. obrigada pelo retorno.',
+      'bom dia. o valor integral fica no cronograma da pós em sanidade avícola. pode me chamar quando conseguir avaliar.',
+      'oi, tudo bem sim. tranquilo, respeito sua decisão. obrigada por avisar.',
+    ]) expect(soEsperaOLead(t), t).toBe(true);
+  });
+  it('não pega fala com pergunta, rebate ou confirmação de reunião', () => {
+    for (const t of [
+      'tranquilo, pode olhar com calma. o que vc quer ver melhor: a rotina ou o investimento?',
+      'entendo o momento. a condição do primeiro lote tem parcelamento mais leve. tenho 18h ou 19h, qual fica melhor?',
+      'fechou então, te aguardamos amanhã. bom trabalho',
+      'te enviei o cronograma da pós por aqui, com os professores, os módulos e o valor integral.',
+    ]) expect(soEsperaOLead(t), t).toBe(false);
+  });
+  it('a correção é interna e leva o texto barrado', () => {
+    const c = correcaoDaEspera('aguardo seu contato.');
+    expect(c.startsWith('[CORRECAO_INTERNA_AUTO_IGNORE]')).toBe(true);
+    expect(c).toContain('aguardo seu contato.');
   });
 });
