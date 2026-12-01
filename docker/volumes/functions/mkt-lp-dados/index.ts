@@ -36,7 +36,9 @@ Deno.serve(async (req) => {
   for (const [sigla, slug] of Object.entries(EMENTA_SIGLA_TO_SLUG)) {
     const { data, error } = await admin.rpc("mkt_lp_professores", { p_slug: slug });
     if (error) return json({ erro: error.message }, 503);
-    professores[sigla] = ((data ?? []) as Linha[]).map((p) => ({
+    // Só entra no site quem tem foto e bio (pedido do usuário, 01/12/2026). Completou no Pedagógico,
+    // aparece na próxima atualização.
+    professores[sigla] = ((data ?? []) as Linha[]).filter((p) => p.foto_url && p.bio).map((p) => ({
       nome: p.nome,
       titulacao: p.titulacao,
       foto_url: p.foto_url,
