@@ -38,7 +38,7 @@ export function montarRetornoInformacoes(httpOk: boolean, valor: unknown, id: st
     resultado: instrucaoResultadoMaterial(efetivo, Boolean(reenvio.reenvio_agendado_id), opcoes) };
 }
 
-type ContextoMaterial = { telefone: string; waAccountId: string | null };
+type ContextoMaterial = { telefone: string; waAccountId: string | null; variantesTelefone?: string[] };
 type MensagemMaterial = Record<string, unknown>;
 type ConsultaMateriais = PromiseLike<{ data: MensagemMaterial[] | null; error: unknown }> & {
   eq: (coluna: string, valor: string) => ConsultaMateriais;
@@ -47,18 +47,18 @@ type ConsultaMateriais = PromiseLike<{ data: MensagemMaterial[] | null; error: u
   order: (coluna: string, opcoes: { ascending: boolean }) => ConsultaMateriais;
   limit: (quantidade: number) => ConsultaMateriais;
 };
-type BancoMateriais = { from: (tabela: string) => { select: (colunas: string) => ConsultaMateriais } };
+type BancoMateriais = { from: (tabela: string) => { select: (colunas: string) => unknown } };
 const SEM_STATUS = '\n\nSTATUS ATUAL DOS MATERIAIS INDISPONÍVEL. Não use o histórico como prova de entrega. Atenda novo pedido de material pela ferramenta.';
 
 // Relê receipts a cada volta do SDR. Não altera o histórico: uma recusa assíncrona
 // precisa superar o sucesso antigo sem apagar o que aconteceu na conversa.
 // `desde`: teste recomeçado com /limpar (limparTeste.ts) — envio anterior não conta mais.
 export async function carregarStatusMateriais(supabase: BancoMateriais, ctx: ContextoMaterial, desde?: string | null): Promise<string> {
-  const telefones = phoneVariants(ctx.telefone);
+  const telefones = ctx.variantesTelefone ?? phoneVariants(ctx.telefone);
   if (!ctx.waAccountId || !telefones.length) return SEM_STATUS;
   try {
-    let consulta = supabase.from('crm_whatsapp_messages')
-      .select('wa_message_id,tipo,template_name,status_entrega,erro,anexos,created_at')
+    let consulta = (supabase.from('crm_whatsapp_messages')
+      .select('wa_message_id,tipo,template_name,status_entrega,erro,anexos,created_at') as ConsultaMateriais)
       .eq('wa_account_id', ctx.waAccountId).in('telefone', telefones)
       .eq('direcao', 'outbound').in('tipo', ['document', 'template']);
     if (desde) consulta = consulta.gte('created_at', desde);

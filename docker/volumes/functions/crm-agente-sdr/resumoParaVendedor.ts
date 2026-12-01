@@ -13,7 +13,7 @@ export type LeadSdrParaResumo = {
   experiencia_area?: string | null;
   formacao_academica?: string | null;
   jornada?: {
-    coleta?: { graduacao?: string; graduacao_concluida?: string; tempo_formacao?: string; area_atuacao?: string;
+    coleta?: { graduacao?: string; graduacao_concluida?: string; tempo_formacao?: string | null; area_atuacao?: string;
       atua_na_area?: string; possui_pos?: string; qual_pos?: string };
     objecoes?: Record<string, number>;
     cronograma?: { enviado_em?: string };

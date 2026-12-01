@@ -23,7 +23,7 @@ export const TOOL_RESPONDER_AO_CLIENTE = {
 } as const;
 
 type Bloco = Record<string, unknown>;
-export type RespostaModelo = { content?: unknown; stop_reason?: unknown; model?: unknown; usage?: unknown;
+export type RespostaModelo = { content?: unknown; stop_reason?: unknown; model?: unknown; usage?: unknown; esforco?: unknown;
   raciocinio_encadeado?: unknown; raciocinios_reenviados?: unknown };
 export type DecisaoCanal =
   | { tipo: 'resposta'; mensagem: string; motivo: 'resposta_validada' | 'silencio_explicito' }

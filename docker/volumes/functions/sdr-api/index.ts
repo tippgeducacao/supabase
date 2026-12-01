@@ -18,6 +18,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3'
 import { VERSAO_REGRA_ELEGIBILIDADE } from '../crm-agente-sdr/elegibilidadeAgendamento.ts'
 import { interpretarEnvioMaterial, resultadoMaterial, type ResultadoMaterial } from '../_shared/resultadoEnvioMaterial.ts'
 import { agendarReenvioMaterial, cancelarReenvioMaterial } from '../_shared/reenvioMaterial.ts'
+import { AcessoNegado, exigirAcesso } from '../_shared/acesso.ts'
+import { confirmarAgendaV1, horariosAgendaV1, preflightAgendaV1, problemaAgendaV1, UUID_AGENDA } from './agendaV1.ts'
+import { atualizarDadosAcademicosV1 } from './dadosAcademicosV1.ts'
+import { consultarElegibilidadeV1 } from './elegibilidadeV1.ts'
 import { consultarEntregaCronograma, type ReferenciaCronograma } from './cronogramaEntrega.ts'
 
 const corsHeaders = {
@@ -655,9 +659,82 @@ async function handlePontos(sdrId: string, url: URL): Promise<Response> {
 // ---- entrypoint ------------------------------------------------------------
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
+  const url = new URL(req.url)
+  const segs = url.pathname.split('/').filter(Boolean)
+  const i = segs.indexOf('sdr-api')
+  const route = i >= 0 ? segs.slice(i + 1) : segs
+  const method = req.method
+  const v1 = route[0] === 'v1'
+  if (method === 'OPTIONS') return v1 ? preflightAgendaV1() : new Response(null, { headers: corsHeaders })
 
   try {
+    if (v1) {
+      const lead = route.length === 4 && route[1] === 'leads' ? route[3] : ''
+      const agenda = route.length === 3 && route[1] === 'agenda' ? route[2] : ''
+      const operacao = lead === 'dados-academicos' ? 'coletaAcademica'
+        : lead === 'historico' || lead === 'contexto' ? lead
+        : agenda === 'horarios' || agenda === 'agendamentos' || agenda === 'elegibilidade' ? agenda : null
+      if (!operacao) {
+        return problemaAgendaV1(404, 'rota_nao_encontrada', 'Rota da API SDR v1 não encontrada.')
+      }
+      const metodos = {
+        horarios: ['GET'], agendamentos: ['POST'], elegibilidade: ['GET', 'POST'], coletaAcademica: ['PATCH'],
+        historico: ['GET'], contexto: ['GET'],
+      }[operacao]
+      if (!metodos.includes(method)) {
+        const resposta = problemaAgendaV1(405, 'metodo_invalido', 'Método HTTP inválido para esta operação.')
+        resposta.headers.set('Allow', [...metodos, 'OPTIONS'].join(', '))
+        return resposta
+      }
+      // A credencial v1 autoriza a operação exata e o SDR vem da configuração do servidor.
+      const chaves = {
+        horarios: Deno.env.get('AGENTE_SDR_AGENDA_CHAVE_CONSULTA') ?? '',
+        agendamentos: Deno.env.get('AGENTE_SDR_AGENDA_CHAVE_CONFIRMACAO') ?? '',
+        elegibilidade: Deno.env.get('AGENTE_SDR_AGENDA_CHAVE_ELEGIBILIDADE') ?? '',
+        avaliacao: Deno.env.get('AGENTE_SDR_AGENDA_CHAVE_AVALIACAO') ?? '',
+        coletaAcademica: Deno.env.get('AGENTE_SDR_CHAVE_COLETA_ACADEMICA') ?? '',
+        historico: Deno.env.get('AGENTE_SDR_CHAVE_HISTORICO') ?? '',
+        contexto: Deno.env.get('AGENTE_SDR_CHAVE_CONTEXTO') ?? '',
+      }
+      const acesso = operacao === 'elegibilidade' && method === 'POST' ? 'avaliacao' : operacao
+      const credencial = chaves[acesso]
+      const segredo = Deno.env.get('AGENTE_SDR_AGENDA_SEGREDO_HORARIO') ?? ''
+      const sdr = (Deno.env.get('AGENTE_SDR_AGENDA_SDR_ID') ?? '').trim().toLowerCase()
+      const chaveDuplicada = Object.entries(chaves).some(([outra, chave]) => outra !== acesso && chave === credencial)
+      const assinaturaInvalida = (operacao === 'horarios' || operacao === 'agendamentos')
+        && (segredo.length < 32 || Object.values(chaves).includes(segredo))
+      if (credencial.length < 32 || !UUID_AGENDA.test(sdr) || chaveDuplicada || segredo === credencial || assinaturaInvalida) {
+        return problemaAgendaV1(503, 'agenda_indisponivel', 'A integração da agenda está indisponível.')
+      }
+      try {
+        await exigirAcesso(req, { segredo: { cabecalho: 'x-ppgvet-agenda-key', valor: credencial } })
+      } catch (e) {
+        if (!(e instanceof AcessoNegado)) throw e
+        return problemaAgendaV1(e.status, 'credencial_invalida', 'Credencial inválida para esta operação.')
+      }
+      if (!allow('agenda-v1:' + sdr + ':' + acesso)) {
+        return problemaAgendaV1(429, 'limite_requisicoes', 'Limite de requisições da agenda atingido.')
+      }
+      const { data: perfil, error: erroPerfil } = await supabase.from('profiles').select('ativo').eq('id', sdr).maybeSingle()
+      if (erroPerfil) return problemaAgendaV1(503, 'agenda_indisponivel', 'A integração da agenda está indisponível.')
+      if (perfil?.ativo !== true) return problemaAgendaV1(403, 'sdr_inativo', 'O SDR da integração está inativo.')
+      if (operacao === 'coletaAcademica') return await atualizarDadosAcademicosV1(supabase, req, route[2])
+      if (operacao === 'historico') {
+        const { historicoLeadV1 } = await import('./historicoLeadV1.ts')
+        return await historicoLeadV1(supabase, url, route[2])
+      }
+      if (operacao === 'contexto') {
+        const { contextoLeadV1 } = await import('./contextoLeadV1.ts')
+        return await contextoLeadV1(supabase, route[2])
+      }
+      if (acesso === 'avaliacao') {
+        const { avaliarElegibilidadeV1 } = await import('./avaliarElegibilidadeV1.ts')
+        return await avaliarElegibilidadeV1(supabase, req)
+      }
+      if (operacao === 'elegibilidade') return await consultarElegibilidadeV1(supabase, url)
+      return operacao === 'horarios' ? await horariosAgendaV1(supabase, url, sdr, segredo) : await confirmarAgendaV1(supabase, req, sdr, segredo)
+    }
+
     // auth
     const authHeader = req.headers.get('Authorization') || ''
     const m = authHeader.match(/^Bearer\s+(.+)$/i)
@@ -683,11 +760,6 @@ Deno.serve(async (req) => {
     supabase.from('sdr_api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', key.id).then(() => {})
 
     const sdrId = key.sdr_id as string
-    const url = new URL(req.url)
-    const segs = url.pathname.split('/').filter(Boolean)
-    const i = segs.indexOf('sdr-api')
-    const route = i >= 0 ? segs.slice(i + 1) : segs
-    const method = req.method
 
     const needsBody = method === 'POST' || method === 'PATCH'
     let body: any = {}
@@ -744,6 +816,10 @@ Deno.serve(async (req) => {
 
     return json(404, { error: `Rota não encontrada: ${method} /${route.join('/')}` })
   } catch (err) {
+    if (v1) {
+      console.error('[sdr-api/v1] falha na agenda:', err instanceof Error ? err.name : 'erro')
+      return problemaAgendaV1(503, 'agenda_indisponivel', 'A agenda está temporariamente indisponível.')
+    }
     console.error('[sdr-api] erro inesperado', err)
     return json(500, { error: 'Erro interno do servidor', detail: String(err) })
   }

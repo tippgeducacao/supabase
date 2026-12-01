@@ -7,6 +7,7 @@ export type EstadoElegibilidade = {
   decisao: DecisaoElegibilidade;
   motivo: string;
   regra_versao: string;
+  avaliacaoId?: string;
 };
 export type ContextoElegibilidade = {
   telefone: string;
@@ -100,6 +101,7 @@ export async function finalizarAvaliacao(
   ctx.ultimaElegibilidade = {
     curso: ctx.ultimaElegibilidade?.curso ?? '', decisao, motivo,
     regra_versao: VERSAO_REGRA_ELEGIBILIDADE,
+    ...(aprovada && avaliacao.avaliacaoId ? { avaliacaoId: avaliacao.avaliacaoId } : {}),
   };
   return {
     ...resultado,

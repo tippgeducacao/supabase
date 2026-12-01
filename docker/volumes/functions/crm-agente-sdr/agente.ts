@@ -106,6 +106,7 @@ export async function chamarAnthropic(
   const base = alternativo?.base ?? 'https://api.anthropic.com';
   const chave = alternativo?.chave ?? ANTHROPIC_KEY;
   const openai = alternativo?.formato === 'openai' ? alternativo : null;
+  const thinkingDesligado = (body.thinking as { type?: unknown } | null | undefined)?.type === 'disabled';
   const memoria = openai?.raciocinio === true ? openai.memoriaRaciocinio : undefined;
   // Hidrata uma cópia somente na fronteira da API. O histórico relido do banco
   // permanece limpo; desligado conserva exatamente o corpo anterior.
@@ -147,7 +148,7 @@ export async function chamarAnthropic(
       if (!openai) return dados;
       if (memoria) registrarRaciocinio(memoria, dados);
       const resposta = { ...paraRespostaAnthropic(dados, openai),
-        esforco: body.thinking?.type === 'disabled' ? 'none' : openai.esforco };
+        esforco: thinkingDesligado ? 'none' : openai.esforco };
       return memoria ? { ...resposta, raciocinio_encadeado: true, raciocinios_reenviados: raciociniosReenviados } : resposta;
     }
     // Um erro de validação pode ecoar o input. Na cadeia cifrada não levar esse
@@ -164,7 +165,7 @@ export async function chamarAnthropic(
   };
   // 22/09/2026: o piloto parou após tools, com fetch sem limite e sem resposta.
   // O legado conserva seu contrato; OpenAI e fallback explícito têm prazo finito.
-  const terraMax = openai?.modelo === 'gpt-6.1-terra' && openai.esforco === 'max' && body.thinking?.type !== 'disabled';
+  const terraMax = openai?.modelo === 'gpt-6.1-terra' && openai.esforco === 'max' && !thinkingDesligado;
   const limite = prazoMs ?? (openai ? terraMax ? PRAZO_MODELO_MAX_MS : PRAZO_MODELO_PILOTO_MS : undefined);
   try {
     const resposta = await (limite === undefined ? executar() : comPrazoModelo(executar, limite));

@@ -29,7 +29,7 @@ export type GrupoCadastro = 'vago' | 'profissao' | 'estudante' | 'desconhecido';
 export type ColetaJornada = {
   graduacao?: string;
   graduacao_concluida?: 'sim' | 'cursando' | 'nao';
-  tempo_formacao?: string;
+  tempo_formacao?: string | null;
   area_atuacao?: string;
   atua_na_area?: 'sim' | 'nao';
   /** Depois do cronograma, quando a graduação está concluída: ele já tem alguma pós? */
