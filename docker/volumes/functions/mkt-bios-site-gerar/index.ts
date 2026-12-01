@@ -6,7 +6,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
-import { bioSiteValida, pedidoDaBio } from "../_shared/landingPages.ts";
+import { bioSiteValida, LIMITE_BIO_SITE, pedidoDaBio } from "../_shared/landingPages.ts";
 
 const MODELO = "claude-sonnet-5-5";
 const POR_CHAMADA = 30;
@@ -46,13 +46,28 @@ Deno.serve(async (req) => {
   let feitos = 0, falhas = 0;
   const motivos: Record<string, number> = {};
   const anotar = (m: string) => { motivos[m] = (motivos[m] ?? 0) + 1; };
+  const gravar = async (p: (typeof fila)[number], texto: string, modelo: string) => {
+    const { error: e } = await admin.from("mkt_professores_bio_site").upsert({
+      professor_id: p.professor_id, fonte_hash: p.fonte_hash, bio_site: texto, modelo, gerada_em: new Date().toISOString(),
+    });
+    if (e) anotar(`gravar: ${e.message}`.slice(0, 80));
+    return !e;
+  };
   const resumir = async (p: (typeof fila)[number]) => {
-    for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    // Bio que já cabe no card vai como está, sem IA.
+    const curta = bioSiteValida(p.bio);
+    if (curta && curta.length <= LIMITE_BIO_SITE) {
+      if (await gravar(p, curta, "original")) feitos++; else falhas++;
+      return;
+    }
+    // Resumo longo demais volta para o modelo encurtar (ele às vezes ignora o limite na 1ª vez).
+    const conversa: { role: "user" | "assistant"; content: string }[] = [{ role: "user", content: pedidoDaBio(p.nome, p.bio) }];
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
       try {
         const r = await fetch("https://api.anthropic.com/v1/messages", {
           method: "POST",
           headers: { "x-api-key": chave.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-          body: JSON.stringify({ model: MODELO, max_tokens: 1024, messages: [{ role: "user", content: pedidoDaBio(p.nome, p.bio) }] }),
+          body: JSON.stringify({ model: MODELO, max_tokens: 1024, messages: conversa }),
           signal: AbortSignal.timeout(30000),
         });
         if (!r.ok) { anotar(`anthropic ${r.status}`); continue; }
@@ -61,12 +76,15 @@ Deno.serve(async (req) => {
         const bruto = ((corpo?.content ?? []) as { type?: string; text?: string }[])
           .filter((b) => b.type === "text").map((b) => b.text ?? "").join(" ");
         const texto = bioSiteValida(bruto);
-        if (!texto) { anotar(`resumo recusado (${bruto.trim().length} caracteres)`); continue; }
-        const { error: e } = await admin.from("mkt_professores_bio_site").upsert({
-          professor_id: p.professor_id, fonte_hash: p.fonte_hash, bio_site: texto, modelo: MODELO, gerada_em: new Date().toISOString(),
-        });
-        if (!e) { feitos++; return; }
-        anotar(`gravar: ${e.message}`.slice(0, 80));
+        if (!texto) {
+          anotar(`resumo recusado (${bruto.trim().length} caracteres)`);
+          conversa.push({ role: "assistant", content: bruto.trim() || "(vazio)" }, {
+            role: "user",
+            content: `Ficou com ${bruto.trim().length} caracteres. Reescreva com no máximo ${LIMITE_BIO_SITE} caracteres contando espaços, uma ou duas frases terminando com ponto, sem travessão. Responda só com o resumo.`,
+          });
+          continue;
+        }
+        if (await gravar(p, texto, MODELO)) { feitos++; return; }
       } catch (e) {
         anotar(`rede: ${e instanceof Error ? e.message : String(e)}`.slice(0, 80));
       }
