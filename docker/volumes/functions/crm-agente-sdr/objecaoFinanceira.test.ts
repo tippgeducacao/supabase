@@ -38,7 +38,11 @@ async function conferirFiltro(mensagem: string, tipoEsperado: string, ctx: CtxCo
       if (nome !== 'match_ppg_voyage') throw new Error(`RPC não prevista: ${nome}`);
       return { data: [{ metadata: { tipo_objecao: tipoEsperado, resposta: 'Resposta sintética recuperada.' }, similarity: 0.9 }], error: null };
     }),
-    from: vi.fn(() => { throw new Error('Este teste não autoriza acesso a tabelas'); }),
+    // Só a configuração (chave objecoes_novas, DESLIGADA: confere a regra de antes); nenhuma outra tabela.
+    from: vi.fn((tabela: string) => {
+      if (tabela !== 'crm_agente_sdr_config') throw new Error('Este teste não autoriza acesso a tabelas');
+      return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { objecoes_novas: false, objecoes_novas_telefones: [] }, error: null }) }) }) };
+    }),
   };
   const resposta = await executarTool(supabase, {
     id: 'objecao-sintetica', name: 'consulta_objecoes',
@@ -61,7 +65,7 @@ async function conferirFiltro(mensagem: string, tipoEsperado: string, ctx: CtxCo
     match_count: 1,
     filter: { tipo_objecao: tipoEsperado },
   });
-  expect(supabase.from).not.toHaveBeenCalled();
+  expect(supabase.from.mock.calls.every(([tabela]) => tabela === 'crm_agente_sdr_config')).toBe(true);
   expect(fronteiras.modelo).not.toHaveBeenCalled();
 }
 

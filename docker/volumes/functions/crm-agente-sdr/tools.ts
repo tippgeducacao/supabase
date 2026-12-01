@@ -30,6 +30,8 @@ import { chamarAnthropic } from './agente.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
+import { respostaAprovada } from './objecoesAprovadas.ts';
+import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
@@ -1359,6 +1361,17 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     if (ctx?.ficha && filtro.tipo_objecao) {
       try { await registrarNaJornada(supabase, ctx.telefone, (j) => contarObjecaoNaJornada(j, filtro.tipo_objecao)); }
       catch (e) { console.error('[crm-agente-sdr] jornada (objeção):', (e as Error)?.message ?? e); }
+    }
+    // Respostas aprovadas em 01/12/2026 para o que a base não cobre (objecoesAprovadas.ts, chave
+    // objecoes_novas): dor de dinheiro e "já faço outra pós / medo de não dar conta". Sem a chave, nada muda.
+    // A chave só é lida quando há resposta aprovada para o caso: nos demais, nem uma consulta a mais.
+    if (!ctx?.soInformar) {
+      const mensagem = String(input?.mensagem_lead ?? '');
+      const dor = ctx?.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem);
+      const aprovada = respostaAprovada(mensagem, String(input?.tipo_objecao ?? ''), dor);
+      if (aprovada && await chaveDeEnsaioLigada(supabase, 'objecoes_novas', ctx?.telefone)) {
+        return { resposta_objecao: comNomeDoLead(aprovada, ctx?.nome), id: toolUseId, aprovada_01_12: true };
+      }
     }
     // Modalidade e existência são fatos por curso. A base legada dizia que a
     // maioria das pós tem semi, contrariando a regra comercial de 10/09/2026.
