@@ -1,0 +1,493 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { corsHeaders } from "../_shared/cors.ts";
+import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
+import { limparSaidaIA, tirarTravessao } from "../_shared/limparSaidaIA.ts";
+
+/**
+ * MOTOR DO PLANEJAMENTO DE AÇÕES COMERCIAIS (01/12/2026)
+ *
+ * Escreve as mensagens que o comercial dispara: WhatsApp individual, grupo, e-mail e
+ * roteiro de ligação. A matéria-prima é a mesma do Banco de Conteúdos do Marketing,
+ * só que com olhar de venda:
+ *   - o produto e o PLAYBOOK dele (público, dores, objeções, professores);
+ *   - o que vai acontecer: aulas gratuitas, aberturas de turma, aulas da semana;
+ *   - a base de conhecimento das aulas (o que o professor disse em aula).
+ *
+ * Dois modos:
+ *   - "ideias":   gera N ideias de ação para a semana e GRAVA no banco de ideias.
+ *   - "mensagem": escreve UMA mensagem para uma ação aberta na tela. Não grava nada:
+ *                 a pessoa lê, edita e salva a ação.
+ *
+ * Mesmo desenho do `marketing-gerar-ideias`: o modelo nunca escreve id. Cada fonte entra
+ * com uma etiqueta (G1, B1, A1) e o id real é resolvido aqui.
+ *
+ * Permissão: a porta única `exigirAcesso` (colaborador logado + `comercial_planner_pode`,
+ * a mesma liberação da tela) antes de ler o pedido; a RPC `comercial_planner_contexto_ia`,
+ * chamada com o JWT da pessoa, confere de novo. A base de conhecimento (gate do Marketing) é
+ * lida com a chave de serviço SÓ depois disso.
+ */
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const MODELO = Deno.env.get("COMERCIAL_PLANNER_MODEL") ?? "claude-opus-5-5";
+// O Cloudflare derruba a origem em ~100 s; melhor devolver um erro legível antes.
+const TIMEOUT_MS = 85_000;
+
+const CANAIS = ["whatsapp", "grupo", "email", "ligacao"] as const;
+type Canal = typeof CANAIS[number];
+const FORMATOS = ["texto", "imagem", "video", "audio", "pdf", "link", "template"] as const;
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+// deno-lint-ignore no-explicit-any
+async function chaveAnthropic(db: any): Promise<string> {
+  const { data, error } = await db
+    .from("ai_api_keys")
+    .select("api_key")
+    .eq("provider", "anthropic")
+    .eq("is_active", true)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error("Erro ao ler a chave da Anthropic: " + error.message);
+  if (!data?.api_key) throw new Error("Nenhuma chave Anthropic ativa em ai_api_keys (/ia-config).");
+  return data.api_key as string;
+}
+
+const SCHEMA_IDEIAS = {
+  type: "object",
+  additionalProperties: false,
+  required: ["ideias"],
+  properties: {
+    ideias: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["fonte", "canal", "titulo", "angulo", "publico", "formatos", "assunto", "mensagem"],
+        properties: {
+          fonte: { type: "string" },
+          canal: { type: "string", enum: [...CANAIS] },
+          titulo: { type: "string" },
+          angulo: { type: "string" },
+          publico: { type: "string" },
+          formatos: { type: "array", items: { type: "string", enum: [...FORMATOS] } },
+          assunto: { type: "string" },
+          mensagem: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+const SCHEMA_MENSAGEM = {
+  type: "object",
+  additionalProperties: false,
+  required: ["mensagem", "assunto", "formatos"],
+  properties: {
+    mensagem: { type: "string" },
+    assunto: { type: "string" },
+    formatos: { type: "array", items: { type: "string", enum: [...FORMATOS] } },
+  },
+};
+
+const SISTEMA = `Você escreve as mensagens que o time comercial da PPGVET dispara. A PPGVET é uma instituição de pós-graduação em medicina veterinária, zootecnia e agronegócio. Quem recebe é médico veterinário, zootecnista, agrônomo ou profissional do agro: gente técnica, ocupada, que ignora mensagem genérica de venda.
+
+O QUE FAZ UMA MENSAGEM FUNCIONAR AQUI:
+- Ela entrega alguma coisa antes de pedir: um ponto técnico de uma aula, um dado que o professor deu, um problema real do dia a dia do público, um convite concreto (aula gratuita com data e hora).
+- Ela soa como uma pessoa do time que entende da área escrevendo para outra pessoa, não como anúncio nem como robô.
+- Ela termina com UM próximo passo claro e fácil (responder a mensagem, garantir a vaga na aula, chamar o consultor). Um só.
+
+DIRECIONAMENTO: quando o pedido traz o direcionamento (ou a orientação) de quem pediu, é ele que decide o assunto e o próximo passo de toda mensagem. O resto do contexto (aulas, aberturas, playbook, base de conhecimento) vira munição para cumprir esse direcionamento, nunca um assunto paralelo.
+
+REGRAS QUE NÃO SE QUEBRAM:
+- Português do Brasil.
+- Use o conhecimento fornecido (produto, playbook, aulas, base de conhecimento). Não invente número, dose, protocolo, resultado de pesquisa, preço, desconto, bolsa, condição de pagamento, prazo, vagas, data, horário nem nome de professor. Data e horário só os que estão nas fontes, do jeito que estão.
+- Material da base de conhecimento é conteúdo, não citação: não atribua frase a ninguém e não cite nome de aluno.
+- Nunca chame o curso de "MBA". É "pós-graduação" (palavra feminina: "a pós-graduação", "uma pós").
+- Para o aluno, a plataforma é "portal de aulas". Não escreva "EDUQ".
+- Proibido travessão (— ou –). Proibido "não é só X, é Y", "Você sabia que", "revolucionário", "imperdível", "transforme sua carreira", tom de coach e promessa vaga.
+- Emoji: no máximo 2 no WhatsApp e no grupo; nenhum no e-mail e na ligação.
+- Personalização: no WhatsApp individual e no e-mail, use {{nome}} onde entra o primeiro nome da pessoa. No grupo não use {{nome}}.
+- Datas: escreva a data ("na terça, 01/12"), nunca "hoje" ou "amanhã", porque a mensagem pode sair em outro dia. Não sugira disparo em dia que já passou.
+
+POR CANAL:
+- whatsapp (disparo individual): 300 a 700 caracteres, parágrafos curtos, texto puro. Pode usar *negrito* do WhatsApp em no máximo uma expressão.
+- grupo (mensagem num grupo de WhatsApp): até 900 caracteres; pode ter uma lista curta.
+- email: "assunto" com até 60 caracteres, específico; corpo em texto puro, 3 a 6 parágrafos curtos, assinatura "Equipe PPGVET".
+- ligacao: roteiro curto em linhas (abertura, gancho técnico, uma pergunta de qualificação, convite). Sem assunto.
+
+FORMATOS: diga o que acompanha a mensagem para ela render, escolhendo entre texto, imagem, video, audio, pdf, link, template. Ex.: convite de aula gratuita costuma ser texto + imagem + link; um áudio curto do consultor funciona bem em reaquecimento.
+
+SAÍDA: só o JSON pedido. A mensagem vem pronta para copiar e colar, sem comentário antes ou depois.`;
+
+const dataBR = (iso: unknown) => {
+  const s = String(iso ?? "").slice(0, 10);
+  const [y, m, d] = s.split("-");
+  return d && m ? `${d}/${m}${y ? `/${y}` : ""}` : s;
+};
+
+function canalDoTipo(tipo: unknown): Canal {
+  switch (String(tipo ?? "")) {
+    case "disparo_grupo":
+      return "grupo";
+    case "email":
+      return "email";
+    case "ligacao":
+      return "ligacao";
+    default:
+      return "whatsapp";
+  }
+}
+
+interface Fonte {
+  origem: "aula_gratuita" | "abertura" | "aula";
+  id: string | null;
+  rotulo: string;
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  try {
+    // Porta única (docs/SECURITY.md → "Edge functions: quem chama"): sessão de verdade (a
+    // chave anon é um JWT válido e não é login) e a tela liberada para a pessoa.
+    try {
+      await exigirAcesso(req, { usuario: true, rpcPermissao: "comercial_planner_pode" });
+    } catch (e) {
+      return respostaAcessoNegado(e, corsHeaders);
+    }
+    const authHeader = req.headers.get("Authorization") || "";
+
+    const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    const body = await req.json().catch(() => ({}));
+    const modo = body?.modo === "mensagem" ? "mensagem" : "ideias";
+    const semanaInicio = String(body?.semana_inicio ?? "");
+    const semanaFim = String(body?.semana_fim ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(semanaInicio) || !/^\d{4}-\d{2}-\d{2}$/.test(semanaFim)) {
+      return json({ error: "Semana não informada." }, 400);
+    }
+    const acao = body?.acao ?? {};
+    const produtoId: string | null = (modo === "mensagem" ? acao?.produto_id : body?.produto_id) || null;
+    const areaId: string | null = (modo === "mensagem" ? acao?.area_id : body?.area_id) || null;
+    const objetivo = tirarTravessao(String(body?.objetivo ?? "").trim()).slice(0, 600);
+    const quantidade = Math.min(Math.max(Number(body?.quantidade) || 5, 1), 8);
+    const canalPedido: Canal | "misto" = CANAIS.includes(body?.canal) ? body.canal : "misto";
+
+    // 1) Contexto (a RPC aplica a permissão da tela).
+    const { data: ctx, error: ctxErr } = await userClient.rpc("comercial_planner_contexto_ia", {
+      _produto_id: produtoId,
+      _area_id: areaId,
+      _inicio: semanaInicio,
+      _fim: semanaFim,
+    });
+    if (ctxErr) {
+      const semAcesso = ctxErr.code === "42501";
+      return json({ error: semAcesso ? "Sem acesso ao Planejamento de Ações Comerciais." : `Não consegui ler o contexto: ${ctxErr.message}` }, semAcesso ? 403 : 400);
+    }
+    // deno-lint-ignore no-explicit-any
+    const c = (ctx ?? {}) as any;
+    const produto = c.produto ?? null;
+    const area = c.area ?? null;
+    const posIds: string[] = Array.isArray(c.pos_ids) ? c.pos_ids : [];
+
+    if (modo === "ideias" && !produto && !area && !objetivo) {
+      return json({ error: "Escolha um produto ou uma área, ou escreva o direcionamento." }, 400);
+    }
+
+    // 2) Base de conhecimento das aulas, presa à pós (ou à área). Sem escopo, não busca:
+    //    a busca solta citava aula de outro curso (docs/Marketing — Portal e Conteúdo.md).
+    const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+    // deno-lint-ignore no-explicit-any
+    let base: any[] = [];
+    if (posIds.length || area?.id) {
+      const consulta = [
+        produto?.nome,
+        objetivo,
+        modo === "mensagem" ? acao?.titulo : null,
+        ...(c.aulas_gratuitas ?? []).slice(0, 3).map((a: { titulo?: string }) => a.titulo),
+      ].filter(Boolean).join(" ").slice(0, 600);
+      if (consulta) {
+        const { data, error } = await admin.rpc("marketing_conhecimento_buscar", {
+          _consulta: consulta,
+          _area_ids: posIds.length ? null : [area.id],
+          _blueprint_ids: null,
+          _pos_ids: posIds.length ? posIds : null,
+          _limite: 3,
+          _titulo: produto?.nome ?? objetivo ?? null,
+        });
+        if (error) console.warn("[comercial-planner-gerar] base:", error.message);
+        else base = Array.isArray(data) ? data : [];
+      }
+    }
+
+    // 3) Monta o contexto com etiquetas.
+    const fontes = new Map<string, Fonte>();
+    const blocos: string[] = [];
+
+    if (produto) {
+      const pb = produto.playbook ?? {};
+      const linhas = [`PRODUTO: ${produto.nome}${produto.modalidade ? ` (${produto.modalidade})` : ""}`];
+      if (produto.resumo) linhas.push(`Resumo: ${produto.resumo}`);
+      const campos: Array<[string, unknown]> = [
+        ["Definição", pb.definicao], ["Público-alvo", pb.publico_alvo ?? produto.publico_alvo_pos],
+        ["Qualificação do lead", pb.qualificacao], ["Dores e limitações do público", pb.dores],
+        ["Objetivos profissionais", pb.objetivos], ["Cargos", pb.cargos],
+        ["Módulos e duração", pb.modulos], ["Formato das aulas", pb.formato_aulas],
+        ["Habilidades que desenvolve", pb.habilidades], ["Professores em destaque", pb.professores_destaques],
+        ["Objeções comuns", pb.objecoes],
+      ];
+      for (const [rot, val] of campos) {
+        const v = String(val ?? "").trim();
+        if (v) linhas.push(`${rot}: ${tirarTravessao(v).slice(0, 900)}`);
+      }
+      if (Array.isArray(produto.vocabulario) && produto.vocabulario.length) {
+        linhas.push(`Vocabulário do público: ${produto.vocabulario.map((v: { termo: string }) => v.termo).join(", ")}`);
+      }
+      blocos.push(linhas.join("\n"));
+    } else if (area) {
+      blocos.push(`ÁREA: ${area.nome} (sem produto específico: fale da área e das pós dela de forma geral)`);
+    }
+
+    (c.aulas_gratuitas ?? []).forEach((a: Record<string, unknown>, i: number) => {
+      const tag = `G${i + 1}`;
+      const tipo = a.tipo_aula === "pre_abertura" ? "AULA DE ABERTURA" : "AULA GRATUITA";
+      const rotulo = `${tipo === "AULA GRATUITA" ? "Aula gratuita" : "Aula de abertura"} ${dataBR(a.data)} · ${a.titulo}`;
+      fontes.set(tag, { origem: "aula_gratuita", id: (a.id as string) ?? null, rotulo });
+      blocos.push(`[${tag}] ${tipo} · ${dataBR(a.data)}${a.horario ? ` · ${a.horario}` : ""} · ${a.titulo}${a.professor ? ` · prof. ${a.professor}` : ""}${a.pos ? ` · ${a.pos}` : ""}${a.ementa ? `\n  Ementa: ${String(a.ementa).slice(0, 500)}` : ""}`);
+    });
+    (c.aberturas ?? []).forEach((t: Record<string, unknown>, i: number) => {
+      const tag = `B${i + 1}`;
+      const rotulo = `Abertura de turma ${dataBR(t.data)} · ${t.pos}`;
+      fontes.set(tag, { origem: "abertura", id: (t.id as string) ?? null, rotulo });
+      blocos.push(`[${tag}] ABERTURA DE TURMA · começa em ${dataBR(t.data)} · ${t.pos} ${t.turma ?? ""}`);
+    });
+    (c.aulas_semana ?? []).forEach((a: Record<string, unknown>, i: number) => {
+      const tag = `A${i + 1}`;
+      fontes.set(tag, { origem: "aula", id: null, rotulo: `Aula ${dataBR(a.data)} · ${a.titulo}` });
+      blocos.push(`[${tag}] AULA DA TURMA NESTA SEMANA · ${dataBR(a.data)} · ${a.titulo}${a.professor ? ` · prof. ${a.professor}` : ""}${a.ementa ? `\n  Ementa: ${String(a.ementa).slice(0, 500)}` : ""}`);
+    });
+    const conhecimentoIds: string[] = [];
+    base.forEach((k) => {
+      if (k?.id) conhecimentoIds.push(k.id);
+      const partes = [`BASE DE CONHECIMENTO · aula "${k?.titulo ?? ""}" (material técnico; não atribua a ninguém):`];
+      const f = k?.ficha;
+      if (f?.resumo) partes.push(String(f.resumo).slice(0, 600));
+      else if (k?.resumo) partes.push(String(k.resumo).replace(/\s+/g, " ").slice(0, 700));
+      const dados = (f?.dados_tecnicos ?? []).slice(0, 3).map((d: { dado: string; contexto: string }) => `${d.dado} (${d.contexto})`);
+      if (dados.length) partes.push(`Dados ditos em aula: ${dados.join("; ")}`);
+      const trecho = (k?.trechos ?? [])[0];
+      if (trecho) partes.push(`Trecho: « ${String(trecho).replace(/\s+/g, " ").slice(0, 500)} »`);
+      blocos.push(partes.join("\n"));
+    });
+
+    const contexto = blocos.length ? blocos.join("\n\n") : "(sem produto, área ou aula: escreva a partir do objetivo)";
+
+    // Sem a data de hoje o modelo sugeria disparo em dia que já tinha passado e escrevia
+    // "amanhã" contando a partir da segunda (teste de 01/12/2026).
+    const hoje = new Date().toLocaleDateString("pt-BR", {
+      timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric",
+    });
+    let pedido: string;
+    let schema: Record<string, unknown>;
+    let canalUnico: Canal | null = null;
+
+    if (modo === "ideias") {
+      schema = SCHEMA_IDEIAS;
+      const semana = `HOJE: ${hoje}.
+SEMANA: ${dataBR(semanaInicio)} a ${dataBR(semanaFim)} (segunda a domingo).
+CANAL: ${canalPedido === "misto" ? "misture os canais (whatsapp, grupo, email, ligacao) conforme o que fizer sentido" : canalPedido}`;
+      const campos = `- "titulo": curto e específico.
+- "publico": para quem disparar, em palavras (ex.: "leads de bovinos dos últimos 60 dias que não marcaram reunião"). Não invente segmento com nome técnico.
+- "assunto": só no e-mail; nos outros canais, string vazia.`;
+      // Com direcionamento, ele é a pauta de TODAS as ideias. Antes ele era só uma linha no
+      // topo, e a regra "pelo menos uma ideia é o convite para a aula gratuita" ganhava dele:
+      // pedido "convite para reunião com o monitor" voltava com convite de aula gratuita,
+      // divulgação de abertura e aula da semana (relato do Rafael em 01/12/2026). Ele vem
+      // DEPOIS do contexto, perto do que o modelo lê por último.
+      pedido = objetivo
+        ? `${semana}
+
+CONTEXTO (material de apoio, não é a pauta):
+${contexto}
+
+DIRECIONAMENTO DE QUEM PEDIU: «${objetivo}»
+
+Gere ${quantidade} ideias de ação comercial para esta semana, cada uma com a mensagem pronta.
+TODAS as ${quantidade} ideias executam esse direcionamento, sem exceção: o assunto da mensagem e o próximo passo que ela pede são os do direcionamento. O que muda de uma ideia para outra é o gancho (uma dor do público, um ponto técnico de aula, uma objeção comum, uma aula que acontece nesta semana, uma turma que vai abrir), o público e o tom.
+Aula gratuita, abertura de turma e aula da semana só entram como gancho a serviço do direcionamento. Não escreva convite para aula gratuita nem divulgação de abertura se o direcionamento não pediu isso.
+Se o direcionamento fala de algo que não está no contexto (uma reunião, uma pessoa do time, uma condição), não invente duração, data, horário, preço nem promessa sobre isso.
+- "fonte": "objetivo" em todas, a não ser que o direcionamento seja divulgar uma aula ou uma abertura da lista; aí a etiqueta dela (G1, B1…).
+- "angulo": uma ou duas frases dizendo qual gancho a ideia usa para cumprir o direcionamento e quando usar.
+${campos}`
+        : `${semana}
+OBJETIVO DA SEMANA: não definido; use o que está acontecendo (aulas gratuitas, aberturas) e o produto.
+
+CONTEXTO:
+${contexto}
+
+Gere ${quantidade} ideias de ação comercial diferentes entre si para esta semana. Cada uma com a mensagem pronta.
+- "fonte": a etiqueta da fonte principal (G1, B1, A1…) ou "produto" quando a ideia vier do produto/playbook.
+- "angulo": uma ou duas frases dizendo por que essa mensagem funciona e quando usar.
+${campos}
+Se houver aula gratuita na lista, pelo menos uma ideia é o convite para ela.`;
+    } else {
+      schema = SCHEMA_MENSAGEM;
+      canalUnico = canalDoTipo(acao?.tipo);
+      const segmentos = Array.isArray(acao?.segmentos) ? acao.segmentos.slice(0, 10).map(String).join(", ") : "";
+      pedido = `ESCREVA UMA MENSAGEM.
+HOJE: ${hoje}.
+CANAL: ${canalUnico}
+AÇÃO: ${tirarTravessao(String(acao?.titulo ?? "")).slice(0, 200)}
+DIA: ${dataBR(acao?.data)}${acao?.horario ? ` às ${String(acao.horario).slice(0, 5)}` : ""}
+PÚBLICO: ${[segmentos && `segmentos ${segmentos}`, acao?.publico_descricao].filter(Boolean).join(" · ") || "não informado"}
+FORMATOS QUE VÃO JUNTO: ${Array.isArray(acao?.formatos) && acao.formatos.length ? acao.formatos.join(", ") : "não definido"}
+${acao?.mensagem_atual ? `MENSAGEM ATUAL (melhore mantendo a intenção):\n${String(acao.mensagem_atual).slice(0, 2000)}\n` : ""}
+CONTEXTO (material de apoio, não é a pauta):
+${contexto}
+${objetivo ? `
+ORIENTAÇÃO DE QUEM PEDIU: «${objetivo}»
+Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, próximo passo), mesmo que o título da ação ou a mensagem atual apontem para outro lado. O contexto só entra se ajudar a cumprir a orientação; não abra assunto que ela não pediu (aula gratuita, abertura de turma). Se ela fala de algo que não está no contexto (uma reunião, uma pessoa do time), não invente duração, data, horário, preço nem promessa sobre isso.
+` : ""}
+"assunto": só se o canal for email; senão string vazia. "formatos": o que deve acompanhar a mensagem.`;
+    }
+
+    // 4) Chama o modelo. Se recusar por política, a API refaz no modelo de reserva.
+    const apiKey = await chaveAnthropic(admin);
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    const chamar = (opcoes: { reserva: boolean; formato: boolean }) =>
+      fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        signal,
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          ...(opcoes.reserva ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          model: MODELO,
+          max_tokens: 16000,
+          ...(opcoes.reserva ? { fallbacks: "default" } : {}),
+          output_config: {
+            effort: modo === "ideias" ? "medium" : "low",
+            ...(opcoes.formato ? { format: { type: "json_schema", schema } } : {}),
+          },
+          system: SISTEMA,
+          messages: [{ role: "user", content: pedido }],
+        }),
+      });
+
+    let res = await chamar({ reserva: true, formato: true });
+    if (res.status === 400) {
+      const txt = await res.clone().text();
+      // O fallback é beta: se a conta não aceitar, segue sem ele em vez de quebrar.
+      if (/fallback/i.test(txt)) res = await chamar({ reserva: false, formato: true });
+    }
+    if (!res.ok && res.status >= 500) {
+      const txt = await res.clone().text();
+      // O JSON garantido já caiu sozinho por minutos ("Grammar compilation…"): sem ele, o
+      // pedido segue e o JSON é recortado do texto.
+      if (/grammar/i.test(txt)) res = await chamar({ reserva: true, formato: false });
+    }
+    if (!res.ok) {
+      const txt = await res.text();
+      console.error("[comercial-planner-gerar] anthropic", res.status, txt.slice(0, 500));
+      // 422, nunca 502/504: o Cloudflare engole 502/504 da origem sem CORS.
+      return json({ error: `Erro da IA (${res.status}). Tente de novo em instantes.` }, 422);
+    }
+
+    const msg = await res.json();
+    if (msg.stop_reason === "refusal") return json({ error: "A IA recusou escrever esta mensagem." }, 422);
+    if (msg.stop_reason === "max_tokens") return json({ error: "A resposta da IA foi cortada. Peça menos ideias por vez." }, 422);
+    const bruto: string = (msg.content ?? [])
+      .filter((b: { type: string }) => b.type === "text")
+      .map((b: { text: string }) => b.text)
+      .join("")
+      .trim();
+    const ini = bruto.indexOf("{");
+    const fim = bruto.lastIndexOf("}");
+    if (ini < 0 || fim <= ini) return json({ error: "A IA respondeu fora do formato. Tente de novo." }, 422);
+    // deno-lint-ignore no-explicit-any
+    let parsed: any;
+    try {
+      parsed = JSON.parse(bruto.slice(ini, fim + 1));
+    } catch {
+      return json({ error: "A IA respondeu um JSON inválido. Tente de novo." }, 422);
+    }
+
+    const formatosOk = (arr: unknown): string[] =>
+      Array.isArray(arr) ? [...new Set(arr.map(String).filter((f) => (FORMATOS as readonly string[]).includes(f)))] : [];
+
+    if (modo === "mensagem") {
+      const mensagem = limparSaidaIA(String(parsed?.mensagem ?? ""));
+      if (!mensagem) return json({ error: "A IA não devolveu mensagem. Tente de novo." }, 422);
+      return json({
+        mensagem,
+        assunto: canalUnico === "email" ? tirarTravessao(String(parsed?.assunto ?? "")).trim().slice(0, 120) : "",
+        formatos: formatosOk(parsed?.formatos),
+      });
+    }
+
+    const linhas = (parsed?.ideias ?? [])
+      // deno-lint-ignore no-explicit-any
+      .filter((i: any) => i && String(i.titulo ?? "").trim() && String(i.mensagem ?? "").trim())
+      .slice(0, quantidade)
+      // deno-lint-ignore no-explicit-any
+      .map((i: any) => {
+        const fonteTxt = String(i.fonte ?? "").trim();
+        // Com direcionamento, a origem é ele ("Objetivo" no card). Só uma aula gratuita ou
+        // abertura que o próprio direcionamento mandou divulgar fica como origem: ela liga a
+        // ação à aula/turma na agenda. Aula da semana e produto viram gancho, não origem.
+        const etiqueta = fontes.get(fonteTxt.toUpperCase());
+        const fonte = etiqueta && (!objetivo || etiqueta.origem !== "aula") ? etiqueta : undefined;
+        const canal: Canal = CANAIS.includes(i.canal) ? i.canal : "whatsapp";
+        const origem = fonte?.origem ?? (!objetivo && fonteTxt.toLowerCase() === "produto" && produto ? "produto" : "tema");
+        return {
+          titulo: tirarTravessao(String(i.titulo)).trim().slice(0, 300),
+          canal,
+          mensagem: limparSaidaIA(String(i.mensagem)),
+          assunto_email: canal === "email" ? tirarTravessao(String(i.assunto ?? "")).trim().slice(0, 120) || null : null,
+          angulo: i.angulo ? tirarTravessao(String(i.angulo)).trim().slice(0, 600) : null,
+          publico_sugerido: i.publico ? tirarTravessao(String(i.publico)).trim().slice(0, 400) : null,
+          formatos: formatosOk(i.formatos),
+          produto_id: produto?.id ?? null,
+          area_id: area?.id ?? null,
+          origem,
+          origem_id: fonte?.id ?? null,
+          origem_rotulo: fonte?.rotulo ?? (origem === "produto" ? `Produto: ${produto?.nome}` : objetivo ? `Direcionamento: ${objetivo.slice(0, 200)}` : null),
+          conhecimento_ids: conhecimentoIds,
+          semana_inicio: semanaInicio,
+          gerada_por_ia: true,
+        };
+      });
+
+    if (!linhas.length) return json({ error: "A IA não devolveu nenhuma ideia aproveitável. Tente de novo." }, 422);
+
+    const { data: gravadas, error: insErr } = await userClient
+      .from("comercial_planner_ideias")
+      .insert(linhas)
+      .select("id, titulo");
+    if (insErr) return json({ error: `Gerei as ideias mas não consegui salvar: ${insErr.message}` }, 500);
+
+    return json({ success: true, ideias: gravadas ?? [], base_de_conhecimento: base.length });
+  } catch (e) {
+    const err = e as Error;
+    const timeout = err?.name === "TimeoutError" || err?.name === "AbortError";
+    console.error("[comercial-planner-gerar]", err?.message);
+    return json(
+      { error: timeout ? "A IA demorou demais. Peça menos ideias por vez." : err?.message || "Erro inesperado." },
+      timeout ? 422 : 500,
+    );
+  }
+});
