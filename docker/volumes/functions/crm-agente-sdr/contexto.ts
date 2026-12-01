@@ -456,8 +456,10 @@ export function variantesConviteAgenda(agora: Agora = agoraBrasilia(), fechados:
   return [base, `${quando} cedo fica bom pra vc?`, `consegue conversar ${quando}, logo no primeiro horário?`];
 }
 
-export function blocoConviteAgenda(agora?: Agora, fechados: DiaSemAtendimento[] = []): string {
+export function blocoConviteAgenda(agora?: Agora, fechados: DiaSemAtendimento[] = [], regrasV2 = false): string {
   const frases = variantesConviteAgenda(agora, fechados).map((f) => `"${f}"`).join(' · ');
+  // Regras v2 (P6): só as frases do relógio; a regra de quando usar mora no prompt (Convite), num lugar só.
+  if (regrasV2) return `**CONVITE DE AGENDA (frases de hoje, conforme o relógio): ${frases}.**`;
   return `**CONVITE DE AGENDA (feche qualquer convite de reunião com UMA destas frases, sem mudar o dia; nunca repita a que você já usou nesta conversa): ${frases}. `
     + `Com a compatibilidade APROVADA nesta conversa, não use a frase: chame consulta_disponibilidade nesse período (ou no dia que o lead pediu) e ofereça até três horários reais.**`;
 }

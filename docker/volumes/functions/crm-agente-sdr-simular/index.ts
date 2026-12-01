@@ -38,6 +38,9 @@ import { humanizarTexto } from '../crm-agente-sdr/saida.ts';
 import { limparParaRouter } from '../crm-agente-sdr/historico.ts';
 import { gerarFollowup } from '../crm-agente-sdr/followup.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
+import { INSTRUCAO_RESPOSTA_APROVADA_V2, respostaAprovadaV2 } from '../crm-agente-sdr/objecoesAprovadas.ts';
+import { temDorFinanceira } from '../crm-agente-sdr/objecaoFinanceira.ts';
+import { contextoTemporalV2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
 import { blocoCarreira, carregarCarreiraPorNome } from '../crm-agente-sdr/carreiraPos.ts';
 import { contextoEspecialidadeCannabis } from '../crm-agente-sdr/especialidadeCannabis.ts';
 import { comAberturaNumero, NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/aberturaTrocaNumero.ts';
@@ -53,7 +56,7 @@ import { leadConfirmouConclusao } from '../crm-agente-sdr/confirmacaoPelaConvers
 import { comGanchoDoLote, cursoDaConversa } from '../crm-agente-sdr/ganchoLote.ts';
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from '../crm-agente-sdr/prefixoFixo.ts';
 import { notaDasAnotacoes } from '../crm-agente-sdr/anotacoesVendedor.ts';
-import { bloqueioProximaTurmaDeEstudante, type CtxConversa, executarTool } from '../crm-agente-sdr/tools.ts';
+import { bloqueioProximaTurmaDeEstudante, comNomeDoLead, type CtxConversa, executarTool } from '../crm-agente-sdr/tools.ts';
 import { consultarAprovacao, recusaElegibilidade } from '../crm-agente-sdr/elegibilidadeAgendamento.ts';
 import { TOOLS_REAIS_NO_TESTE } from '../crm-webchat/modoTeste.ts';
 import { blocoConviteAgenda } from '../crm-agente-sdr/contexto.ts';
@@ -126,7 +129,16 @@ type FichaSimulada = { jornada: Jornada; cadastro: string | null; inicioRodada: 
 
 // Retornos plausíveis das tools — texto no MESMO espírito dos executores reais
 // (tools.ts), porque é o texto que guia a próxima decisão do modelo.
-async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimulada | null = null, aulaSemPos = false, soInformar = false): Promise<string> {
+async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimulada | null = null, aulaSemPos = false, soInformar = false, regrasV2 = false, nomeLead: string | null = null): Promise<string> {
+  // Regras v2 (P3): a resposta aprovada vem antes do replay e do mock genérico, como no executor real (tools.ts).
+  if (regrasV2 && nome === 'consulta_objecoes') {
+    const mensagem = String(input?.mensagem_lead ?? '');
+    const aprovada = respostaAprovadaV2(mensagem, String(input?.tipo_objecao ?? ''), temDorFinanceira(mensagem));
+    if (aprovada) {
+      if (ficha) ficha.jornada = contarObjecaoNaJornada(ficha.jornada, String(input?.tipo_objecao ?? ''));
+      return JSON.stringify({ resposta_objecao: comNomeDoLead(aprovada, nomeLead), instrucao: INSTRUCAO_RESPOSTA_APROVADA_V2 });
+    }
+  }
   // Replay de conversa real (24/09/2026): `mocks.respostas_reais[tool]` é o que a tool REAL
   // devolveu naquela rodada (agenda, matriz, cronograma…). Se o modelo chamar a mesma tool,
   // recebe o mesmo fato; tool que a rodada real não chamou cai no mock sintético abaixo.
@@ -268,6 +280,7 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
     case 'consulta_objecoes': {
       if (ficha) ficha.jornada = contarObjecaoNaJornada(ficha.jornada, String(input?.tipo_objecao ?? ''));
       // Com a ficha, a quebra de TEMPO é a mesma instrução do executor real (com gatilho, sem material).
+      if (regrasV2 && input?.tipo_objecao === 'objecao_tempo') return `resposta_objecao: ${JSON.stringify(INSTRUCAO_TEMPO_V2)}`;
       if (ficha && input?.tipo_objecao === 'objecao_tempo') return `resposta_objecao: ${JSON.stringify(INSTRUCAO_TEMPO_FICHA)}`;
       if (ficha) return 'resposta_objecao: "a conversa com o monitor é rápida, uns 10 minutos, e é onde vc vê a condição do primeiro lote promocional". Adapte ao contexto e reconduza pro agendamento. ' + ORIENTACAO_NAO_E_FALA;
       return 'resposta_objecao: "a conversa com o monitor é rápida, uns 15 minutos, e é onde vc vê a condição especial". Adapte ao contexto e reconduza pro agendamento.';
@@ -398,6 +411,7 @@ Deno.serve(async (req) => {
     ...(fichaSim ? { ficha: { inicioRodada: fichaSim.inicioRodada } } : {}),
     // IA de aula v2: ferramentas só informam (tools.ts, CtxConversa.soInformar).
     ...(entrada.v2 ? { soInformar: true } : {}),
+    ...(entrada.prompt === 'luna-v2' ? { regrasV2: true } : {}),
   } : null;
   let chamadaReal = 0;
   const ferramentaReal = async (nome: string, dados: Record<string, unknown>): Promise<string> => {
@@ -503,8 +517,10 @@ Deno.serve(async (req) => {
             ...(consultar ? { modelo: jev.leitura?.decidiu_sozinho ? 'jev' : modeloRouter, usage: usoRouter } : {}),
             ...(jev.leitura ? { jev: jev.leitura } : {}) });
         }
-        const promptBase = agente === 'agente_campanha_direta' ? AGENTE_CAMPANHA_DIRETA
-          : agente === 'agente_aula' ? (entrada.v2?.persona ?? AGENTE_AULA)
+        // Regras v2: campanha e aula da v2 vêm do conjunto (blocosDoPrompt('luna-v2')); ausentes = as de sempre.
+        const textos = blocosDoPrompt(entrada.prompt);
+        const promptBase = agente === 'agente_campanha_direta' ? textos.campanha ?? AGENTE_CAMPANHA_DIRETA
+          : agente === 'agente_aula' ? (entrada.v2?.persona ?? textos.aula ?? AGENTE_AULA)
           : agente === 'agente_qualificador' ? blocosDoPrompt(entrada.prompt).qualificador : blocosDoPrompt(entrada.prompt).validacao;
         // Persona aula: as vars da aula (quando ocorre, link, pós vinculada) vêm do objeto
         // `aula` da entrada; o curso do lead é a pós vinculada, vazia quando a aula não tem pós.
@@ -543,7 +559,8 @@ Deno.serve(async (req) => {
         // Dias fechados só com as ferramentas REAIS: a agenda simulada (simulacao.ts) não os conhece e
         // ofereceria horário num dia que o contexto diz estar sem atendimento.
         const diasFechados = ctxReal ? await carregarDiasSemAtendimento(supabase) : [];
-        const contextoBase = comNotaNoContexto(montarContextoTemporal(diasFechados) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
+        const temporal = montarContextoTemporal(diasFechados);
+        const contextoBase = comNotaNoContexto((entrada.prompt === 'luna-v2' ? contextoTemporalV2(temporal) : temporal) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
           + (provedorAlternativo?.nome === 'openai' ? contextoEspecialidadeCannabis(vars.curso_interesse_original) : '')
           + (aberturaControlada ? '\n\n' + NOTA_ABERTURA_CONTROLADA : '')
           + (marcadores ? notaDosMarcadores(marcadores) : '')
@@ -553,9 +570,9 @@ Deno.serve(async (req) => {
         const carreira = entrada.v2 && entrada.aula?.curso_nome
           ? blocoCarreira(await carregarCarreiraPorNome(supabase, entrada.aula.curso_nome), entrada.aula.curso_nome) : '';
         const contextoFinal = aulaPiloto ? contextoBase + contextoAulaPiloto(entrada.aula, new Date(), { semFichaAntiga: Boolean(entrada.v2) }) + carreira
-          : fichaSim ? `${contextoBase}\n\n${blocoConviteAgenda(undefined, diasFechados)}` : contextoBase;
+          : fichaSim ? `${contextoBase}\n\n${blocoConviteAgenda(undefined, diasFechados, entrada.prompt === 'luna-v2')}` : contextoBase;
         return { agente: agenteTools, promptAgente: promptFinal, contextoTemporal: contextoFinal, tools, comFicha: Boolean(fichaSim),
-          ...(aulaPiloto ? { instrucaoFicha: INSTRUCAO_AULA_PILOTO } : {}) };
+          ...(aulaPiloto ? { instrucaoFicha: textos.instrucaoAula ?? INSTRUCAO_AULA_PILOTO } : {}) };
       },
       chamarPrincipal: (opts: Parameters<typeof chamarAgentePrincipal>[0]) => chamarAgentePrincipal({ ...opts, provedor: provedorAlternativo, conjunto: entrada.prompt,
         ...(entrada.v2 && entrada.persona === 'aula' ? { regrasSubstitutas: entrada.v2.regras } : {}) }),
@@ -614,7 +631,7 @@ Deno.serve(async (req) => {
         const real = Boolean(ctxReal && TOOLS_REAIS_NO_TESTE.has(nome));
         const resposta = real
           ? await ferramentaReal(nome, dados)
-          : await mockTool(nome, dados, entrada.mocks, fichaSim, entrada.persona === 'aula' && !entrada.aula?.curso_nome, Boolean(entrada.v2));
+          : await mockTool(nome, dados, entrada.mocks, fichaSim, entrada.persona === 'aula' && !entrada.aula?.curso_nome, Boolean(entrada.v2), entrada.prompt === 'luna-v2', estado.nome || null);
         // A ficha simulada conta a objeção como o mock contava (o executor real grava no lead, que aqui não existe).
         if (real && nome === 'consulta_objecoes' && fichaSim) fichaSim.jornada = contarObjecaoNaJornada(fichaSim.jornada, String(dados?.tipo_objecao ?? ''));
         if (nome === 'consulta_disponibilidade') consultasDoEnsaio.push(slotsDoTextoDeAgenda(resposta));

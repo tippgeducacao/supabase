@@ -193,7 +193,8 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
   if (body.mocks != null && (typeof body.mocks !== 'object' || Array.isArray(body.mocks))) throw new Error('mocks deve ser objeto');
   // Mesma regra da produção (14/10/2026): todo modelo lê a cópia da Luna, com as ferramentas dela; 'producao'
   // (o texto antigo do Claude, hoje só no webchat) fica para quando o ensaio pedir.
-  if (body.prompt !== undefined && body.prompt !== 'luna' && body.prompt !== 'producao') throw new Error("prompt deve ser 'luna' ou 'producao'");
+  // 01/12/2026: 'luna-v2' = regras v2 (prompts-luna-v2.ts + tools-luna-v2.ts), para o ensaio sem ligar a chave.
+  if (body.prompt !== undefined && !['luna', 'luna-v2', 'producao'].includes(body.prompt as string)) throw new Error("prompt deve ser 'luna', 'luna-v2' ou 'producao'");
   const conjuntoPrompt: ConjuntoPrompt = (body.prompt as ConjuntoPrompt | undefined) ?? 'luna';
   let routerJev: ConfigRouterJev | null = null;
   if (body.router_jev != null) {
@@ -542,7 +543,7 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       // A despedida conhecida vem da mesma régua pura de produção, nunca do texto
       // intermediário do modelo. Motivo desconhecido ganha outra volta para responder.
       const encerramento = toolsConcluidas.find((tu) => respostaDoEncerramento(tu));
-      const despedida = encerramento ? respostaDoEncerramento(encerramento) : null;
+      const despedida = encerramento ? respostaDoEncerramento(encerramento, { regrasV2: entrada.prompt === 'luna-v2' }) : null;
       if (despedida && toolsConcluidas.length === toolUses.length) {
         const conversaPublicada = [
           ...entrada.historico_inicial.map((m) => m.content),

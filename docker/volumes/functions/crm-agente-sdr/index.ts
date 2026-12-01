@@ -37,6 +37,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
+import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, textoDaMensagem } from './regrasV2.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -311,8 +312,9 @@ async function delayDoCanarioLuna(telefone: string): Promise<number | null> {
 
 // As ferramentas de um agente: as de tools-luna.ts para QUALQUER modelo (14/10/2026), como o texto
 // (conjuntoPrompt.ts). A tabela lista_tools_claude ficou só para o webchat.
-function toolsDoAgente(agente: string, provedor: ProvedorIA | null): Promise<any[]> {
-  return carregarTools(supabase, agente, provedor, 'luna');
+// Regras v2 (01/12/2026): o mesmo catálogo com as descrições v2 quando o conjunto é 'luna-v2'.
+function toolsDoAgente(agente: string, provedor: ProvedorIA | null, conjunto: ConjuntoPrompt = 'luna'): Promise<any[]> {
+  return carregarTools(supabase, agente, provedor, conjunto === 'luna-v2' ? 'luna-v2' : 'luna');
 }
 
 
@@ -378,8 +380,10 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   // ▸ Qual TEXTO a IA lê: o da Luna (prompts-luna.ts + tools-luna.ts) para QUALQUER modelo desde
   //   14/10/2026. Até ali o Claude lia o texto antigo, 1,8x maior e sem os ajustes do canário, e o
   //   duelo de 09/10 comparou modelos com textos diferentes. O conjunto 'producao' ficou só no webchat.
-  const conjuntoPrompt: ConjuntoPrompt = 'luna';
-  const textosDoPrompt = blocosDoPrompt(conjuntoPrompt);
+  // ▸ Regras v2 (01/12/2026, regrasV2.ts): 'luna-v2' só com a chave regras_v2 (ou o telefone na lista).
+  //   Desligada ou erro de leitura = 'luna', como sempre.
+  const conjuntoPrompt: ConjuntoPrompt = await conjuntoDaRodada(supabase, telefone);
+  if (conjuntoPrompt === 'luna-v2') tel.registrar('regras_v2', { conjunto: conjuntoPrompt });
   if (provedor) {
     tel.registrar('provedor_ia', {
       provedor: provedor.nome, modelo: provedor.modelo ?? null,
@@ -400,6 +404,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     // (fichaAtendimento.ts). Nasceu no canário da Luna; desde 14/10/2026 vale para qualquer modelo,
     // junto com o texto (o Claude de reserva também a recebe).
     ficha: { inicioRodada: new Date(inicioRodada).toISOString() },
+    ...(conjuntoPrompt === 'luna-v2' ? { regrasV2: true } : {}),
   };
 
   // ═══ NÓ 4 · CONTEXTO — o que a IA recebe além da conversa ═══════════════════
@@ -446,6 +451,21 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
       } catch (e) {
         tel.registrar('erro', { onde: 'jornada_cronograma_pedido' }, undefined, String((e as Error)?.message ?? e));
       }
+    }
+  }
+  // ▸ Regras v2 (P5b): depois da pergunta da parcela, o valor em reais que o lead disse vai para a jornada
+  //   (Resumo da IA do vendedor, resumoParaVendedor.ts). Lido em código; nunca volta ao lead. Falha não para a rodada.
+  if (ctx.regrasV2 && /\d{2}/.test(conteudo)) {
+    try {
+      const historicoParcela = await carregarHistorico(supabase, remotejid);
+      const ultimaDaIA = [...historicoParcela].reverse().find((m) => m.role === 'assistant');
+      const valor = parcelaDesejada(conteudo, textoDaMensagem(ultimaDaIA));
+      if (valor) {
+        await registrarNaJornada(supabase, telefone, (j) => ({ ...j, parcela_desejada: { valor, em: new Date().toISOString() } }));
+        tel.registrar('parcela_desejada', { valor });
+      }
+    } catch (e) {
+      tel.registrar('erro', { onde: 'jornada_parcela_desejada' }, undefined, String((e as Error)?.message ?? e));
     }
   }
   // ▸ O lead respondeu: zera a contagem do follow-up (se ele esfriar de novo, a régua recomeça).
@@ -569,7 +589,8 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
       tel.registrar('erro', { onde: 'anotacoes_vendedor' }, undefined, String((e as Error)?.message ?? e));
     }
   }
-  const contextoTemporal = montarContextoTemporal(await carregarDiasSemAtendimento(supabase)) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
+  const temporalDaRodada = montarContextoTemporal(await carregarDiasSemAtendimento(supabase));
+  const contextoTemporal = (ctx.regrasV2 ? contextoTemporalV2(temporalDaRodada) : temporalDaRodada) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
     + notaDaInscricao(lead?.jornada, vars.curso_interesse_original, agoraDaRodada)
     + contextoEspecialidadeCannabis(vars.curso_interesse_original)
     + notaReunioes
@@ -698,12 +719,13 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   if (aberturaControlada) contextoEfetivo += '\n\n' + NOTA_ABERTURA_CONTROLADA;
   // Canário (19/09/2026): o fecho do convite ("ainda hoje" × "amanhã cedo") vem do relógio, não do
   // modelo — vai junto do contexto temporal, fora do cache, relido a cada volta.
-  if (ctx.ficha && !aulaPiloto) contextoEfetivo = `${contextoEfetivo}\n\n${blocoConviteAgenda(undefined, await carregarDiasSemAtendimento(supabase))}`;
+  if (ctx.ficha && !aulaPiloto) contextoEfetivo = `${contextoEfetivo}\n\n${blocoConviteAgenda(undefined, await carregarDiasSemAtendimento(supabase), ctx.regrasV2 === true)}`;
   // Na v2 a missão da aula vem do contextoAulaV2 (sem a ficha antiga da pós), montado mais abaixo.
   if (aulaPiloto && !usarAulaV2) contextoEfetivo += contextoAulaPiloto(aulaDaCampanha);
   if (persona === 'aula' && campanha?.origem === 'convite_base') {
     // Na v2 a ordem das perguntas é do prompt (atuação, depois formação): fica só o aviso da inscrição.
-    contextoEfetivo += usarAulaV2
+    // Regras v2 (P8): a pergunta de conexão é a do roteiro da aula, num lugar só.
+    contextoEfetivo += usarAulaV2 || ctx.regrasV2
       ? '\n\nORIGEM DA CAMPANHA: convite enviado à base. Receber esse convite não comprova inscrição. Não diga que ele se inscreveu nem pergunte por que se cadastrou sem ele confirmar.'
       : '\n\nORIGEM DA CAMPANHA: convite enviado à base. Receber esse convite não comprova inscrição. Não diga que ele se inscreveu nem pergunte por que se cadastrou sem ele confirmar. A pergunta de conexão é: "e me conta, com o que vc trabalha hoje e qual a sua formação?"';
   }
@@ -712,10 +734,11 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   // ▸ Caminho A — recontato (no-show): missão fixa, NÃO passa pelo router.
   if (persona === 'recontato') {
     agenteEfetivo = 'agente_recontato';
-    promptAgente = renderPrompt(AGENTE_RECONTATO, varsPrompt);
-    tools = await toolsDoAgente('agente_recontato', provedor);
+    promptAgente = renderPrompt(textosDoPrompt.recontato ?? AGENTE_RECONTATO, varsPrompt);
+    tools = await toolsDoAgente('agente_recontato', provedor, pre.conjuntoPrompt);
     const dossie = montarDossieRecontato(lead?.contexto_recontato);
-    if (dossie) contextoEfetivo = `${contextoTemporal}\n\n${dossie}`;
+    // Regras v2 (M6): o dossiê soma ao contexto montado (CONVITE DE AGENDA, nota de troca); a v1 segue trocando.
+    if (dossie) contextoEfetivo = ctx.regrasV2 ? `${contextoEfetivo}\n\n${dossie}` : `${contextoTemporal}\n\n${dossie}`;
     tel.registrar('router_decisao', {
       decidiu: 'agente_recontato',
       efetivo: 'agente_recontato',
@@ -754,10 +777,10 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
       ...extrasDaDecisao,
     }, decisao?.ms ?? 0);
     promptAgente = renderPrompt(
-      agenteAtual === 'agente_qualificador' ? textosDoPrompt.qualificador : AGENTE_CAMPANHA_DIRETA,
+      agenteAtual === 'agente_qualificador' ? textosDoPrompt.qualificador : textosDoPrompt.campanha ?? AGENTE_CAMPANHA_DIRETA,
       varsPrompt,
     );
-    tools = await toolsDaVez((a) => toolsDoAgente(a, provedor), agenteAtual, true);
+    tools = await toolsDaVez((a) => toolsDoAgente(a, provedor, pre.conjuntoPrompt), agenteAtual, true);
   } else {
     // ▸ Caminho C — padrão (e aula): o router decide e o ratchet grava em agente_atual.
     // Router (em erro, mantém o agente atual — não derruba a conversa).
@@ -795,16 +818,16 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
       const varsV2 = { ...vars, ...varsAulaV2(aulaDaCampanha?.curso_nome) };
       promptAgente = renderPrompt(AULA_V2_ABERTURA, varsV2);
       regrasSubstitutas = renderPrompt(AULA_V2_REGRAS, varsV2);
-      tools = await toolsDaAulaV2(supabase, await toolsDoAgente('agente_aula', provedor), aulaDaCampanha?.curso_nome);
+      tools = await toolsDaAulaV2(supabase, await toolsDoAgente('agente_aula', provedor, pre.conjuntoPrompt), aulaDaCampanha?.curso_nome);
       ctx.soInformar = true;
       ctx.cursoDaAula = aulaDaCampanha?.curso_nome ?? null;
       contextoEfetivo += await contextoAulaV2(supabase, lead, aulaDaCampanha, new Date());
     } else {
       promptAgente = renderPrompt(
-        agenteAtual === 'agente_qualificador' ? textosDoPrompt.qualificador : abrirComAula ? AGENTE_AULA : textosDoPrompt.validacao,
+        agenteAtual === 'agente_qualificador' ? textosDoPrompt.qualificador : abrirComAula ? textosDoPrompt.aula ?? AGENTE_AULA : textosDoPrompt.validacao,
         varsPrompt,
       );
-      tools = await toolsDoAgente(abrirComAula ? 'agente_aula' : agenteAtual, provedor);
+      tools = await toolsDoAgente(abrirComAula ? 'agente_aula' : agenteAtual, provedor, pre.conjuntoPrompt);
     }
   }
   // ▸ Acabamentos do prompt (valem para todas as personas): presente da Escola gratuita, aviso de
@@ -946,7 +969,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // e merecem tratamento oposto. Ver mereceOPresente() em escolaGratuita.ts.
   let encerramento: Encerramento | null = null;
 
-  const INSTRUCAO_POS_PAUSA = instrucaoPosPausa(estaNaEscola);
+  const INSTRUCAO_POS_PAUSA = instrucaoPosPausa(estaNaEscola, ctx.regrasV2 === true);
   // ▸ Casos especiais preparados antes do loop: lead que só reagiu com emoji, IA que ficou calada,
   //   oferta de "te chamo na próxima turma" (desliga o follow-up). Cada um com o incidente que o criou.
   // Reação sem texto (caso Peterson) e a instrução dela: regrasDaRodada.ts.
@@ -1179,7 +1202,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     tel.registrar('llm_inicio', { volta: rodada + 1, provedor: provedor?.nome ?? 'anthropic' });
     // ▸ Monta o PEDIDO para a IA: prompt da persona + contexto (relógio, ficha, avisos) + histórico + ferramentas.
     // Aula v2: os DADOS COLETADOS já vão no contexto (contextoAulaV2), como no v9; sem ficha no pedido.
-    const baseFicha = regrasSubstitutas ? undefined : aulaPiloto ? `DADOS COLETADOS (não são um roteiro): ${JSON.stringify(ficha?.entrada ?? {})}`
+    const baseFicha = regrasSubstitutas ? undefined : aulaPiloto ? `DADOS COLETADOS (não são um roteiro): ${JSON.stringify(entradaSemParcela(ficha?.entrada ?? {}))}`
       : ctx.semPosDefinida && ficha?.texto ? fichaSemPos(ficha.texto) : ficha?.texto;
     const pedidoPrincipal = {
       promptAgente,
@@ -1191,7 +1214,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           .filter(Boolean).join('\n\n')
         : undefined,
       comFicha: !regrasSubstitutas && (Boolean(ficha) || aulaPiloto),
-      ...(aulaPiloto && !regrasSubstitutas ? { instrucaoFicha: INSTRUCAO_AULA_PILOTO } : {}),
+      ...(aulaPiloto && !regrasSubstitutas ? { instrucaoFicha: blocosDoPrompt(conjuntoPrompt).instrucaoAula ?? INSTRUCAO_AULA_PILOTO } : {}),
       ...(regrasSubstitutas ? { regrasSubstitutas } : {}),
       conjunto: conjuntoPrompt,
       // Encerramento vence reação: a despedida é o que importa nessa volta.
@@ -1310,7 +1333,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         // filtro retirava só algumas frases. Texto de tool_use NUNCA é resposta.
         // Encerramentos conhecidos têm despedida determinística, preservando o
         // adeus mesmo se o modelo escreveu só bastidor ou nenhum texto.
-        const despedida = respostaDoEncerramento(encerramento, { posExclusiva: posExclusivaDaConversa(messages), posReprovada: posReprovadaDaConversa(messages) });
+        const despedida = respostaDoEncerramento(encerramento, { posExclusiva: posExclusivaDaConversa(messages), posReprovada: posReprovadaDaConversa(messages), regrasV2: ctx.regrasV2 === true });
         if (despedida) {
           const comPresente = comPresenteNaDespedida(despedida, encerramento, conversaTexto(messages), estaNaEscola);
           if (comPresente.anexou) tel.registrar('presente_escola_anexado', { onde: 'despedida_com_tool' });

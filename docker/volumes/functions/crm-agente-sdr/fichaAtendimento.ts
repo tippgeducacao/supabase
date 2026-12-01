@@ -57,6 +57,8 @@ export type Jornada = {
   };
   /** tipo_objecao → quantas vezes a base foi consultada. */
   objecoes?: Record<string, number>;
+  /** Regras v2 (regrasV2.ts): parcela que o lead disse caber, em reais. Só para o Resumo da IA do vendedor. */
+  parcela_desejada?: { valor: string; em: string };
   coleta?: ColetaJornada;
 };
 export type EntradaFicha = {

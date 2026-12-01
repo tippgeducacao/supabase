@@ -35,10 +35,15 @@ export const TOOLS_QUE_ENCERRAM = new Set([...TOOLS_QUE_PAUSAM, 'agendar_retorno
 // ⚠️ A despedida-exemplo daqui MUDA conforme a pessoa já tenha ou não acesso à Escola:
 // pedir "despeça-se COM o presente" a quem já está dentro é instruir o erro na origem, e
 // aí nenhuma guarda de saída resolve — ela só apagaria o que o modelo acabou de escrever.
-export const instrucaoPosPausa = (estaNaEscola: boolean) => '[SISTEMA — você acabou de encerrar/pausar este atendimento. '
+export const instrucaoPosPausa = (estaNaEscola: boolean, regrasV2 = false) => '[SISTEMA — você acabou de encerrar/pausar este atendimento. '
   + 'NÃO relate isso e NÃO descreva o estado do atendimento.]\n'
+  // Regras v2 (P6): a despedida sem "fico à disposição"; a Escola segue desligada (PRESENTE_ESCOLA_ATIVO).
+  + (regrasV2
+    ? 'Se você ainda NÃO se despediu nesta conversa, escreva SÓ a despedida curta ao lead, '
+      + 'por exemplo: "tranquilo, agradeço sua preferência pelo Grupo PPG."\n'
+      + '⛔ NÃO ofereça a biblioteca gratuita da Escola de Especialização e NÃO mande o link.\n'
   // 14/10/2026: sem o convite da Escola (PRESENTE_ESCOLA_ATIVO), a despedida é a curta para todos.
-  + (!PRESENTE_ESCOLA_ATIVO
+    : !PRESENTE_ESCOLA_ATIVO
     ? 'Se você ainda NÃO se despediu nesta conversa, escreva SÓ a despedida curta ao lead, '
       + 'por exemplo: "tranquilo, agradeço sua preferência pelo Grupo PPG e fico à disposição '
       + 'se precisar no futuro."\n'

@@ -30,7 +30,8 @@ import { chamarAnthropic } from './agente.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
-import { INSTRUCAO_RESPOSTA_APROVADA, RESPOSTA_VIU_VALOR, respostaAprovada } from './objecoesAprovadas.ts';
+import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, respostaAprovada, respostaAprovadaV2 } from './objecoesAprovadas.ts';
+import { INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
@@ -108,6 +109,8 @@ export type CtxConversa = ContextoElegibilidade & {
   cursoDaAula?: string | null;
   /** Leitura do lead pelo Jev nesta rodada (leituraJev.ts, canário): só soma às palavras-chave. */
   leituraJev?: { dorFinanceira?: boolean };
+  /** Regras v2 (regrasV2.ts, chave regras_v2): os textos devolvidos pelas ferramentas seguem a v2. */
+  regrasV2?: boolean;
 };
 
 function sdrApi(path: string, init: RequestInit = {}): Promise<Response> {
@@ -1365,7 +1368,13 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     // Respostas aprovadas em 01/12/2026 para o que a base não cobre (objecoesAprovadas.ts, chave
     // objecoes_novas): dor de dinheiro e "já faço outra pós / medo de não dar conta". Sem a chave, nada muda.
     // A chave só é lida quando há resposta aprovada para o caso: nos demais, nem uma consulta a mais.
-    if (!ctx?.soInformar) {
+    // Regras v2 (P3): as três respostas valem sem chave, e a de "achou caro" pergunta a parcela (objecoesAprovadas.ts).
+    if (!ctx?.soInformar && ctx?.regrasV2) {
+      const mensagem = String(input?.mensagem_lead ?? '');
+      const dor = ctx?.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem);
+      const aprovada = respostaAprovadaV2(mensagem, String(input?.tipo_objecao ?? ''), dor);
+      if (aprovada) return { resposta_objecao: comNomeDoLead(aprovada, ctx?.nome), instrucao: INSTRUCAO_RESPOSTA_APROVADA_V2, id: toolUseId };
+    } else if (!ctx?.soInformar) {
       const mensagem = String(input?.mensagem_lead ?? '');
       const dor = ctx?.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem);
       const aprovada = respostaAprovada(mensagem, String(input?.tipo_objecao ?? ''), dor);
@@ -1432,7 +1441,11 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     // horária universal, julgamento de dedicação e urgência de lote. Mesmo a
     // recuperação correta reproduzia esses erros. A revisão só é usada DEPOIS
     // de recuperar a categoria certa; indisponibilidade continua sendo falha.
-    const referenciasRevisadas: Record<string, string> = {
+    // Regras v2: rebate + horários no lugar de "acolha e pergunte" (P3/P5); v1 intacta abaixo.
+    const referenciasRevisadas: Record<string, string> = ctx?.regrasV2 ? {
+      objecao_tempo: INSTRUCAO_TEMPO_V2,
+      pergunta_condicao: INSTRUCAO_CONDICAO_V2,
+    } : {
       // Canário da ficha: a mesma quebra, com o gatilho de ação e sem oferecer material (fichaAtendimento.ts).
       objecao_tempo: ctx?.ficha ? INSTRUCAO_TEMPO_FICHA : 'Reconheça a rotina e a falta de tempo informadas, sem minimizar. A referência desta base para a conversa com o monitor é cerca de 10 minutos; não transforme isso em 15, 20 ou outra duração. Pergunte se existe um período viável para conversar; não prometa atendimento fora dos horários disponíveis, não julgue dedicação, não compare reunião com estudar e não invente carga horária da pós. Se ele realmente não puder agora, combine um retorno conforme o prazo que ele escolher.',
       pergunta_condicao: 'As condições comerciais são apresentadas na conversa com o monitor. Se o lead relatou dificuldade financeira, acolha isso antes do convite. Não prometa que a condição cabe no orçamento, que foi criada para quem está sem dinheiro, ou que há bolsa/desconto específico. Não invente prazo de lote ou urgência. Pergunte se ele quer conhecer as condições; só depois do aceite consulte disponibilidade.',
@@ -1452,6 +1465,7 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     // sem a base, o modelo NÃO pode fabricar argumento de venda.
     console.error('[crm-agente-sdr] consulta_objecoes falhou:', e);
     if (ctx?.soInformar) return { resposta_objecao: 'INDISPONIVEL', id: toolUseId, resultado: 'A base de objeções está fora do ar agora: nenhum argumento confirmado.' };
+    if (ctx?.regrasV2) return { resposta_objecao: 'INDISPONIVEL', instrucao: INSTRUCAO_BASE_FORA_V2, id: toolUseId };
     return {
       resposta_objecao: 'INDISPONIVEL',
       instrucao: 'A base de quebras está indisponível agora (falha técnica — não cite isso ao lead). É PROIBIDO inventar uma quebra por conta própria: NÃO afirme características da reunião, do curso, de valores ou condições que não estejam confirmadas no histórico desta conversa. Responda CURTO e neutro: reconheça a colocação do lead e reforce que a conversa com o monitor é rápida e é onde a condição especial é apresentada. Se a objeção for "prefiro por mensagem/não consigo call", diga que consegue mandar o cronograma e o valor integral por aqui, mas que a condição especial é apresentada na reunião — sem prometer nada além disso.',
@@ -1637,7 +1651,7 @@ async function agendarRetorno(supabase: any, input: any, ctx: CtxConversa, toolU
     `Retorno agendado para ${d.retorno_em} (${d.dias_aplicados} dia(s)).` +
     (limitado ? ` O pedido de ${d.dias_pedidos} dias foi limitado ao teto de 7 — combine essa data com o lead, não prometa a maior.` : '') +
     ` O lead fica fora dos disparos até lá e o time o retoma no dia. ` +
-    `Confirme a data com ele, diga que fica à disposição se surgir dúvida antes, e pare por aí. ` +
+    (ctx?.regrasV2 ? `Confirme a data com ele e pare por aí. ` : `Confirme a data com ele, diga que fica à disposição se surgir dúvida antes, e pare por aí. `) +
     `NÃO chame pausa_ia: ele pode voltar antes e você segue atendendo.`,
   );
 }
@@ -1784,8 +1798,10 @@ async function atualizarDadosLead(supabase: any, input: any, ctx: CtxConversa, t
   }
   // Canário (25/09/2026): o próximo passo exato, com o prazo já lido pelo código (proximoPassoColeta.ts).
   // Aula MVP (sem pós): depois da formação vem o portfólio, para os dois modelos (portfolio.ts).
-  const proximoPasso = ctx.aulaSemPos ? passoAulaSemPos(input ?? {})
+  const passoDaColeta = ctx.aulaSemPos ? passoAulaSemPos(input ?? {})
     : ctx.soInformar ? fatoDaColeta(input ?? {}) : ctx.ficha ? proximoPassoDaColeta(input ?? {}, new Date(), ctx.coletaAntesDoConvite === true) : '';
+  // Regras v2 (C21): o retorno manda o rótulo neutro; o código decide o prazo de quem ainda cursa.
+  const proximoPasso = ctx.regrasV2 && passoDaColeta ? passoDaColeta.replace(/estudante_apto|estudante_fora_do_prazo/g, 'estudante') : passoDaColeta;
   if (!nome && !formacao && !tempoFormacao) {
     if (ctx.soInformar) return sair(`Registrado.${registroFicha}${proximoPasso ? ` ${proximoPasso}` : ''}`);
     return sair(`Registrado.${registroFicha} ${proximoPasso ? `${proximoPasso} ` : ''}NUNCA comente com o lead que registrou ou salvou os dados dele.`);

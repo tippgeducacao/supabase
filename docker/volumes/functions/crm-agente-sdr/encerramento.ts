@@ -88,8 +88,17 @@ function ultimaReprovacao(historico: readonly { role?: string; content?: unknown
  * recebeu "pede graduação completa compatível", que soa como se ela não tivesse formação. Quando a
  * pós pedida é exclusiva de veterinário, a despedida diz isso.
  */
+// Regras v2 (P6): a despedida de desinteresse sem "fico à disposição" nem emoji.
+const DESPEDIDA_V2 = 'tranquilo, agradeço sua preferência pelo Grupo PPG.';
+
 export function respostaDoEncerramento(e: Encerramento | null,
-  opcoes: { posExclusiva?: string | null; posReprovada?: string | null } = {}): string | null {
+  opcoes: { posExclusiva?: string | null; posReprovada?: string | null; regrasV2?: boolean } = {}): string | null {
+  const r = respostaV1DoEncerramento(e, opcoes);
+  return opcoes.regrasV2 && r === DESPEDIDAS.desinteresse ? DESPEDIDA_V2 : r;
+}
+
+function respostaV1DoEncerramento(e: Encerramento | null,
+  opcoes: { posExclusiva?: string | null; posReprovada?: string | null }): string | null {
   if (e && opcoes.posExclusiva && motivoDoEncerramento(e) === 'incompativel') {
     return `a pós de ${opcoes.posExclusiva.toLowerCase()} é exclusiva para médicos veterinários. `
       + 'fica à vontade pra nos procurar futuramente, vai ser um prazer te ajudar.';

@@ -17,6 +17,7 @@ import { comPrazoModelo, PRAZO_MODELO_MAX_MS, PRAZO_MODELO_PILOTO_MS } from './p
 import { INSTRUCAO_FATOS_DO_LEAD } from './fatosLead.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { FERRAMENTAS, FERRAMENTAS_POR_AGENTE } from './tools-luna.ts';
+import { comDescricaoV2 } from './tools-luna-v2.ts';
 import { contemMeta, contemRaciocinioVazado } from './saida.ts';
 import {
   avaliarCanalResposta, NOME_TOOL_RESPOSTA,
@@ -382,14 +383,14 @@ export function montarPedidoPrincipal(opts: OpcoesPedidoPrincipal): { pedido: Re
     messages,
     tools,
   };
-  const base = opts.conjunto === 'luna' ? 'prompts-luna.ts' : 'instruções do agente SDR';
+  const base = opts.conjunto === 'luna-v2' ? 'prompts-luna-v2.ts' : opts.conjunto === 'luna' ? 'prompts-luna.ts' : 'instruções do agente SDR';
   const origens = { system: opts.regrasSubstitutas ? ['Persona do agente', 'Regras substitutas deste ensaio'] : [
     'Persona renderizada pelo fluxo (inclui nome, curso e notas)', `Memória humana · ${base}`, `Fatos do lead · ${base}`,
     `Disponibilidade de contato · ${base}`, `Eventos · ${base}`,
     ...(opts.comFicha ? [`Ficha do atendimento · ${base}`, `Voz do João · ${base}`] : []),
     'Cursos livres à venda · cursosLivresVenda.ts · gestão 16/11/2026',
     `Canal de resposta · ${base}`,
-  ], ferramentas: opts.conjunto === 'luna' || opts.provedor?.formato === 'openai' ? 'tools-luna.ts · catálogo por persona' : 'lista_tools_claude + descricoesTools.ts' };
+  ], ferramentas: opts.conjunto === 'luna-v2' ? 'tools-luna.ts + descrições de tools-luna-v2.ts' : opts.conjunto === 'luna' || opts.provedor?.formato === 'openai' ? 'tools-luna.ts · catálogo por persona' : 'lista_tools_claude + descricoesTools.ts' };
   // Só acrescenta a referência quando o produto/link aparece no contexto desta conversa.
   // Regras substitutas são ensaios editáveis: preservar o conteúdo escolhido pelo usuário.
   if (!opts.regrasSubstitutas && mencionaCattleClinic(JSON.stringify([opts.promptAgente, opts.messages, opts.contextoFicha]))) {
@@ -486,12 +487,15 @@ export async function carregarTools(
   // exatamente o texto do arquivo (`descreverToolsSdr` NÃO roda aqui, de propósito). Por dentro o
   // agente fala um contrato só (name/description/input_schema): convertido aqui; na OpenAI,
   // desfeito no tradutor; no Claude, vai como está.
-  if (provedor?.formato === 'openai' || conjunto === 'luna') {
+  if (provedor?.formato === 'openai' || conjunto === 'luna' || conjunto === 'luna-v2') {
     const apelidos = FERRAMENTAS_POR_AGENTE[agente] ?? [];
     // Persona sem ferramentas NÃO vira "agente sem ferramentas" em silêncio.
     if (!apelidos.length) throw new Error(`carregarTools (luna): nenhuma tool para ${agente} em tools-luna.ts`);
     // Cópia: quem chama pode mexer no objeto (cache_control etc.) sem sujar a fonte compartilhada.
-    return apelidos.map((apelido) => structuredClone(FERRAMENTAS[apelido])).map((t: any) => ({
+    // Regras v2 (01/12/2026): mesma forma, descrições de tools-luna-v2.ts.
+    const copia = (apelido: string) => conjunto === 'luna-v2'
+      ? comDescricaoV2(FERRAMENTAS[apelido], agente) : structuredClone(FERRAMENTAS[apelido]);
+    return apelidos.map(copia).map((t: any) => ({
       name: t.name, description: t.description ?? '', input_schema: t.parameters, ...(t.strict === true ? { strict: true } : {}),
     }));
   }

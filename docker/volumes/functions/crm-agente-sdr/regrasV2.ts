@@ -1,0 +1,89 @@
+// Regras v2 da IA SDR (01/12/2026): a chave e os textos de rodada que mudam na v2.
+//
+// Chave: crm_agente_sdr_config.regras_v2 (todos) ou regras_v2_telefones (lista), padrão das chaves de
+// ensaio (chaveDeEnsaioLigada). Desligada = conjunto 'luna' e tudo como antes. Ligada = conjunto 'luna-v2'
+// (prompts-luna-v2.ts + tools-luna-v2.ts) e os textos de rodada abaixo, nos dois motores (index.ts e
+// passosRodada.ts) e no simulador (prompt: 'luna-v2').
+import type { ConjuntoPrompt } from './conjuntoPrompt.ts';
+import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
+import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';
+import { PERGUNTA_PARCELA } from './objecoesAprovadas.ts';
+
+export const CHAVE_REGRAS_V2 = 'regras_v2';
+
+/** O conjunto de texto desta rodada. Falha de leitura = desligada (chaveDeEnsaioLigada). */
+export async function conjuntoDaRodada(supabase: Parameters<typeof chaveDeEnsaioLigada>[0], telefone: string): Promise<ConjuntoPrompt> {
+  return await chaveDeEnsaioLigada(supabase, CHAVE_REGRAS_V2, telefone) ? 'luna-v2' : 'luna';
+}
+
+export const ehV2 = (conjunto: ConjuntoPrompt | null | undefined): boolean => conjunto === 'luna-v2';
+
+// ── consulta_objecoes na v2 (tools.ts) ─────────────────────────────────────────────────────────
+// P3: "sem tempo" sem rotina de estudo é falta de tempo pra CONVERSA: oferecer outro período real.
+export const INSTRUCAO_TEMPO_V2 = 'Falta de tempo para a conversa agora (não para a pós): reconheça em poucas palavras, sem julgar, '
+  + 'e ofereça 2 horários reais de consulta_disponibilidade em outro período (noite ou amanhã cedo), lembrando que a conversa '
+  + 'com o monitor é de uns 10 minutos. Sem compatibilidade APROVADA, resolva antes a elegibilidade. Se ele disser que não tem '
+  + 'tempo para FAZER a pós, use a rotina de estudo (online, aulas ao vivo de 2 a 3 horas por semana). Não ofereça material.';
+// P5: "tem desconto/bolsa?" sem dor de dinheiro: o mesmo vocabulário do lote e os horários.
+export const INSTRUCAO_CONDICAO_V2 = 'Pergunta sobre desconto, bolsa ou condição: diga que a condição do primeiro lote promocional tem '
+  + 'valor mais em conta e parcelamento mais leve que o integral, e é apresentada só pelo monitor no meet, em 10 minutos. '
+  + 'Não cite número, não prometa bolsa ou desconto específico. Na mesma mensagem, com a compatibilidade APROVADA, ofereça 2 '
+  + 'horários reais; sem ela, resolva a elegibilidade.';
+// Base fora do ar, sem "condição especial" (C17).
+export const INSTRUCAO_BASE_FORA_V2 = 'A base de argumentos está indisponível agora (falha técnica, não cite ao lead). Não invente '
+  + 'argumento nem característica do curso. Use só os fatos aprovados (online, aulas ao vivo de 2 a 3 horas por semana; conversa '
+  + 'de uns 10 minutos no meet; a condição do primeiro lote promocional tem valor mais em conta e parcelamento mais leve que o '
+  + 'integral, apresentada pelo monitor) e leve à conversa. Se ele prefere mensagem, mande o cronograma por aqui quando pedir.';
+
+// ── Contexto temporal na v2 (C10): "dá sim" quando ELE pergunta se pode ─────────────────────────
+const TRECHO_C10 = 'que "dezembro está dentro do prazo" ou qualquer variação — inclusive quando ele mesmo puxa o\n'
+  + 'assunto ("posso mesmo ainda cursando?") e inclusive logo depois de ele informar a graduação';
+const TRECHO_C10_V2 = 'que "dezembro está dentro do prazo" ou qualquer variação sem ele ter perguntado, inclusive logo\n'
+  + 'depois de ele informar a graduação';
+
+/** O contexto temporal da v2: a régua de formatura sem a frase que proibia responder "dá sim" (C10). */
+export function contextoTemporalV2(contexto: string, agora: Date = new Date()): string {
+  const bloco = blocoElegibilidadeFormatura(agora);
+  return contexto.replace(bloco, bloco.replace(TRECHO_C10, TRECHO_C10_V2));
+}
+
+// ── P5b: a parcela que o lead disse caber, lida em código ───────────────────────────────────────
+// Só depois da pergunta da parcela (âncora na última fala da IA) ou com "parcela/por mês" e moeda explícita
+// na fala do lead: um número solto em outra conversa (ano, período, horário) não vira parcela.
+const RE_VALOR = /(r\$\s*)?(?<![\d.,:/h])(\d{1,3}(?:\.\d{3})+|\d{2,5})(?!\d)(?:,(\d{2}))?(?![\d.,]\d)(?!\s*(?:x\b|vezes|%|mes|meses|ano|anos|h\b|hs\b|horas|:|\/|º|°|o\s+periodo|periodo|semestre))(\s*(?:reais|real|conto|pila)\b)?/gi;
+const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** "R$ 300" (ou "R$ 1.200,50") quando a fala do lead traz a parcela em reais; senão null. */
+export function parcelaDesejada(falaDoLead: string, ultimaFalaDaIA: string): string | null {
+  const t = sem(falaDoLead);
+  const perguntou = sem(ultimaFalaDaIA).includes('valor de parcela') || sem(ultimaFalaDaIA).includes(sem(PERGUNTA_PARCELA));
+  const falaDeParcela = /\b(parcela|por mes|mensal|mensalidade)\b/.test(t);
+  // Revisão de 01/12: sem R$/"reais", fala de horário, dia ou duração não é valor ("amanhã às 10", "dia 15", "uns 30 minutos").
+  const falaDeTempo = /\b(as|hora|horas|hs|h|min|minuto|minutos|dia|dias|hoje|amanha|semana|manha|tarde|noite|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b|\d\s*h\b|\d:\d/.test(t);
+  for (const m of t.matchAll(RE_VALOR)) {
+    const moeda = Boolean(m[1] || m[4]);
+    const reais = Number(m[2].replace(/\./g, ''));
+    if (moeda ? !(perguntou || falaDeParcela) : !perguntou || falaDeTempo || reais < 50) continue;
+    if (!(reais >= 10 && reais <= 100000)) continue;
+    if (!moeda && reais >= 1900 && reais <= 2100) continue; // ano solto ("2027") não é valor
+    return `R$ ${m[2]}${m[3] ? `,${m[3]}` : ''}`;
+  }
+  return null;
+}
+
+/** Texto de uma mensagem do histórico (string, blocos de texto ou a fala de responder_ao_cliente). */
+export function textoDaMensagem(m: { content?: unknown } | null | undefined): string {
+  const c = m?.content;
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c)) return '';
+  return c.map((b: { type?: string; text?: unknown; name?: string; input?: { mensagem?: unknown } }) => b?.type === 'text' ? String(b.text ?? '')
+    : b?.type === 'tool_use' && b?.name === 'responder_ao_cliente' ? String(b.input?.mensagem ?? '') : '').join(' ');
+}
+
+/** Os DADOS COLETADOS da aula piloto vão à IA em JSON: tira a parcela que o lead disse (é só do vendedor; revisão de 01/12). */
+export function entradaSemParcela<T extends { jornada?: unknown }>(entrada: T): T {
+  const j = entrada?.jornada as Record<string, unknown> | null | undefined;
+  if (!j || typeof j !== 'object' || !('parcela_desejada' in j)) return entrada;
+  const { parcela_desejada: _fora, ...resto } = j;
+  return { ...entrada, jornada: resto };
+}

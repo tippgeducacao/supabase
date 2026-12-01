@@ -16,6 +16,7 @@
 // Enquanto a produção roda no rodadaAgente, mudança de regra lá precisa vir para cá também — até a
 // produção passar a usar este motor (docs/Agente SDR — Mapa de execução.md).
 // deno-lint-ignore-file no-explicit-any
+import { entradaSemParcela } from './regrasV2.ts';
 import type { Telemetria } from './eventos.ts';
 import { resumir } from './eventos.ts';
 import {
@@ -24,7 +25,7 @@ import {
 } from './agente.ts';
 import { normalizarRespostaCanal } from './canalResposta.ts';
 import { hidratarRaciocinio, paraPedidoOpenai, paraRespostaAnthropic, registrarRaciocinio, type MemoriaRaciocinio } from './provedorOpenai.ts';
-import type { ConjuntoPrompt } from './conjuntoPrompt.ts';
+import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import {
   atualizarLead, avaliarFimDoHistorico, carregarHistorico, comEntradaPendente, gravarMensagem, sanitizarHistorico, type Msg,
 } from './historico.ts';
@@ -222,8 +223,8 @@ async function baseDaVolta(deps: DepsPassos, e: EstadoRodada, ctx: CtxConversa, 
   if (primeira && avaliarFimDoHistorico(messages) === 'entrada_antes_da_ultima_fala') messages = comEntradaPendente(messages, e.conteudo);
   ctx.historicoConversa = historico;
   const levaSoReacao = ehLevaSoReacao(e.conteudo);
-  const instrucaoEncerramento = e.retornoPorFormatura ? INSTRUCAO_POS_RETORNO : instrucaoPosPausa(e.estaNaEscola);
-  const baseFicha = e.aulaPiloto ? `DADOS COLETADOS (não são um roteiro): ${JSON.stringify(ficha?.entrada ?? {})}` : ficha?.texto;
+  const instrucaoEncerramento = e.retornoPorFormatura ? INSTRUCAO_POS_RETORNO : instrucaoPosPausa(e.estaNaEscola, e.conjuntoPrompt === 'luna-v2');
+  const baseFicha = e.aulaPiloto ? `DADOS COLETADOS (não são um roteiro): ${JSON.stringify(entradaSemParcela(ficha?.entrada ?? {}))}` : ficha?.texto;
   const opts: OpcoesPedidoPrincipal = {
     promptAgente: e.promptAgente,
     contextoEntregaMateriais,
@@ -232,7 +233,7 @@ async function baseDaVolta(deps: DepsPassos, e: EstadoRodada, ctx: CtxConversa, 
         .filter(Boolean).join('\n\n')
       : undefined,
     comFicha: Boolean(ficha) || e.aulaPiloto,
-    ...(e.aulaPiloto ? { instrucaoFicha: INSTRUCAO_AULA_PILOTO } : {}),
+    ...(e.aulaPiloto ? { instrucaoFicha: blocosDoPrompt(e.conjuntoPrompt).instrucaoAula ?? INSTRUCAO_AULA_PILOTO } : {}),
     conjunto: e.conjuntoPrompt,
     contextoTemporal: e.encerrouPorTool
       ? `${e.contextoEfetivo}\n\n${instrucaoEncerramento}`
@@ -643,7 +644,7 @@ export async function gravarResultados(
     const cFim = concluidas.find((c) => TOOLS_QUE_ENCERRAM.has(c.name));
     if (cFim) e.encerramento = { tool: cFim.name, input: (cFim.input ?? {}) as Record<string, unknown> };
     if (!outputs.some((o) => !toolConcluida(o))) {
-      const despedida = respostaDoEncerramento(e.encerramento, { posExclusiva: posExclusivaDaConversa(ctx.historicoConversa),
+      const despedida = respostaDoEncerramento(e.encerramento, { regrasV2: e.conjuntoPrompt === 'luna-v2', posExclusiva: posExclusivaDaConversa(ctx.historicoConversa),
         posReprovada: posReprovadaDaConversa(ctx.historicoConversa) });
       if (despedida) {
         guardarCtx(e, ctx);

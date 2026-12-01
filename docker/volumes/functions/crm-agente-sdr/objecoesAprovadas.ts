@@ -48,3 +48,27 @@ export function respostaAprovada(mensagem: string, tipoBruto: string, dorFinance
   }
   return null;
 }
+
+// ── Regras v2 (01/12/2026, chave regras_v2; P3 e P5b) ──────────────────────────────────────────────
+// Na v2 as três respostas valem sem as chaves objecoes_novas/objecoes_novas_ensaio, e "achou caro" troca
+// o "quer ver se ela cabe pra vc?" pela pergunta da parcela: o SDR humano pergunta quanto cabe e passa ao
+// monitor (argumentos-humanos.md, 01/12). O número que o lead disser vai para o Resumo da IA do vendedor
+// (regrasV2.ts, parcelaDesejada) e nunca volta ao lead.
+// TEXTO NOVO: aprovar com o usuário antes de ligar
+export const PERGUNTA_PARCELA = 'qual valor de parcela caberia melhor pra vc hoje?';
+
+export const RESPOSTA_VIU_VALOR_V2 = '{{nome}}, esse valor que vc viu é o integral. a condição do primeiro lote promocional é bem '
+  + 'diferente dele, com valor mais em conta e parcelamento mais leve, e é apresentada só pelo monitor no meet, em 10 minutos. '
+  + PERGUNTA_PARCELA;
+
+export const INSTRUCAO_RESPOSTA_APROVADA_V2 = 'Resposta aprovada pelo comercial para esta objeção: responda ao lead com este texto e as mesmas '
+  + 'informações (pode abrir com uma reação curta). Não tire o argumento nem acrescente valor ou condição que o texto não traz. '
+  + 'Na mesma mensagem, leve à conversa: com a compatibilidade APROVADA, 2 horários reais de consulta_disponibilidade; sem ela, '
+  + 'a pendência da elegibilidade. Se o texto termina com a pergunta da parcela, ela é a pergunta desta mensagem: quando ele '
+  + 'responder um valor, não diga se cabe, não repita o número e ofereça 2 horários reais.';
+
+/** A resposta aprovada da v2 (sem chave). "achou caro" leva a pergunta da parcela. */
+export function respostaAprovadaV2(mensagem: string, tipoBruto: string, dorFinanceira: boolean): string | null {
+  const r = respostaAprovada(mensagem, tipoBruto, dorFinanceira);
+  return r === RESPOSTA_VIU_VALOR ? RESPOSTA_VIU_VALOR_V2 : r;
+}

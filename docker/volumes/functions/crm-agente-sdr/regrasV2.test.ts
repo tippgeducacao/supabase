@@ -1,0 +1,248 @@
+// Regras v2 (01/12/2026, chave regras_v2): o que o código procura no texto da v2, a forma das ferramentas,
+// o contrato, a chave, a parcela do P5b e os textos de rodada. A v1 tem os testes dela, intactos.
+import { describe, expect, it, vi } from 'vitest';
+// saida.ts (via regrasDaRodada) lê Deno.env ao carregar: ambiente sintético, sem chave nem rede.
+vi.hoisted(() => { (globalThis as Record<string, unknown>).Deno ??= { env: { get: () => '' } }; });
+import { blocosDoPrompt } from './conjuntoPrompt';
+import { renderPrompt, blocoConviteAgenda, montarContextoTemporal } from './contexto';
+import { conferirContratoInstrucoes } from './contratoInstrucoes';
+import { FERRAMENTAS, FERRAMENTAS_POR_AGENTE } from './tools-luna';
+import { comDescricaoV2 } from './tools-luna-v2';
+import { comGanchoDoLote, cursoDaConversa, secaoGanchoLote, TITULO_SECAO_GANCHO } from './ganchoLote';
+import { comPassoDoMapa } from './aberturaMapa';
+import { MARCADOR_MENSAGEM_LEAD_PAUSA } from './memoriaHumana';
+import { avaliarFicha, montarBlocoFicha, SCRIPT_ANTES_DO_CRONOGRAMA } from './fichaAtendimento';
+import { NOME_TOOL_RESPOSTA } from './canalResposta';
+import { varsComMarcadores } from './prefixoFixo';
+import { AGENTE_AULA, montarVarsAula } from './prompts-aula';
+import { AGENTE_RECONTATO } from './prompts-recontato';
+import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta';
+import { CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, textoDaMensagem } from './regrasV2';
+import { PERGUNTA_PARCELA, RESPOSTA_ROTINA_ESTUDO, RESPOSTA_SEM_DINHEIRO, RESPOSTA_VIU_VALOR, RESPOSTA_VIU_VALOR_V2, respostaAprovadaV2 } from './objecoesAprovadas';
+import { resumoParaVendedor } from './resumoParaVendedor';
+import { instrucaoPosPausa } from './regrasDaRodada';
+import { respostaDoEncerramento } from './encerramento';
+import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura';
+
+const v1 = blocosDoPrompt('luna');
+const v2 = blocosDoPrompt('luna-v2');
+const AULA = { titulo: 'Cannabis na clínica', tema: 'uso clínico', inicio_em: '2030-01-10T22:00:00Z', link: 'https://youtu.be/x',
+  certificado_link: null, certificado_instrucoes: null, monitor_nome: 'Ana', curso_nome: 'PÓS | CANNABIS MEDICINAL VETERINÁRIA' };
+const vars = (curso = 'MBA GESTÃO DA PECUÁRIA LEITEIRA', nome = 'Gustavo') => ({
+  ...montarVarsAula(AULA), nome, curso_interesse_original: curso, pergunta_formacao: 'qual é a sua graduação?', curso_com_artigo: cursoDaConversa(curso),
+});
+const personasV2 = {
+  agente_validacao: v2.validacao, agente_qualificador: v2.qualificador, agente_aula: v2.aula!,
+  agente_recontato: v2.recontato!, agente_campanha_direta: v2.campanha!,
+};
+const toolsV2 = (agente: string) => FERRAMENTAS_POR_AGENTE[agente].map((a) => comDescricaoV2(FERRAMENTAS[a], agente));
+const forma = (t: unknown) => JSON.parse(JSON.stringify(t, (k, v) => (k === 'description' ? undefined : v)));
+const textosFixos = (agente: string) => [personasV2[agente as keyof typeof personasV2], v2.memoriaHumana, v2.fatosDoLead, v2.disponibilidade,
+  v2.eventos, agente === 'agente_aula' ? v2.instrucaoAula! : v2.ficha, v2.voz, v2.canalResposta];
+
+describe('regras v2: a v1 não muda', () => {
+  it("'luna' continua sem as personas da v2 (index.ts usa AGENTE_AULA/RECONTATO/CAMPANHA de sempre)", () => {
+    expect(v1.aula ?? v1.recontato ?? v1.campanha ?? v1.instrucaoAula).toBeUndefined();
+    expect(v2.validacao).not.toBe(v1.validacao);
+  });
+});
+
+describe('regras v2: o que o código procura no texto', () => {
+  it('âncoras: ficha, marcador da pausa, canal e o título do gancho nas 4 personas de venda', () => {
+    expect(v2.ficha).toContain(SCRIPT_ANTES_DO_CRONOGRAMA);
+    expect(v2.memoriaHumana).toContain(MARCADOR_MENSAGEM_LEAD_PAUSA);
+    expect(v2.canalResposta).toContain(NOME_TOOL_RESPOSTA);
+    for (const p of [v2.validacao, v2.qualificador, v2.recontato!, v2.campanha!]) {
+      expect(p.split(TITULO_SECAO_GANCHO).length - 1).toBe(1);
+    }
+  });
+
+  it('a abertura pelo mapa (aberturaMapa.ts) reconhece o passo 1 da v2', () => {
+    const r = comPassoDoMapa(renderPrompt(v2.validacao, vars()));
+    expect(r.trocou).toBe(true);
+    expect(r.prompt).toContain('a gente tá fechando o primeiro lote promocional do MBA em gestão da pecuária leiteira');
+  });
+
+  it('P6: o gancho do lote não é colado no recontato nem na campanha (nem em nenhuma persona da v2)', () => {
+    const gancho = secaoGanchoLote({ nome: 'Gustavo', curso: 'x' }).split('\n')[1];
+    // A aula nunca passa por comGanchoDoLote (index.ts: só com !aulaPiloto); as outras 4 já trazem o título.
+    for (const [nome, p] of Object.entries(personasV2).filter(([n]) => n !== 'agente_aula')) {
+      const texto = renderPrompt(p, vars());
+      const r = comGanchoDoLote(texto, { nome: 'Gustavo', curso: 'x' });
+      expect(r.prompt, nome).toBe(texto);
+      expect(r.prompt, nome).not.toContain(gancho);
+    }
+    // a v1 continua recebendo a seção no recontato e na campanha
+    expect(comGanchoDoLote(renderPrompt(AGENTE_RECONTATO, vars()), { nome: 'G', curso: 'x' }).prompt).toContain(TITULO_SECAO_GANCHO);
+    expect(comGanchoDoLote(renderPrompt(AGENTE_CAMPANHA_DIRETA, vars()), { nome: 'G', curso: 'x' }).prompt).toContain(TITULO_SECAO_GANCHO);
+  });
+
+  it('toda variável tem valor e o texto fixo é igual para dois leads (cache_prefixo_fixo)', () => {
+    for (const [nome, p] of Object.entries(personasV2)) {
+      expect(renderPrompt(p, vars()).match(/\{\{\s*\$json\.\w+\s*\}\}/g), nome).toBeNull();
+      if (nome === 'agente_aula') continue; // a aula leva os dados da aula, como na v1
+      expect(renderPrompt(p, varsComMarcadores(vars('PÓS | NUTRIÇÃO', 'Ana'))), nome).toBe(renderPrompt(p, varsComMarcadores(vars())));
+    }
+  });
+
+  it('P5/P6: sem "condição especial", "secretaria" nem "fico à disposição" fora da lista do Nunca', () => {
+    const tudo = [...Object.values(personasV2), v2.memoriaHumana, v2.fatosDoLead, v2.disponibilidade, v2.eventos, v2.ficha, v2.instrucaoAula!,
+      v2.canalResposta, ...Object.keys(FERRAMENTAS_POR_AGENTE).map((a) => JSON.stringify(toolsV2(a)))].join('\n');
+    expect(tudo).not.toMatch(/condição especial|secretaria|fico à disposição|material só se/i);
+    expect(v2.voz.match(/fico à disposição/g)).toHaveLength(1);
+    expect(v2.voz).toMatch(/Nunca: [^\n]*"fico à disposição"/);
+  });
+
+  it('P1: a ordem de quem vence aparece uma vez no topo de cada persona, e nenhuma frase manda arbitrar com a descrição', () => {
+    for (const [nome, p] of Object.entries(personasV2)) {
+      expect(p.startsWith('## COMO DECIDIR'), nome).toBe(true);
+      expect(textosFixos(nome).join('\n').match(/## COMO DECIDIR/g), nome).toHaveLength(1);
+      expect(p, nome).not.toMatch(/descrição antiga sugerir/);
+    }
+  });
+
+  it('P8: a aula tem uma pergunta de conexão e nenhuma regra morta (regra de ouro nº 5, CONVITE DE AGENDA)', () => {
+    const aula = [v2.aula!, v2.instrucaoAula!].join('\n');
+    expect(aula).not.toMatch(/Regra de ouro|CONVITE DE AGENDA|o que te chamou a atenção nessa aula e você já conhece|qual a sua formação\?"/);
+    expect(aula.match(/e me conta, com o que vc trabalha hoje\?/g)).toHaveLength(1);
+  });
+});
+
+describe('regras v2: ferramentas', () => {
+  it('a forma (nome, parâmetros, tipos, enums, obrigatórios) é a mesma da v1 em cada persona', () => {
+    for (const [agente, apelidos] of Object.entries(FERRAMENTAS_POR_AGENTE)) {
+      expect(toolsV2(agente).map(forma), agente).toEqual(apelidos.map((a) => forma(FERRAMENTAS[a])));
+    }
+  });
+
+  it('toda ferramenta e todo parâmetro têm descrição; o portfólio só na aula', () => {
+    for (const agente of Object.keys(FERRAMENTAS_POR_AGENTE)) {
+      for (const t of toolsV2(agente)) {
+        expect(t.description.trim(), `${agente} ${t.name}`).not.toBe('');
+        for (const [p, d] of Object.entries(t.parameters.properties ?? {})) expect(String(d.description ?? ''), `${agente} ${t.name}.${p}`).not.toBe('');
+      }
+    }
+    const conteudo = (agente: string) => String(toolsV2(agente).find((t) => t.name === 'envia_informacoes')!.parameters.properties!.conteudo.description);
+    expect(conteudo('agente_aula')).toContain('portfolio');
+    expect(conteudo('agente_validacao')).not.toContain('portfolio');
+  });
+
+  it.each(Object.keys(personasV2))('contrato %s: sem função ausente, sem função duplicada, sem parágrafo repetido', (agente) => {
+    const nomes = [...Object.values(FERRAMENTAS).map((t) => t.name), 'responder_ao_cliente'];
+    const tools = [...toolsV2(agente), { name: 'responder_ao_cliente' }];
+    const descricoes = toolsV2(agente).flatMap((t) => [t.description, ...Object.values(t.parameters.properties ?? {}).map((d) => String(d.description ?? ''))]);
+    const contrato = conferirContratoInstrucoes([...textosFixos(agente), ...descricoes], tools, nomes);
+    expect(contrato.referenciasAusentes).toEqual([]);
+    expect(contrato.ferramentasDuplicadas).toEqual([]);
+    expect(contrato.paragrafosDuplicados).toEqual([]);
+  });
+
+  it('meta: a v2 é menor que a v1 em cada persona (texto fixo + ferramentas)', () => {
+    const v1Persona: Record<string, string> = {
+      agente_validacao: v1.validacao, agente_qualificador: v1.qualificador, agente_aula: AGENTE_AULA,
+      agente_recontato: AGENTE_RECONTATO, agente_campanha_direta: AGENTE_CAMPANHA_DIRETA,
+    };
+    for (const agente of Object.keys(personasV2)) {
+      const antes = [v1Persona[agente], v1.memoriaHumana, v1.fatosDoLead, v1.disponibilidade, v1.eventos, v1.ficha, v1.voz, v1.canalResposta].join('').length
+        + JSON.stringify(FERRAMENTAS_POR_AGENTE[agente].map((a) => FERRAMENTAS[a])).length;
+      const depois = textosFixos(agente).join('').length + JSON.stringify(toolsV2(agente)).length;
+      expect(depois, agente).toBeLessThan(antes);
+    }
+  });
+});
+
+describe('regras v2: chave', () => {
+  const banco = (linha: Record<string, unknown> | null, erro = false) => ({
+    from: (tabela: string) => {
+      expect(tabela).toBe('crm_agente_sdr_config');
+      return { select: (colunas: string) => {
+        expect(colunas).toBe(`${CHAVE_REGRAS_V2}, ${CHAVE_REGRAS_V2}_telefones`);
+        return { eq: () => ({ maybeSingle: async () => (erro ? { data: null, error: { message: 'x' } } : { data: linha, error: null }) }) };
+      } };
+    },
+  });
+  it("desligada, sem linha ou com erro: 'luna' (produção de hoje)", async () => {
+    expect(await conjuntoDaRodada(banco({ regras_v2: false, regras_v2_telefones: [] }), '5545999990000')).toBe('luna');
+    expect(await conjuntoDaRodada(banco(null), '5545999990000')).toBe('luna');
+    expect(await conjuntoDaRodada(banco(null, true), '5545999990000')).toBe('luna');
+  });
+  it("ligada para todos, ou o telefone na lista (últimos 8 dígitos): 'luna-v2'", async () => {
+    expect(await conjuntoDaRodada(banco({ regras_v2: true, regras_v2_telefones: [] }), '5545999990000')).toBe('luna-v2');
+    expect(await conjuntoDaRodada(banco({ regras_v2: false, regras_v2_telefones: ['+55 45 9999-0000'] }), '554599990000')).toBe('luna-v2');
+    expect(await conjuntoDaRodada(banco({ regras_v2: false, regras_v2_telefones: ['5545999991111'] }), '5545999990000')).toBe('luna');
+  });
+});
+
+describe('regras v2: objeções aprovadas (P3, P5b)', () => {
+  it('as três respostas valem; "achou caro" troca a pergunta final pela da parcela, sem número', () => {
+    expect(respostaAprovadaV2('achei o valor salgado', 'objecao_financeira', false)).toBe(RESPOSTA_VIU_VALOR_V2);
+    expect(RESPOSTA_VIU_VALOR_V2.startsWith(RESPOSTA_VIU_VALOR.replace(' quer ver se ela cabe pra vc?', ''))).toBe(true);
+    expect(RESPOSTA_VIU_VALOR_V2.endsWith(PERGUNTA_PARCELA)).toBe(true);
+    expect(respostaAprovadaV2('tô sem condições agora', 'objecao_financeira', true)).toBe(RESPOSTA_SEM_DINHEIRO);
+    expect(respostaAprovadaV2('já faço outra pós', 'objecao_duvida', false)).toBe(RESPOSTA_ROTINA_ESTUDO);
+    expect(respostaAprovadaV2('tô na correria', 'objecao_tempo', false)).toBeNull();
+    expect(RESPOSTA_VIU_VALOR_V2).not.toMatch(/R\$|\d{3,}/);
+  });
+});
+
+describe('regras v2: parcela desejada (P5b)', () => {
+  const perguntaDaIA = `gustavo, esse valor que vc viu é o integral. ${PERGUNTA_PARCELA}`;
+  it('lê o número em reais depois da pergunta da parcela', () => {
+    expect(parcelaDesejada('uns 300', perguntaDaIA)).toBe('R$ 300');
+    expect(parcelaDesejada('R$ 250,00 por mês', perguntaDaIA)).toBe('R$ 250,00');
+    expect(parcelaDesejada('até 1.200 reais', perguntaDaIA)).toBe('R$ 1.200');
+    expect(parcelaDesejada('acho que 400 reais dá', 'tenho 18h ou 19h, qual fica melhor?')).toBeNull();
+    expect(parcelaDesejada('uma parcela de R$ 350 eu consigo', 'tenho 18h ou 19h?')).toBe('R$ 350');
+  });
+  it('número que não é valor não vira parcela', () => {
+    for (const fala of ['em 12x', '2027', 'termino no 10º período', 'às 19h', '19:30', 'não sei', 'dia 15/12', '30%', 'uns 3 meses',
+      'pode ser amanhã às 10', 'dia 15 fica bom', 'tenho uns 30 minutos', 'as 20 pode', 'uns 40']) {
+      expect(parcelaDesejada(fala, perguntaDaIA), fala).toBeNull();
+    }
+  });
+  it('vai ao Resumo da IA do vendedor e não aparece no bloco da ficha que a IA lê', () => {
+    const jornada = { parcela_desejada: { valor: 'R$ 300', em: '2026-12-01T12:00:00Z' } };
+    expect(resumoParaVendedor({ jornada }).observacoes).toContain('Parcela que o lead disse caber: R$ 300');
+    const entrada = { cadastro: null, jornada, inicioRodada: '2026-12-01T12:00:00Z' };
+    expect(montarBlocoFicha(entrada, avaliarFicha(entrada))).not.toContain('300');
+  });
+  it('texto da última fala da IA: string, blocos ou responder_ao_cliente', () => {
+    expect(textoDaMensagem({ content: 'oi' })).toBe('oi');
+    expect(textoDaMensagem({ content: [{ type: 'tool_use', name: 'responder_ao_cliente', input: { mensagem: PERGUNTA_PARCELA } }] })).toContain('parcela');
+  });
+});
+
+describe('regras v2: textos de rodada', () => {
+  it('P6: despedida e instrução pós-pausa sem "fico à disposição"; v1 igual', () => {
+    expect(instrucaoPosPausa(false, true)).not.toContain('fico à disposição');
+    expect(instrucaoPosPausa(false)).toContain('fico à disposição');
+    const desinteresse = { tool: 'pausa_ia', input: { tipo: 'nao_perturbe', motivo: 'Lead demonstrou desinteresse total' } };
+    expect(respostaDoEncerramento(desinteresse, { regrasV2: true })).toBe('tranquilo, agradeço sua preferência pelo Grupo PPG.');
+    expect(respostaDoEncerramento(desinteresse)).toContain('fico à disposição');
+  });
+  it('P6: o bloco CONVITE DE AGENDA da v2 só traz as frases; a regra fica no prompt', () => {
+    expect(blocoConviteAgenda(undefined, [], true)).not.toContain('Com a compatibilidade APROVADA');
+    expect(blocoConviteAgenda(undefined, [])).toContain('Com a compatibilidade APROVADA');
+  });
+  it('C10: na v2 o contexto temporal deixa responder "dá sim" quando ele pergunta', () => {
+    const agora = new Date();
+    const original = montarContextoTemporal();
+    const ajustado = contextoTemporalV2(original, agora);
+    expect(original).toContain(blocoElegibilidadeFormatura(agora));
+    expect(ajustado).not.toBe(original);
+    expect(ajustado).not.toContain('inclusive quando ele mesmo puxa o');
+    expect(ajustado).toContain('"dá sim"');
+  });
+});
+
+
+describe('DADOS COLETADOS da aula piloto (revisão de 01/12)', () => {
+  it('a parcela que o lead disse não vai para a IA; o resto da jornada fica', () => {
+    const entrada = { cadastro: 'x', jornada: { coleta: { formacao: 'vet' }, parcela_desejada: { valor: 'R$ 300', em: 'agora' } } };
+    const limpa = entradaSemParcela(entrada);
+    expect(JSON.stringify(limpa)).not.toContain('R$ 300');
+    expect(limpa.jornada).toEqual({ coleta: { formacao: 'vet' } });
+    expect(entrada.jornada.parcela_desejada.valor).toBe('R$ 300');
+    expect(entradaSemParcela({ jornada: null })).toEqual({ jornada: null });
+  });
+});
