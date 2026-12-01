@@ -44,29 +44,37 @@ Deno.serve(async (req) => {
   const fila = (pendentes ?? []) as { professor_id: string; nome: string; bio: string; fonte_hash: string }[];
 
   let feitos = 0, falhas = 0;
+  const motivos: Record<string, number> = {};
+  const anotar = (m: string) => { motivos[m] = (motivos[m] ?? 0) + 1; };
   const resumir = async (p: (typeof fila)[number]) => {
     for (let tentativa = 1; tentativa <= 2; tentativa++) {
       try {
         const r = await fetch("https://api.anthropic.com/v1/messages", {
           method: "POST",
           headers: { "x-api-key": chave.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-          body: JSON.stringify({ model: MODELO, max_tokens: 200, messages: [{ role: "user", content: pedidoDaBio(p.nome, p.bio) }] }),
+          body: JSON.stringify({ model: MODELO, max_tokens: 1024, messages: [{ role: "user", content: pedidoDaBio(p.nome, p.bio) }] }),
           signal: AbortSignal.timeout(30000),
         });
-        if (!r.ok) continue;
+        if (!r.ok) { anotar(`anthropic ${r.status}`); continue; }
         const corpo = await r.json();
-        const texto = bioSiteValida(corpo?.content?.[0]?.text);
-        if (!texto) continue;
+        // Modelo novo pode mandar bloco de raciocínio antes: junta só os blocos de texto.
+        const bruto = ((corpo?.content ?? []) as { type?: string; text?: string }[])
+          .filter((b) => b.type === "text").map((b) => b.text ?? "").join(" ");
+        const texto = bioSiteValida(bruto);
+        if (!texto) { anotar(`resumo recusado (${bruto.trim().length} caracteres)`); continue; }
         const { error: e } = await admin.from("mkt_professores_bio_site").upsert({
           professor_id: p.professor_id, fonte_hash: p.fonte_hash, bio_site: texto, modelo: MODELO, gerada_em: new Date().toISOString(),
         });
         if (!e) { feitos++; return; }
-      } catch { /* tenta de novo */ }
+        anotar(`gravar: ${e.message}`.slice(0, 80));
+      } catch (e) {
+        anotar(`rede: ${e instanceof Error ? e.message : String(e)}`.slice(0, 80));
+      }
     }
     falhas++; // fica pendente: o site usa a 1ª frase até o próximo lote
   };
   for (let i = 0; i < fila.length; i += AO_MESMO_TEMPO) await Promise.all(fila.slice(i, i + AO_MESMO_TEMPO).map(resumir));
 
-  console.log(`[mkt-bios-site-gerar] feitos=${feitos} falhas=${falhas}`);
-  return json({ ok: true, feitos, falhas, restam: fila.length === POR_CHAMADA });
+  console.log(`[mkt-bios-site-gerar] feitos=${feitos} falhas=${falhas}`, motivos);
+  return json({ ok: true, feitos, falhas, motivos, restam: fila.length === POR_CHAMADA });
 });
