@@ -439,10 +439,10 @@ export async function gerarFollowup(
   if (soConcretas && planoCarreira) planoCarreira = soRetomadasConcretas(planoCarreira);
   const posFalada = comMapa ? cursoDaConversa(comMapa.pos).replace(/^d/, '') : '';
   const contextoTemporal = montarContextoTemporal(await carregarDiasSemAtendimento(supabase)) + contextoMateriais + (opcoes?.contexto ?? '')
-    + (planoCarreira && !noMapa ? contextoFollowupCarreira(planoCarreira, soConcretas ? 7 : tentativaAtual, opcoes?.idsValidos === true) : '');
+    + (planoCarreira && !noMapa ? contextoFollowupCarreira(planoCarreira, soConcretas ? 7 : tentativaAtual, opcoes?.idsValidos !== false) : '');
   const messages = montarMensagensFollowup(history, tentativaAtual, nomeCtx, cursoCtx, Boolean(opcoes),
     escolha && comMapa ? dadosDaEscolha(escolha, comMapa.mapa, nome, posFalada, lead.jornada?.coleta)
-      : toqueFixo ? dadosDoToque(toqueFixo, nome, posFalada, lead.jornada?.coleta) : '', opcoes?.idsValidos === true);
+      : toqueFixo ? dadosDoToque(toqueFixo, nome, posFalada, lead.jornada?.coleta) : '', opcoes?.idsValidos !== false);
 
   const inicio = Date.now();
   // thinking disabled EXPLÍCITO: no Sonnet 5, omitir liga o adaptativo — o follow-up

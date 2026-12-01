@@ -53,7 +53,7 @@ export type EntradaSimulacao = {
   cache_prefixo_fixo: boolean;
   /** Ensaio da chave cache_followup_developer: instruções fixas do follow-up como developer com ponto de cache. */
   cache_followup_developer: boolean;
-  /** Ensaio do cardápio fechado do follow-up (ids_validos, 01/12/2026). */
+  /** Cardápio fechado do follow-up (ids_validos, ligado em 01/12/2026); false = como era antes. */
   followup_ids_validos: boolean;
   /** Ensaio da chave anotacoes_vendedor: o que o vendedor anotou na reunião (anotacoesVendedor.ts). */
   anotacoes_vendedor: { resumo: string; objecoes: string; data: string } | null;
@@ -243,7 +243,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     sem_presente_escola: body.sem_presente_escola === true,
     cache_prefixo_fixo: body.cache_prefixo_fixo === true,
     cache_followup_developer: body.cache_followup_developer === true,
-    followup_ids_validos: body.followup_ids_validos === true,
+    followup_ids_validos: body.followup_ids_validos !== false,
     anotacoes_vendedor: body.anotacoes_vendedor && typeof body.anotacoes_vendedor === 'object' && !Array.isArray(body.anotacoes_vendedor)
       ? { resumo: texto((body.anotacoes_vendedor as any).resumo, 'anotacoes_vendedor.resumo'), objecoes: texto((body.anotacoes_vendedor as any).objecoes, 'anotacoes_vendedor.objecoes'),
         data: texto((body.anotacoes_vendedor as any).data, 'anotacoes_vendedor.data') }
