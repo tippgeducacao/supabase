@@ -66,7 +66,7 @@ export function intercalarAoRedor<T>(lista: T[]): T[] {
 
 // Recusa da IA de bio do Pedagógico gravada no lugar da bio (achado em 01/12/2026 na RNGB:
 // "Não consigo gerar a mini-biografia…", "Não há dados suficientes no cadastro…").
-const RECUSA_DA_IA = /n[ãa]o consigo gerar|n[ãa]o h[áa] dados suficientes|informa[çc][õo]es suficientes|mini-?biografia|\bbrief\b|^infelizmente/i;
+const RECUSA_DA_IA = /n[ãa]o consigo|dados suficientes|informa[çc][õo]es suficientes|mini-?biografia|\bbrief\b|^infelizmente|conforme as regras|n[ãa]o (?:[ée] poss[íi]vel|foi poss[íi]vel) gerar/i;
 
 /** A bio do Pedagógico serve para o site? Vazia ou recusa da IA = não (o professor fica fora do site). */
 export const bioUtil = (bio: string | null | undefined): boolean =>

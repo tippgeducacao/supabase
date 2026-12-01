@@ -40,6 +40,7 @@ describe("bioUtil", () => {
     expect(bioUtil("Não há dados suficientes no cadastro para gerar uma mini-biografia.")).toBe(false);
     expect(bioUtil("Infelizmente, o cadastro não apresenta informações suficientes para gerar uma bio.")).toBe(false);
     expect(bioUtil("Médica veterinária, mestre em Sanidade e Produção Animal pelo IFC, com 16 anos na BRF.")).toBe(true);
+    expect(bioUtil("Não tenho dados suficientes nos campos do cadastro para gerar uma bio conforme as regras.")).toBe(false);
     expect(bioUtil(null)).toBe(false);
   });
 });
