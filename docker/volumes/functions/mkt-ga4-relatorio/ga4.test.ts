@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detalhar, diaFechado, FORA_DO_ANALYTICS, linhas, montarRelatorios, periodoAnterior, pontosAcumulados, regexDaPagina, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
+import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, periodoAnterior, pontosAcumulados, regexDaPagina, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
 
 describe('mkt-ga4-relatorio', () => {
   it('período anterior: mesmo tamanho, logo antes', () => {
@@ -46,11 +46,18 @@ describe('mkt-ga4-relatorio', () => {
     // Sem site escolhido: tira os sites que não são captação de aluno (contratação, fórum, curso presencial).
     const todos = montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: null });
     for (const r of todos.lote.requests) expect(JSON.stringify(r.dimensionFilter)).toContain('"notExpression"');
-    expect(JSON.stringify(todos.sites.dimensionFilter)).toContain(FORA_DO_ANALYTICS[0]);
+    expect(JSON.stringify(todos.lote.requests[0].dimensionFilter)).toContain(FORA_DO_ANALYTICS[0]);
     // 01 a 02/11 começa no dia 1: compara com os mesmos dias do mês anterior.
     expect(todos.anterior.requests[0].dateRanges).toEqual([{ startDate: '2026-10-01', endDate: '2026-10-02' }]);
-    // A lista de sites nunca leva o site escolhido, senão o seletor encolhe para um só.
-    expect(JSON.stringify(montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'site.ppgvet.com.br' }).sites)).not.toContain('site.ppgvet.com.br');
+  });
+
+  it('Escola: Academy /escola + o endereço antigo', () => {
+    expect(validarPedido({ inicio: '2026-11-01', fim: '2026-11-01', site: 'academy.ppgvet.com.br/escola' }).site).toBe('academy.ppgvet.com.br/escola');
+    expect(() => validarPedido({ inicio: '2026-11-01', fim: '2026-11-01', site: 'academy.ppgvet.com.br/escola/x' })).toThrow();
+    const f = JSON.stringify(filtroDoSite('academy.ppgvet.com.br/escola'));
+    expect(f).toContain('escoladeespecializacao.ppgvet.com.br');
+    expect(f).toContain('/escola([/?#].*)?');
+    expect(filtroDoSite('site.ppgvet.com.br')).toEqual({ filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: 'site.ppgvet.com.br' } } });
   });
 
   it('página escolhida: filtra a página de entrada nos relatórios do site, com os endereços do mesmo slug', () => {
@@ -68,7 +75,6 @@ describe('mkt-ga4-relatorio', () => {
     expect(casa('site.ppgvet.com.br', 'a.b', '/axb')).toBe(false);
     const { lote, anterior } = montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'site.ppgvet.com.br', pagina: 'pos-ca' });
     for (const r of [...lote.requests, ...anterior.requests]) expect(JSON.stringify(r.dimensionFilter)).toContain('landingPage');
-    expect(JSON.stringify(montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'site.ppgvet.com.br', pagina: 'pos-ca' }).sites)).not.toContain('landingPage');
   });
 
   it('detalhe do teste: só quando pedido; série acumulada desde o início, por página, aparelho, hoje e form_start só nas pós', () => {

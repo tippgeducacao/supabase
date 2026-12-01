@@ -98,30 +98,36 @@ export const taxa = (num: number, den: number): number | null => (den > 0 ? (100
 
 // ---------------------------------------------------------------- sites do seletor
 
-/** Nome curto dos sites principais; os outros aparecem pelo endereço. */
-const NOME_DO_SITE: Record<string, string> = {
-  'site.ppgvet.com.br': 'PPGVET',
-  'escoladeespecializacao.ppgvet.com.br': 'Escola',
-  'site.ppgeducacao.com.br': 'PPG',
-  'blog.ppgvet.com.br': 'Blog',
-  'links.ppgvet.com.br': 'Links (linktree)',
-};
+/**
+ * A Escola mora em academy.ppgvet.com.br/escola desde 28/11/2026. Como "site" do Analytics ela é a Academy /escola
+ * + o endereço antigo (escoladeespecializacao), para o histórico não sumir. Espelhos: `filtroDoSite`
+ * (mkt-ga4-relatorio/ga4.ts) e `mkt_analytics_crm` (migration 20261201231500).
+ */
+export const ESCOLA = 'academy.ppgvet.com.br/escola';
+
+/**
+ * Os sites do menu (pedido do usuário, 01/12/2026: só os atuais, com nome). Fora: os antigos, a Central de Talentos
+ * (fora do Analytics) e a Universidade A+ (sem GA4). Site novo no ar: entra aqui.
+ */
+const SITES_ATUAIS: OpcaoSite[] = [
+  { host: 'site.ppgvet.com.br', rotulo: 'PPGVET' },
+  { host: 'site.ppgeducacao.com.br', rotulo: 'PPG' },
+  { host: ESCOLA, rotulo: 'Escola (dentro da Academy)' },
+  { host: 'academy.ppgvet.com.br', rotulo: 'Academy (inteira, com a Escola)' },
+  { host: 'aula.ppgvet.com.br', rotulo: 'Aula gratuita' },
+  { host: 'trilhas.ppgvet.com.br', rotulo: 'Trilhas' },
+  { host: 'blog.ppgvet.com.br', rotulo: 'Blog' },
+  { host: 'links.ppgvet.com.br', rotulo: 'Links (linktree)' },
+];
 
 export interface OpcaoSite {
   host: string;
   rotulo: string;
 }
 
-/**
- * Os sites que o GA4 viu no período, do mais visitado ao menos. Fica fora o que não é site no ar
- * (máquina local, prévia da Vercel). O site escolhido entra mesmo sem visita, para o seletor não ficar vazio.
- */
-export function sitesDoSeletor(ga4: LinhaGa4[], atual: string | null): OpcaoSite[] {
-  const hosts = ga4
-    .map((l) => String(l.host ?? '').toLowerCase())
-    .filter((h) => h && !/^(localhost|127\.|\[?::1)|\.vercel\.app$/.test(h));
-  if (atual && !hosts.includes(atual)) hosts.push(atual);
-  return [...new Set(hosts)].map((host) => ({ host, rotulo: NOME_DO_SITE[host] ? `${NOME_DO_SITE[host]} (${host})` : host }));
+/** Os sites atuais, na ordem acima. Um endereço antigo escolhido (link salvo) entra no fim, para o menu não ficar vazio. */
+export function sitesDoSeletor(atual: string | null): OpcaoSite[] {
+  return atual && !SITES_ATUAIS.some((s) => s.host === atual) ? [...SITES_ATUAIS, { host: atual, rotulo: atual }] : SITES_ATUAIS;
 }
 
 // ---------------------------------------------------------------- por UTM
@@ -187,6 +193,42 @@ export function slugDaPagina(p: string | null | undefined): string | null {
     out = s.replace(/^.*\//, '').replace(/\.[a-z0-9]+$/i, '');
   } else out = s;
   return out.toLowerCase() || null;
+}
+
+/** Páginas que não são de pós nem de curso, pelo título delas no ar (conferido em 01/12/2026). Página nova: entra aqui. */
+const NOME_FIXO: Record<string, string> = {
+  'trabalhe-conosco': 'Trabalhe conosco',
+  contato: 'Contato',
+  'sobre-nos': 'Sobre nós',
+  eventos: 'Apoio a Semanas Acadêmicas e eventos',
+  'portal-do-aluno': 'Portal do Aluno',
+  ppgvetday: 'PPGVET Day',
+  'politica-de-privacidade': 'Política de Privacidade',
+  podcasts: 'Podcasts',
+  maisrumen: 'Podcast +Rúmen',
+  petfood: 'Podcast PetFood',
+  oaviario: 'Podcast O Aviário',
+  suinocast: 'Podcast SuinoCast',
+  coop: 'Cooperativas',
+  escola: 'Página inicial da Escola',
+  escoladeespecializacao: 'Página inicial da Escola (endereço antigo)',
+};
+
+/**
+ * Nome da página para gente (pedido do usuário, 01/12/2026): "/pos-sa" → "Sanidade Avícola", a home → "Página inicial".
+ * `nomePorChave` = chave da fila de grupos → nome (Landing Pages: "sa", "curso-nb"…). null = sem nome: fica o endereço.
+ */
+export function nomeDaPagina(slug: string | null, host: string | null, nomePorChave: ReadonlyMap<string, string>): string | null {
+  if (!slug) return null;
+  // Formulários da Escola antiga (form-<sigla>): o nome da pós, marcado como antigo.
+  if (slug.startsWith('form-')) {
+    const pos = nomeDaPagina(slug.slice(5), host, nomePorChave);
+    return pos ? `${pos.replace(/^Página inicial da Escola.*$/, 'Escola')} (formulário antigo)` : null;
+  }
+  if (NOME_FIXO[slug]) return NOME_FIXO[slug];
+  if (host && slug === host.split('.')[0]) return 'Página inicial';
+  // PPGVET e PPG: pos-<sigla> e curso-<sigla> (a fila do curso já tem a chave "curso-…"); Escola: /escola/<sigla>.
+  return nomePorChave.get(slug) ?? nomePorChave.get(slug.replace(/^pos-/, '')) ?? null;
 }
 
 const semWww = (h: string | null | undefined) => (h ? h.toLowerCase().replace(/^www\./, '') : null);

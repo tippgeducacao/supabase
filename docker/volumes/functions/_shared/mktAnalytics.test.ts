@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, ordenar, paginasDoSeletor, sitesDoSeletor, slugDaPagina, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
+import { nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, ordenar, paginasDoSeletor, sitesDoSeletor, slugDaPagina, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
 
 const crm = (n: number) => ({ leads: n, qualificados: 0, reunioes: 0, matriculas: 0 });
 
@@ -17,13 +17,30 @@ describe('slugDaPagina (espelho de crm_pagina_slug)', () => {
 });
 
 describe('sitesDoSeletor', () => {
-  it('lista os do GA4, sem máquina local nem prévia, e mantém o escolhido', () => {
-    const r = sitesDoSeletor(
-      [{ host: 'site.ppgvet.com.br', sessoes: 9 }, { host: '127.0.0.1', sessoes: 3 }, { host: 'x-git-y.vercel.app', sessoes: 1 }, { host: 'forum.ppgvet.com.br', sessoes: 2 }],
-      'blog.ppgvet.com.br',
-    );
-    expect(r.map((s) => s.host)).toEqual(['site.ppgvet.com.br', 'forum.ppgvet.com.br', 'blog.ppgvet.com.br']);
-    expect(r[0].rotulo).toBe('PPGVET (site.ppgvet.com.br)');
+  it('só os sites atuais, com a Escola; endereço antigo escolhido entra no fim', () => {
+    const r = sitesDoSeletor(null);
+    expect(r.map((s) => s.host)).toContain('academy.ppgvet.com.br/escola');
+    expect(r.map((s) => s.host)).not.toContain('escoladeespecializacao.ppgvet.com.br');
+    expect(r[0]).toEqual({ host: 'site.ppgvet.com.br', rotulo: 'PPGVET' });
+    expect(sitesDoSeletor('escoladeespecializacao.ppgvet.com.br').at(-1)?.host).toBe('escoladeespecializacao.ppgvet.com.br');
+    expect(sitesDoSeletor('site.ppgvet.com.br')).toHaveLength(r.length);
+  });
+});
+
+describe('nomeDaPagina', () => {
+  const nomes = new Map([['sa', 'Sanidade Avícola']]);
+  it('pós pela sigla, home e o resto sem nome', () => {
+    expect(nomeDaPagina('pos-sa', 'site.ppgvet.com.br', nomes)).toBe('Sanidade Avícola');
+    expect(nomeDaPagina('sa', 'academy.ppgvet.com.br', nomes)).toBe('Sanidade Avícola');
+    expect(nomeDaPagina('site', 'site.ppgvet.com.br', nomes)).toBe('Página inicial');
+    expect(nomeDaPagina('escola', 'academy.ppgvet.com.br', nomes)).toBe('Página inicial da Escola');
+    expect(nomeDaPagina('sobre-nos', 'site.ppgvet.com.br', nomes)).toBe('Sobre nós');
+    expect(nomeDaPagina('curso-nb', 'site.ppgvet.com.br', new Map([['curso-nb', 'Curso: Nutrição de Bovinos']]))).toBe('Curso: Nutrição de Bovinos');
+    expect(nomeDaPagina('form-sa', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Sanidade Avícola (formulário antigo)');
+    expect(nomeDaPagina('form-escoladeespecializacao', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Escola (formulário antigo)');
+    expect(nomeDaPagina('escoladeespecializacao', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Página inicial da Escola (endereço antigo)');
+    expect(nomeDaPagina('pagina-nova', 'site.ppgvet.com.br', nomes)).toBeNull();
+    expect(nomeDaPagina(null, null, nomes)).toBeNull();
   });
 });
 

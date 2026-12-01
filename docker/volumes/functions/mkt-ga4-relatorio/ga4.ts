@@ -3,6 +3,7 @@
 // (batchRunReports aceita até 5 relatórios; o de experimento vai à parte porque a dimensão
 // exp_variant_string pode não existir, e um erro derrubaria o lote inteiro).
 // Sem Deno.* de propósito: roda no vitest e na prévia local (Node).
+import { ESCOLA } from "../_shared/mktAnalytics.ts";
 
 export const PROPRIEDADE_GA4 = "559939938";
 export const ESCOPO_GA4 = "https://www.googleapis.com/auth/analytics.readonly";
@@ -55,7 +56,7 @@ export function validarPedido(corpo: unknown): PedidoGa4 {
   const dias = (Date.parse(c.fim) - Date.parse(c.inicio)) / 864e5;
   if (dias < 0 || dias > MAX_DIAS) throw new Error(`Período de 1 a ${MAX_DIAS + 1} dias`);
   const site = c.site == null || c.site === "" ? null : String(c.site).toLowerCase();
-  if (site !== null && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(site)) throw new Error("site inválido");
+  if (site !== null && !/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[a-z0-9-]+)?$/.test(site)) throw new Error("site inválido");
   const pagina = c.pagina == null || c.pagina === "" ? null : String(c.pagina).toLowerCase();
   if (pagina !== null && (site === null || pagina.length > 200 || /[/?#\s]/.test(pagina))) throw new Error("página inválida");
   return { inicio: c.inicio, fim: c.fim, site, pagina, detalhe: c.detalhe === true };
@@ -96,6 +97,19 @@ export function regexDaPagina(site: string, slug: string): string {
 const filtroCampo = (campo: string, valor: string): Filtro => ({
   filter: { fieldName: campo, stringFilter: { matchType: "EXACT", value: valor } },
 });
+/** O site do menu. A Escola = Academy /escola + o endereço antigo (ver `ESCOLA`, _shared/mktAnalytics.ts). */
+export function filtroDoSite(site: string): Filtro {
+  if (site !== ESCOLA) return filtroCampo("hostName", site);
+  const naAcademy = { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value: "/escola([/?#].*)?", caseSensitive: false } };
+  return {
+    orGroup: {
+      expressions: [
+        filtroCampo("hostName", "escoladeespecializacao.ppgvet.com.br"),
+        { andGroup: { expressions: [filtroCampo("hostName", "academy.ppgvet.com.br"), { filter: naAcademy }] } },
+      ],
+    },
+  };
+}
 
 /**
  * O período da comparação "↑↓ contra o anterior" (decisão do usuário, 18/11/2026). Dono único: o CRM usa as mesmas datas.
@@ -130,7 +144,7 @@ export function montarRelatorios(p: PedidoGa4) {
   const daPagina: Filtro[] = p.site && p.pagina
     ? [{ filter: { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value: regexDaPagina(p.site, p.pagina), caseSensitive: false } } }]
     : [];
-  const doSite: Filtro = p.site ? { andGroup: { expressions: [filtroCampo("hostName", p.site), semTeste, ...daPagina] } } : semForaDoAnalytics;
+  const doSite: Filtro = p.site ? { andGroup: { expressions: [filtroDoSite(p.site), semTeste, ...daPagina] } } : semForaDoAnalytics;
   const m = (...nomes: string[]) => nomes.map((name) => ({ name }));
   const porSessoes = [{ metric: { metricName: "sessions" }, desc: true }];
   const lote = {
@@ -180,8 +194,6 @@ export function montarRelatorios(p: PedidoGa4) {
     dimensionFilter: { andGroup: { expressions: [doEvento, doSite] } },
     limit: 1000,
   };
-  // Os sites que o GA4 vê no período, sem o filtro do site escolhido (é a lista do seletor), mas sem os de fora.
-  const sites = { dateRanges, dimensions: m("hostName"), metrics: m("sessions"), dimensionFilter: semForaDoAnalytics, orderBys: porSessoes, limit: 200 };
   // Detalhe do teste (só a aba Testes A/B pede: cada relatório gasta cota da propriedade).
   // form_start por versão: a tag do GTM lê exp_variant_string do dataLayer, que guarda o último valor
   // (variável v2), então o form_start da página em teste sai com a versão vista. Só nas páginas de pós,
@@ -211,7 +223,7 @@ export function montarRelatorios(p: PedidoGa4) {
         dias,
       }
     : null;
-  return { lote, anterior, experimentos, sites, detalheTeste };
+  return { lote, anterior, experimentos, detalheTeste };
 }
 
 /**
@@ -294,8 +306,6 @@ export interface RespostaGa4 {
   comecou_por_pagina: LinhaGa4[];
   /** Agrupamento padrão de canais do GA4 (orgânico, pago, direto…). */
   por_canal: LinhaGa4[];
-  /** hostName × sessões no período, sem o filtro de site (lista do seletor). */
-  sites: LinhaGa4[];
   /** Mais linhas do que o limite: a tabela mostra só as de mais sessões. */
   cortado: { por_utm: boolean; por_pagina: boolean };
   /** null quando o GA4 não tem a dimensão exp_variant_string (ver aviso_experimentos). */
@@ -335,7 +345,7 @@ function lerExperimentos(e: RelatorioGa4 | Error): Pick<RespostaGa4, "experiment
 const RESUMO_VAZIO: Resumo = { sessoes: 0, usuarios: 0, leads: 0, pessoas_lead: 0, comecou: 0 };
 
 export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guardado): Promise<RespostaGa4> {
-  const { lote, anterior, experimentos, sites, detalheTeste } = montarRelatorios(p);
+  const { lote, anterior, experimentos, detalheTeste } = montarRelatorios(p);
   if (detalheTeste) {
     // Aba Testes A/B: só o que ela usa (o resto gastava cota e esperava à toa).
     const [e, d] = await Promise.all([
@@ -344,17 +354,16 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
     ]);
     return {
       resumo: RESUMO_VAZIO, resumo_anterior: RESUMO_VAZIO, periodo_anterior: periodoAnterior(p),
-      por_dia_anterior: [], por_dia: [], por_utm: [], por_pagina: [], comecou_por_pagina: [], por_canal: [], sites: [],
+      por_dia_anterior: [], por_dia: [], por_utm: [], por_pagina: [], comecou_por_pagina: [], por_canal: [],
       cortado: { por_utm: false, por_pagina: false },
       ...lerExperimentos(e),
       experimentos_detalhe: d instanceof Error ? null : d,
     };
   }
-  const [l, a, e, s] = await Promise.all([
+  const [l, a, e] = await Promise.all([
     post(token, "batchRunReports", lote),
     post(token, "batchRunReports", anterior),
     post(token, "runReport", experimentos).catch((err: Error) => err),
-    post(token, "runReport", sites),
   ]);
   const [resumo, porDia, porUtm, porPagina, porCanal] = (l.reports ?? []) as RelatorioGa4[];
   const [resumoAnt, porDiaAnt, comecouAtual, comecouAnt, comecouPag] = (a.reports ?? []) as RelatorioGa4[];
@@ -375,7 +384,6 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
     por_pagina: linhas(porPagina ?? {}),
     comecou_por_pagina: linhas(comecouPag ?? {}),
     por_canal: linhas(porCanal ?? {}),
-    sites: linhas(s),
     cortado: { por_utm: (porUtm?.rowCount ?? 0) > 2000, por_pagina: (porPagina?.rowCount ?? 0) > 2000 },
     ...lerExperimentos(e),
     experimentos_detalhe: null,
