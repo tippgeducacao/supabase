@@ -49,3 +49,17 @@ export function bioSiteValida(texto: string | null | undefined): string | null {
   if (/[—–]/.test(t) || !/[.!]$/.test(t)) return null;
   return t;
 }
+
+/**
+ * Ordem do carrossel infinito que abre com o 1º card no CENTRO (pedido do usuário, 01/12/2026): o 1º
+ * da lista (coordenador) fica no meio, o 2º à direita, o 3º à esquerda, o 4º à direita… Num carrossel
+ * que dá a volta, "à esquerda" do card 0 são os últimos da lista. Assim coordenador e destaques
+ * aparecem dos dois lados logo de cara, no celular e no computador.
+ *   [a, b, c, d, e] → [a, b, d, e, c]  (b e d à direita; c e e à esquerda, c colado no a)
+ */
+export function intercalarAoRedor<T>(lista: T[]): T[] {
+  const direita: T[] = [];
+  const esquerda: T[] = [];
+  lista.slice(1).forEach((x, i) => (i % 2 === 0 ? direita : esquerda).push(x));
+  return lista.length ? [lista[0], ...direita, ...esquerda.reverse()] : [];
+}

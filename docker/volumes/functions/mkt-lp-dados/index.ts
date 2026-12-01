@@ -6,7 +6,7 @@
 // Erro = 503: o build falha de propósito e a versão anterior do site segue no ar.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { EMENTA_SIGLA_TO_SLUG } from "../_shared/siglasDasPos.ts";
-import { primeiraFrase } from "../_shared/landingPages.ts";
+import { intercalarAoRedor, primeiraFrase } from "../_shared/landingPages.ts";
 
 const PDFS = "https://api.ppgeducacao.site/storage/v1/object/public/ementas";
 const EMENTAS_PRONTAS = true;
@@ -38,7 +38,9 @@ Deno.serve(async (req) => {
     if (error) return json({ erro: error.message }, 503);
     // Só entra no site quem tem foto e bio (pedido do usuário, 01/12/2026). Completou no Pedagógico,
     // aparece na próxima atualização.
-    professores[sigla] = ((data ?? []) as Linha[]).filter((p) => p.foto_url && p.bio).map((p) => ({
+    // Ordem do banco: coordenador → destaque (estrela do Pedagógico) → nome. O carrossel abre com o
+    // 1º no centro, então a lista vai intercalada (destaques dos dois lados).
+    professores[sigla] = intercalarAoRedor(((data ?? []) as Linha[]).filter((p) => p.foto_url && p.bio)).map((p) => ({
       nome: p.nome,
       titulacao: p.titulacao,
       foto_url: p.foto_url,

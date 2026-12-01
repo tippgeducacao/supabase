@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bioSiteValida, LIMITE_BIO_SITE, primeiraFrase } from "./landingPages";
+import { bioSiteValida, intercalarAoRedor, LIMITE_BIO_SITE, primeiraFrase } from "./landingPages";
 
 describe("landingPages", () => {
   it("1ª frase sem cortar no Dr. do meio", () => {
@@ -23,5 +23,14 @@ describe("landingPages", () => {
     expect(bioSiteValida("Curto.")).toBeNull();
     expect(bioSiteValida("Médica Veterinária — Mestre pelo IFC, com 16 anos na BRF em sanidade.")).toBeNull();
     expect(bioSiteValida(`${"a".repeat(300)}.`)).toBeNull();
+  });
+});
+
+describe("intercalarAoRedor", () => {
+  it("1º no centro, os seguintes alternando direita e esquerda", () => {
+    // a no centro; à direita b, d; à esquerda (fim da lista, de trás para frente) c, e
+    expect(intercalarAoRedor(["a", "b", "c", "d", "e"])).toEqual(["a", "b", "d", "e", "c"]);
+    expect(intercalarAoRedor(["a", "b"])).toEqual(["a", "b"]);
+    expect(intercalarAoRedor([])).toEqual([]);
   });
 });
