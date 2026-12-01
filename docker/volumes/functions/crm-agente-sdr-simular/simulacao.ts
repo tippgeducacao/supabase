@@ -52,6 +52,8 @@ export type EntradaSimulacao = {
   cache_prefixo_fixo: boolean;
   /** Ensaio da chave cache_followup_developer: instruções fixas do follow-up como developer com ponto de cache. */
   cache_followup_developer: boolean;
+  /** Ensaio da chave anotacoes_vendedor: o que o vendedor anotou na reunião (anotacoesVendedor.ts). */
+  anotacoes_vendedor: { resumo: string; objecoes: string; data: string } | null;
   /** A pessoa JÁ tem a tag da Escola: o prompt leva o aviso (NOTA_JA_ESTA_NA_ESCOLA) no lugar do convite. */
   esta_na_escola: boolean;
   prompt_extra: string;
@@ -237,6 +239,10 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     sem_presente_escola: body.sem_presente_escola === true,
     cache_prefixo_fixo: body.cache_prefixo_fixo === true,
     cache_followup_developer: body.cache_followup_developer === true,
+    anotacoes_vendedor: body.anotacoes_vendedor && typeof body.anotacoes_vendedor === 'object' && !Array.isArray(body.anotacoes_vendedor)
+      ? { resumo: texto((body.anotacoes_vendedor as any).resumo, 'anotacoes_vendedor.resumo'), objecoes: texto((body.anotacoes_vendedor as any).objecoes, 'anotacoes_vendedor.objecoes'),
+        data: texto((body.anotacoes_vendedor as any).data, 'anotacoes_vendedor.data') }
+      : null,
     esta_na_escola: body.esta_na_escola === true,
     prompt_extra: texto(body.prompt_extra, 'prompt_extra').trim(),
     v2: validarV2(body.v2, persona as string, provedor as string),

@@ -52,6 +52,7 @@ import {
 import { leadConfirmouConclusao } from '../crm-agente-sdr/confirmacaoPelaConversa.ts';
 import { comGanchoDoLote, cursoDaConversa } from '../crm-agente-sdr/ganchoLote.ts';
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from '../crm-agente-sdr/prefixoFixo.ts';
+import { notaDasAnotacoes } from '../crm-agente-sdr/anotacoesVendedor.ts';
 import { bloqueioProximaTurmaDeEstudante, type CtxConversa, executarTool } from '../crm-agente-sdr/tools.ts';
 import { consultarAprovacao, recusaElegibilidade } from '../crm-agente-sdr/elegibilidadeAgendamento.ts';
 import { TOOLS_REAIS_NO_TESTE } from '../crm-webchat/modoTeste.ts';
@@ -545,7 +546,9 @@ Deno.serve(async (req) => {
         const contextoBase = comNotaNoContexto(montarContextoTemporal(diasFechados) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
           + (provedorAlternativo?.nome === 'openai' ? contextoEspecialidadeCannabis(vars.curso_interesse_original) : '')
           + (aberturaControlada ? '\n\n' + NOTA_ABERTURA_CONTROLADA : '')
-          + (marcadores ? notaDosMarcadores(marcadores) : ''), notaTroca);
+          + (marcadores ? notaDosMarcadores(marcadores) : '')
+          + (entrada.anotacoes_vendedor ? notaDasAnotacoes({ data_agendamento: entrada.anotacoes_vendedor.data || null,
+            resumo_reuniao: entrada.anotacoes_vendedor.resumo, objecoes_apresentadas: entrada.anotacoes_vendedor.objecoes }, 'Amanda') : ''), notaTroca);
         // Agentes V2: o conhecimento da pós chega como dado (bloco CARREIRA, tabela sdr_carreira_pos).
         const carreira = entrada.v2 && entrada.aula?.curso_nome
           ? blocoCarreira(await carregarCarreiraPorNome(supabase, entrada.aula.curso_nome), entrada.aula.curso_nome) : '';

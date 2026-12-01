@@ -60,6 +60,7 @@ import {
 } from './fichaAtendimento.ts';
 import { comGanchoDoLote, cursoDaConversa, TITULO_SECAO_GANCHO } from './ganchoLote.ts';
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from './prefixoFixo.ts';
+import { notaDasAnotacoes, reuniaoComAnotacao } from './anotacoesVendedor.ts';
 import { aberturaMapaLigada, blocoDaAbertura, comPassoDoMapa, faseDaAbertura } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { mapaDoLead } from './followupMapa.ts';
@@ -553,10 +554,26 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   const reunioesDoLead = await carregarReunioesDoLead(supabase, telefone, ctx.leadId);
   const marcadaNaAgendaAgora = reuniaoMarcadaNaAgenda(reunioesDoLead, agoraDaRodada);
   const notaReunioes = notaDasReunioes(reunioesDoLead, agoraDaRodada);
+  // O que o vendedor anotou na última reunião em que o lead compareceu sem comprar (anotacoesVendedor.ts,
+  // 01/12/2026, chave anotacoes_vendedor). Leitura falhou = sem nota; nunca derruba a rodada.
+  let notaAnotacoes = '';
+  const comAnotacao = reuniaoComAnotacao(reunioesDoLead, agoraDaRodada);
+  if (comAnotacao && await chaveDeEnsaioLigada(supabase, 'anotacoes_vendedor', telefone)) {
+    try {
+      const { data, error } = await supabase.from('agendamentos')
+        .select('data_agendamento, resumo_reuniao, objecoes_apresentadas').eq('id', comAnotacao.id).maybeSingle();
+      if (error) throw new Error(error.message);
+      notaAnotacoes = notaDasAnotacoes(data, comAnotacao.monitor);
+      if (notaAnotacoes) tel.registrar('anotacoes_vendedor', { agendamento_id: comAnotacao.id });
+    } catch (e) {
+      tel.registrar('erro', { onde: 'anotacoes_vendedor' }, undefined, String((e as Error)?.message ?? e));
+    }
+  }
   const contextoTemporal = montarContextoTemporal(await carregarDiasSemAtendimento(supabase)) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
     + notaDaInscricao(lead?.jornada, vars.curso_interesse_original, agoraDaRodada)
     + contextoEspecialidadeCannabis(vars.curso_interesse_original)
     + notaReunioes
+    + notaAnotacoes
     + await notaDoCliqueDaRodada(telefone, itens, agoraDaRodada, tel)
     + (ctx.marcadores ? notaDosMarcadores(ctx.marcadores) : '');
 
