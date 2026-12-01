@@ -67,6 +67,7 @@ import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { mapaDoLead } from './followupMapa.ts';
 import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { conviteSemAbertura, correcaoDaAbertura, cursoDaAbertura } from './travaAbertura.ts';
+import { equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import { fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
@@ -1018,6 +1019,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: false, motivo: 'atendente_em_conversa' }, Date.now() - inicioRodada);
     return;
   }
+  // ▸ Duas vozes (vendedorNaConversa.ts, 01/12/2026): a equipe já respondeu a última mensagem do lead (pelo horário).
+  if (vendedorRespondeuOLead(await ultimasMensagens(supabase, telefone))) {
+    tel.registrar('vendedor_respondeu_o_lead', { onde: 'inicio_rodada' });
+    tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: false, motivo: 'vendedor_respondeu_o_lead' }, Date.now() - inicioRodada);
+    return;
+  }
 
   // ▸ Mensagem pronta do WhatsApp do lead (respostaAutomatica.ts, 16/10/2026, pedido do Gustavo): a resposta
   //   é "fico no aguardo", em código e uma vez só até o lead escrever de verdade. O modelo respondia ao robô
@@ -1483,6 +1490,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       // não engole a despedida — o recheck é pra pausa de atendente.
       if (!pausouPorTool && await iaPausada(remotejid)) {
         tel.registrar('envio_abortado_pausa', { onde: 'antes_envio', motivo: 'IA pausada durante a geração' });
+      } else if (!pausouPorTool && equipeFalouDesdeEm(await ultimasMensagens(supabase, telefone), inicioRodada)) {
+        // Duas vozes: a equipe falou com o lead enquanto a IA escrevia (vendedorNaConversa.ts).
+        tel.registrar('vendedor_respondeu_o_lead', { onde: 'antes_envio' });
       } else {
         await suspenderEsteirasSeRetencao(texto);
         // É AQUI que a maioria das despedidas nasce: a esmagadora maioria das pausas vem

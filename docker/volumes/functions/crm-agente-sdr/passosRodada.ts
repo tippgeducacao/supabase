@@ -17,6 +17,7 @@
 // produção passar a usar este motor (docs/Agente SDR — Mapa de execução.md).
 // deno-lint-ignore-file no-explicit-any
 import { correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, rebateSemHorario, soEsperaOLead } from './regrasV2.ts';
+import { equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import type { Telemetria } from './eventos.ts';
 import { resumir } from './eventos.ts';
 import {
@@ -360,6 +361,11 @@ export async function montarVolta(deps: DepsPassos, e: EstadoRodada): Promise<Sa
     if (ehLevaSoReacao(e.conteudo)) deps.tel.registrar('leva_so_reacao', { conteudo: e.conteudo.slice(0, 40) });
     await efeitosDaPrimeiraVolta(deps, e, ctx);
     const fimHistorico = avaliarFimDoHistorico(sanitizarHistorico(await carregarHistorico(deps.supabase, e.remotejid)));
+    if (fimHistorico !== 'humano_respondeu' && vendedorRespondeuOLead(await ultimasMensagens(deps.supabase, e.telefone))) {
+      deps.tel.registrar('vendedor_respondeu_o_lead', { onde: 'inicio_rodada' });
+      guardarCtx(e, ctx);
+      return fim(deps, e, false, { motivo: 'vendedor_respondeu_o_lead' });
+    }
     if (fimHistorico === 'humano_respondeu') {
       deps.tel.registrar('humano_respondeu_antes', { motivo: 'a última fala do histórico é de um atendente' });
       guardarCtx(e, ctx);
@@ -715,6 +721,10 @@ export async function enviar(
   const texto = entrada.texto ?? '';
   if (!e.pausouPorTool && await deps.iaPausada()) {
     tel.registrar('envio_abortado_pausa', { onde: 'antes_envio', motivo: 'IA pausada durante a geração' });
+    return saida(Boolean(texto));
+  }
+  if (!e.pausouPorTool && equipeFalouDesdeEm(await ultimasMensagens(supabase, e.telefone), e.inicioRodada)) {
+    tel.registrar('vendedor_respondeu_o_lead', { onde: 'antes_envio' });
     return saida(Boolean(texto));
   }
   if (RE_RETENCAO.test(texto)) {
