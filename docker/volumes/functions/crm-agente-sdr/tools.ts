@@ -30,7 +30,7 @@ import { chamarAnthropic } from './agente.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
-import { INSTRUCAO_RESPOSTA_APROVADA, respostaAprovada } from './objecoesAprovadas.ts';
+import { INSTRUCAO_RESPOSTA_APROVADA, RESPOSTA_VIU_VALOR, respostaAprovada } from './objecoesAprovadas.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
@@ -1369,7 +1369,10 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
       const mensagem = String(input?.mensagem_lead ?? '');
       const dor = ctx?.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem);
       const aprovada = respostaAprovada(mensagem, String(input?.tipo_objecao ?? ''), dor);
-      if (aprovada && await chaveDeEnsaioLigada(supabase, 'objecoes_novas', ctx?.telefone)) {
+      // "Achou caro" (RESPOSTA_VIU_VALOR) é a que passou no ensaio de 01/12: chave objecoes_novas. As outras
+      // ("sem dinheiro", "já faço outra pós") ficam na objecoes_novas_ensaio até a revisão das regras da IA.
+      const chave = aprovada === RESPOSTA_VIU_VALOR ? 'objecoes_novas' : 'objecoes_novas_ensaio';
+      if (aprovada && await chaveDeEnsaioLigada(supabase, chave, ctx?.telefone)) {
         return { resposta_objecao: comNomeDoLead(aprovada, ctx?.nome), instrucao: INSTRUCAO_RESPOSTA_APROVADA, id: toolUseId };
       }
     }
