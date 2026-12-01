@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa';
+import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa';
 
 const lead = (t: string) => ({ direcao: 'inbound', metadata: null, created_at: t });
 const equipe = (t: string, status = 'delivered') => ({ direcao: 'outbound', metadata: { origem: 'humano' }, status_entrega: status, created_at: t });
@@ -27,5 +27,18 @@ describe('duas vozes: vendedor na conversa pelo horário (01/12/2026)', () => {
   it('falha na consulta não trava a IA', async () => {
     const quebrado = { from: () => { throw new Error('fora do ar'); } };
     expect(await ultimasMensagens(quebrado, '5546988166051')).toEqual([]);
+  });
+});
+
+describe('duas vozes, parte 2: equipe em conversa (01/12/2026)', () => {
+  const agora = Date.parse('2026-12-01T19:10:00Z');
+  it('caso 3120: vendedora mandou áudio respondendo o lead, lead disse "então blz" → IA espera', () => {
+    expect(equipeEmConversa([lead('2026-12-01T19:09:55Z'), equipe('2026-12-01T18:58:00Z'), lead('2026-12-01T18:55:00Z')], agora)).toBe(true);
+  });
+  it('disparo em massa (sem mensagem do lead antes) não conta', () => {
+    expect(equipeEmConversa([lead('2026-12-01T19:09:00Z'), equipe('2026-12-01T19:00:00Z')], agora)).toBe(false);
+  });
+  it('fala da equipe há mais de 15 min não segura a IA', () => {
+    expect(equipeEmConversa([lead('2026-12-01T19:09:00Z'), equipe('2026-12-01T18:50:00Z'), lead('2026-12-01T18:45:00Z')], agora)).toBe(false);
   });
 });

@@ -67,7 +67,7 @@ import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { mapaDoLead } from './followupMapa.ts';
 import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { conviteSemAbertura, correcaoDaAbertura, cursoDaAbertura } from './travaAbertura.ts';
-import { equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
+import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import { fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
@@ -1020,8 +1020,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     return;
   }
   // ▸ Duas vozes (vendedorNaConversa.ts, 01/12/2026): a equipe já respondeu a última mensagem do lead (pelo horário).
-  if (vendedorRespondeuOLead(await ultimasMensagens(supabase, telefone))) {
-    tel.registrar('vendedor_respondeu_o_lead', { onde: 'inicio_rodada' });
+  const mensagensDaEquipe = await ultimasMensagens(supabase, telefone);
+  const vezDaEquipe = vendedorRespondeuOLead(mensagensDaEquipe) ? 'respondeu_o_lead'
+    : equipeEmConversa(mensagensDaEquipe, Date.now()) ? 'em_conversa' : null;
+  if (vezDaEquipe) {
+    tel.registrar('vendedor_respondeu_o_lead', { onde: 'inicio_rodada', caso: vezDaEquipe });
     tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: false, motivo: 'vendedor_respondeu_o_lead' }, Date.now() - inicioRodada);
     return;
   }

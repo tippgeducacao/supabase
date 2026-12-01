@@ -65,7 +65,7 @@ import type { CtxConversa } from './tools.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
 import { contaDoLead, dadosDaConta } from './conta.ts';
 import { chaveJanelaAberta, enfileirarAteTeto } from './fila.ts';
-import { ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
+import { equipeEmConversa, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 
 // Cadência da JANELA ABERTA — 7 toques, em minutos desde a última msg do lead.
 const CADENCIA_MIN = [15, 60, 120, 240, 420, 720, 1380];
@@ -581,7 +581,8 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
 
     // Duas vozes (vendedorNaConversa.ts, 01/12/2026): a equipe respondeu depois da última mensagem do lead (últimas
     // 2 h) → a vez é dela; o toque fica para a próxima passada do relógio.
-    if (vendedorRespondeuOLead(await ultimasMensagens(supabase, lead.numero_formatado ?? remotejid))) {
+    const mensagensDaEquipe = await ultimasMensagens(supabase, lead.numero_formatado ?? remotejid);
+    if (vendedorRespondeuOLead(mensagensDaEquipe) || equipeEmConversa(mensagensDaEquipe, Date.now())) {
       tel.registrar('followup_pulado', { motivo: 'vendedor_respondeu_o_lead', stage });
       return false;
     }

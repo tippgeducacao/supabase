@@ -5,6 +5,7 @@
 // tem figurinha, documento e outra conexão (a memória não tem).
 //  · vendedorRespondeuOLead: no começo da rodada, a equipe já respondeu a última mensagem do lead → IA quieta.
 //    Disparo em massa do vendedor vem ANTES da resposta do lead, então não cala a IA (caso Welinton, 16/10).
+//  · equipeEmConversa: a equipe respondeu o lead nos últimos 15 min → IA quieta (parte 2).
 //  · equipeFalouDesde: antes de enviar, a equipe falou enquanto a IA escrevia → a fala da IA não sai.
 import { phoneVariants } from './conta.ts';
 
@@ -30,6 +31,17 @@ export function vendedorRespondeuOLead(mensagens: readonly Mensagem[]): boolean 
 
 export function equipeFalouDesdeEm(mensagens: readonly Mensagem[], desdeMs: number): boolean {
   return mensagens.some((m) => daEquipe(m) && quando(m) > desdeMs);
+}
+
+/**
+ * Parte 2 (01/12/2026): a equipe está NA conversa = respondeu o lead (houve mensagem dele até 60 min antes) nos
+ * últimos `minutos`. Mesmo que o lead já tenha respondido de volta, a vez é da equipe (24 h: 60 de 612 rodadas,
+ * ex.: vendedora manda áudio, lead "então blz", IA pergunta a colação por cima). Disparo em massa não conta: não
+ * responde nada do lead.
+ */
+export function equipeEmConversa(mensagens: readonly Mensagem[], agora: number, minutos = 15): boolean {
+  return mensagens.some((m) => daEquipe(m) && agora - quando(m) <= minutos * 60_000 && mensagens.some((l) =>
+    l.direcao === 'inbound' && quando(l) <= quando(m) && quando(m) - quando(l) <= 60 * 60_000));
 }
 
 /** Últimas mensagens do telefone (todas as conexões), da mais nova para a mais antiga. Falha → [] (a IA segue). */
