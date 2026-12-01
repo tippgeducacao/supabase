@@ -9,6 +9,7 @@ import { EMENTA_SIGLA_TO_SLUG } from "../_shared/siglasDasPos.ts";
 import { primeiraFrase } from "../_shared/landingPages.ts";
 
 const PDFS = "https://api.ppgeducacao.site/storage/v1/object/public/ementas";
+const EMENTAS_PRONTAS = false;
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -47,9 +48,13 @@ Deno.serve(async (req) => {
     }));
   }
 
-  const ementas = Object.fromEntries(
-    Object.entries(EMENTA_SIGLA_TO_SLUG).map(([sigla, slug]) => [sigla, `${PDFS}/${slug}.pdf`]),
-  );
+  // Desligado até o gerador do PDF ficar certo (página fixa, sem o botão do sistema, comprimido e
+  // linearizado): decisão do usuário, 01/12/2026 — os sites ficam com o PDF otimizado que já têm.
+  const ementas = EMENTAS_PRONTAS
+    ? Object.fromEntries(
+      Object.entries(EMENTA_SIGLA_TO_SLUG).map(([sigla, slug]) => [sigla, `${PDFS}/${slug}.pdf`]),
+    )
+    : {};
   return json({
     grupos: Object.fromEntries(((grupos ?? []) as { chave: string; url: string }[]).map((g) => [g.chave, g.url])),
     professores,
