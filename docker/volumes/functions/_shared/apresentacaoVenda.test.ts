@@ -141,14 +141,28 @@ describe("montarMaterial", () => {
     expect(txt).toContain("Ficha de venda já cadastrada");
   });
 
-  it("leva público-alvo e lead qualificado do Pedagógico, com as quebras de linha", () => {
+  it("leva o perfil do Marketing e o lead qualificado, com as quebras de linha", () => {
     const txt = montarMaterial(
-      { ...pos, publico_alvo: "  Veterinários   de granja\n\n  Zootecnistas ", lead_qualificado: "Formado na área" },
+      {
+        ...pos,
+        perfil_publico: { publico_alvo: "  Veterinários   de granja\n\n  Zootecnistas ", persona_dores: "Falta prática", persona_objecoes: "  " },
+        lead_qualificado: "Formado na área",
+      },
       [], [], [], null,
     );
-    expect(txt).toContain("## Público-alvo (escrito pelo Pedagógico)\nVeterinários de granja\nZootecnistas");
+    expect(txt).toContain("## Público-alvo (perfil cadastrado pelo Marketing)");
+    expect(txt).toContain("nem trechos marcados como hipótese");
+    expect(txt).toContain("### Público-alvo\nVeterinários de granja\nZootecnistas\n### Dores\nFalta prática");
+    expect(txt).not.toContain("### Objeções");
     expect(txt).toContain("## Lead qualificado (escrito pelo Pedagógico)\nFormado na área");
-    expect(montarMaterial({ ...pos, publico_alvo: "   ", lead_qualificado: null }, [], [], [], null)).not.toMatch(/Público-alvo|Lead qualificado/);
+    expect(montarMaterial({ ...pos, perfil_publico: { publico_alvo: "   " }, lead_qualificado: null }, [], [], [], null)).not.toMatch(
+      /Público-alvo|Lead qualificado/,
+    );
+  });
+
+  it("corta campo gigante do perfil para não empurrar a grade para fora", () => {
+    const txt = montarMaterial({ ...pos, perfil_publico: { persona_dores: "x".repeat(36_000) } }, [], [], [], null);
+    expect(txt.match(/x+/g)?.sort((a, b) => b.length - a.length)[0]).toHaveLength(8_000);
   });
 
   it("tira o rótulo interno «PÓS |» do nome (a IA copiava para as frases)", () => {

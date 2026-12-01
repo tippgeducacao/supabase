@@ -4,8 +4,8 @@
 // Pedido: { pos_id, bloco } — bloco é um de BLOCOS (_shared/apresentacaoVenda.ts).
 //
 // 1. confere a sessão e o Pedagógico (user_can_access_pedagogico, o mesmo gate do resto do módulo);
-// 2. junta o que o sistema já sabe da pós: cadastro (com público-alvo e lead qualificado, 25/11/2026),
-//    grade (ped_curso_aulas_blueprint), aulas ao vivo extras, professores e a ficha de venda
+// 2. junta o que o sistema já sabe da pós: cadastro (com o perfil de público escolhido entre os Perfis
+//    de Marca e o lead qualificado, 01/12/2026), grade (ped_curso_aulas_blueprint), aulas ao vivo extras, professores e a ficha de venda
 //    (comercial_programa_data), se existir;
 // 3. pede à IA SÓ este bloco, com saída em JSON (schema por bloco); o que o material não traz vai
 //    para «lacunas», nunca para o texto;
@@ -90,14 +90,26 @@ async function chamarIA(apiKey: string, pedido: string, schema: Record<string, u
   return JSON.parse(texto);
 }
 
-async function juntarMaterial(db: Db, posId: string): Promise<{ texto: string; nome: string } | null> {
+/** `doCurso` = tamanho do material sem o perfil do Marketing, que sozinho não basta para gerar. */
+async function juntarMaterial(db: Db, posId: string): Promise<{ texto: string; nome: string; doCurso: number } | null> {
   const { data: pos, error: ePos } = await db
     .from("ped_pos_graduacoes")
-    .select("id, nome, nome_comercial, marca, instituicao, formato, carga_horaria, periodo_total_meses, tcc, produto_tipo, curso_comercial_id, coordenador_professor_id, publico_alvo, lead_qualificado")
+    .select("id, nome, nome_comercial, marca, instituicao, formato, carga_horaria, periodo_total_meses, tcc, produto_tipo, curso_comercial_id, coordenador_professor_id, perfil_publico_id, lead_qualificado")
     .eq("id", posId)
     .maybeSingle();
   if (ePos) throw ePos;
   if (!pos) return null;
+
+  let perfilPublico: PosMaterial["perfil_publico"] = null;
+  if (pos.perfil_publico_id) {
+    const { data: perfil, error: ePerfil } = await db
+      .from("brand_profiles")
+      .select("publico_alvo, persona_perfil_demografico, persona_dores, persona_desejos, persona_objecoes")
+      .eq("id", pos.perfil_publico_id)
+      .maybeSingle();
+    if (ePerfil) throw ePerfil;
+    perfilPublico = perfil;
+  }
 
   const { data: grade, error: eGrade } = await db
     .from("ped_curso_aulas_blueprint")
@@ -148,15 +160,20 @@ async function juntarMaterial(db: Db, posId: string): Promise<{ texto: string; n
     if (f?.program) ficha = fichaSemVisual(f.program);
   }
 
-  const texto = montarMaterial(
-    pos as PosMaterial,
-    (grade ?? []) as LinhaGrade[],
-    // deno-lint-ignore no-explicit-any
-    ((extras ?? []) as any[]).filter((e) => e.ativo !== false) as AulaExtra[],
-    professores,
-    ficha,
-  );
-  return { texto, nome: String(pos.nome_comercial || pos.nome).replace(/^\s*(?:p[óo]s|mba|curso)\s*\|\s*/i, "") };
+  const montar = (perfil: PosMaterial["perfil_publico"]) =>
+    montarMaterial(
+      { ...(pos as PosMaterial), perfil_publico: perfil },
+      (grade ?? []) as LinhaGrade[],
+      // deno-lint-ignore no-explicit-any
+      ((extras ?? []) as any[]).filter((e) => e.ativo !== false) as AulaExtra[],
+      professores,
+      ficha,
+    );
+  return {
+    texto: montar(perfilPublico),
+    doCurso: montar(null).length,
+    nome: String(pos.nome_comercial || pos.nome).replace(/^\s*(?:p[óo]s|mba|curso)\s*\|\s*/i, ""),
+  };
 }
 
 Deno.serve(async (req) => {
@@ -184,7 +201,7 @@ Deno.serve(async (req) => {
   try {
     const material = await juntarMaterial(db, posId);
     if (!material) return json({ ok: false, error: "Pós não encontrada." }, 404);
-    if (material.texto.length < MIN_MATERIAL_CHARS) {
+    if (material.doCurso < MIN_MATERIAL_CHARS) {
       return json({
         ok: false,
         error: "A pós ainda tem pouca informação cadastrada (grade, ementas, professores). Complete o cadastro antes de gerar, senão a IA teria de inventar.",

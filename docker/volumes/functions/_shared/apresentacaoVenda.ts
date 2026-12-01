@@ -42,9 +42,17 @@ export interface PosMaterial {
   periodo_total_meses: number | null;
   tcc: string | null;
   produto_tipo: string | null;
-  /** Textos do Pedagógico (quadro «Público-alvo», 25/11/2026). */
-  publico_alvo?: string | null;
+  /** Perfil de Marca do Marketing escolhido no quadro «Público-alvo» do curso (01/12/2026). */
+  perfil_publico?: PerfilPublico | null;
+  /** Texto do Pedagógico no mesmo quadro. */
   lead_qualificado?: string | null;
+}
+export interface PerfilPublico {
+  publico_alvo?: string | null;
+  persona_perfil_demografico?: string | null;
+  persona_dores?: string | null;
+  persona_desejos?: string | null;
+  persona_objecoes?: string | null;
 }
 export interface LinhaGrade {
   modulo_numero: number | null;
@@ -68,12 +76,22 @@ export interface ProfessorMaterial {
 }
 
 const MAX_MATERIAL_CHARS = 120_000;
+/** Há persona do Marketing com mais de 30 mil caracteres num campo só: cada campo entra até aqui. */
+const MAX_CAMPO_PERFIL = 8_000;
+
+const CAMPOS_PERFIL: [keyof PerfilPublico, string][] = [
+  ["publico_alvo", "Público-alvo"],
+  ["persona_perfil_demografico", "Perfil demográfico"],
+  ["persona_dores", "Dores"],
+  ["persona_desejos", "Desejos"],
+  ["persona_objecoes", "Objeções"],
+];
 
 function limpa(s: unknown, max = 600): string {
   return String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
-/** Como `limpa`, mas mantém as quebras de linha (texto corrido escrito pelo Pedagógico). */
+/** Como `limpa`, mas mantém as quebras de linha (texto corrido de cadastro). */
 function limpaParagrafos(s: unknown, max = 4000): string {
   return String(s ?? "")
     .split(/\r?\n/)
@@ -107,9 +125,19 @@ export function montarMaterial(
   ].filter(Boolean);
   partes.push(ficha1.join("\n"));
 
-  // Público-alvo e lead qualificado, escritos pelo Pedagógico no cadastro do curso (25/11/2026).
-  const publico = limpaParagrafos(pos.publico_alvo);
-  if (publico) partes.push(`## Público-alvo (escrito pelo Pedagógico)\n${publico}`);
+  // Perfil do público (escolhido no curso, escrito pelo Marketing) e lead qualificado (Pedagógico).
+  const perfil = CAMPOS_PERFIL.flatMap(([campo, rotulo]) => {
+    const texto = limpaParagrafos(pos.perfil_publico?.[campo], MAX_CAMPO_PERFIL);
+    return texto ? [`### ${rotulo}\n${texto}`] : [];
+  });
+  if (perfil.length) {
+    partes.push(
+      "## Público-alvo (perfil cadastrado pelo Marketing)\n" +
+        "Serve para escolher as perguntas e a linguagem. Não descreve a pós nem este lead. Não leve para os " +
+        "textos estatísticas, idade, região, perfis de rede social nem trechos marcados como hipótese.\n" +
+        perfil.join("\n"),
+    );
+  }
   const lead = limpaParagrafos(pos.lead_qualificado);
   if (lead) partes.push(`## Lead qualificado (escrito pelo Pedagógico)\n${lead}`);
 
