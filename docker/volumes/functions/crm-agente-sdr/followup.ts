@@ -186,7 +186,7 @@ function blocosParaTexto(content: string | any[]): string {
 // Funde turnos consecutivos do mesmo role, garante 1ª msg user e injeta as
 // INFORMAÇÕES DA TENTATIVA na última msg user (mantém os marcadores no histórico
 // pro modelo contar tentativas e detectar o último estilo).
-export function montarMensagensFollowup(history: Msg[], tentativaAtual: number, nomeCtx: string, cursoCtx: string, piloto = false, dadosDoMapa = ''): Msg[] {
+export function montarMensagensFollowup(history: Msg[], tentativaAtual: number, nomeCtx: string, cursoCtx: string, piloto = false, dadosDoMapa = '', idsValidos = false): Msg[] {
   // Só o FIM da conversa importa pro follow (checkpoint + último estilo estão nos
   // turnos recentes); o nº da tentativa é contado FORA, no histórico COMPLETO, e
   // injetado abaixo. ⚠️ Cap de 16 (medido 2026-07-27): o cap de 40 NÃO mordia —
@@ -218,8 +218,10 @@ export function montarMensagensFollowup(history: Msg[], tentativaAtual: number, 
     `- Esta é a ${tentativaAtual}ª tentativa de follow-up.\n` +
     `- Dados do lead: nome = ${nomeCtx}, curso de interesse = ${cursoCtx}.\n` +
     (dadosDoMapa ? `- ${dadosDoMapa}`
-      : piloto
+      : piloto && !idsValidos
       ? '- Leia o que a pessoa já contou. Priorize impedimentos e pendências reais; nos demais casos, combine perguntas da pós, retomadas de agenda e perguntas gerais disponíveis, considerando a preferência desta tentativa e sem repetir assunto respondido. Gere o JSON pedido.'
+      : piloto
+      ? '- Leia o que a pessoa já contou. Priorize impedimentos e pendências reais; nos demais casos, use só uma opção de ids_validos (pergunta_id exato), considerando a preferência desta tentativa quando houver e sem repetir assunto respondido. Se nenhuma opção serve, deixe message e pergunta_id vazios. Gere o JSON pedido.'
       : '- Analise o histórico, identifique o checkpoint e o último estilo usado, escolha um estilo diferente e gere a mensagem no formato JSON pedido.');
 
   const ult = norm[norm.length - 1];
@@ -358,7 +360,7 @@ export async function gerarFollowup(
   tel: Telemetria,
   history: Msg[],
   contextoMateriais = '',
-  opcoes?: { provedor: ProvedorIA; contexto: string; mapa?: boolean; semGenericas?: boolean; semRepeticao?: boolean; semCatalogo?: boolean; roboSequencia?: boolean; materialLote?: boolean },
+  opcoes?: { provedor: ProvedorIA; contexto: string; mapa?: boolean; semGenericas?: boolean; semRepeticao?: boolean; semCatalogo?: boolean; roboSequencia?: boolean; materialLote?: boolean; idsValidos?: boolean },
 ): Promise<{ message: string; final_answer: string; provedorResposta: 'openai' | 'anthropic'; perguntaCarreira?: { escopo: string; pergunta_id: string } }> {
   const remotejid = lead.remotejid;
   const tentativaAtual = (opcoes ? contarTentativasDoCiclo(history) : contarTentativas(history)) + 1;
@@ -437,10 +439,10 @@ export async function gerarFollowup(
   if (soConcretas && planoCarreira) planoCarreira = soRetomadasConcretas(planoCarreira);
   const posFalada = comMapa ? cursoDaConversa(comMapa.pos).replace(/^d/, '') : '';
   const contextoTemporal = montarContextoTemporal(await carregarDiasSemAtendimento(supabase)) + contextoMateriais + (opcoes?.contexto ?? '')
-    + (planoCarreira && !noMapa ? contextoFollowupCarreira(planoCarreira, soConcretas ? 7 : tentativaAtual) : '');
+    + (planoCarreira && !noMapa ? contextoFollowupCarreira(planoCarreira, soConcretas ? 7 : tentativaAtual, opcoes?.idsValidos === true) : '');
   const messages = montarMensagensFollowup(history, tentativaAtual, nomeCtx, cursoCtx, Boolean(opcoes),
     escolha && comMapa ? dadosDaEscolha(escolha, comMapa.mapa, nome, posFalada, lead.jornada?.coleta)
-      : toqueFixo ? dadosDoToque(toqueFixo, nome, posFalada, lead.jornada?.coleta) : '');
+      : toqueFixo ? dadosDoToque(toqueFixo, nome, posFalada, lead.jornada?.coleta) : '', opcoes?.idsValidos === true);
 
   const inicio = Date.now();
   // thinking disabled EXPLÍCITO: no Sonnet 5, omitir liga o adaptativo — o follow-up

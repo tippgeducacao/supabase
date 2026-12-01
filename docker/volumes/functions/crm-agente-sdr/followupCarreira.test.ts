@@ -124,3 +124,29 @@ describe('follow-up sobre a pessoa na área escolhida', () => {
     }
   });
 });
+
+describe('cardápio fechado do follow-up (01/12/2026, pergunta_indisponivel)', () => {
+  const ler = (c: string) => JSON.parse(c.split('\n').find((l) => l.startsWith('{')) ?? '{}');
+  it('sem catálogo e sem genéricas: só os ids que sobraram + pendencia, sem preferência de carreira e sem base', () => {
+    const plano = planejarFollowupCarreira('Cannabis Medicinal Veterinária', []);
+    const semNada = { ...plano, perguntas: [], retomadas: plano.retomadas.filter((r) => r.tipo === 'agenda') };
+    const c = ler(contextoFollowupCarreira(semNada, 2, true));
+    expect(c.ids_validos).toEqual([...semNada.retomadas.map((r) => r.id), 'pendencia']);
+    expect(c.preferencia_da_tentativa).toBeNull();
+    expect(c.base_curricular).toBeNull();
+    expect(c.fonte_mercado).toBeNull();
+    expect(ler(contextoFollowupCarreira(semNada, 7, true)).preferencia_da_tentativa).toBe('agenda');
+  });
+  it('com catálogo, a preferência e a base continuam', () => {
+    const c = ler(contextoFollowupCarreira(planejarFollowupCarreira('Cannabis Medicinal Veterinária', []), 2, true));
+    expect(c.preferencia_da_tentativa).toBe('carreira');
+    expect(c.base_curricular).not.toBeNull();
+    expect(c.ids_validos).toContain('pendencia');
+  });
+  it('sem a opção, o contexto é o de antes (produção até o ok)', () => {
+    const plano = planejarFollowupCarreira('Cannabis Medicinal Veterinária', []);
+    const c = ler(contextoFollowupCarreira({ ...plano, perguntas: [] }, 2));
+    expect(c.ids_validos).toBeUndefined();
+    expect(c.preferencia_da_tentativa).toBe('carreira');
+  });
+});

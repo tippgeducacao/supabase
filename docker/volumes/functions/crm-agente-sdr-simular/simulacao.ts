@@ -53,6 +53,8 @@ export type EntradaSimulacao = {
   cache_prefixo_fixo: boolean;
   /** Ensaio da chave cache_followup_developer: instruções fixas do follow-up como developer com ponto de cache. */
   cache_followup_developer: boolean;
+  /** Ensaio do cardápio fechado do follow-up (ids_validos, 01/12/2026). */
+  followup_ids_validos: boolean;
   /** Ensaio da chave anotacoes_vendedor: o que o vendedor anotou na reunião (anotacoesVendedor.ts). */
   anotacoes_vendedor: { resumo: string; objecoes: string; data: string } | null;
   /** A pessoa JÁ tem a tag da Escola: o prompt leva o aviso (NOTA_JA_ESTA_NA_ESCOLA) no lugar do convite. */
@@ -185,7 +187,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     if (Object.keys(m).some((k) => k !== 'role' && k !== 'content')) throw new Error('histórico aceita somente role e content');
     return { role: m.role, content: texto(m.content, 'content', true) };
   });
-  for (const campo of ['usar_router', 'sem_presente_escola', 'esta_na_escola', 'ficha', 'ferramentas_reais', 'formacao_sim_pela_conversa', 'cache_prefixo_fixo', 'cache_followup_developer']) {
+  for (const campo of ['usar_router', 'sem_presente_escola', 'esta_na_escola', 'ficha', 'ferramentas_reais', 'formacao_sim_pela_conversa', 'cache_prefixo_fixo', 'cache_followup_developer', 'followup_ids_validos']) {
     if (body[campo] !== undefined && typeof body[campo] !== 'boolean') throw new Error(`${campo} deve ser booleano`);
   }
   if (body.agente_atual != null && body.agente_atual !== 'agente_validacao' && body.agente_atual !== 'agente_qualificador') {
@@ -241,6 +243,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     sem_presente_escola: body.sem_presente_escola === true,
     cache_prefixo_fixo: body.cache_prefixo_fixo === true,
     cache_followup_developer: body.cache_followup_developer === true,
+    followup_ids_validos: body.followup_ids_validos === true,
     anotacoes_vendedor: body.anotacoes_vendedor && typeof body.anotacoes_vendedor === 'object' && !Array.isArray(body.anotacoes_vendedor)
       ? { resumo: texto((body.anotacoes_vendedor as any).resumo, 'anotacoes_vendedor.resumo'), objecoes: texto((body.anotacoes_vendedor as any).objecoes, 'anotacoes_vendedor.objecoes'),
         data: texto((body.anotacoes_vendedor as any).data, 'anotacoes_vendedor.data') }
@@ -590,7 +593,7 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
 
 export type DependenciasFollowupSimulado = {
   gerar: (banco: unknown, lead: Record<string, unknown>, stage: number, tel: Telemetria, history: Msg[], materiais?: string,
-    opcoes?: { provedor: ProvedorIA; contexto: string }) => Promise<{ message: string; final_answer: string; provedorResposta?: string; perguntaCarreira?: { escopo: string; pergunta_id: string } }>;
+    opcoes?: { provedor: ProvedorIA; contexto: string; semCatalogo?: boolean; semGenericas?: boolean; idsValidos?: boolean }) => Promise<{ message: string; final_answer: string; provedorResposta?: string; perguntaCarreira?: { escopo: string; pergunta_id: string } }>;
   humanizar: (texto: string) => string;
   provedor?: ProvedorIA | null;
 };
@@ -627,7 +630,10 @@ export async function executarFollowupSimulado(entrada: EntradaSimulacao, deps: 
     curso_interesse_original: aula ? aula.curso_nome ?? '' : entrada.curso,
     formacao_academica: entrada.formacao_academica,
     jornada,
-  }, entrada.followup_stage, tel, entrada.historico_inicial.map((m) => ({ ...m })), '', deps.provedor ? { provedor: deps.provedor, contexto } : undefined);
+  }, entrada.followup_stage, tel, entrada.historico_inicial.map((m) => ({ ...m })), '', deps.provedor
+    // Espelho das chaves ligadas para todos em produção (01/12/2026): o banco bloqueado as lia como desligadas.
+    ? { provedor: deps.provedor, contexto, semCatalogo: true, semGenericas: true, idsValidos: entrada.followup_ids_validos }
+    : undefined);
   const message = deps.humanizar(resultado.message);
   return {
     ok: true, modo: 'followup', agente: 'followup',
