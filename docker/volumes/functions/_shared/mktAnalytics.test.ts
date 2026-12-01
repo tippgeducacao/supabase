@@ -36,10 +36,13 @@ describe('nomeDaPagina', () => {
     expect(nomeDaPagina('escola', 'academy.ppgvet.com.br', nomes)).toBe('Página inicial da Escola');
     expect(nomeDaPagina('sobre-nos', 'site.ppgvet.com.br', nomes)).toBe('Sobre nós');
     expect(nomeDaPagina('curso-nb', 'site.ppgvet.com.br', new Map([['curso-nb', 'Curso: Nutrição de Bovinos']]))).toBe('Curso: Nutrição de Bovinos');
-    expect(nomeDaPagina('form-sa', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Sanidade Avícola (formulário antigo)');
-    expect(nomeDaPagina('form-escoladeespecializacao', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Escola (formulário antigo)');
+    expect(nomeDaPagina('form-sa', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Sanidade Avícola (formulário)');
+    expect(nomeDaPagina('form-escoladeespecializacao', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Escola (formulário)');
     expect(nomeDaPagina('escoladeespecializacao', 'escoladeespecializacao.ppgvet.com.br', nomes)).toBe('Página inicial da Escola (endereço antigo)');
     expect(nomeDaPagina('pagina-nova', 'site.ppgvet.com.br', nomes)).toBeNull();
+    expect(nomeDaPagina('trilha-doenca-de-newcastle', 'trilhas.ppgvet.com.br', nomes)).toBe('Trilha: Doença de Newcastle');
+    expect(nomeDaPagina('form-redefinindo-a-nutricao-de-pets', 'trilhas.ppgvet.com.br', nomes)).toBe('Trilha: Redefinindo a nutrição de pets ideal (formulário)');
+    expect(nomeDaPagina('trabalhe-conosco', 'site.ppgvet.com.br', nomes)).toBe('Trabalhe conosco');
     expect(nomeDaPagina(null, null, nomes)).toBeNull();
   });
 });
