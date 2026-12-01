@@ -18,7 +18,7 @@ describe('resumo que o vendedor recebe quando a IA agenda', () => {
     expect(r.local_trabalho).toBe('clínica própria de pequenos animais');
     expect(r.observacoes).toBe([
       'Resumo da IA (conversa no WhatsApp):',
-      '• Formação: Medicina Veterinária (concluída, formado(a) há 3 anos)',
+      '• Formação: Medicina Veterinária (concluída, há 3 anos)',
       '• Atua: cães e gatos · autônoma (na área da pós)',
       '• Objetivo: quer abrir atendimento integrativo na clínica',
       '• Objeções que a IA tratou: preco (2x), tempo',
@@ -29,6 +29,11 @@ describe('resumo que o vendedor recebe quando a IA agenda', () => {
   it('sem nada gravado, manda vazio (a reunião é marcada igual)', () => {
     expect(resumoParaVendedor({})).toEqual({ principal_dor_objetivo: null, local_trabalho: null, observacoes: null });
     expect(resumoParaVendedor(null)).toEqual({ principal_dor_objetivo: null, local_trabalho: null, observacoes: null });
+  });
+
+  it('o tempo de formação sai como a IA gravou (caso real de 30/11: "formou-se em agosto")', () => {
+    const r = resumoParaVendedor({ jornada: { coleta: { graduacao: 'Medicina Veterinária', graduacao_concluida: 'sim', tempo_formacao: 'formou-se em agosto' } } });
+    expect(r.observacoes).toContain('• Formação: Medicina Veterinária (concluída, formou-se em agosto)');
   });
 
   it('só formação do formulário: ainda ajuda o vendedor', () => {

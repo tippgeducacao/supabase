@@ -39,7 +39,7 @@ export function resumoParaVendedor(l: LeadSdrParaResumo | null | undefined): Res
   const linhas: string[] = [];
   const graduacao = limpo(c.graduacao || l.formacao_academica);
   if (graduacao) {
-    const extra = [CONCLUSAO[c.graduacao_concluida ?? ''], c.tempo_formacao ? `formado(a) ${limpo(c.tempo_formacao, 60)}` : '']
+    const extra = [CONCLUSAO[c.graduacao_concluida ?? ''], limpo(c.tempo_formacao, 60)]
       .filter(Boolean).join(', ');
     linhas.push(`Formação: ${graduacao}${extra ? ` (${extra})` : ''}`);
   }
