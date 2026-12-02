@@ -6,6 +6,7 @@
 //   - o cron mkt-grupos-whatsapp-diario (todo dia de manhã), com o segredo do cofre no cabeçalho
 //     x-mkt-grupos-cron: confere até 40 grupos não conferidos nas últimas 20 horas por chamada;
 //   - o botão "Conferir" da tela (Marketing logado), com { ids: [...] } (até 40).
+// Cada link é lido uma vez e o resultado vai para todas as linhas com ele (o mesmo grupo em vários lugares).
 // Mapa: docs/Marketing — Portal e Conteúdo.md.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
@@ -73,8 +74,11 @@ Deno.serve(async (req) => {
     return json({ ok: false, erro: "A linha Web SDRs está desconectada. Reconecte em WhatsApp Web e confira de novo." }, 503);
   }
 
+  // Um link em vários lugares (Novo grupo, 02/12/2026) é lido uma vez só e o resultado vale para todas
+  // as linhas dele.
+  const links = [...new Set(grupos.map((g) => g.url as string))];
   let ok = 0, quebrados = 0, falhas = 0;
-  for (const [i, g] of grupos.entries()) {
+  for (const [i, url] of links.entries()) {
     if (i > 0) await esperar(INTERVALO_MS);
     let status = 0, corpo: unknown = null;
     try {
@@ -83,7 +87,7 @@ Deno.serve(async (req) => {
       const r = await fetch(`${String(linha.server_url).replace(/\/+$/, "")}/group/inviteInfo`, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json", token },
-        body: JSON.stringify({ invitecode: g.url }),
+        body: JSON.stringify({ invitecode: url }),
         signal: ctrl.signal,
       }).finally(() => clearTimeout(timer));
       status = r.status;
@@ -99,8 +103,8 @@ Deno.serve(async (req) => {
         ? { situacao: "quebrado", participantes: null, erro: c.erro, conferido_em: agora }
         // Falhou: guarda o motivo e NÃO marca conferido, para o próximo lote do cron tentar de novo.
         : { erro: c.erro };
-    // Grava pelo id E pelo link lido: se alguém trocou o link no meio, o resultado velho não entra.
-    await admin.from("mkt_grupos_whatsapp").update(mudanca).eq("id", g.id).eq("url", g.url);
+    // Grava pelo link lido, em todos os lugares dele: se alguém trocou o link no meio, o resultado velho não entra.
+    await admin.from("mkt_grupos_whatsapp").update(mudanca).eq("url", url);
     if (c.situacao === "ok") ok++;
     else if (c.situacao === "quebrado") quebrados++;
     else falhas++;

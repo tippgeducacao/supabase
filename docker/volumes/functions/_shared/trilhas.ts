@@ -31,3 +31,37 @@ export const TRILHAS: Record<string, string> = {
   'salmonella': 'Salmonella na Cadeia de Alimentos de Origem Animal',
   'saude-unica-e-zoonoses': 'Trilha de Aprendizado em Saúde Única e Zoonoses',
 };
+
+// A pós de cada trilha (`pos` em trilhas-ppgvet/src/trilhas/<slug>/index.ts, 02/12/2026): sem fila
+// própria, a trilha mostra o grupo dessa pós. A aba Grupos usa para dizer em quais trilhas cada grupo
+// aparece. Trilha nova ou pós trocada no site muda aqui também.
+export const POS_DA_TRILHA: Record<string, string> = {
+  'aerossaculite-em-frangos-de-corte': 'sa',
+  'avicultura-de-postura-comercial': 'pc',
+  'cannabis-medicinal-veterinaria': 'cmmv',
+  'comportamento-e-bem-estar-animal': 'cbea',
+  'cooperativismo-credito-rural': 'crcv',
+  'descomplicando-os-42-dias': 'ps',
+  'doenca-de-newcastle': 'sa',
+  'doencas-aviarias': 'sa',
+  'feridas-e-hernias-em-bovinos': 'cmcb',
+  'fisiologia-endocrinologia-reproducao-bovina': 'rngb',
+  'formulacao-dietas-bovinos-leiteiros': 'ngb',
+  'formulacao-racoes-frangos-de-corte': 'sa',
+  'gestao-de-fazendas-leiteiras': 'gpl',
+  'indicadores-reproducao-gado-de-leite': 'rngb',
+  'influenza-aviaria': 'sa',
+  'ingredientes-vacas-leiteiras': 'ngb',
+  'lideranca-ia-agronegocio-ppg': 'gcc',
+  'lideranca-ia-agronegocio': 'gpera',
+  'manual-do-caliper': 'ps',
+  'mudancas-climaticas-carne-bovina': 'ngb',
+  'nutricao-das-aves': 'sa',
+  'nutricao-suinos-nao-nutricionistas': 'ps',
+  'ovo-de-ouro': 'pc',
+  'redefinindo-a-nutricao-de-pets': 'mifv',
+  'reproducao-de-bovinos': 'rngb',
+  'reproducao-sanidade-producao-suinos': 'ps',
+  'salmonella': 'qsaoa',
+  'saude-unica-e-zoonoses': 'suz',
+};
