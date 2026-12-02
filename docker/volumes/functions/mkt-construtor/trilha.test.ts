@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import {
+  arquivos, completarMeta, jsonDaResposta, lerArquivo, mesclar, posDoRegistro, problemas, valoresDoTipo,
+  type Formato, type Trilha,
+} from "./trilha";
+
+const FORMATO: Formato = {
+  areas: ["avicultura", "lideranca"],
+  pos: [{ sigla: "sa", nome: "Sanidade Avícola", marca: "ppgvet" }],
+  slugs: ["salmonella"],
+};
+
+const boa = (): Trilha => ({
+  meta: completarMeta({
+    slug: "doenca-x", tipo: "Trilha", titulo: "Doença X", subtitulo: "Do campo ao laboratório",
+    descricao: "Trilha gratuita da PPGVET sobre a doença X: transmissão, diagnóstico e controle, em camadas técnicas, do campo à indústria.",
+    area: "avicultura", pos: "sa", capa: { alt: "Galinhas num galpão" },
+  }, null),
+  conteudo: {
+    partes: [{ id: "camada-1", rotulo: "Camada 1", titulo: "Início", blocos: [{ tipo: "texto", paragrafos: ["Um <b>texto</b>."] }] }],
+  },
+});
+
+describe("formato lido do repo", () => {
+  it("valores de uma união de strings", () => {
+    expect(valoresDoTipo('export type AreaId =\n  | "avicultura"\n  | "pet-food";', "AreaId")).toEqual(["avicultura", "pet-food"]);
+  });
+  it("nome e marca das pós do registro", () => {
+    const reg = 'const CADASTRO = {\n  sa: {\n    nome: "Sanidade Avícola",\n    site: "ppgvet",\n  },\n  gcc: {\n    nome: "Gestão de Cooperativas",\n    site: "ppg",\n  },\n};';
+    expect(posDoRegistro(reg, ["sa", "gcc"])).toEqual([
+      { sigla: "sa", nome: "Sanidade Avícola", marca: "ppgvet" },
+      { sigla: "gcc", nome: "Gestão de Cooperativas", marca: "ppg" },
+    ]);
+  });
+});
+
+describe("conferência (as regras do conteudo.test.ts do site)", () => {
+  it("trilha certa passa", () => expect(problemas(boa(), FORMATO, true)).toEqual([]));
+
+  it("barra endereço repetido, área e pós inexistentes e descrição curta", () => {
+    const t = boa();
+    Object.assign(t.meta, { slug: "salmonella", area: "peixes", pos: "xx", descricao: "curta" });
+    const e = problemas(t, FORMATO, true).join(" | ");
+    expect(e).toContain("já existe");
+    expect(e).toContain('área "peixes"');
+    expect(e).toContain('pós "xx"');
+    expect(e).toContain("110 a 160");
+  });
+
+  it("barra tag fora da lista, bloco desconhecido e id reservado", () => {
+    const t = boa();
+    t.conteudo.partes = [
+      { id: "glossario", rotulo: "C", titulo: "T", blocos: [{ tipo: "texto", paragrafos: ['<script>x</script>'] }, { tipo: "figura", src: "a" }] },
+    ];
+    const e = problemas(t, FORMATO, true).join(" | ");
+    expect(e).toContain("reservado");
+    expect(e).toContain('tipo "figura"');
+    expect(e).toContain("<script>");
+  });
+
+  it("editar a trilha já criada não reclama do próprio endereço", () => {
+    const t = boa();
+    expect(problemas(t, { ...FORMATO, slugs: ["doenca-x"] }, false)).toEqual([]);
+  });
+});
+
+describe("mesclar uma edição", () => {
+  it("troca a meta campo a campo e a parte pelo id, e põe parte nova depois da indicada", () => {
+    const t = boa();
+    (t.conteudo.partes as unknown[]).push({ id: "camada-2", rotulo: "Camada 2", titulo: "Fim", blocos: [] });
+    const r = mesclar(t, {
+      meta: { subtitulo: "Novo" },
+      partes: [
+        { id: "camada-1", rotulo: "Camada 1", titulo: "Início revisto", blocos: [] },
+        { id: "extra", depoisDe: "camada-1", rotulo: "Extra", titulo: "Meio", blocos: [] },
+      ],
+    });
+    expect(r.meta.subtitulo).toBe("Novo");
+    expect(r.meta.titulo).toBe("Doença X");
+    expect((r.conteudo.partes as { id: string; titulo: string }[]).map((p) => p.id)).toEqual(["camada-1", "extra", "camada-2"]);
+    expect((r.conteudo.partes as { titulo: string }[])[0].titulo).toBe("Início revisto");
+  });
+
+  it("remove parte e mantém a capa quando muda só o alt", () => {
+    const r = mesclar(boa(), { remover: ["camada-1"], meta: { capa: { alt: "Outro" } } });
+    expect(r.conteudo.partes).toEqual([]);
+    expect((r.meta.capa as { src: string; alt: string }).src).toBe("/capas/doenca-x");
+    expect((r.meta.capa as { alt: string }).alt).toBe("Outro");
+  });
+});
+
+describe("arquivos", () => {
+  it("escreve index.ts e conteudo.ts que voltam iguais", () => {
+    const t = boa();
+    const a = arquivos(t, "doenca-x.pdf");
+    expect(Object.keys(a)).toEqual(["src/trilhas/doenca-x/index.ts", "src/trilhas/doenca-x/conteudo.ts"]);
+    expect(a["src/trilhas/doenca-x/index.ts"]).toMatch(/^import type \{ TrilhaMeta \} from "\.\.\/tipos";/);
+    expect(lerArquivo(a["src/trilhas/doenca-x/index.ts"])).toEqual(t.meta);
+    expect(lerArquivo(a["src/trilhas/doenca-x/conteudo.ts"])).toEqual(t.conteudo);
+  });
+
+  it("capa com foto aponta o arquivo na pasta", () => {
+    const m = completarMeta({ slug: "a", capa: { alt: "x" } }, "capa-foto.jpg");
+    expect((m.capa as { gerada: unknown }).gerada).toEqual({ foto: { arquivo: "capa-foto.jpg", recorte: [0, 0, 1, 1] } });
+  });
+
+  it("JSON da resposta mesmo cercado de texto", () => {
+    expect(jsonDaResposta('Claro:\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
+  });
+});
