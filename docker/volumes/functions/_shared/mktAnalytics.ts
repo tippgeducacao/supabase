@@ -3,6 +3,7 @@
  * em funções puras. A tela só desenha.
  */
 import { ALFA, faltam, sequencial, srm, veredito, type Braco, type Comparacao, type Faltam, type Veredito } from './testeAb.ts';
+import { TRILHAS } from './trilhas.ts';
 
 // ---------------------------------------------------------------- formatos que chegam
 
@@ -212,38 +213,6 @@ const NOME_FIXO: Record<string, string> = {
   coop: 'Cooperativas',
   escola: 'Página inicial da Escola',
   escoladeespecializacao: 'Página inicial da Escola (endereço antigo)',
-};
-
-/** Trilhas (trilhas.ppgvet.com.br/trilha-<slug> e /form-<slug>): o título de cada uma em trilhas-ppgvet/src/trilhas (01/12/2026). */
-const TRILHAS: Record<string, string> = {
-  'aerossaculite-em-frangos-de-corte': 'Aerossaculite em Frangos de Corte',
-  'avicultura-de-postura-comercial': 'Avicultura de Postura Comercial',
-  'cannabis-medicinal-veterinaria': 'Cannabis Medicinal Veterinária em Pequenos Animais',
-  'comportamento-e-bem-estar-animal': 'Do sintoma ao sistema: o bem-estar animal',
-  'cooperativismo-credito-rural': 'Cooperativismo e Crédito Rural',
-  'descomplicando-os-42-dias': 'Descomplicando os 42 dias',
-  'doenca-de-newcastle': 'Doença de Newcastle',
-  'doencas-aviarias': 'Doenças Aviárias de Importância Econômica',
-  'feridas-e-hernias-em-bovinos': 'Cirurgia de tecidos moles em bovinos: feridas, abscessos e hérnias',
-  'fisiologia-endocrinologia-reproducao-bovina': 'Fisiologia e Endocrinologia da Reprodução Bovina',
-  'formulacao-dietas-bovinos-leiteiros': 'Nutrição e Formulação de Dietas para Bovinos Leiteiros',
-  'formulacao-racoes-frangos-de-corte': 'Manual Técnico de Formulação de Rações para Frangos de Corte',
-  'gestao-de-fazendas-leiteiras': 'Gestão de fazendas leiteiras de alta produção',
-  'indicadores-reproducao-gado-de-leite': 'Indicadores da Reprodução em Gado de Leite',
-  'influenza-aviaria': 'Guia da Influenza Aviária',
-  'ingredientes-vacas-leiteiras': 'Ingredientes para Vacas Leiteiras',
-  'lideranca-ia-agronegocio-ppg': 'Liderança & Inteligência Artificial no Agronegócio',
-  'lideranca-ia-agronegocio': 'Liderança & Inteligência Artificial no Agronegócio',
-  'manual-do-caliper': 'Manual do Caliper: otimizando o escore corporal do rebanho',
-  'mudancas-climaticas-carne-bovina': 'Mudanças climáticas e produção de carne bovina',
-  'nutricao-das-aves': 'Avanços na Nutrição das Aves',
-  'nutricao-suinos-nao-nutricionistas': 'Nutrição de suínos para não nutricionistas',
-  'ovo-de-ouro': 'Ovo de Ouro',
-  'redefinindo-a-nutricao-de-pets': 'Redefinindo a nutrição de pets ideal',
-  'reproducao-de-bovinos': 'Anatomia, Fisiologia e Endocrinologia da Reprodução de Bovinos',
-  'reproducao-sanidade-producao-suinos': 'Reprodução, Sanidade & Produção em Suínos',
-  'salmonella': 'Salmonella na Cadeia de Alimentos de Origem Animal',
-  'saude-unica-e-zoonoses': 'Trilha de Aprendizado em Saúde Única e Zoonoses',
 };
 
 /**
