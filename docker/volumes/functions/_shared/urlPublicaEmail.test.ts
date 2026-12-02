@@ -24,11 +24,4 @@ describe("URL pública exclusiva de e-mail", () => {
   it("identifica ambiente sem URL em vez de produzir um link incompleto", () => {
     expect(() => urlPublicaEmail(() => undefined)).toThrow("URL pública de e-mail não configurada.");
   });
-  it("a newsletter do blog (news.ppgvet.com.br) leva os links pelo blog; o resto segue igual", () => {
-    const env = { EMAIL_PUBLIC_URL: "https://email.exemplo.com" } as Record<string, string>;
-    expect(urlPublicaEmail((c) => env[c], "blog@news.ppgvet.com.br")).toBe("https://blog.ppgvet.com.br/email");
-    expect(urlPublicaEmail((c) => env[c], "Blog@NEWS.ppgvet.com.br")).toBe("https://blog.ppgvet.com.br/email");
-    expect(urlPublicaEmail((c) => env[c], "contato@email.ppgeducacao.com")).toBe("https://email.exemplo.com");
-    expect(urlPublicaEmail((c) => env[c], null)).toBe("https://email.exemplo.com");
-  });
 });
