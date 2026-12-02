@@ -117,6 +117,20 @@ async function sitesDoConstrutor(token: string): Promise<Site[]> {
   return sitesCache.sites;
 }
 
+/**
+ * Prévia da Vercel sem login: a chave de passe do projeto (app_secrets.VERCEL_BYPASS_SITES, JSON repo → chave)
+ * na URL; `samesitenone` deixa o cookie valer dentro do iframe da aba e nas páginas seguintes.
+ * Docs: vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation
+ */
+async function comPasse(db: Db, repo: string, url: string): Promise<string> {
+  const chaves = JSON.parse((await getSegredo(db, "VERCEL_BYPASS_SITES")) || "{}") as Record<string, string>;
+  if (!chaves[repo]) return url;
+  const u = new URL(url);
+  u.searchParams.set("x-vercel-protection-bypass", chaves[repo]);
+  u.searchParams.set("x-vercel-set-bypass-cookie", "samesitenone");
+  return u.toString();
+}
+
 type Meta = { construtor?: string; site?: string; branch?: string; usuario?: string; titulo?: string; publicar?: string; publicado?: string };
 
 async function sessaoDo(ai: Anthropic, id: string) {
@@ -246,6 +260,21 @@ Deno.serve(async (req) => {
       return json({ sites: sites.map(({ id, nome, dominio, marca }) => ({ id, nome, dominio, marca })), conversas });
     }
 
+    if (acao === "caminhos") {
+      // Barra de endereço da prévia: as páginas do sitemap do site no ar (o Links não tem sitemap: só "/").
+      const site = siteDe(corpo.site);
+      const r = await fetch(`https://${site.dominio}/sitemap.xml`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      const xml = r?.ok ? await r.text() : "";
+      const caminhos = new Set(["/"]);
+      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
+        try {
+          const u = new URL(m[1]);
+          if (u.hostname === site.dominio) caminhos.add(u.pathname);
+        } catch { /* loc inválido no sitemap: ignora a linha */ }
+      }
+      return json({ caminhos: [...caminhos].sort() });
+    }
+
     if (acao === "iniciar") {
       const site = siteDe(corpo.site);
       const texto = String(corpo.texto ?? "").trim();
@@ -323,7 +352,7 @@ Deno.serve(async (req) => {
       if (cabeca === main) return json({ etapa: "igual-ao-ar", previaUrl: `https://${site.dominio}`, sha: cabeca });
       const d = await deployDoCommit(token, site.repo, cabeca);
       const etapa = d.estado === "success" ? "pronto" : ["failure", "error"].includes(d.estado) ? "reprovado" : "montando";
-      return json({ etapa, previaUrl: d.url, sha: cabeca, site: site.dominio });
+      return json({ etapa, previaUrl: d.url ? await comPasse(admin, site.id, d.url) : d.url, sha: cabeca, site: site.dominio });
     }
 
     if (acao === "versoes") return json({ versoes: await versoes(token, site.repo, branch) });
