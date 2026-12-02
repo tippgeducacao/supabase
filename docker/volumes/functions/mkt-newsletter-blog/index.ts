@@ -99,7 +99,11 @@ Deno.serve(async (req) => {
     if (e4 || !rem) throw new Error(`Remetente ${REMETENTE} não encontrado ou inativo.`);
     const nome = nomeDaEdicao(new Date()) + (testePara ? " (teste)" : "");
     const { data: modelo, error: e5 } = await admin.from("email_templates").insert({
-      nome, assunto: assuntoDaEdicao(posts), corpo_html: htmlDaEdicao(posts), corpo_texto: textoDaEdicao(posts),
+      nome,
+      // Teste com a hora no assunto: com o mesmo assunto o Gmail junta na conversa dos testes antigos.
+      assunto: testePara
+        ? `[Teste ${new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(new Date())}] ${assuntoDaEdicao(posts)}`
+        : assuntoDaEdicao(posts), corpo_html: htmlDaEdicao(posts), corpo_texto: textoDaEdicao(posts),
       remetente_id: rem.id, uso: "marketing", ativo: true,
     }).select("id").single();
     if (e5 || !modelo) throw new Error("Não foi possível criar o modelo da semana.");
