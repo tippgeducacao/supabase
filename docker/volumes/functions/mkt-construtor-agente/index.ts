@@ -20,6 +20,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { corsHeaders } from "../_shared/cors.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { getSegredo } from "../_shared/segredos.ts";
+import { transcreverAudio } from "../crm-transcrever-audio/transcricao.ts";
+import { resolverGemini } from "../crm-transcrever-audio/configuracao.ts";
 import { branchNovo, estado, paraTela, pendentes, type Ev } from "./eventos.ts";
 import { criarBranch, deployDoCommit, ErroGitHub, gh, lerTexto, publicar, shaDe, versoes, voltar, type Json } from "./github.ts";
 
@@ -258,6 +260,27 @@ Deno.serve(async (req) => {
         if (conversas.length >= 30) break;
       }
       return json({ sites: sites.map(({ id, nome, dominio, marca }) => ({ id, nome, dominio, marca })), conversas });
+    }
+
+    if (acao === "transcrever") {
+      // Microfone da aba: o áudio subiu em construtor-anexos/<usuário>/...; transcreve com o Gemini (o mesmo do CRM,
+      // crm-transcrever-audio) e apaga. O texto volta para a caixa da conversa, para a pessoa conferir antes de mandar.
+      const caminho = String(corpo.caminho ?? "");
+      if (!usuarioId || !caminho.startsWith(`${usuarioId}/`) || caminho.split("/").some((p) => !p || p === "..")) throw new Aviso("Áudio inválido.", 400);
+      const pasta = (admin as unknown as ReturnType<typeof createClient>).storage.from(PASTA_ANEXOS);
+      try {
+        const { data: assinada, error } = await pasta.createSignedUrl(caminho, 300);
+        if (error || !assinada?.signedUrl) throw new Aviso("Não achei o áudio. Grave de novo.", 400);
+        const gemini = await resolverGemini(admin as never, (nome) => Deno.env.get(nome));
+        if (!gemini) throw new Aviso("A transcrição de áudio está fora do ar agora. Escreva a mensagem.", 503);
+        const texto = await transcreverAudio(assinada.signedUrl, String(corpo.tipo ?? ""), { gemini }).catch((e) => {
+          console.error("mkt-construtor-agente transcrever", e);
+          throw new Aviso("Não consegui entender o áudio. Grave de novo ou escreva.", 422);
+        });
+        return json({ texto: texto.trim() });
+      } finally {
+        await pasta.remove([caminho]).catch(() => null);
+      }
     }
 
     if (acao === "historico") {
