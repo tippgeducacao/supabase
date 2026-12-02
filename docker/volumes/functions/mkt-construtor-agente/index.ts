@@ -15,7 +15,7 @@
 // ai_api_keys. Quem chama: Marketing logado (is_marketing_user).
 // Docs: https://platform.claude.com/docs/en/managed-agents/overview
 
-import Anthropic, { toFile } from "npm:@anthropic-ai/sdk@1.11.0";
+import Anthropic from "npm:@anthropic-ai/sdk@1.11.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { corsHeaders } from "../_shared/cors.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
@@ -29,10 +29,10 @@ const NOME_AMBIENTE = "construtor-sites";
 const MODELO = Deno.env.get("MKT_CONSTRUTOR_MODEL") ?? "claude-opus-5-5";
 const TETO_CENTAVOS = Deno.env.get("MKT_CONSTRUTOR_TETO") ?? "500"; // US$ 5 por conversa (dono, 02/12/2026)
 const INDEXNOW_CHAVE = "44968b3430c3bed25fb39ae7a6198103"; // a mesma em public/ dos 6 sites
-const LIMITE_ANEXO = 15 * 1024 * 1024;
+const PASTA_ANEXOS = "construtor-anexos"; // privada; a tela sobe, esta edge repassa e apaga
 
 type Site = { id: string; nome: string; repo: string; dominio: string; vercel: string; marca: string };
-type Anexo = { nome: string; tipo: string; base64: string };
+type Anexo = { nome: string; tipo: string; caminho: string };
 
 class Aviso extends Error {
   constructor(msg: string, public status = 422) { super(msg); }
@@ -132,13 +132,35 @@ async function todosOsEventos(ai: Anthropic, id: string): Promise<Ev[]> {
   return evs;
 }
 
-async function subirAnexos(ai: Anthropic, anexos: Anexo[]) {
+/**
+ * Anexo: a tela sobe em construtor-anexos/<usuário>/...; aqui vai em fluxo para a Files API da Anthropic
+ * (a edge tem 256 MB de memória e o arquivo pode ter até 500 MB) e sai da pasta.
+ */
+async function subirAnexos(chave: string, usuario: string, anexos: Anexo[]) {
   const recursos = [];
+  const srv = { Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` };
   for (const a of anexos) {
-    const bytes = Uint8Array.from(atob(a.base64), (c) => c.charCodeAt(0));
-    if (bytes.length > LIMITE_ANEXO) throw new Aviso(`"${a.nome}" passa de 15 MB.`, 400);
-    const nome = a.nome.replace(/[^\w.\- ]+/g, "_").slice(0, 120);
-    const f = await ai.beta.files.upload({ file: await toFile(bytes, nome, { type: a.tipo || "application/octet-stream" }) });
+    const caminho = String(a?.caminho ?? "");
+    if (!usuario || !caminho.startsWith(`${usuario}/`) || caminho.split("/").some((p) => !p || p === "..")) throw new Aviso("Anexo inválido.", 400);
+    const url = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/${PASTA_ANEXOS}/${caminho.split("/").map(encodeURIComponent).join("/")}`;
+    const arq = await fetch(url, { headers: srv });
+    if (!arq.ok || !arq.body) throw new Aviso(`Não achei "${a.nome}". Mande de novo.`, 400);
+    const nome = caminho.split("/").pop()!.replace(/[^\w.\- ]+/g, "_").slice(0, 120);
+    const tipo = /^[\w.+-]+\/[\w.+-]+$/.test(a.tipo) ? a.tipo : "application/octet-stream";
+    const fronteira = `construtor${crypto.randomUUID().replaceAll("-", "")}`;
+    const cab = new TextEncoder().encode(`--${fronteira}\r\nContent-Disposition: form-data; name="file"; filename="${nome}"\r\nContent-Type: ${tipo}\r\n\r\n`);
+    const pe = new TextEncoder().encode(`\r\n--${fronteira}--\r\n`);
+    const r = await fetch("https://api.anthropic.com/v1/files", {
+      method: "POST",
+      headers: { "x-api-key": chave, "anthropic-version": "2023-06-01", "anthropic-beta": "files-api-2025-04-14", "content-type": `multipart/form-data; boundary=${fronteira}` },
+      body: arq.body.pipeThrough(new TransformStream({ start: (c) => c.enqueue(cab), flush: (c) => c.enqueue(pe) })),
+    });
+    if (!r.ok) {
+      console.error("mkt-construtor-agente anexo", r.status, (await r.text()).slice(0, 500));
+      throw new Aviso(r.status === 413 ? `"${a.nome}" passa de 500 MB. Mande em partes.` : `Não consegui passar "${a.nome}" ao Construtor. Tente de novo.`, 502);
+    }
+    const f = (await r.json()) as { id: string };
+    await fetch(url, { method: "DELETE", headers: srv }).catch(() => null);
     recursos.push({ type: "file" as const, file_id: f.id, mount_path: `/workspace/anexos/${nome}` });
   }
   return recursos;
@@ -204,7 +226,8 @@ Deno.serve(async (req) => {
     const acao = String(corpo.acao ?? "");
     const token = await getSegredo(admin, "GITHUB_TOKEN_SITES");
     if (!token) throw new Aviso("O Construtor ainda não está ligado ao GitHub (falta GITHUB_TOKEN_SITES).", 503);
-    const ai = new Anthropic({ apiKey: await chaveAnthropic(admin) });
+    const chave = await chaveAnthropic(admin);
+    const ai = new Anthropic({ apiKey: chave });
     const sites = await sitesDoConstrutor(token);
     const siteDe = (id: unknown) => {
       const s = sites.find((x) => x.id === id);
@@ -230,7 +253,7 @@ Deno.serve(async (req) => {
       const { agente, ambiente } = await agenteEAmbiente(ai, sites);
       const branch = branchNovo(site.id);
       await criarBranch(token, site.repo, branch);
-      const anexos = await subirAnexos(ai, (corpo.anexos as Anexo[]) ?? []);
+      const anexos = await subirAnexos(chave, usuarioId, (corpo.anexos as Anexo[]) ?? []);
       const titulo = texto.replace(/\s+/g, " ").slice(0, 80);
       const s = await ai.beta.sessions.create({
         agent: agente,
@@ -256,7 +279,7 @@ Deno.serve(async (req) => {
 
     if (acao === "enviar") {
       const texto = String(corpo.texto ?? "").trim();
-      const anexos = await subirAnexos(ai, (corpo.anexos as Anexo[]) ?? []);
+      const anexos = await subirAnexos(chave, usuarioId, (corpo.anexos as Anexo[]) ?? []);
       for (const r of anexos) await ai.beta.sessions.resources.add(sessao, r as never);
       await ai.beta.sessions.events.send(sessao, { events: [mensagem(texto || "Mandei arquivos.", anexos)] });
       return json({ ok: true });
