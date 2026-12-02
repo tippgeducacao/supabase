@@ -707,6 +707,7 @@ async function cTarefa(input: any, ctx: Ctx) {
     .from("gt_tasks")
     .select("id, title, description, status_id, priority, due_date, due_at, list_id, updated_at")
     .or(`title.ilike.${like},description.ilike.${like}`)
+    .eq("privada", false) // o bot lê como serviço: tarefa privada nunca sai pelo WhatsApp
     .eq("is_archived", false)
     .is("merged_into_task_id", null)
     .order("updated_at", { ascending: false })

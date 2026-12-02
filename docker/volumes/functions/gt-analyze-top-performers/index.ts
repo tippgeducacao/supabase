@@ -60,6 +60,7 @@ serve(async (req) => {
         .select("id,title,description,priority,estimated_hours,time_spent_seconds,created_at,completed_at")
         .gte("completed_at", since60.toISOString())
         .not("completed_at", "is", null)
+        .eq("privada", false) // a amostra de títulos vai para a IA e para quem lê a análise
         .limit(500);
 
       if (multiIds.length > 0) {

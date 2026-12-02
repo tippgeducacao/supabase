@@ -37,6 +37,11 @@ Deno.serve(async (req) => {
     if (taskErr || !task) {
       return new Response(JSON.stringify({ error: 'Task not found' }), { status: 404, headers: corsHeaders });
     }
+    // Tarefa privada: nenhuma automação roda. Elas comentam, avisam pessoas, copiam para outra
+    // lista e chamam webhook — qualquer uma dessas saídas mostraria a tarefa a quem não a vê.
+    if (task.privada === true) {
+      return new Response(JSON.stringify({ processed: 0 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
     // Status no início — comparamos no fim para detectar se alguma ação o mudou.
     const initialStatusId = task.status_id;
 
