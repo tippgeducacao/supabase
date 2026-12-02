@@ -1,4 +1,4 @@
-// mkt-lp-atualizar-sites — avisa PPGVET, PPG, Escola e Trilhas que a cópia do sistema mudou (Landing Pages:
+// mkt-lp-atualizar-sites — avisa PPGVET, PPG e Trilhas que a cópia do sistema mudou (Landing Pages:
 // botão "Atualizar sites" e a atualização diária das 06:30). Dispara em cada repo do GitHub a automação
 // `atualizar-do-sistema.yml`, que copia a edge mkt-lp-dados para dentro do repo e grava só se mudou; a
 // Vercel publica o commit. O site não fala com o sistema nem no build nem na visita (02/12/2026).
@@ -14,10 +14,11 @@ import { getSegredo } from "../_shared/segredos.ts";
 import { hashDosDados, montarDadosDosSites } from "../_shared/dadosDosSites.ts";
 
 // Site → repo no GitHub (org tippgeducacao) com a automação atualizar-do-sistema.yml (ouve esse event_type).
+// A Escola (ppgvetacademy) não entra: a chave não alcança o repo da Academy e ela confere sozinha todo
+// dia às 6h45 (decisão do dono, 02/12/2026).
 const REPOS: Record<string, string> = {
   ppgvet: "paginappgvet",
   ppg: "p-gina-ppg",
-  escola: "ppgvetacademy",
   trilhas: "trilhas-ppgvet",
 };
 
