@@ -16,7 +16,8 @@ import { assuntoDaEdicao, htmlDaEdicao, nomeDaEdicao, postsDoBlog, textoDaEdicao
 
 const EDICAO_URL = "https://blog.ppgvet.com.br/newsletter-semana.json";
 const SEGMENTO_CRM = "NewsLetter PPGVET";
-const REMETENTE = "noreply@email.ppgeducacao.com";
+// Domínio próprio da newsletter (02/12/2026): o email.ppgeducacao.com tem reputação baixa no Gmail.
+const REMETENTE = "blog@news.ppgvet.com.br";
 const SEGMENTO_EMAIL = "Newsletter Blog PPGVET (automático)";
 const SEGMENTO_TESTE = "Newsletter Blog PPGVET (teste)";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
