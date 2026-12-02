@@ -15,7 +15,7 @@
 // ai_api_keys. Quem chama: Marketing logado (is_marketing_user).
 // Docs: https://platform.claude.com/docs/en/managed-agents/overview
 
-import Anthropic, { toFile } from "https://esm.sh/@anthropic-ai/sdk@1.11.0";
+import Anthropic, { toFile } from "npm:@anthropic-ai/sdk@1.11.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { corsHeaders } from "../_shared/cors.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
