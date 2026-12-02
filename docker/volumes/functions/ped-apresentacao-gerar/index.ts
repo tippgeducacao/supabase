@@ -15,6 +15,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { corsHeaders } from "../_shared/cors.ts";
+import { bioUtil } from "../_shared/landingPages.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { fichaSemVisual } from "../_shared/comercialQuizGeracao.ts";
 import {
@@ -143,7 +144,9 @@ async function juntarMaterial(db: Db, posId: string): Promise<{ texto: string; n
         titulacao: p.titulacao,
         area_expertise: p.area_expertise,
         especialidades: Array.isArray(p.especialidades) ? p.especialidades : null,
-        mini_bio: p.descricao_ia || p.bio_gerada_ia || p.bio_curta || p.mini_curriculo || null,
+        // 1ª bio que serve (pula a recusa da IA), igual ao site e à ementa (mkt_bio_do_site).
+        mini_bio: [p.descricao_ia, p.bio_gerada_ia, p.bio_curta, p.mini_curriculo].find(bioUtil)?.trim()
+          ?? (p.descricao_ia || p.bio_gerada_ia || p.bio_curta || p.mini_curriculo || null),
         coordenador: p.id === pos.coordenador_professor_id,
       }));
   }
