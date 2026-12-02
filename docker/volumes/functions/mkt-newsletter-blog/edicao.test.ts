@@ -5,7 +5,7 @@ import { utmNomeDoEnvio } from "../_shared/emailBuilder/links";
 const blog = {
   posts: [
     { titulo: "Post <A>", resumo: "Resumo", url: "https://blog.ppgvet.com.br/posts/a", capa: "https://blog.ppgvet.com.br/capa/x.webp?w=600&q=70",
-      categoria: "Avicultura", pos: [{ nome: "Sanidade Avícola", url: "https://site.ppgvet.com.br/pos-sa" }] },
+      categoria: "Avicultura", pos: [{ nome: "Sanidade Avícola", url: "https://site.ppgvet.com.br/pos-sa" }, { nome: "Postura Comercial", url: "https://site.ppgvet.com.br/pos-pc" }] },
     { titulo: "Sem link", url: "javascript:alert(1)" },
     { titulo: "", url: "https://blog.ppgvet.com.br/posts/b" },
     { titulo: "Post C", url: "https://blog.ppgvet.com.br/posts/c", capa: "http://inseguro/x.jpg", pos: [{ nome: "X", url: "javascript:x" }] },
@@ -27,6 +27,11 @@ describe("newsletter do blog", () => {
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain("http://inseguro");
     expect(textoDaEdicao(postsDoBlog(blog))).toContain("https://blog.ppgvet.com.br/posts/a");
+    // Uma pós por post (menos links), prévia escondida e logo no topo.
+    expect(html).not.toContain("Postura Comercial");
+    expect(html).toContain("2 artigos do Blog PPGVET");
+    expect(html).toContain("logo-ppgvet-branco.png");
+    expect(html).toContain("É só responder este e-mail");
   });
 
   it("nome da edição vira a campanha do padrão de UTM, na data de São Paulo", () => {

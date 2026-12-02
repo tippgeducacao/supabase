@@ -49,35 +49,77 @@ const urlSegura = (u: string | null | undefined) => {
   }
 };
 
-function blocoDoPost(p: PostDaEdicao): string {
-  const url = urlSegura(p.url);
-  if (!url) return "";
+const LOGO = "https://blog.ppgvet.com.br/og-base/logo-ppgvet-branco.png";
+
+/** Uma pós por post (a 1ª da categoria), num cartão discreto: menos links, menos cara de spam. */
+function cartaoDaPos(p: PostDaEdicao): string {
+  const pos = p.pos.map((x) => ({ nome: x.nome, url: urlSegura(x.url) })).find((x) => x.url);
+  if (!pos) return "";
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:12px"><tr>
+    <td style="border:1px solid #EBD3E4;border-radius:8px;padding:8px 12px;background:#FDF7FB">
+      <a href="${esc(pos.url!)}" style="font:600 13px/1.4 ${FONTE};color:${MAGENTA};text-decoration:none">Pós-Graduação em ${esc(pos.nome)} &rarr;</a>
+    </td></tr></table>`;
+}
+
+const etiqueta = (p: PostDaEdicao) =>
+  p.categoria ? `<p style="margin:0 0 4px;font:700 11px/1.4 ${FONTE};letter-spacing:1px;text-transform:uppercase;color:${MAGENTA}">${esc(p.categoria)}</p>` : "";
+
+/** O 1º post: capa grande, resumo e botão. */
+function destaque(p: PostDaEdicao): string {
+  const url = urlSegura(p.url)!;
   const capa = urlSegura(p.capa);
-  const pos = p.pos.map((x) => ({ nome: x.nome, url: urlSegura(x.url) })).filter((x) => x.url);
   return `
-  <tr><td style="padding:0 0 32px 0">
-    ${capa ? `<a href="${esc(url)}"><img src="${esc(capa)}" width="560" alt="" style="display:block;width:100%;max-width:560px;height:auto;border-radius:12px;border:0"></a>` : ""}
-    ${p.categoria ? `<p style="margin:16px 0 4px;font:700 12px/1.4 ${FONTE};letter-spacing:1px;text-transform:uppercase;color:${MAGENTA}">${esc(p.categoria)}</p>` : ""}
-    <h2 style="margin:4px 0 8px;font:700 20px/1.3 ${FONTE};color:${TEXTO}"><a href="${esc(url)}" style="color:${TEXTO};text-decoration:none">${esc(p.titulo)}</a></h2>
+  <tr><td style="padding:0 0 28px 0">
+    ${capa ? `<a href="${esc(url)}"><img src="${esc(capa)}" width="560" alt="${esc(p.titulo)}" style="display:block;width:100%;max-width:560px;height:auto;border-radius:12px;border:0;margin-bottom:16px"></a>` : ""}
+    ${etiqueta(p)}
+    <h2 style="margin:4px 0 8px;font:700 22px/1.3 ${FONTE};color:${TEXTO}"><a href="${esc(url)}" style="color:${TEXTO};text-decoration:none">${esc(p.titulo)}</a></h2>
     ${p.resumo ? `<p style="margin:0 0 16px;font:400 15px/1.6 ${FONTE};color:#444">${esc(p.resumo)}</p>` : ""}
-    <a href="${esc(url)}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:${MAGENTA};color:#fff;font:700 14px/1 ${FONTE};text-decoration:none">Ler o artigo</a>
-    ${pos.length ? `<p style="margin:16px 0 0;font:400 13px/1.6 ${FONTE};color:#555">Para se aprofundar: ${pos.map((x) => `<a href="${esc(x.url!)}" style="color:${MAGENTA};font-weight:700">Pós-Graduação em ${esc(x.nome)}</a>`).join(" · ")}</p>` : ""}
+    <a href="${esc(url)}" style="display:inline-block;padding:12px 22px;border-radius:8px;background:${MAGENTA};color:#fff;font:700 14px/1 ${FONTE};text-decoration:none">Ler o artigo</a>
+    ${cartaoDaPos(p)}
+  </td></tr>`;
+}
+
+/** Os outros: capa pequena ao lado do título. */
+function itemDaLista(p: PostDaEdicao): string {
+  const url = urlSegura(p.url)!;
+  const capa = urlSegura(p.capa);
+  return `
+  <tr><td style="padding:20px 0;border-top:1px solid #EEE">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      ${capa ? `<td width="148" valign="top" style="padding-right:16px"><a href="${esc(url)}"><img src="${esc(capa)}" width="132" alt="" style="display:block;width:132px;height:auto;border-radius:8px;border:0"></a></td>` : ""}
+      <td valign="top">
+        ${etiqueta(p)}
+        <a href="${esc(url)}" style="font:700 16px/1.35 ${FONTE};color:${TEXTO};text-decoration:none">${esc(p.titulo)}</a>
+        ${cartaoDaPos(p)}
+      </td>
+    </tr></table>
   </td></tr>`;
 }
 
 export function htmlDaEdicao(posts: PostDaEdicao[]): string {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  const validos = posts.filter((p) => urlSegura(p.url));
+  const [primeiro, ...resto] = validos;
+  const previa = `${validos.length} artigos do Blog PPGVET que mais chamaram a atenção nos últimos 7 dias.`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Os mais lidos da semana</title></head>
 <body style="margin:0;padding:0;background:${FUNDO}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${FUNDO}"><tr><td align="center" style="padding:24px 16px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:16px;padding:32px 20px">
-  <tr><td style="padding:0 0 24px 0">
-    <p style="margin:0;font:700 12px/1.4 ${FONTE};letter-spacing:1px;text-transform:uppercase;color:${MAGENTA}">Blog PPGVET</p>
-    <h1 style="margin:8px 0 8px;font:700 26px/1.25 ${FONTE};color:${TEXTO}">Os mais lidos da semana</h1>
-    <p style="margin:0;font:400 15px/1.6 ${FONTE};color:#444">Olá! Separamos os artigos que mais chamaram a atenção no blog nos últimos 7 dias.</p>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(previa)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${FUNDO}"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:16px;overflow:hidden">
+  <tr><td style="background:${MAGENTA};padding:20px 24px">
+    <a href="https://blog.ppgvet.com.br/"><img src="${LOGO}" width="150" alt="PPGVET" style="display:block;width:150px;height:auto;border:0"></a>
   </td></tr>
-  ${posts.map(blocoDoPost).join("")}
-  <tr><td style="padding:8px 0 0 0;border-top:1px solid #eee">
-    <p style="margin:16px 0 0;font:400 13px/1.6 ${FONTE};color:#555">Mais artigos em <a href="https://blog.ppgvet.com.br/" style="color:${MAGENTA};font-weight:700">blog.ppgvet.com.br</a>. Este e-mail é automático: as respostas não são lidas.</p>
+  <tr><td style="padding:28px 20px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      <tr><td style="padding:0 0 24px 0">
+        <h1 style="margin:0 0 8px;font:700 26px/1.25 ${FONTE};color:${TEXTO}">Os mais lidos da semana</h1>
+        <p style="margin:0;font:400 15px/1.6 ${FONTE};color:#444">Olá! Separamos os artigos do blog que mais chamaram a atenção nos últimos 7 dias.</p>
+      </td></tr>
+      ${primeiro ? destaque(primeiro) : ""}
+      ${resto.map(itemDaLista).join("")}
+      <tr><td style="padding:20px 0 24px;border-top:1px solid #EEE">
+        <p style="margin:0;font:400 13px/1.6 ${FONTE};color:#555">Mais artigos em <a href="https://blog.ppgvet.com.br/" style="color:${MAGENTA};font-weight:600">blog.ppgvet.com.br</a>. Dúvidas sobre as pós-graduações? É só responder este e-mail.</p>
+      </td></tr>
+    </table>
   </td></tr>
 </table></td></tr></table></body></html>`;
 }
@@ -86,8 +128,9 @@ export function textoDaEdicao(posts: PostDaEdicao[]): string {
   return [
     "Blog PPGVET: os mais lidos da semana",
     "",
-    ...posts.flatMap((p) => [p.titulo, p.url, ...p.pos.map((x) => `Pós-Graduação em ${x.nome}: ${x.url}`), ""]),
+    ...posts.flatMap((p) => [p.titulo, p.url, ...p.pos.slice(0, 1).map((x) => `Pós-Graduação em ${x.nome}: ${x.url}`), ""]),
     "Mais artigos em https://blog.ppgvet.com.br/",
+    "Dúvidas sobre as pós-graduações? É só responder este e-mail.",
   ].join("\n");
 }
 
