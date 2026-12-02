@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     }
   }
 
-  const corpo = await req.json().catch(() => ({})) as { acao?: string; dominio?: string };
+  const corpo = await req.json().catch(() => ({})) as { acao?: string; dominio?: string; id?: string };
   const dominio = String(corpo.dominio ?? "").trim().toLowerCase();
   if (!DOMINIO_NOSSO.test(dominio)) return json({ ok: false, erro: "Domínio fora dos nossos" }, 400);
   const chave = Deno.env.get("RESEND_API_KEY")?.trim();
@@ -51,12 +51,17 @@ Deno.serve(async (req) => {
       const r = await resend("", "POST", { name: dominio, region: "sa-east-1" });
       return json({ ok: r.status < 300, status: r.status, dominio: r.dados }, r.status < 300 ? 200 : 502);
     }
-    // ver / verificar: acha o id pelo nome.
-    const lista = await resend("");
-    const achado = (lista.dados?.data ?? []).find((d: { name: string }) => d.name === dominio);
-    if (!achado) return json({ ok: false, erro: "Domínio não está no Resend" }, 404);
-    if (corpo.acao === "verificar") await resend(`/${achado.id}/verify`, "POST");
-    const r = await resend(`/${achado.id}`);
+    // ver / verificar: pelo id da criação, ou acha pelo nome (a lista pode voltar 429 com a conta ocupada).
+    let id = /^[0-9a-f-]{36}$/.test(String(corpo.id ?? "")) ? String(corpo.id) : null;
+    if (!id) {
+      const lista = await resend("");
+      if (lista.status >= 300) return json({ ok: false, status: lista.status, erro: "Resend recusou a lista" }, 502);
+      id = (lista.dados?.data ?? []).find((d: { name: string }) => d.name === dominio)?.id ?? null;
+      if (!id) return json({ ok: false, erro: "Domínio não está no Resend" }, 404);
+    }
+    if (corpo.acao === "verificar") await resend(`/${id}/verify`, "POST");
+    const r = await resend(`/${id}`);
+    if (r.dados?.name && r.dados.name !== dominio) return json({ ok: false, erro: "O id é de outro domínio" }, 400);
     return json({ ok: r.status < 300, status: r.status, dominio: r.dados });
   } catch (e) {
     return json({ ok: false, erro: e instanceof Error ? e.message : String(e) }, 500);
