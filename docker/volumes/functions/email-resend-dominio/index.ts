@@ -59,6 +59,10 @@ Deno.serve(async (req) => {
       id = (lista.dados?.data ?? []).find((d: { name: string }) => d.name === dominio)?.id ?? null;
       if (!id) return json({ ok: false, erro: "Domínio não está no Resend" }, 404);
     }
+    if (corpo.acao === "apagar") {
+      const r = await resend(`/${id}`, "DELETE");
+      return json({ ok: r.status < 300, status: r.status, dominio: r.dados }, r.status < 300 ? 200 : 502);
+    }
     if (corpo.acao === "verificar") await resend(`/${id}/verify`, "POST");
     const r = await resend(`/${id}`);
     if (r.dados?.name && r.dados.name !== dominio) return json({ ok: false, erro: "O id é de outro domínio" }, 400);
