@@ -2,17 +2,18 @@
 // botão "Atualizar sites" e a atualização diária das 06:30). Dispara em cada repo do GitHub a automação
 // `atualizar-do-sistema.yml`, que copia a edge mkt-lp-dados para dentro do repo e grava só se mudou; a
 // Vercel publica o commit. O site não fala com o sistema nem no build nem na visita (02/12/2026).
-// Token do GitHub no cofre (`mkt_lp_hook_github`, lido por mkt_lp_hooks): fine-grained, só
-// "Actions: read and write" nesses 4 repos (dispara a automação; não mexe no código).
+// Chave: a mesma do Construtor (app_secrets GITHUB_TOKEN_SITES, decisão do dono em 02/12/2026). O disparo
+// é repository_dispatch, que só pede "Contents: write", permissão que ela já tem.
 // A diária só dispara quando os dados mudaram (hash do JSON × `_hash` da última atualização que
 // deu certo; pedido do usuário, 01/12/2026). O botão sempre dispara.
-// https://docs.github.com/rest/actions/workflows#create-a-workflow-dispatch-event
+// https://docs.github.com/rest/repos/repos#create-a-repository-dispatch-event
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
+import { getSegredo } from "../_shared/segredos.ts";
 import { hashDosDados, montarDadosDosSites } from "../_shared/dadosDosSites.ts";
 
-// Site → repo no GitHub (org tippgeducacao) com a automação atualizar-do-sistema.yml.
+// Site → repo no GitHub (org tippgeducacao) com a automação atualizar-do-sistema.yml (ouve esse event_type).
 const REPOS: Record<string, string> = {
   ppgvet: "paginappgvet",
   ppg: "p-gina-ppg",
@@ -59,16 +60,14 @@ Deno.serve(async (req) => {
     }
   }
 
-  const { data: segredos, error } = await admin.rpc("mkt_lp_hooks");
-  if (error) return json({ ok: false, erro: error.message }, 500);
-  const token = (segredos as { site: string; url: string }[] | null)?.find((s) => s.site === "github")?.url;
-  if (!token) return json({ ok: false, erro: "Falta o token do GitHub no cofre (mkt_lp_hook_github)." }, 503);
+  const token = await getSegredo(admin as unknown as Parameters<typeof getSegredo>[0], "GITHUB_TOKEN_SITES");
+  if (!token) return json({ ok: false, erro: "Falta a chave do GitHub do Construtor (GITHUB_TOKEN_SITES)." }, 503);
 
   const resultado: Record<string, string> = {};
   for (const [site, repo] of Object.entries(REPOS)) {
     try {
       const r = await fetch(
-        `https://api.github.com/repos/tippgeducacao/${repo}/actions/workflows/atualizar-do-sistema.yml/dispatches`,
+        `https://api.github.com/repos/tippgeducacao/${repo}/dispatches`,
         {
           method: "POST",
           headers: {
@@ -78,7 +77,7 @@ Deno.serve(async (req) => {
             "User-Agent": "sistema-landing-pages",
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ ref: "main" }),
+          body: JSON.stringify({ event_type: "atualizar-do-sistema" }),
           signal: AbortSignal.timeout(15000),
         },
       );
