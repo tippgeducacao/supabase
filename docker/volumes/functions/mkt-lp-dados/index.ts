@@ -1,9 +1,10 @@
 // acesso: publico — só o que as páginas já mostram ao visitante: link do grupo, nome, título, foto, bio curta e Lattes do professor, PDF da ementa
 //
-// mkt-lp-dados — tudo que o build dos sites copia do sistema (Landing Pages, 01/12/2026). Quem chama é
-// scripts/puxar-do-sistema.mjs, ANTES do build da Vercel; o site não consulta o sistema ao vivo.
+// mkt-lp-dados — tudo que os sites copiam do sistema (Landing Pages, 01/12/2026). Quem chama é
+// scripts/puxar-do-sistema.mjs, na automação atualizar-do-sistema de cada repo do GitHub, que grava a
+// cópia no repo; nem o build nem o visitante do site falam com o sistema (02/12/2026).
 //   GET → { grupos: {chave: link}, professores: {sigla: [...]}, ementas: {sigla: urlDoPdf} }
-// Erro = 503: o build falha de propósito e a versão anterior do site segue no ar.
+// Erro = 503: a automação não grava nada e o site segue com a última cópia.
 // A montagem mora em _shared/dadosDosSites.ts (a mkt-lp-atualizar-sites compara o mesmo JSON).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { montarDadosDosSites } from "../_shared/dadosDosSites.ts";
