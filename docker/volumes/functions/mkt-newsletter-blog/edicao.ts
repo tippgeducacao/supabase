@@ -86,7 +86,7 @@ function itemDaLista(p: PostDaEdicao): string {
   return `
   <tr><td style="padding:20px 0;border-top:1px solid #EEE">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-      ${capa ? `<td width="148" valign="top" style="padding-right:16px"><a href="${esc(url)}"><img src="${esc(capa)}" width="132" alt="" style="display:block;width:132px;height:auto;border-radius:8px;border:0"></a></td>` : ""}
+      ${capa ? `<td width="108" valign="top" style="padding-right:12px"><a href="${esc(url)}"><img src="${esc(capa)}" width="96" alt="" style="display:block;width:96px;height:auto;border-radius:8px;border:0"></a></td>` : ""}
       <td valign="top">
         ${etiqueta(p)}
         <a href="${esc(url)}" style="font:700 16px/1.35 ${FONTE};color:${TEXTO};text-decoration:none">${esc(p.titulo)}</a>
