@@ -37,7 +37,8 @@ async function doCrm(admin: SupabaseClient, ranking: Linha[]): Promise<Record<st
   for (const [coluna, ids] of [["lead_id", leadIds], ["empresa_id", empresaIds]] as const) {
     for (const lote of lotes(ids)) {
       const { data, error } = await admin.from("crm_oportunidades")
-        .select("id, lead_id, empresa_id, status, criada_em, responsavel_id, crm_funis_etapas(nome)")
+        // Caminho nomeado: há também uma ligação muitos-para-muitos com as etapas, e sem o nome a API recusa (PGRST201).
+        .select("id, lead_id, empresa_id, status, criada_em, responsavel_id, crm_funis_etapas!crm_oportunidades_etapa_id_fkey(nome)")
         .in(coluna, lote).not("arquivada", "is", true);
       if (error) throw error;
       for (const c of data ?? []) {
