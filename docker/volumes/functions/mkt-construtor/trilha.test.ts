@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  arquivos, completarMeta, jsonDaResposta, lerArquivo, mesclar, posDoRegistro, problemas, valoresDoTipo,
+  arquivos, completarMeta, jsonDaResposta, lerArquivo, mensagemDaVersao, mesclar, posDoRegistro, problemas, valoresDoTipo,
+  versaoDoCommit,
   type Formato, type Trilha,
 } from "./trilha";
 
@@ -106,5 +107,17 @@ describe("arquivos", () => {
 
   it("JSON da resposta mesmo cercado de texto", () => {
     expect(jsonDaResposta('Claro:\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
+  });
+});
+
+describe("versões", () => {
+  it("mensagem do commit volta como rótulo e quem pediu", () => {
+    const m = mensagemDaVersao(false, "Troquei o subtítulo\n pela frase do PDF", "Doença X", "Ana Souza");
+    expect(m.split("\n")[0]).toBe("fix(trilhas): Troquei o subtítulo pela frase do PDF");
+    expect(versaoDoCommit(m)).toEqual({ rotulo: "Troquei o subtítulo pela frase do PDF", quem: "Ana Souza" });
+  });
+  it("sem resumo usa o título; commit de fora do Construtor mostra só a 1ª linha", () => {
+    expect(mensagemDaVersao(true, "", "Doença X", "a@b.c")).toMatch(/^feat\(trilhas\): Doença X\n/);
+    expect(versaoDoCommit("chore: outra coisa")).toEqual({ rotulo: "chore: outra coisa", quem: null });
   });
 });

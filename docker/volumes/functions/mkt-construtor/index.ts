@@ -11,6 +11,8 @@
 //   parte     → IA escreve os blocos de UM pedaço de uma parte (ou o fim: glossário, referências)
 //   editar    → IA muda a trilha a pedido (só o que muda volta, `mesclar` junta)
 //   salvar    → confere (`problemas`) e grava no branch
+//   versoes   → commits do rascunho (o histórico é o do GitHub)
+//   voltar    → grava como versão nova o conteúdo de uma versão antiga (nada se perde)
 //   abrir · situacao · publicar · descartar
 //
 // Cada chamada à IA fica abaixo de 80 s: o Cloudflare corta perto de 100 s (docs/Pedagógico.md).
@@ -28,7 +30,8 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { getSegredo } from "../_shared/segredos.ts";
 import {
-  arquivos, completarMeta, jsonDaResposta, lerArquivo, mesclar, posDoRegistro, problemas, valoresDoTipo,
+  arquivos, completarMeta, jsonDaResposta, lerArquivo, mensagemDaVersao, mesclar, posDoRegistro, problemas, valoresDoTipo,
+  versaoDoCommit,
   SLUG, TIPOS_DE_BLOCO, type Formato, type Json, type Trilha,
 } from "./trilha.ts";
 
@@ -85,10 +88,12 @@ async function shaDoBranch(token: string, branch: string): Promise<string | null
   }
 }
 
+type Arquivo = { caminho: string; texto?: string; base64?: string; blob?: string };
+
 /** Um commit com vários arquivos (texto ou base64) no branch; cria o branch a partir da main. */
 async function gravar(
   token: string, branch: string, mensagem: string,
-  lista: { caminho: string; texto?: string; base64?: string }[],
+  lista: Arquivo[],
 ): Promise<string> {
   let pai = await shaDoBranch(token, branch);
   const novo = !pai;
@@ -96,7 +101,8 @@ async function gravar(
   const arvoreBase = ((await gh(token, `/git/commits/${pai}`)).tree as Json).sha;
   const itens = [];
   for (const a of lista) {
-    if (a.base64 !== undefined) {
+    if (a.blob) itens.push({ path: a.caminho, mode: "100644", type: "blob", sha: a.blob });
+    else if (a.base64 !== undefined) {
       const blob = await gh(token, "/git/blobs", { method: "POST", body: JSON.stringify({ content: a.base64, encoding: "base64" }) });
       itens.push({ path: a.caminho, mode: "100644", type: "blob", sha: blob.sha });
     } else itens.push({ path: a.caminho, mode: "100644", type: "blob", content: a.texto });
@@ -264,7 +270,9 @@ ${JSON.stringify(roteiro)}
 Escreva agora o FIM da trilha, só o que o original traz, palavra por palavra:
 { "glossario"?: [{ "termo", "definicao" }], "referencias"?: [ ... ], "introGlossario"?, "introReferencias"?, "tituloGlossario"?, "tituloReferencias"?, "autoria"? }`;
 
-const pedidoEdicao = (t: Trilha, conversa: { papel: string; texto: string }[], pedido: string) => `Trilha atual (JSON):
+type Versao = { sha: string; quando: string; rotulo: string };
+
+const pedidoEdicao = (t: Trilha, conversa: { papel: string; texto: string }[], pedido: string, lista: Versao[]) => `Trilha atual (JSON):
 ${JSON.stringify(t)}
 
 Conversa até aqui:
@@ -273,7 +281,28 @@ ${conversa.map((m) => `${m.papel === "ia" ? "Você" : "Pessoa"}: ${m.texto}`).jo
 Pedido novo: ${pedido}
 
 Devolva { "resposta": "o que você mudou, curto e claro", "mudanca": { ... } }. Em "mudanca", só o que muda:
-"meta": só os campos que mudam (nunca o "slug"); "partes": as partes inteiras que mudam ou entram (parte nova com "depoisDe": id da parte anterior); "remover": ids de partes que saem; "abertura", "glossario", "referencias", "autoria" e afins: inteiros, só se mudarem. Nada a mudar: "mudanca": {}.`;
+"meta": só os campos que mudam (nunca o "slug"); "partes": as partes inteiras que mudam ou entram (parte nova com "depoisDe": id da parte anterior); "remover": ids de partes que saem; "abertura", "glossario", "referencias", "autoria" e afins: inteiros, só se mudarem. Nada a mudar: "mudanca": {}.
+
+Versões gravadas (a 1ª é a atual):
+${lista.map((v) => `${v.sha} · ${v.quando} · ${v.rotulo}`).join("\n") || "(nenhuma)"}
+Se a pessoa pedir para voltar ou desfazer ("volta como estava", "desfaz o título"), não mude nada: devolva { "resposta": "para qual versão você voltou e por quê", "voltarPara": "<sha da versão da lista>" }.`;
+
+async function nomeDe(admin: Db, usuarioId: string): Promise<string> {
+  const { data: u } = await (admin as unknown as ReturnType<typeof createClient>).auth.admin.getUserById(usuarioId);
+  return String(u?.user?.user_metadata?.name ?? u?.user?.email ?? usuarioId);
+}
+
+/** Versões do rascunho = commits do branch que mexem na pasta da trilha, da mais nova para a mais velha. */
+async function versoes(token: string, slug: string) {
+  const lista = (await gh(
+    token,
+    `/commits?sha=${encodeURIComponent(PREFIXO + slug)}&path=${encodeURIComponent(`src/trilhas/${slug}`)}&per_page=50`,
+  )) as unknown as Json[];
+  return lista.map((c) => {
+    const commit = c.commit as Json;
+    return { sha: String(c.sha), quando: String((commit.author as Json).date), ...versaoDoCommit(String(commit.message)) };
+  });
+}
 
 // ── Ações ─────────────────────────────────────────────────────────────────────────────────────
 function slugDe(v: unknown): string {
@@ -376,8 +405,11 @@ Deno.serve(async (req) => {
       const atual = corpo.trilha as Trilha;
       const r = await chamarIA(apiKey, sis, [
         ...conteudoDosAnexos(anexos),
-        { type: "text", text: pedidoEdicao(atual, (corpo.conversa as { papel: string; texto: string }[]) ?? [], String(corpo.pedido ?? "")) },
+        { type: "text", text: pedidoEdicao(atual, (corpo.conversa as { papel: string; texto: string }[]) ?? [], String(corpo.pedido ?? ""), (corpo.versoes as Versao[] | undefined) ?? []) },
       ]);
+      const lista = (corpo.versoes as { sha: string }[] | undefined) ?? [];
+      if (typeof r.voltarPara === "string" && lista.some((v) => v.sha === r.voltarPara))
+        return json({ resposta: r.resposta ?? "", voltarPara: r.voltarPara, trilha: atual, mudou: false });
       const mudanca = (r.mudanca as Json) ?? {};
       if (mudanca.meta) delete (mudanca.meta as Json).slug;
       return json({ resposta: r.resposta ?? "", trilha: mesclar(atual, mudanca), mudou: Object.keys(mudanca).length > 0 });
@@ -400,13 +432,37 @@ Deno.serve(async (req) => {
       if (nova && (await shaDoBranch(token, PREFIXO + slug))) erros.push(`já existe um rascunho com o endereço "${slug}"`);
       if (erros.length) return json({ ok: false, erros }, 422);
 
-      const { data: u } = await admin.auth.admin.getUserById(usuarioId);
-      const quem = String(u?.user?.user_metadata?.name ?? u?.user?.email ?? usuarioId);
+      const quem = await nomeDe(admin, usuarioId);
       const origem = String(corpo.origem ?? "chat");
-      const lista: { caminho: string; texto?: string; base64?: string }[] = [];
+      const lista: Arquivo[] = [];
       for (const [caminho, texto] of Object.entries(arquivos(trilha, origem))) lista.push({ caminho, texto: await formatar(texto) });
       if (foto && arquivoFoto) lista.push({ caminho: `src/trilhas/${slug}/${arquivoFoto}`, base64: foto.base64 });
-      const sha = await gravar(token, PREFIXO + slug, `${nova ? "feat" : "fix"}(trilhas): ${trilha.meta.titulo} (Construtor, ${quem})`, lista);
+      const sha = await gravar(token, PREFIXO + slug, mensagemDaVersao(nova, String(corpo.resumo ?? ""), String(trilha.meta.titulo), quem), lista);
+      return json({ ok: true, sha, trilha });
+    }
+
+    if (acao === "versoes") {
+      return json({ versoes: await versoes(token, slugDe(corpo.slug)) });
+    }
+
+    if (acao === "voltar") {
+      // Volta = versão NOVA com o conteúdo da antiga: o histórico nunca perde nada (dá para desfazer a volta).
+      const slug = slugDe(corpo.slug);
+      const lista = await versoes(token, slug);
+      const alvo = lista.find((v) => v.sha === corpo.sha);
+      if (!alvo) throw new Aviso("Essa versão não é deste rascunho.", 400);
+      if (alvo.sha === lista[0]?.sha) throw new Aviso("Essa já é a versão atual.", 409);
+      const dir = `src/trilhas/${slug}`;
+      const [meta, conteudo] = await Promise.all([lerDoRepo(token, `${dir}/index.ts`, alvo.sha), lerDoRepo(token, `${dir}/conteudo.ts`, alvo.sha)]);
+      const arquivosDaVolta: Arquivo[] = [{ caminho: `${dir}/index.ts`, texto: meta }, { caminho: `${dir}/conteudo.ts`, texto: conteudo }];
+      const trilha: Trilha = { meta: ler(meta), conteudo: ler(conteudo) };
+      const foto = (((trilha.meta.capa as Json | undefined)?.gerada as Json | undefined)?.foto as Json | undefined)?.arquivo;
+      if (foto) {
+        const f = await gh(token, `/contents/${dir}/${foto}?ref=${alvo.sha}`);
+        arquivosDaVolta.push({ caminho: `${dir}/${foto}`, blob: String(f.sha) });
+      }
+      const hora = new Date(alvo.quando).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const sha = await gravar(token, PREFIXO + slug, mensagemDaVersao(false, `Volta para a versão de ${hora}: ${alvo.rotulo}`, "", await nomeDe(admin, usuarioId)), arquivosDaVolta);
       return json({ ok: true, sha, trilha });
     }
 

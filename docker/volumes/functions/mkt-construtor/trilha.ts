@@ -201,3 +201,21 @@ export function jsonDaResposta(texto: string): Json {
   if (ini < 0 || fim < ini) throw new Error("a IA não devolveu JSON");
   return JSON.parse(texto.slice(ini, fim + 1));
 }
+
+// ── Versões: cada gravação é um commit do branch; a 1ª linha diz o que mudou ─────────────────
+const PREFIXO_DO_COMMIT = /^(feat|fix)\(trilhas\): /;
+
+/** Mensagem do commit de uma versão (padrão de commit da casa + quem pediu no corpo). */
+export function mensagemDaVersao(nova: boolean, resumo: string, titulo: string, quem: string): string {
+  const linha = (resumo || titulo).replace(/\s+/g, " ").trim().slice(0, 120);
+  return `${nova ? "feat" : "fix"}(trilhas): ${linha}\n\nConstrutor do sistema, pedido de ${quem}.`;
+}
+
+/** O que a lista de versões mostra de um commit. */
+export function versaoDoCommit(mensagem: string): { rotulo: string; quem: string | null } {
+  const [primeira, ...resto] = mensagem.split("\n");
+  return {
+    rotulo: primeira.replace(PREFIXO_DO_COMMIT, ""),
+    quem: resto.join("\n").match(/pedido de (.+?)\.\s*$/m)?.[1] ?? null,
+  };
+}
