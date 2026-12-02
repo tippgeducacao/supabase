@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Msg } from './historico';
 import {
-  afirmaReuniaoSemCriar, conferirHorarioDaFerramenta, correcaoDaFala, historicoDeConsultas, horariosNaoOfertados, opcoesDeAgenda,
+  afirmaReuniaoSemCriar, conferirHorarioDaFerramenta, correcaoDaFala, historicoDeConsultas, horarioDaAula, horariosNaoOfertados, opcoesDeAgenda,
   slotsDoTextoDeAgenda, valoresInventados,
 } from './travasDeterministicas';
 
@@ -120,6 +120,62 @@ describe('na fala: horário oferecido', () => {
   it('sem pergunta não é oferta; duração não é horário', () => {
     expect(horariosNaoOfertados('a gente atende até 20h30, deixa eu ver um encaixe pra vc', historico)).toEqual([]);
     expect(horariosNaoOfertados('me avisa com 2h de antecedência, combinado?', historico)).toEqual([]);
+  });
+});
+
+// 02/12/2026: em 30 dias a trava descartou 238 falas (o lead ficou sem resposta) e 214 eram o horário da aula.
+describe('na fala: horário de aula não é oferta de reunião', () => {
+  const AULA_19H01 = { horario: horarioDaAula('2026-11-17T22:01:00+00:00') };
+  const convite: Msg[] = [
+    { role: 'assistant', content: 'Oi, hoje 19:00h acontecerá nossa aula de abertura da pós. Consegue confirmar?' },
+    { role: 'user', content: 'confirmo sim' },
+  ];
+  it('lê a hora da aula do cadastro em Brasília', () => {
+    expect(horarioDaAula('2026-11-17T22:01:00+00:00')).toBe('19:01');
+    expect(horarioDaAula('2026-11-18T01:30:00Z')).toBe('22:30');
+    expect(horarioDaAula(null)).toBeNull();
+    expect(horarioDaAula('sem data')).toBeNull();
+  });
+  it('persona aula: a fala real de 17/11 passa com o horário do cadastro', () => {
+    const fala = 'show, te espero na aula hoje às 19h01, horário de brasília. o link é https://www.youtube.com/watch?v=abc e me conta, com o que vc trabalha hoje e qual a sua formação?';
+    expect(horariosNaoOfertados(fala, [{ role: 'user', content: 'vou assistir' }], AULA_19H01)).toEqual([]);
+    // sem o cadastro e sem o convite na conversa, a hora da aula não tem fonte: segue barrada
+    expect(horariosNaoOfertados(fala, [{ role: 'user', content: 'vou assistir' }])).toEqual(['19:01']);
+  });
+  it('persona de pós: a hora que veio no convite da campanha ("19:00h") passa', () => {
+    expect(horariosNaoOfertados('beleza, conto com vc na aula às 19h. em que mês e ano vc conclui a graduação?', convite)).toEqual([]);
+    expect(horariosNaoOfertados('obrigada por confirmar sua participação na aula, hoje às 19h. sobre o cronograma, vc quer a programação da aula?', convite)).toEqual([]);
+  });
+  it('a hora vem na frase seguinte à que cita a aula, ou junto de "o convite informa" (formatos reais)', () => {
+    const duasFrases = 'show, te espero na aula. pode compartilhar o link sim. será hoje, às 19h01, horário de brasília: https://www.youtube.com/watch?v=abc e me conta, com o que vc trabalha hoje?';
+    expect(horariosNaoOfertados(duasFrases, [{ role: 'user', content: 'vou assistir' }], AULA_19H01)).toEqual([]);
+    expect(horariosNaoOfertados('obrigado por confirmar. o convite informa início às 19h, pelo youtube. em que data vc recebeu esse convite?', convite)).toEqual([]);
+  });
+  it('o "?" de um link não faz da fala uma pergunta', () => {
+    const soLink = 'show, te espero na aula. é hoje, às 20h, horário de brasília. link: https://www.youtube.com/watch?v=abc';
+    expect(horariosNaoOfertados(soLink, [])).toEqual([]);
+  });
+  it('mensagem da conversa que fala da reunião não vira fonte do horário da aula', () => {
+    const h: Msg[] = [{ role: 'assistant', content: 'depois da aula, a conversa com o monitor pode ser às 21h' }];
+    expect(horariosNaoOfertados('te espero na aula às 21h, combinado?', h)).toEqual(['21:00']);
+  });
+  it('hora de aula que não bate com a fonte segue barrada', () => {
+    expect(horariosNaoOfertados('te espero na aula hoje às 20h, combinado?', convite)).toEqual(['20:00']);
+    expect(horariosNaoOfertados('te espero na aula hoje às 20h, combinado?', [], AULA_19H01)).toEqual(['20:00']);
+  });
+  it('horário de reunião inventado na mesma fala segue barrado', () => {
+    expect(horariosNaoOfertados('te espero na aula às 19h. pra conversa com o monitor consigo 15h ou 16h, qual fica melhor?', convite))
+      .toEqual(['15:00', '16:00']);
+    // o horário da aula usado como oferta de reunião, em outra frase, também
+    expect(horariosNaoOfertados('a aula é hoje às 19h. e a conversa com o monitor, pode ser 19h?', convite)).toEqual(['19:00']);
+  });
+  it('a correção interna que cita o texto barrado não vira fonte do horário da aula', () => {
+    const h: Msg[] = [{ role: 'user', content: '[CORRECAO_INTERNA_AUTO_IGNORE] O texto barrado foi: """te espero na aula às 20h, combinado?"""' }];
+    expect(horariosNaoOfertados('te espero na aula às 20h, combinado?', h)).toEqual(['20:00']);
+  });
+  it('"19:00h" é 19h, não meia-noite', () => {
+    expect(horariosNaoOfertados('consigo 19:00h, pode ser?', [{ role: 'user', content: 'pode ser às 19' }])).toEqual([]);
+    expect(horariosNaoOfertados('consigo 19:00h, pode ser?', [])).toEqual(['19:00']);
   });
 });
 

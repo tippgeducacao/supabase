@@ -47,7 +47,7 @@ import { comLinkPedido, comPresenteNaDespedida, jaTemOPresente } from './escolaG
 import { semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { conversaTexto, enviarResposta, horariosInventados, humanizarTexto, type ResultadoEnvioResposta } from './saida.ts';
 import { enviarComAberturaNumero } from './aberturaTrocaNumero.ts';
-import { afirmaReuniaoSemCriar, correcaoDaFala, horariosNaoOfertados, valoresInventados } from './travasDeterministicas.ts';
+import { afirmaReuniaoSemCriar, correcaoDaFala, horarioDaAula, horariosNaoOfertados, valoresInventados } from './travasDeterministicas.ts';
 import {
   CORRECAO_SILENCIO, CORRECAO_VAZIO, ehLevaSoReacao, instrucaoPosPausa, INSTRUCAO_POS_RETORNO, INSTRUCAO_REACAO, RE_RETENCAO,
   semRaciocinioNoTexto, TOOLS_QUE_ENCERRAM, TOOLS_QUE_PAUSAM,
@@ -508,7 +508,8 @@ async function processarResposta(
     return fim(deps, e, false);
   }
   // Horário que não veio da agenda (canário: conferência estrita, travasDeterministicas.ts).
-  const inventados = ctx.ficha ? horariosNaoOfertados(texto, messages) : horariosInventados(texto, conversaTexto(messages));
+  const inventados = ctx.ficha ? horariosNaoOfertados(texto, messages, { horario: horarioDaAula(e.aulaDaCampanha?.inicio_em) })
+    : horariosInventados(texto, conversaTexto(messages));
   if (inventados.length && !e.corrigiuHorario) {
     e.corrigiuHorario = true;
     tel.registrar('horario_inventado', { horarios: inventados, acao: 'reinstruido', texto: resumir(texto, 600) });

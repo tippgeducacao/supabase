@@ -110,7 +110,7 @@ import { type AgenteRouter, carregarConfigRouterJev, type LeituraJev, leituraDoR
 import { blocoDaLeitura, carregarConfigLeituraJev, efeitosDaLeitura, leituraDasRespostas, lerLeadComJev, type LeituraLead, pedidoJevLeitura } from './leituraJev.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, comNotaNoContexto, comNotaParaRouter, notaTrocaDeNumero, resumoDoSinal, sinalInerte, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
 import { enviarComAberturaNumero, NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
-import { afirmaReuniaoSemCriar, correcaoDaFala, horariosNaoOfertados, valoresInventados } from './travasDeterministicas.ts';
+import { afirmaReuniaoSemCriar, correcaoDaFala, horarioDaAula, horariosNaoOfertados, valoresInventados } from './travasDeterministicas.ts';
 import {
   agendamentoFeito, carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda, reunioesAgora, trocarNotaDasReunioes,
 } from './reunioesDoLead.ts';
@@ -1396,7 +1396,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       // modelo 1x (turno interno + volta do loop); na reincidência, não envia.
       // Canário (29/09/2026): conferência estrita — só horário das últimas consultas de agenda, do lead
       // ou de agendamento real (travasDeterministicas.ts). A de sempre aceitava qualquer horário já visto.
-      const inventados = ctx.ficha ? horariosNaoOfertados(texto, messages) : horariosInventados(texto, conversaTexto(messages));
+      // 02/12/2026: o horário da AULA (cadastro ou convite na conversa) não é oferta de reunião (travasDeterministicas.ts).
+      const inventados = ctx.ficha ? horariosNaoOfertados(texto, messages, { horario: horarioDaAula(aulaDaCampanha?.inicio_em) })
+        : horariosInventados(texto, conversaTexto(messages));
       if (inventados.length && !corrigiuHorario) {
         corrigiuHorario = true;
         tel.registrar('horario_inventado', { horarios: inventados, acao: 'reinstruido', texto: resumir(texto, 600) });

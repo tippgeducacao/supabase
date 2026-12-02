@@ -111,7 +111,9 @@ export function conferirHorarioDaFerramenta(
 }
 
 // ── Na fala ────────────────────────────────────────────────────────────────────
-const RE_HORA = /\b(\d{1,2})(?::(\d{2})|h(\d{2})?)\b/gi;
+// "19:00h" (02/12/2026): o convite de aula da campanha escreve assim. Sem o `h?` depois dos minutos, a
+// hora não fechava em fronteira de palavra e o trecho era lido como "00h" (meia-noite).
+const RE_HORA = /\b(\d{1,2})(?::(\d{2})h?|h(\d{2})?)\b/gi;
 function horarios(texto: string): Set<string> {
   const out = new Set<string>();
   for (const m of texto.matchAll(RE_HORA)) {
@@ -149,13 +151,57 @@ function falasDoLeadTexto(historico: readonly Msg[]): string {
     .join('\n');
 }
 
+// ── Horário de AULA não é oferta de reunião (02/12/2026) ────────────────────────────────────────
+// A trava lia "te espero na aula hoje às 19h. … com o que vc trabalha hoje?" como horário inventado: a
+// fala tem "?" e o 19h não vem de consulta de agenda. A IA repetia a frase (estava certa) e a fala era
+// descartada. Em 30 dias: 238 falas descartadas, todas com o lead sem resposta; 214 eram o horário da
+// aula (132 na persona aula num dia só, 17/11, e 82 na persona de pós, onde o lead tinha recebido o
+// convite da aula pela campanha).
+// Regra: o horário passa quando (1) é MESMO o da aula — o do cadastro (crm_aulas.inicio_em) ou o que
+// está na conversa numa mensagem sobre a aula (o convite da campanha) — e (2) a fala o diz falando da
+// aula: a frase, ou uma das duas anteriores, cita aula/convite, e a frase não fala da reunião.
+// Hora de aula que não bate com nenhuma fonte segue barrada, e o mesmo horário oferecido para a
+// conversa com o monitor também.
+const RE_SOBRE_AULA = /\b(aula|live|evento|palestra|webinar|transmiss[aã]o|convite|youtube)\b/i;
+const RE_SOBRE_REUNIAO = /\b(monitor|meet|reuni[aã]o|encaixe)\b/i;
+// O "?" de um link ("youtube.com/watch?v=…") não é pergunta, e os pontos dele não fecham frase.
+const semLinks = (texto: string) => texto.replace(/https?:\/\/\S+/g, ' ');
+// Quebra de linha dupla gera pedaço em branco: sem o filtro ele gastava a janela de "frases anteriores".
+const frasesDe = (texto: string) => semLinks(texto).split(/(?<=[.?!\n])/).filter((f) => f.trim());
+
+/** "HH:MM" de Brasília do início da aula cadastrada (crm_aulas.inicio_em); null sem data válida. */
+export function horarioDaAula(inicioEm: string | null | undefined): string | null {
+  const ms = Date.parse(String(inicioEm ?? ''));
+  if (!Number.isFinite(ms)) return null;
+  const local = new Date(ms - 3 * 3600_000); // Brasília = UTC-3 fixo
+  return `${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+/** Horários das mensagens da conversa que falam da aula e não da reunião (correção interna e ferramenta não contam). */
+function horariosDeAulaNaConversa(historico: readonly Msg[]): Set<string> {
+  const out = new Set<string>();
+  const ler = (bruto: string) => {
+    const texto = semLinks(bruto);
+    if (/AUTO_IGNORE\]/.test(texto) || !RE_SOBRE_AULA.test(texto) || RE_SOBRE_REUNIAO.test(texto)) return;
+    for (const h of horarios(texto)) out.add(h);
+  };
+  for (const m of historico) {
+    if (typeof m.content === 'string') ler(m.content);
+    else if (Array.isArray(m.content)) {
+      for (const b of m.content as Record<string, unknown>[]) if (b?.type === 'text') ler(String(b.text ?? ''));
+    }
+  }
+  return out;
+}
+
 /**
  * Horários que a fala OFERECE (tem pergunta) e que não saíram das últimas consultas de agenda, nem da
  * boca do lead, nem de um agendamento real. Mais estrita que horariosInventados (saida.ts), que
  * aceitava qualquer horário que já tivesse aparecido na conversa, inclusive de consulta antiga.
+ * `aula.horario` = o "HH:MM" da aula da campanha do lead, quando há (horarioDaAula).
  */
-export function horariosNaoOfertados(resposta: string, historico: readonly Msg[]): string[] {
-  if (!resposta.includes('?')) return [];
+export function horariosNaoOfertados(resposta: string, historico: readonly Msg[], aula: { horario?: string | null } = {}): string[] {
+  if (!semLinks(resposta).includes('?')) return [];
   const semDuracao = resposta.replace(/\b\d{1,2}h\s+de\s+anteced\w*/gi, '').replace(/\b(24|48)h\b/gi, '');
   const oferecidos = horarios(semDuracao);
   if (!oferecidos.size) return [];
@@ -165,7 +211,23 @@ export function horariosNaoOfertados(resposta: string, historico: readonly Msg[]
   for (const r of resultadosDeFerramenta(historico)) {
     if (r.agendamento_id || r.confirmacao) for (const h of horarios(JSON.stringify(r))) permitidos.add(h);
   }
-  return [...oferecidos].filter((h) => !permitidos.has(h));
+  const pendentes = [...oferecidos].filter((h) => !permitidos.has(h));
+  if (!pendentes.length) return [];
+  const daAula = horariosDeAulaNaConversa(historico);
+  if (aula.horario) daAula.add(aula.horario);
+  if (!daAula.size) return pendentes;
+  const frases = frasesDe(semDuracao);
+  const ditoSobreAAula = (h: string) => {
+    let visto = false;
+    for (let i = 0; i < frases.length; i++) {
+      if (!horarios(frases[i]).has(h)) continue;
+      visto = true;
+      const falaDaAula = frases.slice(Math.max(0, i - 2), i + 1).some((f) => RE_SOBRE_AULA.test(f));
+      if (!falaDaAula || RE_SOBRE_REUNIAO.test(frases[i])) return false;
+    }
+    return visto;
+  };
+  return pendentes.filter((h) => !(daAula.has(h) && ditoSobreAAula(h)));
 }
 
 const RE_DINHEIRO = /R\$\s?\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|R\$\s?\d+(?:,\d{1,2})?|\b\d{1,3}(?:\.\d{3})*(?:,\d{2})?\s*reais\b/gi;
