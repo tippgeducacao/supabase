@@ -49,7 +49,10 @@ class OrigemMidiaIndisponivel extends Error {
 async function metaUploadMedia(
   midia: MidiaEnvio, phoneNumberId: string, accessToken: string, fileUrl: string, mime: string, filename: string,
 ): Promise<string> {
-  const fileResp = await midia.baixar(fileUrl);
+  // PDF de ementa troca de conteúdo no MESMO endereço, e a Cloudflare guarda o antigo por até 4 h:
+  // o parâmetro novo obriga a buscar o atual (02/12/2026).
+  const ementa = /\/storage\/v1\/object\/public\/ementas\/[^?]+\.pdf$/.test(fileUrl);
+  const fileResp = await midia.baixar(ementa ? `${fileUrl}?v=${Date.now()}` : fileUrl);
   if (!fileResp.ok) {
     if (fileResp.status >= 400 && fileResp.status < 500) throw new OrigemMidiaIndisponivel(fileResp.status, fileUrl);
     throw new Error(`download mídia ${fileResp.status}`);
