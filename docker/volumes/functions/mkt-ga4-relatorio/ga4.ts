@@ -74,6 +74,8 @@ const NOME: Record<string, string> = {
   sessionDefaultChannelGroup: "canal",
   landingPage: "pagina",
   pagePath: "caminho",
+  pageTitle: "titulo",
+  screenPageViews: "vistas",
   deviceCategory: "aparelho",
   "customEvent:exp_variant_string": "exp",
   sessions: "sessoes",
@@ -318,6 +320,29 @@ export interface RespostaGa4 {
   experimentos_detalhe: {
     acumulado: LinhaGa4[]; por_pagina: LinhaGa4[]; por_aparelho: LinhaGa4[]; form_start: LinhaGa4[]; hoje: LinhaGa4[];
   } | null;
+  /**
+   * Menu "Página" (só com site e sem página escolhida, 02/12/2026): o título que cada caminho teve no último ano (`caminho`,
+   * `titulo`, da mais vista à menos) e os caminhos do sitemap do site, para listar também as páginas sem visita.
+   */
+  titulos: LinhaGa4[];
+  paginas_do_site: string[];
+}
+
+/** Caminhos do sitemap do site no ar (só os do próprio site; a Escola, só /escola). Falhou ou não tem: []. */
+export async function paginasDoSitemap(site: string, buscar: typeof fetch = fetch): Promise<string[]> {
+  const host = site.split("/")[0];
+  const r = await buscar(`https://${host}/sitemap.xml`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+  const xml = r?.ok ? await r.text() : "";
+  const out = new Set<string>();
+  for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
+    try {
+      const u = new URL(m[1]);
+      if (u.hostname !== host) continue;
+      if (site === ESCOLA && !/^\/escola(\/|$)/.test(u.pathname)) continue;
+      out.add(u.pathname);
+    } catch { /* loc inválido no sitemap: ignora a linha */ }
+  }
+  return [...out];
 }
 
 async function post(token: string, metodo: string, corpo: unknown) {
@@ -358,12 +383,17 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
       cortado: { por_utm: false, por_pagina: false },
       ...lerExperimentos(e),
       experimentos_detalhe: d instanceof Error ? null : d,
+      titulos: [], paginas_do_site: [],
     };
   }
-  const [l, a, e] = await Promise.all([
+  // Nomes e páginas do menu: só na consulta do site inteiro (a com página escolhida não monta o menu). Falhar não derruba.
+  const doMenu = !!p.site && !p.pagina;
+  const [l, a, e, t, sitemap] = await Promise.all([
     post(token, "batchRunReports", lote),
     post(token, "batchRunReports", anterior),
     post(token, "runReport", experimentos).catch((err: Error) => err),
+    doMenu ? post(token, "runReport", titulosDoSite(p.site!)).catch(() => null) : null,
+    doMenu ? paginasDoSitemap(p.site!).catch(() => []) : [],
   ]);
   const [resumo, porDia, porUtm, porPagina, porCanal] = (l.reports ?? []) as RelatorioGa4[];
   const [resumoAnt, porDiaAnt, comecouAtual, comecouAnt, comecouPag] = (a.reports ?? []) as RelatorioGa4[];
@@ -387,6 +417,20 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
     cortado: { por_utm: (porUtm?.rowCount ?? 0) > 2000, por_pagina: (porPagina?.rowCount ?? 0) > 2000 },
     ...lerExperimentos(e),
     experimentos_detalhe: null,
+    titulos: t ? linhas(t as RelatorioGa4) : [],
+    paginas_do_site: sitemap,
+  };
+}
+
+/** O título de cada caminho do site no último ano, do mais visto ao menos (o nome das páginas no menu). */
+export function titulosDoSite(site: string) {
+  return {
+    dateRanges: [{ startDate: "365daysAgo", endDate: "today" }],
+    dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
+    metrics: [{ name: "screenPageViews" }],
+    dimensionFilter: filtroDoSite(site),
+    orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+    limit: 2000,
   };
 }
 

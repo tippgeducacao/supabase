@@ -38,6 +38,9 @@ export interface RespostaGa4 {
   /** Só no pedido com `detalhe` (página de detalhe do teste); null = não pedido ou o GA4 falhou. */
   /** Aba Testes A/B: quem viu cada versão do início até cada dia (`acumulado`), por página, por aparelho e hoje; o form_start por versão. */
   experimentos_detalhe?: { acumulado: LinhaGa4[]; por_pagina: LinhaGa4[]; por_aparelho: LinhaGa4[]; form_start: LinhaGa4[]; hoje: LinhaGa4[] } | null;
+  /** Menu "Página" (02/12/2026): título de cada caminho no último ano (`caminho`, `titulo`) e os caminhos do sitemap. */
+  titulos?: LinhaGa4[];
+  paginas_do_site?: string[];
 }
 
 export interface ContagemCrm {
@@ -219,11 +222,14 @@ const NOME_FIXO: Record<string, string> = {
  * Nome da página para gente (pedido do usuário, 01/12/2026): "/pos-sa" → "Sanidade Avícola", a home → "Página inicial".
  * `nomePorChave` = chave da fila de grupos → nome (Landing Pages: "sa", "curso-nb"…). null = sem nome: fica o endereço.
  */
-export function nomeDaPagina(slug: string | null, host: string | null, nomePorChave: ReadonlyMap<string, string>): string | null {
+export function nomeDaPagina(
+  slug: string | null, host: string | null, nomePorChave: ReadonlyMap<string, string>, titulos?: ReadonlyMap<string, string>,
+): string | null {
   if (!slug) return null;
   // Página de formulário (form-<sigla> da Escola antiga, form-<trilha> das Trilhas): o nome do que ela oferece.
   if (slug.startsWith('form-')) {
     const pos = nomeDaPagina(slug.slice(5), host, nomePorChave);
+    if (!pos && titulos?.get(slug)) return titulos.get(slug)!;
     return pos ? `${pos.replace(/^Página inicial da Escola.*$/, 'Escola')} (formulário)` : null;
   }
   if (NOME_FIXO[slug]) return NOME_FIXO[slug];
@@ -231,7 +237,23 @@ export function nomeDaPagina(slug: string | null, host: string | null, nomePorCh
   if (trilha) return `Trilha: ${trilha}`;
   if (host && slug === host.split('.')[0]) return 'Página inicial';
   // PPGVET e PPG: pos-<sigla> e curso-<sigla> (a fila do curso já tem a chave "curso-…"); Escola: /escola/<sigla>.
-  return nomePorChave.get(slug) ?? nomePorChave.get(slug.replace(/^pos-/, '')) ?? null;
+  // Sem nome conhecido: o título que a página teve no GA4 (02/12/2026); sem título, fica o endereço.
+  return nomePorChave.get(slug) ?? nomePorChave.get(slug.replace(/^pos-/, '')) ?? titulos?.get(slug) ?? null;
+}
+
+/** "Título | PPGVET" → "Título": o fim com a marca do site sai (o menu já diz de que site é). */
+export const semMarcaNoTitulo = (t: string) =>
+  t.replace(/\s+[|–—-]\s+(Blog\s+)?(PPGVET|PPG Educação|PPG|Escola PPGVET|Trilhas PPGVET)[^|–—]*$/i, '').trim();
+
+/** Título de cada página pelo slug (`slugDaPagina`), do caminho mais visto; a home fica de fora (já tem nome). */
+export function titulosPorSlug(linhas: { caminho?: unknown; titulo?: unknown }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const l of linhas) {
+    const caminho = String(l.caminho ?? ''), titulo = semMarcaNoTitulo(String(l.titulo ?? ''));
+    const slug = caminho.replace(/[?#].*$/, '').replace(/\/+$/, '') ? slugDaPagina(caminho) : null;
+    if (slug && titulo && titulo !== '(not set)' && !out.has(slug)) out.set(slug, titulo);
+  }
+  return out;
 }
 
 const semWww = (h: string | null | undefined) => (h ? h.toLowerCase().replace(/^www\./, '') : null);
@@ -248,14 +270,37 @@ export interface LinhaPagina extends Linha {
   comecou: number;
 }
 
+export const BLOG = 'blog.ppgvet.com.br';
+const pedacos = (caminho: string) => caminho.replace(/[?#].*$/, '').split('/').filter(Boolean).length;
+
 /**
- * As páginas do menu "Página" (só com um site escolhido, 23/11/2026): as da lista enxuta da aba Páginas, da mais
- * visitada à menos, pelo slug (o que a edge e a RPC filtram). A escolhida entra mesmo sem visita no período.
+ * As páginas do menu "Página" (só com um site escolhido; todas desde 02/12/2026, pedido do dono): primeiro as que
+ * tiveram visita ou lead no período, da mais visitada à menos; depois as do sitemap sem visita, em ordem de endereço.
+ * Uma por slug (o que a edge e a RPC filtram). Blog: só as páginas fixas (um pedaço no endereço), sem os posts.
+ * O rótulo é sempre um caminho com barra. A escolhida entra mesmo sem visita.
  */
-export function paginasDoSeletor(paginas: LinhaPagina[], atual: string | null): { slug: string; rotulo: string }[] {
+export function paginasDoSeletor(
+  paginas: LinhaPagina[], atual: string | null, site: string | null = null, sitemap: string[] = [],
+): { slug: string; rotulo: string }[] {
+  const inicio = site ? site.split('/')[0].split('.')[0] : null;
+  const slugDe = (c: string) => (pedacos(c) === 0 ? inicio : slugDaPagina(c));
+  // Blog: as fixas são as de um pedaço no sitemap; sem sitemap, vale o endereço da visita.
+  const fixasDoBlog = new Set(sitemap.filter((c) => pedacos(c) <= 1).map(slugDe));
+  const fora = (slug: string, caminho: string | null) =>
+    site === BLOG && (caminho ? pedacos(caminho) >= 2 : fixasDoBlog.size > 0 && !fixasDoBlog.has(slug));
   const out = new Map<string, string>();
-  for (const p of paginas) if (p.slug && paginaRelevante(p) && !out.has(p.slug)) out.set(p.slug, p.caminho ?? p.slug);
-  if (atual && !out.has(atual)) out.set(atual, atual);
+  for (const p of paginas) {
+    if (!p.slug || out.has(p.slug) || fora(p.slug, p.caminho)) continue;
+    if (p.pessoas > 0 || p.leads > 0 || p.leadsGa4 > 0) out.set(p.slug, p.caminho ?? (p.slug === inicio ? '/' : `/${p.slug}`));
+  }
+  const semVisita: [string, string][] = [];
+  for (const c of sitemap) {
+    const slug = slugDe(c);
+    if (slug && !out.has(slug) && !fora(slug, c) && !semVisita.some(([s]) => s === slug)) semVisita.push([slug, c.replace(/\/+$/, '') || '/']);
+  }
+  semVisita.sort((a, b) => a[1].localeCompare(b[1]));
+  for (const [slug, rotulo] of semVisita) out.set(slug, rotulo);
+  if (atual && !out.has(atual)) out.set(atual, `/${atual}`);
   return [...out].map(([slug, rotulo]) => ({ slug, rotulo }));
 }
 

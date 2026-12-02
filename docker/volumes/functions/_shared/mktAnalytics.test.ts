@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, ordenar, paginasDoSeletor, sitesDoSeletor, slugDaPagina, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
+import { nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, ordenar, paginasDoSeletor, semMarcaNoTitulo, sitesDoSeletor, slugDaPagina, titulosPorSlug, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
 
 const crm = (n: number) => ({ leads: n, qualificados: 0, reunioes: 0, matriculas: 0 });
 
@@ -199,7 +199,7 @@ describe('linkDaVersao', () => {
     expect(linkDaVersao('https://site.ppgvet.com.br/pos-sa', 'form-aberto', 'b')).toBe('https://site.ppgvet.com.br/pos-sa?ab=form-aberto:b');
     expect(linkDaVersao('https://site.ppgvet.com.br/pos-sa?x=1', 'form-aberto', 'a')).toBe('https://site.ppgvet.com.br/pos-sa?x=1&ab=form-aberto:a');
   });
-  it('menu de página: só as relevantes, uma por slug, e a escolhida sempre', () => {
+  it('menu de página: todas com visita, uma por slug, as do sitemap sem visita no fim, e a escolhida sempre', () => {
     const p = juntarPaginas(
       [
         { host: 'site.ppgvet.com.br', pagina: '/pos-ca', usuarios: 40 },
@@ -207,9 +207,36 @@ describe('linkDaVersao', () => {
         { host: 'site.ppgvet.com.br', pagina: '/velha', usuarios: 1 },
         { host: 'site.ppgvet.com.br', pagina: '/', usuarios: 90 },
       ],
-      [],
+      [{ host: 'site.ppgvet.com.br', slug: 'curso-cc', ...crm(1) }],
     );
-    expect(paginasDoSeletor(p, null)).toEqual([{ slug: 'site', rotulo: '/' }, { slug: 'pos-ca', rotulo: '/pos-ca' }]);
+    const menu = paginasDoSeletor(p, null, 'site.ppgvet.com.br', ['/', '/pos-sa', '/contato/', '/pos-ca']);
+    expect(menu.map((o) => o.slug)).toEqual(['site', 'pos-ca', 'velha', 'curso-cc', 'contato', 'pos-sa']);
+    expect(menu.every((o) => o.rotulo.startsWith('/'))).toBe(true);
     expect(paginasDoSeletor(p, 'sumiu').map((o) => o.slug)).toContain('sumiu');
+  });
+  it('menu de página do blog: só as fixas, sem os posts', () => {
+    const p = juntarPaginas(
+      [
+        { host: 'blog.ppgvet.com.br', pagina: '/', usuarios: 50 },
+        { host: 'blog.ppgvet.com.br', pagina: '/avicultura/micotoxinas-na-tmr', usuarios: 30 },
+        { host: 'blog.ppgvet.com.br', pagina: '/avicultura', usuarios: 9 },
+      ],
+      [{ host: 'blog.ppgvet.com.br', slug: 'post-do-crm', ...crm(2) }],
+    );
+    const menu = paginasDoSeletor(p, null, 'blog.ppgvet.com.br', ['/', '/avicultura', '/carreira', '/avicultura/micotoxinas-na-tmr']);
+    expect(menu).toEqual([{ slug: 'blog', rotulo: '/' }, { slug: 'avicultura', rotulo: '/avicultura' }, { slug: 'carreira', rotulo: '/carreira' }]);
+  });
+  it('nome pela página no GA4 quando o sistema não conhece, sem a marca no fim', () => {
+    const t = titulosPorSlug([
+      { caminho: '/pos-nm', titulo: 'Pós-Graduação em Nutrição de Monogástricos | PPGVET' },
+      { caminho: '/pos-nm/', titulo: 'outro título menos visto' },
+      { caminho: '/', titulo: 'Home | PPGVET' },
+      { caminho: '/x', titulo: '(not set)' },
+    ]);
+    expect(t.get('pos-nm')).toBe('Pós-Graduação em Nutrição de Monogástricos');
+    expect(t.has('x')).toBe(false);
+    expect(nomeDaPagina('pos-nm', 'site.ppgvet.com.br', new Map(), t)).toBe('Pós-Graduação em Nutrição de Monogástricos');
+    expect(nomeDaPagina('pos-sa', 'site.ppgvet.com.br', new Map([['sa', 'Sanidade Avícola']]), new Map([['pos-sa', 'outro']]))).toBe('Sanidade Avícola');
+    expect(semMarcaNoTitulo('Micotoxinas na TMR - Blog PPGVET')).toBe('Micotoxinas na TMR');
   });
 });

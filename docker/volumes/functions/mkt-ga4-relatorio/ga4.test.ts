@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, periodoAnterior, pontosAcumulados, regexDaPagina, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
+import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, paginasDoSitemap, periodoAnterior, pontosAcumulados, regexDaPagina, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
 
 describe('mkt-ga4-relatorio', () => {
   it('período anterior: mesmo tamanho, logo antes', () => {
@@ -196,5 +196,12 @@ describe('mkt-ga4-relatorio', () => {
       expect(gravados).toEqual([]);
     });
   });
+  it('sitemap: só os caminhos do próprio site, a Escola só /escola, e falha vira lista vazia', async () => {
+    const xml = '<urlset><url><loc>https://site.ppgvet.com.br/</loc></url><url><loc> https://site.ppgvet.com.br/pos-sa </loc></url>'
+      + '<url><loc>https://outro.com/x</loc></url><url><loc>https://academy.ppgvet.com.br/escola/sa</loc></url><url><loc>https://academy.ppgvet.com.br/cursos</loc></url></urlset>';
+    const buscar = (async () => new Response(xml)) as unknown as typeof fetch;
+    expect(await paginasDoSitemap('site.ppgvet.com.br', buscar)).toEqual(['/', '/pos-sa']);
+    expect(await paginasDoSitemap('academy.ppgvet.com.br/escola', buscar)).toEqual(['/escola/sa']);
+    expect(await paginasDoSitemap('site.ppgvet.com.br', (async () => new Response('', { status: 404 })) as unknown as typeof fetch)).toEqual([]);
+  });
 });
-
