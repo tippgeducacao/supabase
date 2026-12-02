@@ -68,7 +68,7 @@ import { mapaDoLead } from './followupMapa.ts';
 import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { conviteSemAbertura, correcaoDaAbertura, cursoDaAbertura } from './travaAbertura.ts';
 import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
-import { fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
+import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
 import { ehComandoLimpar, ehTelefoneDeTeste, limparConversaDeTeste, limpoEm } from './limparTeste.ts';
@@ -1458,7 +1458,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           corrigiuTrava.add('abertura');
           tel.registrar('trava_fala', { motivo: 'abertura', acao: 'reinstruido', texto: resumir(texto, 600) });
           await gravarMensagem(supabase, remotejid, { role: 'user',
-            content: correcaoDaAbertura(texto, cursoDaAbertura(messages, lead?.curso_interesse_original)) });
+            content: correcaoDaAbertura(texto, cursoDaAbertura(messages, cursoDoCadastroParaFala(lead?.curso_interesse_original))) });
           continue;
         }
       }

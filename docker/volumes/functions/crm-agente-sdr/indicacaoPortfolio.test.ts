@@ -31,6 +31,46 @@ describe('lead de indicação sem pós no cadastro (casos Lorrayne e Luiza)', ()
   });
 });
 
+// 02/12/2026: o follow-up e a correção da abertura usavam o campo cru. Saía "primeiro lote promocional da pós em
+// captação orgânica por:" (texto fixo) e "quer que eu te explique como funciona a pós em Captação Orgânica?" (modelo).
+describe('a origem do lead não é falada como se fosse pós', () => {
+  it('origem no lugar do curso vira cadastro vazio; pós de verdade passa como está', async () => {
+    const { cursoDoCadastroParaFala } = await import('./indicacaoPortfolio');
+    // Os formatos reais do cadastro que começam pela origem (7.261 leads em 02/12/2026).
+    for (const c of ['Captação orgânica por:', 'Captação orgânica por:Fulana', 'Cadastrado por:Fulana de Tal', '  cadastrada por: Beltrana ', 'Indicação']) {
+      expect(cursoDoCadastroParaFala(c)).toBe('');
+    }
+    expect(cursoDoCadastroParaFala('PÓS | CANNABIS MEDICINAL VETERINÁRIA')).toBe('PÓS | CANNABIS MEDICINAL VETERINÁRIA');
+    expect(cursoDoCadastroParaFala(' MBA | POSTURA COMERCIAL ')).toBe('MBA | POSTURA COMERCIAL');
+    expect(cursoDoCadastroParaFala('')).toBe('');
+    expect(cursoDoCadastroParaFala(null)).toBe('');
+  });
+
+  it('o toque do follow-up e a correção da abertura não citam a origem', async () => {
+    const { cursoDoCadastroParaFala, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } = await import('./indicacaoPortfolio');
+    const { followupDaPendencia } = await import('./followupPendencia');
+    const { correcaoDaAbertura, cursoDaAbertura } = await import('./travaAbertura');
+    const curso = cursoDoCadastroParaFala('Captação orgânica por:');
+    // A conversa do caso: o lead pergunta os cursos, recebe o portfólio e não responde mais.
+    const historico = [
+      { role: 'user', content: 'Quais cursos vc oferece?' },
+      { role: 'assistant', content: FALA_DEPOIS_DO_PORTFOLIO_INDICACAO },
+    ] as any;
+    const { origemNoLugarDaPos } = await import('./indicacaoPortfolio');
+    expect(origemNoLugarDaPos('Captação orgânica por:')).toBe(true);
+    expect(origemNoLugarDaPos('MBA | POSTURA COMERCIAL')).toBe(false);
+    expect(origemNoLugarDaPos('')).toBe(false);
+    // Lead sem pós definida: o toque é só a pergunta do portfólio, sem o gancho do lote.
+    const toque = followupDaPendencia(historico, 'Carlos', curso, { semLote: origemNoLugarDaPos('Captação orgânica por:') });
+    expect(toque).toBe('Carlos, dá uma olhada e me diz se alguma te interessa?');
+    // Cadastro vazio de verdade (não é indicação) segue com o gancho, como antes.
+    expect(followupDaPendencia(historico, 'Carlos', '')).toBe('Carlos, estamos em fechamento do primeiro lote promocional da pós. me conta, dá uma olhada e me diz se alguma te interessa?');
+    const correcao = correcaoDaAbertura('tenho 15h ou 16h com o monitor. qual fica melhor?', cursoDaAbertura([], curso));
+    expect(correcao).toContain('primeiro lote promocional da pós, e eu queria te mostrar');
+    for (const texto of [toque, correcao]) expect(texto).not.toMatch(/por:|capta[cç][aã]o org[aâ]nica/i);
+  });
+});
+
 describe('a ficha do lead sem pós', () => {
   it('tira a coleta do cronograma e põe o portfólio como próximo passo', async () => {
     const { fichaSemPos } = await import('./indicacaoPortfolio');

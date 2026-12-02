@@ -79,9 +79,15 @@ export function perguntaPendente(historico: readonly Msg[]): string {
   return '';
 }
 
-/** O toque: o gancho do lote e a pergunta pendente. '' quando não há pergunta pendente. */
-export function followupDaPendencia(historico: readonly Msg[], nome: string, curso: string): string {
+/**
+ * O toque: o gancho do lote e a pergunta pendente. '' quando não há pergunta pendente.
+ * `semLote` (02/12/2026): lead sem pós definida (indicação, captação) recebe só a pergunta pendente, que é a do
+ * portfólio. Não há lote de uma pós que ele ainda não escolheu.
+ */
+export function followupDaPendencia(historico: readonly Msg[], nome: string, curso: string, opcoes: { semLote?: boolean } = {}): string {
   const pergunta = perguntaPendente(historico);
   if (!pergunta) return '';
-  return `${nome ? `${nome}, ` : ''}estamos em fechamento do primeiro lote promocional ${cursoDaConversa(curso)}. me conta, ${pergunta}`;
+  const chamada = nome ? `${nome}, ` : '';
+  if (opcoes.semLote) return `${chamada}${pergunta}`;
+  return `${chamada}estamos em fechamento do primeiro lote promocional ${cursoDaConversa(curso)}. me conta, ${pergunta}`;
 }

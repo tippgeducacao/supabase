@@ -23,6 +23,24 @@ export async function posDoCadastroDefinida(_supabase: Banco, curso: string | nu
   return !RE_ORIGEM_NO_CURSO.test(String(curso ?? '').trim());
 }
 
+/**
+ * O curso do cadastro para ser DITO em texto pronto (toque do follow-up, correção da abertura) ou entregue como
+ * dado ao modelo do follow-up: '' quando o campo traz a origem no lugar da pós.
+ *
+ * 02/12/2026: o agente já tirava a origem do prompt (acima), mas o follow-up e a correção da abertura usavam o
+ * campo cru. Em 30 dias, 205 toques para 173 leads saíram com "primeiro lote promocional da pós em captação
+ * orgânica por:" ou convidando a conhecer "a pós em Captação Orgânica", que não existe.
+ */
+export function cursoDoCadastroParaFala(curso: string | null | undefined): string {
+  const c = String(curso ?? '').trim();
+  return origemNoLugarDaPos(c) ? '' : c;
+}
+
+/** O campo do curso traz a origem do lead ("Cadastrado por:", "Captação orgânica por:") no lugar de uma pós? */
+export function origemNoLugarDaPos(curso: string | null | undefined): boolean {
+  return RE_ORIGEM_NO_CURSO.test(String(curso ?? '').trim());
+}
+
 // Contato frio (Gustavo, 16/10): a pessoa não se inscreveu e nunca ouviu falar da PPGVET; um colega passou o
 // contato. A fala apresenta quem somos e por que chamamos, sem dizer que ela pediu algo.
 export const FALA_DEPOIS_DO_PORTFOLIO_INDICACAO = 'somos a PPG Educação, de pós-graduação em veterinária e agro, com mais de 12 mil alunos formados. '
