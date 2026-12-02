@@ -30,8 +30,8 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { getSegredo } from "../_shared/segredos.ts";
 import {
-  arquivos, completarMeta, jsonDaResposta, lerArquivo, mensagemDaVersao, mesclar, posDoRegistro, problemas, valoresDoTipo,
-  versaoDoCommit,
+  arquivos, completarMeta, imagensDa, jsonDaResposta, lerArquivo, mensagemDaVersao, mesclar, posDoRegistro, problemas,
+  valoresDoTipo, versaoDoCommit,
   SLUG, TIPOS_DE_BLOCO, type Formato, type Json, type Trilha,
 } from "./trilha.ts";
 
@@ -160,7 +160,7 @@ Regras que não mudam:
 2. O que só você escreve (descrição para o Google, alt da capa, rótulo que o original não traz) sai do original: português do Brasil simples, sem travessão (—), nunca "MBA" (sempre "Pós-Graduação").
 3. Pessoas: o nome como o original escreve, com o maior título que ele traz (Dr., Dra.), sem siglas depois do nome.
 4. Marcas de texto, só: <b> <strong> <em> <i> <sup> <sub> <br> <a href="https://...">. Nenhuma outra tag, nada de markdown.
-5. Blocos permitidos: ${TIPOS_DE_BLOCO.join(", ")}. Não use "figura" nem "pessoas" (imagem ainda não entra pelo Construtor); tabela do original vira bloco "tabela".
+5. Blocos permitidos: ${TIPOS_DE_BLOCO.join(", ")}. Não crie bloco "figura" nem "pessoas" (imagem nova ainda não entra pelo Construtor); os que a trilha já tem ficam iguais, com o mesmo arquivo. Tabela do original vira bloco "tabela".
 6. O que só a equipe sabe (pós ligada, área, público): escolha a mais provável pelo assunto e diga em "faltando" para a pessoa conferir.
 7. Pedido fora do formato (cor, fonte, layout, outro site): não mude nada e explique em "resposta".
 8. Responda SÓ com o JSON pedido, sem texto antes ou depois.
@@ -292,8 +292,39 @@ async function nomeDe(admin: Db, usuarioId: string): Promise<string> {
   return String(u?.user?.user_metadata?.name ?? u?.user?.email ?? usuarioId);
 }
 
+/** A trilha como está agora: do rascunho, se existe; senão a do site no ar (main). */
+async function trilhaAtual(token: string, slug: string): Promise<{ trilha: Trilha; rascunho: boolean } | null> {
+  const rascunho = !!(await shaDoBranch(token, PREFIXO + slug));
+  const ref = rascunho ? PREFIXO + slug : "main";
+  try {
+    const [meta, conteudo] = await Promise.all([
+      lerDoRepo(token, `src/trilhas/${slug}/index.ts`, ref),
+      lerDoRepo(token, `src/trilhas/${slug}/conteudo.ts`, ref),
+    ]);
+    return { trilha: { meta: ler(meta), conteudo: ler(conteudo) }, rascunho };
+  } catch (e) {
+    if (e instanceof Aviso && e.status === 404) return null;
+    if (e instanceof Error && /edite pelo código/.test(e.message)) throw new Aviso("Esta trilha tem um formato que o Construtor ainda não lê. Peça ao time de sites.", 409);
+    throw e;
+  }
+}
+
+// Títulos das trilhas no ar para o seletor (um arquivo por trilha: guarda 5 min).
+let titulos: { em: number; lista: { slug: string; titulo: string }[] } | null = null;
+async function trilhasNoAr(token: string, slugs: string[]) {
+  if (titulos && Date.now() - titulos.em < 300_000) return titulos.lista;
+  const lista = await Promise.all(slugs.map(async (slug) => {
+    const fonte = await lerDoRepo(token, `src/trilhas/${slug}/index.ts`, "main").catch(() => "");
+    return { slug, titulo: fonte.match(/titulo:\s*"([^"]+)"/)?.[1] ?? slug };
+  }));
+  lista.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"));
+  titulos = { em: Date.now(), lista };
+  return lista;
+}
+
 /** Versões do rascunho = commits do branch que mexem na pasta da trilha, da mais nova para a mais velha. */
 async function versoes(token: string, slug: string) {
+  if (!(await shaDoBranch(token, PREFIXO + slug))) return [];
   const lista = (await gh(
     token,
     `/commits?sha=${encodeURIComponent(PREFIXO + slug)}&path=${encodeURIComponent(`src/trilhas/${slug}`)}&per_page=50`,
@@ -335,7 +366,8 @@ async function previaDoCommit(token: string, sha: string, bypass: string | null,
  */
 async function situacao(token: string, slug: string, bypass: string | null) {
   const sha = await shaDoBranch(token, PREFIXO + slug);
-  if (!sha) throw new Aviso("Esse rascunho não existe mais.", 404);
+  // Trilha no ar sem rascunho aberto: o site no ar não aparece dentro do sistema (frame-ancestors).
+  if (!sha) return { sha: null, etapa: "no-ar", previaUrl: null, caminho: `/trilha-${slug}`, pronto: false };
   const previa = await previaDoCommit(token, sha, bypass, `/trilha-${slug}`);
   // Estados do GitHub Deployments: pending, in_progress, queued, success, failure, error, inactive.
   const etapa = previa.estado === "success" ? "pronto"
@@ -373,17 +405,15 @@ Deno.serve(async (req) => {
       return json({
         formato: { areas: formato.areas, pos: formato.pos },
         rascunhos: refs.map((r) => String(r.ref).replace(`refs/heads/${PREFIXO}`, "")),
+        publicadas: await trilhasNoAr(token, formato.slugs),
       });
     }
 
     if (acao === "abrir") {
       const slug = slugDe(corpo.slug);
-      const ref = PREFIXO + slug;
-      const [meta, conteudo] = await Promise.all([
-        lerDoRepo(token, `src/trilhas/${slug}/index.ts`, ref),
-        lerDoRepo(token, `src/trilhas/${slug}/conteudo.ts`, ref),
-      ]);
-      return json({ trilha: { meta: ler(meta), conteudo: ler(conteudo) } });
+      const atual = await trilhaAtual(token, slug);
+      if (!atual) throw new Aviso("Essa trilha não existe mais.", 404);
+      return json({ ...atual, publicada: formato.slugs.includes(slug) });
     }
 
     if (acao === "roteiro" || acao === "parte" || acao === "editar") {
@@ -428,7 +458,9 @@ Deno.serve(async (req) => {
         ? String((((t.meta.capa as Json).gerada as Json).foto as Json).arquivo)
         : null;
       const trilha: Trilha = { meta: completarMeta(t.meta, arquivoFoto), conteudo: t.conteudo };
-      const erros = problemas(trilha, formato, nova);
+      const antes = nova ? null : await trilhaAtual(token, slug);
+      if (!nova && !antes) throw new Aviso("Essa trilha não existe mais.", 404);
+      const erros = problemas(trilha, formato, nova, antes ? imagensDa(antes.trilha) : new Set());
       if (nova && (await shaDoBranch(token, PREFIXO + slug))) erros.push(`já existe um rascunho com o endereço "${slug}"`);
       if (erros.length) return json({ ok: false, erros }, 422);
 
@@ -475,15 +507,15 @@ Deno.serve(async (req) => {
       const slug = slugDe(corpo.slug);
       const s = await situacao(token, slug, null);
       if (!s.pronto) throw new Aviso("A prévia ainda não está pronta e conferida. Espere ela aparecer ao lado.", 409);
-      if (formato.slugs.includes(slug)) throw new Aviso(`Já existe uma trilha publicada com o endereço "${slug}".`, 409);
+      const noAr = formato.slugs.includes(slug);
       const meta = ler(await lerDoRepo(token, `src/trilhas/${slug}/index.ts`, PREFIXO + slug));
       const pr = await gh(token, "/pulls", {
         method: "POST",
         body: JSON.stringify({
-          title: `feat(trilhas): ${meta.titulo} (Construtor)`,
+          title: `${noAr ? "fix" : "feat"}(trilhas): ${meta.titulo} (Construtor${noAr ? ", atualização" : ""})`,
           head: PREFIXO + slug,
           base: "main",
-          body: "Trilha criada pelo Construtor do sistema (Portal Marketing › Landing Pages). Conferência e prévia aprovadas na tela.",
+          body: `Trilha ${noAr ? "atualizada" : "criada"} pelo Construtor do sistema (Portal Marketing › Landing Pages). Conferência e prévia aprovadas na tela.`,
         }),
       });
       await gh(token, `/pulls/${pr.number}/merge`, {
@@ -492,7 +524,8 @@ Deno.serve(async (req) => {
       });
       await gh(token, `/git/refs/heads/${PREFIXO}${slug}`, { method: "DELETE" });
       cache = null;
-      return json({ ok: true, endereco: `${SITE}/trilha-${slug}` });
+      titulos = null;
+      return json({ ok: true, endereco: `${SITE}/trilha-${slug}`, atualizada: noAr });
     }
 
     if (acao === "descartar") {

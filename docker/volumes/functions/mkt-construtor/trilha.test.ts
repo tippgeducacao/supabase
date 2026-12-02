@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   arquivos, completarMeta, jsonDaResposta, lerArquivo, mensagemDaVersao, mesclar, posDoRegistro, problemas, valoresDoTipo,
-  versaoDoCommit,
+  versaoDoCommit, semCrase, imagensDa,
   type Formato, type Trilha,
 } from "./trilha";
 
@@ -55,7 +55,7 @@ describe("conferência (as regras do conteudo.test.ts do site)", () => {
     ];
     const e = problemas(t, FORMATO, true).join(" | ");
     expect(e).toContain("reservado");
-    expect(e).toContain('tipo "figura"');
+    expect(e).toContain("imagem nova");
     expect(e).toContain("<script>");
   });
 
@@ -119,5 +119,24 @@ describe("versões", () => {
   it("sem resumo usa o título; commit de fora do Construtor mostra só a 1ª linha", () => {
     expect(mensagemDaVersao(true, "", "Doença X", "a@b.c")).toMatch(/^feat\(trilhas\): Doença X\n/);
     expect(versaoDoCommit("chore: outra coisa")).toEqual({ rotulo: "chore: outra coisa", quem: null });
+  });
+});
+
+describe("trilhas escritas à mão", () => {
+  it("troca a constante do caminho e a crase por aspas", () => {
+    const f = 'import type { Conteudo } from "../tipos";\nconst F = "/trilhas/x";\nexport const conteudo: Conteudo = { src: `${F}/a.webp`, b: `só texto` };\n';
+    expect(lerArquivo(f, (s) => JSON.parse(s.replace(/(\w+):/g, '"$1":')))).toEqual({ src: "/trilhas/x/a.webp", b: "só texto" });
+  });
+  it("conta calculada não passa", () => {
+    expect(() => semCrase("x = `${a + b}`")).toThrow("edite pelo código");
+  });
+  it("mantém figura e retrato que a trilha já tem e barra imagem nova", () => {
+    const t = boa();
+    const parte = (t.conteudo.partes as { blocos: unknown[] }[])[0];
+    parte.blocos.push({ tipo: "figura", src: "/trilhas/doenca-x/f1.webp", alt: "Figura 1", largura: 800, altura: 600 });
+    const imagens = imagensDa(t);
+    expect(problemas(t, FORMATO, false, imagens)).toEqual([]);
+    parte.blocos.push({ tipo: "pessoas", itens: [{ nome: "Dra. A", texto: "x", foto: "/trilhas/doenca-x/nova.webp" }] });
+    expect(problemas(t, FORMATO, false, imagens).join()).toContain("imagem nova");
   });
 });

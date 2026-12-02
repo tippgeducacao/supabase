@@ -65,15 +65,33 @@ const OBRIGATORIOS: Record<string, string[]> = {
   ficha: ["nome"],
 };
 export const TIPOS_DE_BLOCO = Object.keys(OBRIGATORIOS);
+// Imagem pede arquivo na pasta: o Construtor não cria, só mantém as que a trilha já tem.
+const DE_IMAGEM: Record<string, string[]> = { figura: ["src", "alt"], pessoas: ["itens"] };
 
-function problemasDosBlocos(blocos: unknown, onde: string): string[] {
+const fotosDoBloco = (b: Json): string[] =>
+  b.tipo === "figura" ? [String(b.src)]
+  : b.tipo === "pessoas" ? ((b.itens as Json[] | undefined) ?? []).map((i) => String(i.foto))
+  : [];
+
+/** Imagens que a trilha já usa (figura e retrato): continuam valendo numa edição. */
+export function imagensDa(t: Trilha): Set<string> {
+  const c = t.conteudo;
+  const blocos = [
+    ...(((c.abertura as Json | undefined)?.blocos as Json[] | undefined) ?? []),
+    ...((c.partes as Json[] | undefined) ?? []).flatMap((p) => (p.blocos as Json[] | undefined) ?? []),
+  ];
+  return new Set(blocos.flatMap(fotosDoBloco));
+}
+
+function problemasDosBlocos(blocos: unknown, onde: string, imagens: Set<string>): string[] {
   if (!Array.isArray(blocos)) return [`${onde}: "blocos" precisa ser uma lista`];
   return blocos.flatMap((b, i) => {
     const bloco = b as Json;
     const aqui = `${onde}, bloco ${i + 1}`;
-    const campos = OBRIGATORIOS[bloco?.tipo as string];
-    // "figura" e "pessoas" pedem imagem na pasta: fora do Construtor por enquanto.
+    const campos = OBRIGATORIOS[bloco?.tipo as string] ?? DE_IMAGEM[bloco?.tipo as string];
     if (!campos) return [`${aqui}: tipo "${bloco?.tipo}" não existe no Construtor`];
+    if (DE_IMAGEM[bloco.tipo as string] && !fotosDoBloco(bloco).every((f) => imagens.has(f)))
+      return [`${aqui}: imagem nova ainda não entra pelo Construtor (só as que a trilha já tem)`];
     const falta = campos.filter((c) => !(ehTexto(bloco[c]) || ehLista(bloco[c])));
     const erros = falta.map((c) => `${aqui} (${bloco.tipo}): falta "${c}"`);
     if (bloco.tipo === "destaque" && !VARIANTES.includes(bloco.variante as string))
@@ -85,7 +103,7 @@ function problemasDosBlocos(blocos: unknown, onde: string): string[] {
 }
 
 /** Tudo que reprovaria no site. Vazio = pode gravar. */
-export function problemas(t: Trilha, f: Formato, nova: boolean): string[] {
+export function problemas(t: Trilha, f: Formato, nova: boolean, imagens: Set<string> = new Set()): string[] {
   const m = t.meta;
   const erros: string[] = [];
   const slug = String(m.slug ?? "");
@@ -110,10 +128,10 @@ export function problemas(t: Trilha, f: Formato, nova: boolean): string[] {
   }
   partes.forEach((p, i) => {
     if (!ehTexto(p.rotulo) || !ehTexto(p.titulo)) erros.push(`parte ${i + 1}: falta rótulo ou título`);
-    erros.push(...problemasDosBlocos(p.blocos, `parte ${i + 1}`));
+    erros.push(...problemasDosBlocos(p.blocos, `parte ${i + 1}`, imagens));
   });
   const abertura = c.abertura as Json | undefined;
-  if (abertura) erros.push(...problemasDosBlocos(abertura.blocos, "abertura"));
+  if (abertura) erros.push(...problemasDosBlocos(abertura.blocos, "abertura", imagens));
 
   const tags = textos(t).flatMap((s) => s.match(/<[^>]+>/g) ?? []);
   const ruins = [...new Set(tags.filter((s) => !TAG.test(s)))];
@@ -188,10 +206,26 @@ export function arquivos(t: Trilha, origem: string): Record<string, string> {
  * JSON5 (chave sem aspas, vírgula no fim): a edge passa o JSON5.parse. Nunca `eval`.
  */
 export function lerArquivo(fonte: string, parse: (s: string) => unknown = JSON.parse): Json {
+  fonte = semCrase(fonte);
   const ini = fonte.indexOf("= {");
   const fim = fonte.lastIndexOf("};");
   if (ini < 0 || fim < 0) throw new Error("arquivo fora do formato do Construtor");
   return parse(fonte.slice(ini + 2, fim + 1)) as Json;
+}
+
+/**
+ * Trilha escrita à mão com caminho em constante (`const F = "/trilhas/x";` e `${F}/fig.webp`):
+ * troca a constante pelo valor e a crase por aspas. Sobrou `${` = formato que o Construtor não lê.
+ */
+export function semCrase(fonte: string): string {
+  const constantes = Object.fromEntries(
+    [...fonte.matchAll(/^const (\w+) = "([^"\\]*)";$/gm)].map((m) => [m[1], m[2]]),
+  );
+  return fonte.replace(/`([^`\\]*)`/g, (_t, corpo: string) => {
+    const valor = corpo.replace(/\$\{(\w+)\}/g, (x, nome: string) => constantes[nome] ?? x);
+    if (valor.includes("${")) throw new Error("trilha com texto calculado: edite pelo código");
+    return JSON.stringify(valor);
+  });
 }
 
 /** Primeiro objeto JSON de uma resposta em texto (a IA às vezes cerca com ```json). */
