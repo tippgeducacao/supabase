@@ -180,8 +180,8 @@ type Janela = { inicio: { h: number; m: number }; fim: { h: number; m: number } 
 // Horários de funcionamento JÁ com buffer de 30 minutos (idem n8n).
 const HORARIOS: Record<number, Janela[] | null> = {
   0: null,
-  1: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 30 } }],
-  2: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 30 } }],
+  1: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
+  2: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
   3: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
   4: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 18, m: 30 } }],
   5: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 13, m: 30 }, fim: { h: 17, m: 30 } }],
@@ -314,7 +314,7 @@ function verificarDisponibilidade(diaSemana: number, hora: number, minuto: numbe
   };
 }
 
-// Períodos ofertáveis hoje a partir de agora (noite só seg/ter/qua; a quarta entrou em 02/12/2026, expediente até 20:30). Dia fechado: nenhum.
+// Períodos ofertáveis hoje a partir de agora (noite só seg/ter/qua; a quarta entrou em 02/12/2026; nos três, expediente até 20:30). Dia fechado: nenhum.
 function periodosDisponiveisHoje(diaSemana: number, hora: number, minuto: number, hojeFechado = false) {
   const min = hora * 60 + minuto;
   const blocks = hojeFechado ? [] : HORARIOS[diaSemana] ?? [];
@@ -404,8 +404,8 @@ ${status.mensagem}
 ${calendarioProximosDias(fechados)}
 
 **HORÁRIOS DE ATENDIMENTO PARA CONVERSA COM O MONITOR (NÃO SÃO HORÁRIOS DE AULAS):**
-• Segunda-feira: 09:30-11:30 e 14:30-20:30
-• Terça-feira: 09:30-11:30 e 14:30-20:30
+• Segunda-feira: 09:30-11:30 e 14:30-20:00
+• Terça-feira: 09:30-11:30 e 14:30-20:00
 • Quarta-feira: 09:30-11:30 e 14:30-20:00
 • Quinta-feira: 09:30-11:30 e 14:30-18:30
 • Sexta-feira: 09:30-11:30 e 13:30-17:30
