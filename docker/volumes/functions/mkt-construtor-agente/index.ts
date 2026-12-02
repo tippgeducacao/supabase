@@ -260,6 +260,18 @@ Deno.serve(async (req) => {
       return json({ sites: sites.map(({ id, nome, dominio, marca }) => ({ id, nome, dominio, marca })), conversas });
     }
 
+    if (acao === "historico") {
+      // Botão de histórico da aba: as últimas mudanças publicadas (main do site). Desfazer é pelo chat.
+      const site = siteDe(corpo.site);
+      const cs = (await gh(token, site.repo, `/commits?sha=main&per_page=15`)) as unknown as Json[];
+      return json({
+        publicadas: cs.map((c) => {
+          const commit = c.commit as Json;
+          return { sha: String(c.sha), quando: String((commit.author as Json).date), mensagem: String(commit.message).split("\n")[0] };
+        }),
+      });
+    }
+
     if (acao === "caminhos") {
       // Barra de endereço da prévia: as páginas do sitemap do site no ar (o Links não tem sitemap: só "/").
       const site = siteDe(corpo.site);
