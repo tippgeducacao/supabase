@@ -461,7 +461,7 @@ Deno.serve(async (req) => {
     // ⚠️ Tem que ser a URL PÚBLICA: no self-hosted, SUPABASE_URL é http://kong:8000,
     // que nenhum cliente de e-mail alcança — o pixel apontou pra lá por muito tempo
     // e por isso NENHUMA abertura foi registrada. Mesmo motivo vale pro descadastro.
-    const basePublicaEmail = urlPublicaEmail((chave) => Deno.env.get(chave));
+    const basePublicaEmail = urlPublicaEmail((chave) => Deno.env.get(chave), rem.email_completo);
 
     // Cliques: embrulha os links ANTES do pixel e do descadastro, que não são
     // conteúdo do e-mail e têm rastreio próprio. Vale para disparo de massa e
