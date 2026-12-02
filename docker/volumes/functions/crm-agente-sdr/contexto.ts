@@ -182,7 +182,7 @@ const HORARIOS: Record<number, Janela[] | null> = {
   0: null,
   1: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 30 } }],
   2: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 30 } }],
-  3: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 19, m: 30 } }],
+  3: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
   4: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 18, m: 30 } }],
   5: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 13, m: 30 }, fim: { h: 17, m: 30 } }],
   6: [{ inicio: { h: 8, m: 30 }, fim: { h: 11, m: 30 } }],
@@ -314,7 +314,7 @@ function verificarDisponibilidade(diaSemana: number, hora: number, minuto: numbe
   };
 }
 
-// Períodos ofertáveis hoje a partir de agora (noite só seg/ter, idem n8n). Dia fechado: nenhum.
+// Períodos ofertáveis hoje a partir de agora (noite só seg/ter/qua; a quarta entrou em 02/12/2026, expediente até 20:30). Dia fechado: nenhum.
 function periodosDisponiveisHoje(diaSemana: number, hora: number, minuto: number, hojeFechado = false) {
   const min = hora * 60 + minuto;
   const blocks = hojeFechado ? [] : HORARIOS[diaSemana] ?? [];
@@ -326,7 +326,7 @@ function periodosDisponiveisHoje(diaSemana: number, hora: number, minuto: number
     const start = Math.max(min, ini);
     if (start < 720) set.add('manhã');
     if (start < 1140 && fim > 720) set.add('tarde');
-    if (fim > 1140 && (diaSemana === 1 || diaSemana === 2)) set.add('noite');
+    if (fim > 1140 && (diaSemana === 1 || diaSemana === 2 || diaSemana === 3)) set.add('noite');
   }
   const lista = ['manhã', 'tarde', 'noite'].filter((p) => set.has(p));
   let frase: string;
@@ -406,7 +406,7 @@ ${calendarioProximosDias(fechados)}
 **HORÁRIOS DE ATENDIMENTO PARA CONVERSA COM O MONITOR (NÃO SÃO HORÁRIOS DE AULAS):**
 • Segunda-feira: 09:30-11:30 e 14:30-20:30
 • Terça-feira: 09:30-11:30 e 14:30-20:30
-• Quarta-feira: 09:30-11:30 e 14:30-19:30
+• Quarta-feira: 09:30-11:30 e 14:30-20:00
 • Quinta-feira: 09:30-11:30 e 14:30-18:30
 • Sexta-feira: 09:30-11:30 e 13:30-17:30
 • Sábado: 08:30-11:30

@@ -28,6 +28,11 @@ describe('CONVITE DE AGENDA calculado pelo relógio', () => {
     expect(amanha.every((f) => f.includes('amanhã') && !f.includes('hoje'))).toBe(true);
     expect(variantesConviteAgenda({ dia: 6, hora: 14, minuto: 0 }).every((f) => f.includes('segunda-feira'))).toBe(true);
   });
+  it('quarta oferece noite até 20:00 (expediente até 20:30 desde 02/12/2026)', () => {
+    expect(variantesConviteAgenda({ dia: 3, hora: 10, minuto: 0 })[1]).toBe('hoje fica melhor de manhã, à tarde ou à noite?');
+    expect(fraseConviteAgenda({ dia: 3, hora: 19, minuto: 45 })).toBe('procuro um encaixe pra ainda hoje?');
+    expect(fraseConviteAgenda({ dia: 3, hora: 20, minuto: 0 })).toBe('procuro um encaixe pra amanhã cedo, no primeiro horário?');
+  });
   it('o bloco traz a frase entre aspas para o modelo copiar', () => {
     expect(blocoConviteAgenda({ dia: 3, hora: 10, minuto: 0 })).toContain('"procuro um encaixe pra ainda hoje?"');
     expect(blocoConviteAgenda({ dia: 3, hora: 10, minuto: 0 })).toContain('CONVITE DE AGENDA');
