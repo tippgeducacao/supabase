@@ -1,7 +1,7 @@
 // Etapas do CRM → Google Ads (conversões offline pela Data Manager API) · 27/10/2026.
 //
 // Uma vez por dia (pg_cron), manda ao Google Ads as etapas dos leads de origem GOOGLE que têm
-// gclid, gbraid ou wbraid (os dois últimos: clique no iPhone, desde 13/11/2026): crm_reuniao_agendada, crm_reuniao_realizada e crm_matricula. Cada etapa vai para a sua
+// gclid, gbraid ou wbraid (os dois últimos: clique no iPhone, desde 13/11/2026): crm_reuniao_agendada, crm_reuniao_realizada, crm_matricula e crm_matricula_paga (checkout da Academy, 02/12/2026). Cada etapa vai para a sua
 // ação de conversão na conta 974-490-0197 ("CRM - Reunião agendada/realizada/Matrícula"), todas
 // SECUNDÁRIAS: aparecem nos relatórios por campanha/palavra-chave e não mexem no lance.
 // Irmã da meta-crm-capi (mesma régua de etapas); ver docs/Marketing — Mídia Paga.md.
@@ -28,6 +28,8 @@ const ACAO_POR_ETAPA: Record<string, string> = {
   crm_reuniao_agendada: "7876604123",
   crm_reuniao_realizada: "7876604126",
   crm_matricula: "7876604129",
+  // "CRM - Matrícula paga (checkout)", criada em 02/12/2026: pagou a matrícula no checkout da Academy.
+  crm_matricula_paga: "7926575433",
 };
 const INGEST = "https://datamanager.googleapis.com/v1/events:ingest";
 const ESCOPO = "https://www.googleapis.com/auth/datamanager";
