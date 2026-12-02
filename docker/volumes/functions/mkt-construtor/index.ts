@@ -49,6 +49,8 @@ class Aviso extends Error {
   constructor(msg: string, public status = 422) { super(msg); }
 }
 
+let tokenVence: string | null = null;
+
 // ── GitHub ────────────────────────────────────────────────────────────────────────────────────
 async function gh(token: string, caminho: string, init: RequestInit = {}): Promise<Json> {
   const r = await fetch(`https://api.github.com/repos/${REPO}${caminho}`, {
@@ -62,6 +64,9 @@ async function gh(token: string, caminho: string, init: RequestInit = {}): Promi
       ...(init.body ? { "Content-Type": "application/json" } : {}),
     },
   });
+  // O GitHub manda o vencimento do token em toda resposta: a aba avisa 30 dias antes.
+  // https://github.blog/changelog/2021-07-26-expiration-options-for-personal-access-tokens/
+  tokenVence = r.headers.get("github-authentication-token-expiration") ?? tokenVence;
   if (r.status === 204) return {};
   const corpo = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -406,6 +411,7 @@ Deno.serve(async (req) => {
         formato: { areas: formato.areas, pos: formato.pos },
         rascunhos: refs.map((r) => String(r.ref).replace(`refs/heads/${PREFIXO}`, "")),
         publicadas: await trilhasNoAr(token, formato.slugs),
+        tokenVence,
       });
     }
 
