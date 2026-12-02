@@ -316,7 +316,7 @@ serve(async (req) => {
     const ok = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
     if (!ok(de) || !ok(ate)) return json({ ok: false, error: "Período inválido" }, 400);
 
-    const { data, error } = await supa.rpc("leads_v4_analise_origens", { p_de: de, p_ate: ate });
+    const { data, error } = await supa.rpc("leads_v4_analise_origens", { p_de: de, p_ate: ate, p_publico: "geral" });
     if (error) return json({ ok: false, error: `Falha ao ler os números: ${error.message}` }, 500);
 
     const apiKey = await getAnthropicKey();
