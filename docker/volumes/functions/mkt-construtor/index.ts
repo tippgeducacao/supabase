@@ -17,7 +17,7 @@
 //
 // Cada chamada à IA fica abaixo de 80 s: o Cloudflare corta perto de 100 s (docs/Pedagógico.md).
 // Por isso a trilha é escrita em pedaços, e quem orquestra é a tela.
-// Segredos (app_secrets): GITHUB_TOKEN_TRILHAS (fine-grained, só esse repo: Contents RW, Pull
+// Segredos (app_secrets): GITHUB_TOKEN_SITES (fine-grained, só os repos dos sites, nunca o do sistema: Contents RW, Pull
 // requests RW, Deployments R) e VERCEL_BYPASS_TRILHAS (prévia protegida da Vercel).
 // Quem chama: Marketing logado (is_marketing_user), o mesmo da aba Landing Pages.
 
@@ -395,8 +395,8 @@ Deno.serve(async (req) => {
   try {
     const corpo = (await req.json()) as Json;
     const acao = String(corpo.acao ?? "");
-    const token = await getSegredo(admin, "GITHUB_TOKEN_TRILHAS");
-    if (!token) throw new Aviso("O Construtor ainda não está ligado ao GitHub (falta GITHUB_TOKEN_TRILHAS).", 503);
+    const token = await getSegredo(admin, "GITHUB_TOKEN_SITES");
+    if (!token) throw new Aviso("O Construtor ainda não está ligado ao GitHub (falta GITHUB_TOKEN_SITES).", 503);
     const { formato, tipos } = await formatoDoSite(token);
     const anexos = ((corpo.anexos as Anexo[] | undefined) ?? []).filter((a) => a && (a.tipo === "pdf" || a.tipo === "texto"));
 
