@@ -5,6 +5,7 @@
 // crm_reuniao_agendada, crm_reuniao_realizada e a matrícula como `purchase` (17/11/2026: valor em
 // BRL, a pós em items e transaction_id = event_id; é o evento-chave padrão do GA4 e entra na receita).
 // O site já manda generate_lead; com estas três o GA4 mostra o funil inteiro até a matrícula.
+// Desde 02/12/2026 também crm_matricula_paga (pagou a matrícula no checkout da Academy), com valor.
 // Irmã da google-crm-conversoes (mesma régua de etapas); ver docs/Marketing — Mídia Paga.md.
 //
 // O GA4 aceita evento datado de até 72 h atrás (doc: developers.google.com/analytics/devguides/
@@ -22,7 +23,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 
 const MEASUREMENT_ID = "G-4548Y6L079";
-const ETAPAS = new Set(["crm_reuniao_agendada", "crm_reuniao_realizada", "crm_matricula"]);
+// crm_matricula_paga (02/12/2026): matrícula paga no checkout da Academy; nome próprio, não purchase
+// (o purchase é a matrícula registrada depois, que não pode contar duas vezes).
+const ETAPAS = new Set(["crm_reuniao_agendada", "crm_reuniao_realizada", "crm_matricula", "crm_matricula_paga"]);
 const LIMITE_DATA_MS = 71 * 3600 * 1000; // 1 h de folga sobre as 72 h do GA4
 
 const json = (corpo: unknown, status = 200) =>

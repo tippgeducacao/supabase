@@ -45,4 +45,9 @@ describe("evento do Measurement Protocol", () => {
     expect(montarEvento({ ...base, event_time: "2026-11-17T15:00:00Z" }, agora)).not.toHaveProperty("timestamp_micros");
     expect(montarEvento({ ...base, event_time: "lixo" }, agora)).not.toHaveProperty("timestamp_micros");
   });
+
+  it("matrícula paga no checkout vai com nome próprio e valor, nunca como purchase", () => {
+    const e = montarEvento({ ...base, event_id: "crm_matricula_paga:lead-1", etapa: "crm_matricula_paga", event_time: "2026-11-16T14:00:00Z", valor: "492.50" }, agora);
+    expect(e.events).toEqual([{ name: "crm_matricula_paga", params: { value: 492.5, currency: "BRL" } }]);
+  });
 });
