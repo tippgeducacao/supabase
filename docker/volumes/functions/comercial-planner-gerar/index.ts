@@ -521,6 +521,10 @@ serve(async (req) => {
     const vozCampanha = String(body?.voz ?? "") in VOZES ? String(body.voz) : "vendedor";
     const tom = String(body?.tom ?? "") in TONS ? String(body.tom) : "consultivo";
     const remetente = tirarTravessao(String(body?.remetente ?? "").trim()).slice(0, 60);
+    // Botões de resposta rápida (só no WhatsApp oficial; até 3, até 25 caracteres, limite da Meta).
+    const botoes: string[] = canalCampanha === "api" && Array.isArray(body?.botoes)
+      ? [...new Set((body.botoes as unknown[]).map((b) => tirarTravessao(String(b ?? "")).trim().slice(0, 25)).filter(Boolean))].slice(0, 3)
+      : [];
     const gatilhosPedidos: string[] = (Array.isArray(body?.gatilhos) ? body.gatilhos : [])
       .map(String).filter((g: string) => g in GATILHOS);
     // O fato que a pessoa deu para cada gatilho (03/12/2026): a data da turma escolhida, as
@@ -544,6 +548,7 @@ PÚBLICO: ${publico || "leads interessados nesta pós"}
 TEMPO DE BASE E ESTRATÉGIA: ${ESTRATEGIA_TEMPO_BASE[tempoBase]}
 QUEM FALA: ${VOZES[vozCampanha]}${remetente ? ` O nome de quem fala é ${remetente}: na 1ª mensagem ele pode se apresentar ("aqui é o ${remetente}, da PPGVET"), nas outras não precisa.` : " Sem nome definido: não invente nome de pessoa."}
 TOM: ${TONS[tom]}
+${botoes.length ? `BOTÕES: cada mensagem vai com estes botões de resposta rápida embaixo: ${botoes.map((b) => `[${b}]`).join(" ")}. Feche a mensagem chamando a pessoa a tocar num deles, com naturalidade (ex.: "é só tocar em ${botoes[0]}"), sem listar os botões no texto e sem pedir para "responder com sim".` : "BOTÕES: nenhum. O próximo passo é responder a mensagem."}
 GATILHOS MENTAIS PEDIDOS: ${gatilhosPedidos.length ? gatilhosPedidos.join(", ") : "nenhum específico: use o que combinar com o público"}
 ${gatilhosPedidos.map((g) => `- ${GATILHOS[g]}${gatilhosDetalhe[g] ? `\n  FATO INFORMADO POR QUEM PEDIU (é verdade; use do jeito que está, sem aumentar nem trocar número ou data): ${gatilhosDetalhe[g]}` : ""}`).join("\n")}
 
@@ -719,6 +724,7 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
           voz: vozCampanha,
           tom,
           remetente: remetente || null,
+          botoes,
           quantidade,
           publico_descricao: tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 1400) || null,
           segmento_ids: segmentoIds,
