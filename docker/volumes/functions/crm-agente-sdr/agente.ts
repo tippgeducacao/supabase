@@ -287,6 +287,12 @@ export type OpcoesPedidoPrincipal = {
    * entra, como sempre.
    */
   corte?: SituacoesDoPrompt;
+  /**
+   * Prompt por etapa (promptPorEtapa.ts, chave prompt_por_etapa): `promptAgente` é o prompt fixo e este é o
+   * bloco da etapa da conversa. No lugar dos blocos comuns entram só o canal de resposta e as notas de
+   * assunto que a conversa tem (as mesmas do corte).
+   */
+  porEtapa?: { bloco: string };
 };
 
 /**
@@ -321,9 +327,21 @@ export function montarPedidoPrincipal(opts: OpcoesPedidoPrincipal): { pedido: Re
   // quem entra é o mesmo de sempre, no mesmo lugar.
   const corte = opts.corte;
   const fatosDoLead = corte && !corte.alunoPpg ? b.fatosDoLead.replace(`${INSTRUCAO_ALUNO_PPG}\n\n`, '') : b.fatosDoLead;
+  // Prompt por etapa: o que não muda vem primeiro (fixo e canal), depois as notas de assunto e, por último, o
+  // bloco da etapa, que é o que troca.
+  const notasDeAssunto: [string, string][] = opts.porEtapa ? [
+    ...(corte && !corte.eventos ? [] : [[b.eventos, 'Eventos'] as [string, string]]),
+    ...(corte && !corte.cursosLivres ? [] : [[INSTRUCAO_CURSOS_LIVRES_VENDA, 'Cursos livres à venda'] as [string, string]]),
+    ...(corte && !corte.alunoPpg ? [] : [[INSTRUCAO_ALUNO_PPG, 'Vínculo com a PPG'] as [string, string]]),
+  ] : [];
   const system: any[] = opts.regrasSubstitutas ? [
     { type: 'text', text: opts.promptAgente },
     { type: 'text', text: opts.regrasSubstitutas, cache_control: { type: 'ephemeral' } },
+  ] : opts.porEtapa ? [
+    { type: 'text', text: opts.promptAgente },
+    { type: 'text', text: b.canalResposta },
+    ...notasDeAssunto.map(([text]) => ({ type: 'text', text })),
+    { type: 'text', text: opts.porEtapa.bloco, cache_control: { type: 'ephemeral' } },
   ] : [
     { type: 'text', text: opts.promptAgente },
     { type: 'text', text: b.memoriaHumana },
@@ -397,7 +415,8 @@ export function montarPedidoPrincipal(opts: OpcoesPedidoPrincipal): { pedido: Re
     tools,
   };
   const base = opts.conjunto === 'luna-v2' ? 'prompts-luna-v2.ts' : opts.conjunto === 'luna' ? 'prompts-luna.ts' : 'instruções do agente SDR';
-  const origens = { system: opts.regrasSubstitutas ? ['Persona do agente', 'Regras substitutas deste ensaio'] : [
+  const origens = { system: opts.regrasSubstitutas ? ['Persona do agente', 'Regras substitutas deste ensaio']
+    : opts.porEtapa ? ['Prompt fixo · promptPorEtapa.ts', `Canal de resposta · ${base}`, ...notasDeAssunto.map(([, nome]) => `${nome} · só com o assunto`), 'Bloco da etapa · promptPorEtapa.ts'] : [
     'Persona renderizada pelo fluxo (inclui nome, curso e notas)', `Memória humana · ${base}`, `Fatos do lead · ${base}`,
     `Disponibilidade de contato · ${base}`, ...(corte && !corte.eventos ? [] : [`Eventos · ${base}`]),
     ...(opts.comFicha ? [`Ficha do atendimento · ${base}`, `Voz do João · ${base}`] : []),

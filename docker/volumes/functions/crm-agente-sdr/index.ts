@@ -37,8 +37,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
-import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
+import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, contextoSemExigirAprovacao, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
+import { CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -961,6 +962,13 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const promptEnxuto = conjuntoPrompt === 'luna-v2' && !regrasSubstitutas && !aulaPiloto
     && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador')
     && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_ENXUTO, telefone);
+  // Prompt por etapa (promptPorEtapa.ts, chave prompt_por_etapa): um prompt só para o SDR Pós. O roteador ainda
+  // roda (a fase 2 o tira), mas o que a IA lê e as ferramentas que ela tem deixam de depender dele.
+  const porEtapa = promptEnxuto && lead?.modo_recontato !== true && !ctx.semPosDefinida
+    && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_POR_ETAPA, telefone);
+  const toolsPorEtapa = porEtapa ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt)) : null;
+  if (porEtapa) ctx.horarioAntesDaFormacao = true;
+  let etapaDaVolta: string | null = null;
   // Agente no n8n: a Luna é chamada pelo webhook do n8n (o router, feito no preparo, não).
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);
   const executarFerramenta = pontas?.executarFerramenta ?? ((chamada, c) => executarTool(supabase, chamada, c));
@@ -1217,17 +1225,29 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     // Corte do prompt: lido a cada volta, porque o assunto pode aparecer no retorno de uma ferramenta.
     const situacoes = promptEnxuto ? situacoesDaConversa(messages, { temAula: Boolean(aulaDaCampanha) }) : null;
     if (situacoes && rodada === 0) tel.registrar('prompt_enxuto', { ...situacoes, cortados: blocosCortados(situacoes) });
-    const contextoComMateriais = situacoes && !situacoes.estudante ? semReguaDeFormatura(contextoEfetivo) : contextoEfetivo;
+    const contextoDaVolta = porEtapa ? contextoSemExigirAprovacao(contextoEfetivo) : contextoEfetivo;
+    const contextoComMateriais = situacoes && !situacoes.estudante ? semReguaDeFormatura(contextoDaVolta) : contextoDaVolta;
     const instrucaoEncerramento = retornoPorFormatura ? INSTRUCAO_POS_RETORNO
       : encerramento?.tool === 'pausa_ia' && String(encerramento.input?.tipo ?? '') === 'pausa' ? INSTRUCAO_POS_PASSAGEM : INSTRUCAO_POS_PAUSA;
     const inicioLlm = Date.now();
     tel.registrar('llm_inicio', { volta: rodada + 1, provedor: provedor?.nome ?? 'anthropic' });
     // ▸ Monta o PEDIDO para a IA: prompt da persona + contexto (relógio, ficha, avisos) + histórico + ferramentas.
     // Aula v2: os DADOS COLETADOS já vão no contexto (contextoAulaV2), como no v9; sem ficha no pedido.
-    const baseFicha = regrasSubstitutas ? undefined : aulaPiloto ? `DADOS COLETADOS (não são um roteiro): ${JSON.stringify(entradaSemParcela(ficha?.entrada ?? {}))}`
+    // Prompt por etapa: a etapa é relida a cada volta (o lead pode aceitar e escolher horário na mesma rodada).
+    const volta = porEtapa ? voltaPorEtapa(messages, {
+      reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda,
+      cursoComArtigo: cursoDaConversa(cursoDoCadastroParaFala(lead?.curso_interesse_original)),
+      dadosColetados: entradaSemParcela(ficha?.entrada ?? {}),
+    }) : null;
+    if (volta) {
+      etapaDaVolta = volta.leitura.etapa;
+      if (rodada === 0) tel.registrar('prompt_por_etapa', { etapa: volta.leitura.etapa, convite_de: volta.leitura.convite_de, formacao: volta.leitura.formacao });
+    }
+    const baseFicha = volta ? volta.checkpoint : regrasSubstitutas ? undefined : aulaPiloto ? `DADOS COLETADOS (não são um roteiro): ${JSON.stringify(entradaSemParcela(ficha?.entrada ?? {}))}`
       : ctx.semPosDefinida && ficha?.texto ? fichaSemPos(ficha.texto) : ficha?.texto;
     const pedidoPrincipal = {
-      promptAgente,
+      promptAgente: volta ? volta.promptAgente : promptAgente,
+      ...(volta ? { porEtapa: { bloco: volta.bloco } } : {}),
       contextoEntregaMateriais,
       // Sem o bloco (leitura falhou), a instrução também fica de fora: ela aponta para ele.
       // Perguntas já feitas + respostas vêm do histórico a cada volta (perguntasRecentes.ts).
@@ -1251,7 +1271,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       // Não permitir pausar/arquivar/agendar outra vez para tentar escrever o adeus.
       // Piloto: falta confirmação do lead ou a matriz já falhou ⇒ esta volta
       // só redige a pergunta/resposta; não repete cinco consultas sem saldo.
-      tools: encerrouPorTool || (ctx.ficha && (ctx.compatibilidadeIndisponivel || ctx.perguntaFormacaoPendente)) ? [] : tools,
+      tools: encerrouPorTool || (ctx.ficha && (ctx.compatibilidadeIndisponivel || ctx.perguntaFormacaoPendente)) ? [] : toolsPorEtapa ?? tools,
     };
     // ▸ Chama a IA (agente.ts). Se ela falhar, a rodada termina sem mensagem ao lead.
     let resp: any;
@@ -1409,7 +1429,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         texto, messages, comFicha: Boolean(ctx.ficha), v2: conjuntoPrompt === 'luna-v2', leadAgendado: lead?.agendado === true,
         marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em),
         abertura: {
-          cabe: agenteEfetivo === 'agente_validacao' && !aulaPiloto,
+          // Prompt por etapa: a abertura do lote só existe na abordagem (decisão de 03/12).
+          cabe: porEtapa ? etapaDaVolta === 'abordagem' : agenteEfetivo === 'agente_validacao' && !aulaPiloto,
           ligada: () => chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone),
           curso: () => cursoDaAbertura(messages, cursoDoCadastroParaFala(lead?.curso_interesse_original)),
         },

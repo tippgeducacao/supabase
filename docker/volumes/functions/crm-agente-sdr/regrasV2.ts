@@ -59,6 +59,15 @@ export const FRASE_AGENDA_V1 = 'Só ofereça após aceite específico para essa 
 export const FRASE_AGENDA_V2 = 'Com a compatibilidade APROVADA, ofereça agora, na mesma resposta, 2 destes horários numa '
   + 'pergunta de escolha, sem pedir outro aceite. Sem APROVADO, resolva antes a formação.';
 
+/** Prompt por etapa (promptPorEtapa.ts): o horário pode ser mostrado antes de conferir a formação. */
+export const FRASE_AGENDA_ETAPA = 'Ofereça agora, na mesma resposta, 2 destes horários numa pergunta de escolha, sem pedir outro aceite.';
+const TRECHO_ACEITE_ETAPA = 'Para a conversa individual: consulte a agenda e ofereça 2 horários reais numa pergunta de escolha, '
+  + 'dizendo que são para a conversa com o monitor.';
+/** O contexto da rodada sem a exigência de APROVADO para mostrar horário. */
+export function contextoSemExigirAprovacao(contexto: string): string {
+  return contexto.replace(TRECHO_ACEITE_V2, TRECHO_ACEITE_ETAPA);
+}
+
 /**
  * O contexto temporal da v2: a régua de formatura sem a frase que proibia responder "dá sim" (C10) e a agenda
  * sem o "primeiro obtenha o aceite específico" (K2).

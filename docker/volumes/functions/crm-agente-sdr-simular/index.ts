@@ -40,7 +40,8 @@ import { gerarFollowup } from '../crm-agente-sdr/followup.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA_V2, respostaAprovadaV2 } from '../crm-agente-sdr/objecoesAprovadas.ts';
 import { temDorFinanceira } from '../crm-agente-sdr/objecaoFinanceira.ts';
-import { contextoTemporalV2, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
+import { contextoSemExigirAprovacao, contextoTemporalV2, FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
+import { descricoesPorEtapa, voltaPorEtapa } from '../crm-agente-sdr/promptPorEtapa.ts';
 import { blocoCarreira, carregarCarreiraPorNome } from '../crm-agente-sdr/carreiraPos.ts';
 import { contextoEspecialidadeCannabis } from '../crm-agente-sdr/especialidadeCannabis.ts';
 import { comAberturaNumero, NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/aberturaTrocaNumero.ts';
@@ -441,6 +442,9 @@ Deno.serve(async (req) => {
   };
   let agenteAtual: AgenteRouter = entrada.agente_atual ?? 'agente_validacao';
   const routers: Record<string, unknown>[] = [];
+  // Ensaio do prompt por etapa: só o SDR Pós nas regras v2.
+  const porEtapaSim = entrada.prompt_por_etapa && entrada.prompt === 'luna-v2' && entrada.persona !== 'aula' && entrada.persona !== 'campanha_direta';
+  const etapasDaSimulacao: string[] = [];
   let reprovadoPorPrazo = false;
   const cacheTools = new Map<string, any[]>();
   const toolsDe = async (agente: string) => {
@@ -549,7 +553,8 @@ Deno.serve(async (req) => {
         if (entrada.prompt_extra) promptAgente += `\n\n${entrada.prompt_extra}`;
         // agente_aula ainda não tem linha própria em lista_tools_claude: usa as tools da
         // validação (que já incluem atualizar_dados_lead), como o PRD prevê.
-        const agenteTools = entrada.agente_override || (agente === 'agente_aula' ? 'agente_validacao' : agente);
+        // Prompt por etapa: as mesmas ferramentas em toda etapa (as do fechamento, que incluem criar e remarcar).
+        const agenteTools = porEtapaSim ? 'agente_qualificador' : entrada.agente_override || (agente === 'agente_aula' ? 'agente_validacao' : agente);
         // Fechamento do número de anúncio: a MESMA regra da produção (toolsDaVez.ts), sem
         // repetir a atualizar_dados_lead quando o qualificador já a tem.
         const fechamentoCampanha = !!entrada.usar_router && !entrada.agente_override
@@ -577,8 +582,21 @@ Deno.serve(async (req) => {
         return { agente: agenteTools, promptAgente: promptFinal, contextoTemporal: contextoFinal, tools, comFicha: Boolean(fichaSim),
           ...(aulaPiloto ? { instrucaoFicha: textos.instrucaoAula ?? INSTRUCAO_AULA_PILOTO } : {}) };
       },
-      chamarPrincipal: (opts: Parameters<typeof chamarAgentePrincipal>[0]) => chamarAgentePrincipal({ ...opts, provedor: provedorAlternativo, conjunto: entrada.prompt,
-        ...(entrada.v2 && entrada.persona === 'aula' ? { regrasSubstitutas: entrada.v2.regras } : {}) }),
+      chamarPrincipal: (opts: Parameters<typeof chamarAgentePrincipal>[0]) => {
+        // Prompt por etapa: o mesmo caminho da produção (index.ts), relido a cada volta.
+        if (porEtapaSim && opts.tools.length) {
+          // A agenda simulada devolve a frase da v2; no prompt por etapa o horário não exige formação aprovada.
+          const messages = JSON.parse(JSON.stringify(opts.messages).split(JSON.stringify(FRASE_AGENDA_V2).slice(1, -1)).join(JSON.stringify(FRASE_AGENDA_ETAPA).slice(1, -1)));
+          const volta = voltaPorEtapa(messages, {
+            reuniaoMarcada: JSON.stringify(messages).includes('agendamento_id'), cursoComArtigo: cursoDaConversa(entrada.curso) });
+          etapasDaSimulacao.push(volta.leitura.etapa);
+          opts = { ...opts, messages, promptAgente: volta.promptAgente, porEtapa: { bloco: volta.bloco }, tools: descricoesPorEtapa(opts.tools),
+            contextoTemporal: contextoSemExigirAprovacao(opts.contextoTemporal),
+            contextoFicha: [volta.checkpoint, opts.contextoFicha?.includes('[PERGUNTAS') ? opts.contextoFicha.slice(opts.contextoFicha.indexOf('[PERGUNTAS')) : ''].filter(Boolean).join('\n\n') };
+        }
+        return chamarAgentePrincipal({ ...opts, provedor: provedorAlternativo, conjunto: entrada.prompt,
+        ...(entrada.v2 && entrada.persona === 'aula' ? { regrasSubstitutas: entrada.v2.regras } : {}) });
+      },
       humanizar: humanizarTexto,
       prepararFala: texto => {
         if (aberturaPendente) {
@@ -665,6 +683,7 @@ Deno.serve(async (req) => {
       ...resultado, modelo: resultado.chamadas.at(-1)?.modelo ?? provedorAlternativo?.modelo ?? MODELO_AGENTE, provedor: entrada.provedor, esforco: provedorAlternativo?.esforco ?? null,
       raciocinio_encadeado: provedorAlternativo?.formato === 'openai' && provedorAlternativo.raciocinio === true,
       usar_router: entrada.usar_router, routers, memoria_versao: VERSAO_MEMORIA_HUMANA,
+      ...(porEtapaSim ? { prompt_por_etapa: true, etapas: etapasDaSimulacao } : {}),
       ferramentas_reais: entrada.ferramentas_reais ? [...TOOLS_REAIS_NO_TESTE] : [],
       ...(fichaSim ? { ficha: { cadastro: fichaSim.cadastro, jornada: fichaSim.jornada } } : {}),
     });

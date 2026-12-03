@@ -25,7 +25,7 @@ import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidad
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, respostaAprovada, respostaAprovadaV2 } from './objecoesAprovadas.ts';
-import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
+import { FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
@@ -96,6 +96,8 @@ export type CtxConversa = ContextoElegibilidade & {
   leituraJev?: { dorFinanceira?: boolean };
   /** Regras v2 (regrasV2.ts, chave regras_v2): os textos devolvidos pelas ferramentas seguem a v2. */
   regrasV2?: boolean;
+  /** Prompt por etapa (promptPorEtapa.ts): a agenda devolve horário sem exigir formação aprovada para mostrar. */
+  horarioAntesDaFormacao?: boolean;
 };
 
 function sdrApi(path: string, init: RequestInit = {}): Promise<Response> {
@@ -437,7 +439,9 @@ export function saidaDisponibilidade(d: DadosDisponibilidade, toolUseId: string,
 
 async function consultaDisponibilidade(supabase: any, input: any, ctx: CtxConversa, toolUseId: string, comDados = false) {
   const dados = await dadosDisponibilidade(supabase, input, ctx);
-  return { ...saidaDisponibilidade(dados, toolUseId, ctx.soInformar === true, ctx.regrasV2 === true), ...(comDados ? { dados } : {}) };
+  const saida = saidaDisponibilidade(dados, toolUseId, ctx.soInformar === true, ctx.regrasV2 === true);
+  if (ctx.horarioAntesDaFormacao && typeof saida.resultado === 'string') saida.resultado = saida.resultado.replace(FRASE_AGENDA_V2, FRASE_AGENDA_ETAPA);
+  return { ...saida, ...(comDados ? { dados } : {}) };
 }
 
 // ── confirmar_agendamento (POST → GCal+Meet → PATCH link) ───────────────────
