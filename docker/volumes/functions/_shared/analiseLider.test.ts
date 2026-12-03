@@ -15,10 +15,11 @@ function completa(texto: string): RespostasEntreLideres {
 }
 
 describe("dados que vão para a IA", () => {
+  // Como a edge entrega ao resumo: sem quem escreveu, só se é a autoavaliação.
   const linhas = [
-    { avaliador_id: "jose-uuid", avaliado_id: "m", respostas: completa("Segura decisões demais.") },
-    { avaliador_id: "rafael-uuid", avaliado_id: "m", respostas: completa("Entrega no prazo.") },
-    { avaliador_id: "m", avaliado_id: "m", respostas: { q3: { valor: "Dá a meta e deixa o time escolher o caminho" } } },
+    { avaliado_id: "m", autoavaliacao: false, respostas: completa("Segura decisões demais.") },
+    { avaliado_id: "m", autoavaliacao: false, respostas: completa("Entrega no prazo.") },
+    { avaliado_id: "m", autoavaliacao: true, respostas: { q3: { valor: "Dá a meta e deixa o time escolher o caminho" } } },
   ];
   const equipe = resumoDaEquipe(
     [
@@ -32,14 +33,15 @@ describe("dados que vão para a IA", () => {
     trimestre: "2026-Q3",
     equipe,
     entreLideres: resumoDoAvaliado(linhas, "m"),
-    papelDoAvaliador: { "jose-uuid": "lider", "rafael-uuid": "diretor" },
+    porPapel: { lideres: 1, diretoria: 1 },
   });
 
-  it("não leva o nome nem o id de quem escreveu — só o papel", () => {
-    expect(texto).not.toContain("jose-uuid");
-    expect(texto).not.toContain("rafael-uuid");
-    expect(texto).toContain('(líder) "Segura decisões demais."');
-    expect(texto).toContain('(diretoria) "Entrega no prazo."');
+  it("não leva quem escreveu cada texto — nem o nome nem o papel; o papel só na contagem", () => {
+    expect(texto).toContain('  • "Segura decisões demais."');
+    expect(texto).toContain('  • "Entrega no prazo."');
+    expect(texto).not.toContain("(líder)");
+    expect(texto).not.toContain("(diretoria)");
+    expect(texto).not.toContain("identificada");
     expect(texto).toContain("2 (1 de líderes, 1 da diretoria)");
   });
 
@@ -57,7 +59,7 @@ describe("dados que vão para a IA", () => {
       trimestre: "2026-Q3",
       equipe: null,
       entreLideres: resumoDoAvaliado([], "l"),
-      papelDoAvaliador: {},
+      porPapel: { lideres: 0, diretoria: 0 },
     });
     expect(vazio).toContain("Nenhuma resposta da equipe neste trimestre.");
     expect(vazio).toContain("Nenhuma avaliação de pares ou da diretoria neste trimestre.");

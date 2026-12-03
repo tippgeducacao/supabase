@@ -21,7 +21,7 @@ import {
   validarAnalise,
   type AnaliseLider,
 } from "../_shared/analiseLider.ts";
-import { nomeNaPergunta, resumoDoAvaliado, type LinhaResposta } from "../_shared/avaliacaoEntreLideres.ts";
+import { avaliacoesPorPapel, nomeNaPergunta, resumoDoAvaliado } from "../_shared/avaliacaoEntreLideres.ts";
 import { resumoDaEquipe, type PerguntaDaEquipe } from "../_shared/resumoEquipeDoLider.ts";
 
 const corsHeaders = {
@@ -138,7 +138,14 @@ Deno.serve(async (req) => {
       .eq("avaliado_id", avaliadoId)
       .eq("trimestre", trimestre);
     if (erroEntre) throw new Error(erroEntre.message);
-    const resumoEntre = resumoDoAvaliado((entre ?? []) as LinhaResposta[], avaliadoId);
+    // O autor fica aqui dentro: vira só "é autoavaliação?" e a contagem por papel (anônima para
+    // quem lê desde 03/12/2026 — nem a IA sabe quem escreveu cada texto).
+    const linhasEntre = (entre ?? []) as { avaliador_id: string; avaliado_id: string; respostas: any }[];
+    const resumoEntre = resumoDoAvaliado(
+      linhasEntre.map((l) => ({ avaliado_id: l.avaliado_id, autoavaliacao: l.avaliador_id === l.avaliado_id, respostas: l.respostas })),
+      avaliadoId,
+    );
+    const porPapel = avaliacoesPorPapel(linhasEntre, avaliadoId, papelDoAvaliador);
 
     // 4b) Equipe (Avaliação de Liderança, anônima). Desde o ciclo automático (25/09/2026) a
     // resposta leva o `lider_id`; as de antes casam por setor + nome do líder gravado.
@@ -205,7 +212,7 @@ Deno.serve(async (req) => {
     // 4c) Clique repetido (ou a tela que desistiu de esperar e a pessoa clicou de novo): se a
     // análise deste trimestre foi gerada há menos de 10 min com a MESMA base, devolve a salva em
     // vez de pagar a IA de novo.
-    const base = baseDaAnalise(resumoEntre, papelDoAvaliador, equipe?.respostas ?? 0);
+    const base = baseDaAnalise(resumoEntre, porPapel, equipe?.respostas ?? 0);
     const { data: recente, error: erroRecente } = await admin
       .from("fin_clima_analises_ia_lider")
       .select("id, avaliado_id, trimestre, analise, base, modelo, updated_at")
@@ -229,7 +236,7 @@ Deno.serve(async (req) => {
       messages: [
         {
           role: "user",
-          content: dadosParaIA({ nome: nomeCurto, trimestre, equipe, entreLideres: resumoEntre, papelDoAvaliador }),
+          content: dadosParaIA({ nome: nomeCurto, trimestre, equipe, entreLideres: resumoEntre, porPapel }),
         },
       ],
       output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA_ANALISE } },

@@ -6,13 +6,15 @@
  * Puro (sem Deno, sem rede): a edge `avaliacao-lider-analise` monta o pedido com isto, e os
  * testes rodam no vitest. A tela mostra o JSON salvo em `fin_clima_analises_ia_lider`.
  *
- * ⚠️ PRIVACIDADE: a IA não recebe o nome de quem escreveu — só o papel ("líder", "diretoria")
- * — e os textos da equipe vão sem nada que identifique quem respondeu. A pessoa avaliada entra
- * só pelo primeiro nome.
+ * ⚠️ PRIVACIDADE: a IA não recebe nada que identifique quem escreveu — nem o nome nem o papel
+ * ("líder"/"diretoria") de cada texto, desde 03/12/2026 (a Avaliação entre Líderes passou a ser
+ * anônima para quem lê). Dos pares e da diretoria vai só a CONTAGEM por papel. A pessoa avaliada
+ * entra só pelo primeiro nome.
  */
 import {
   PERGUNTAS_ENTRE_LIDERES,
   comNome,
+  type AvaliacoesPorPapel,
   type ContagemDeOpcao,
   type ResumoDoAvaliado,
 } from "./avaliacaoEntreLideres.ts";
@@ -49,13 +51,13 @@ export const INSTRUCOES_ANALISE = `Você analisa os resultados de avaliação de
 
 O que você recebe, sempre do mesmo trimestre:
 - EQUIPE: o que os liderados responderam, de forma anônima, sobre este líder (médias de 1 a 5 e respostas abertas).
-- PARES E DIRETORIA: o que outros líderes e a diretoria responderam sobre ele na Avaliação entre Líderes (notas de 1 a 5, contagem das opções marcadas e os textos, marcados só com o papel de quem escreveu).
+- PARES E DIRETORIA: o que outros líderes e a diretoria responderam sobre ele na Avaliação entre Líderes (notas de 1 a 5, contagem das opções marcadas e os textos, sem nenhuma marca de quem escreveu).
 - AUTOAVALIAÇÃO: como ele descreve o próprio jeito de liderar.
 
 Como escrever:
 - Português do Brasil, direto, respeitoso, sem jargão de RH e sem elogio vazio. Fale com o líder em segunda pessoa ("você").
 - Baseie cada afirmação no que está nos dados, com a proporção quando ajudar ("3 de 4 colegas marcaram…", "média 2,50 em…"). Não invente fatos, cenas nem números.
-- Nunca tente adivinhar quem escreveu o quê e não cite nomes. Diga "a equipe", "os pares", "a diretoria".
+- Nunca tente adivinhar quem escreveu o quê e não cite nomes. Diga "a equipe" ou "os pares e a diretoria". Os textos dos pares e da diretoria vêm misturados, sem dizer quem escreveu: não atribua nenhum deles à diretoria nem a um líder.
 - Isto não é avaliação de desempenho nem diagnóstico psicológico: descreva comportamentos observados e o efeito deles.
 - Se a base for pequena (poucas respostas) ou só uma das fontes tiver dados, diga isso no resumo e não generalize além do que os dados sustentam.
 - Notas na escala de 1 a 5, com duas casas decimais e vírgula (ex.: 3,50).
@@ -80,8 +82,8 @@ export interface DadosDaAnalise {
   trimestre: string;
   equipe: ResumoDaEquipe | null;
   entreLideres: ResumoDoAvaliado;
-  /** Papel de cada avaliador (id → "lider" | "diretor"), para rotular os textos. */
-  papelDoAvaliador: Record<string, string>;
+  /** Quantas avaliações vieram de líderes e quantas da diretoria — só a contagem. */
+  porPapel: AvaliacoesPorPapel;
 }
 
 /** Texto com os dados do trimestre, no formato que a IA lê. */
@@ -106,14 +108,13 @@ export function dadosParaIA(d: DadosDaAnalise): string {
   linhas.push("");
 
   const e = d.entreLideres;
-  const papeis = e.avaliadores.map((id) => d.papelDoAvaliador[id] ?? "lider");
-  const nLideres = papeis.filter((p) => p === "lider").length;
-  const nDiretoria = papeis.filter((p) => p === "diretor").length;
-  linhas.push("== PARES E DIRETORIA (Avaliação entre Líderes, identificada) ==");
+  linhas.push("== PARES E DIRETORIA (Avaliação entre Líderes, sem o nome de quem escreveu) ==");
   if (e.avaliacoes === 0) {
     linhas.push("Nenhuma avaliação de pares ou da diretoria neste trimestre.");
   } else {
-    linhas.push(`Avaliações: ${e.avaliacoes} (${nLideres} de líderes, ${nDiretoria} da diretoria). Média geral: ${n2(e.mediaGeral)}.`);
+    linhas.push(
+      `Avaliações: ${e.avaliacoes} (${d.porPapel.lideres} de líderes, ${d.porPapel.diretoria} da diretoria). Média geral: ${n2(e.mediaGeral)}.`,
+    );
     for (const nota of e.notas) {
       const extra = nota.pergunta.invertida ? " (pergunta invertida — a nota já foi corrigida: alto = pouco resistente)" : "";
       linhas.push(`- ${comNome(nota.pergunta.texto, d.nome)} → média ${n2(nota.media)}${extra}`);
@@ -128,15 +129,12 @@ export function dadosParaIA(d: DadosDaAnalise): string {
         linhas.push(contagens(e.marcacoes[p.id]?.[g.id] ?? [], e.avaliacoes));
       }
     }
-    linhas.push("Textos (cada um marcado com o papel de quem escreveu):");
+    linhas.push("Textos (misturados, sem dizer quem escreveu):");
     for (const p of PERGUNTAS_ENTRE_LIDERES) {
       const textos = e.textos[p.id] ?? [];
       if (!p.campoTexto || textos.length === 0) continue;
       linhas.push(`${p.numero}. ${p.campoTexto.rotulo}`);
-      for (const t of textos) {
-        const papel = d.papelDoAvaliador[t.avaliador_id] === "diretor" ? "diretoria" : "líder";
-        linhas.push(`  • (${papel}) "${t.texto}"`);
-      }
+      for (const texto of textos) linhas.push(`  • "${texto}"`);
     }
   }
   linhas.push("");
@@ -160,14 +158,13 @@ export interface BaseDaAnalise {
  */
 export function baseDaAnalise(
   entre: ResumoDoAvaliado,
-  papelDoAvaliador: Record<string, string>,
+  porPapel: AvaliacoesPorPapel,
   respostasEquipe: number,
 ): BaseDaAnalise {
-  const papeis = entre.avaliadores.map((id) => papelDoAvaliador[id]);
   return {
     respostas_equipe: respostasEquipe,
-    avaliacoes_lideres: papeis.filter((p) => p !== "diretor").length,
-    avaliacoes_diretoria: papeis.filter((p) => p === "diretor").length,
+    avaliacoes_lideres: porPapel.lideres,
+    avaliacoes_diretoria: porPapel.diretoria,
     autoavaliacao: !!entre.estilo.autoavaliacao,
   };
 }

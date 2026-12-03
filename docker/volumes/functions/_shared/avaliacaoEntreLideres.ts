@@ -502,13 +502,32 @@ export function limparRespostas(respostas: RespostasEntreLideres): RespostasEntr
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────
-// Leitura dos resultados (painel da diretoria)
+// Leitura dos resultados (painel da diretoria e "Minhas avaliações" do líder)
 // ─────────────────────────────────────────────────────────────────────────────────────
+//
+// ⚠️ ANÔNIMA PARA QUEM LÊ (decisão do Rafael, 03/12/2026): nenhuma tela mostra quem escreveu —
+// nem para a pessoa avaliada, nem para a diretoria. O banco guarda o autor (é o que deixa cada um
+// editar a própria resposta e conta o mínimo de cada um), mas a resposta chega à tela SEM ele:
+// a RPC `avaliacao_lideres_resultados` devolve só `autoavaliacao` no lugar do `avaliador_id`.
 
+/** Uma resposta como a tela recebe: sem quem escreveu, só se é a autoavaliação. */
 export interface LinhaResposta {
+  avaliado_id: string;
+  /** A pessoa respondeu sobre si mesma (pergunta 3). Não é avaliação de colega. */
+  autoavaliacao: boolean;
+  respostas: RespostasEntreLideres;
+}
+
+/** Quem avaliou quem — sem conteúdo. Só a diretoria recebe, para contar o mínimo de cada um. */
+export interface EnvioEntreLideresPar {
   avaliador_id: string;
   avaliado_id: string;
-  respostas: RespostasEntreLideres;
+}
+
+/** Quantas avaliações de colegas a pessoa recebeu, por papel de quem avaliou (só a contagem). */
+export interface AvaliacoesPorPapel {
+  lideres: number;
+  diretoria: number;
 }
 
 export interface NotaDaPergunta {
@@ -525,7 +544,6 @@ export interface ContagemDeOpcao {
 export interface ResumoDoAvaliado {
   /** Quantos colegas avaliaram (sem contar a autoavaliação). */
   avaliacoes: number;
-  avaliadores: string[];
   notas: NotaDaPergunta[];
   /** Média de todas as respostas de escala juntas (1 a 5). */
   mediaGeral: number | null;
@@ -533,8 +551,11 @@ export interface ResumoDoAvaliado {
   estilo: { contagem: ContagemDeOpcao[]; autoavaliacao: string | null };
   /** Múltipla escolha: quantos marcaram cada opção, por grupo — só as marcadas, da mais para a menos. */
   marcacoes: Record<string, Record<string, ContagemDeOpcao[]>>;
-  /** Os textos de cada pergunta, com quem escreveu (a avaliação é identificada). */
-  textos: Record<string, { avaliador_id: string; texto: string }[]>;
+  /**
+   * Os textos de cada pergunta, SEM quem escreveu. Em ordem alfabética: a ordem não segue a
+   * pessoa nem a hora do envio, e o 2º texto de uma pergunta não é o do mesmo autor do 2º da outra.
+   */
+  textos: Record<string, string[]>;
 }
 
 function media(valores: number[]): number | null {
@@ -544,8 +565,8 @@ function media(valores: number[]): number | null {
 
 /** Tudo o que o painel mostra de UMA pessoa avaliada, a partir das linhas do trimestre. */
 export function resumoDoAvaliado(linhas: LinhaResposta[], avaliadoId: string): ResumoDoAvaliado {
-  const dosColegas = linhas.filter((l) => l.avaliado_id === avaliadoId && l.avaliador_id !== avaliadoId);
-  const auto = linhas.find((l) => l.avaliado_id === avaliadoId && l.avaliador_id === avaliadoId);
+  const dosColegas = linhas.filter((l) => l.avaliado_id === avaliadoId && !l.autoavaliacao);
+  const auto = linhas.find((l) => l.avaliado_id === avaliadoId && l.autoavaliacao);
 
   const escalas = PERGUNTAS_ENTRE_LIDERES.filter((p): p is PerguntaEscala => p.tipo === "escala");
   const todasAsNotas: number[] = [];
@@ -583,13 +604,13 @@ export function resumoDoAvaliado(linhas: LinhaResposta[], avaliadoId: string): R
   for (const p of PERGUNTAS_ENTRE_LIDERES) {
     if (!p.campoTexto) continue;
     textos[p.id] = dosColegas
-      .map((l) => ({ avaliador_id: l.avaliador_id, texto: (l.respostas?.[p.id]?.texto ?? "").trim() }))
-      .filter((t) => t.texto);
+      .map((l) => (l.respostas?.[p.id]?.texto ?? "").trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
   }
 
   return {
     avaliacoes: dosColegas.length,
-    avaliadores: dosColegas.map((l) => l.avaliador_id),
     notas,
     mediaGeral: media(todasAsNotas),
     estilo: { contagem: contagemEstilo, autoavaliacao: autoValor && q3.opcoes.includes(autoValor) ? autoValor : null },
@@ -606,10 +627,24 @@ export interface ParticipacaoDaPessoa {
   recebeu: number;
 }
 
-export function participacao(linhas: LinhaResposta[], pessoaId: string): ParticipacaoDaPessoa {
+export function participacao(envios: EnvioEntreLideresPar[], pessoaId: string): ParticipacaoDaPessoa {
   return {
-    avaliou: linhas.filter((l) => l.avaliador_id === pessoaId && l.avaliado_id !== pessoaId).length,
-    fezAutoavaliacao: linhas.some((l) => l.avaliador_id === pessoaId && l.avaliado_id === pessoaId),
-    recebeu: linhas.filter((l) => l.avaliado_id === pessoaId && l.avaliador_id !== pessoaId).length,
+    avaliou: envios.filter((l) => l.avaliador_id === pessoaId && l.avaliado_id !== pessoaId).length,
+    fezAutoavaliacao: envios.some((l) => l.avaliador_id === pessoaId && l.avaliado_id === pessoaId),
+    recebeu: envios.filter((l) => l.avaliado_id === pessoaId && l.avaliador_id !== pessoaId).length,
   };
+}
+
+/**
+ * Quantas avaliações de colegas a pessoa recebeu, por papel de quem avaliou. Quem não está na
+ * lista de participantes conta como líder. É só a contagem: nada liga um texto a um papel.
+ */
+export function avaliacoesPorPapel(
+  envios: EnvioEntreLideresPar[],
+  avaliadoId: string,
+  papelDe: Record<string, string>,
+): AvaliacoesPorPapel {
+  const dosColegas = envios.filter((l) => l.avaliado_id === avaliadoId && l.avaliador_id !== avaliadoId);
+  const diretoria = dosColegas.filter((l) => papelDe[l.avaliador_id] === "diretor").length;
+  return { lideres: dosColegas.length - diretoria, diretoria };
 }
