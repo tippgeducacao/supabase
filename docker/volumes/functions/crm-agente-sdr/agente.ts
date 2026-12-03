@@ -5,6 +5,8 @@
 import { PROMPT_ROUTER } from './prompts.ts';
 import { INSTRUCAO_CATTLE_CLINIC, mencionaCattleClinic } from './cattleClinic.ts';
 import { INSTRUCAO_CURSOS_LIVRES_VENDA } from './cursosLivresVenda.ts';
+import { INSTRUCAO_ALUNO_PPG } from './evidenciaAlunoPpg.ts';
+import type { SituacoesDoPrompt } from './corteDoPrompt.ts';
 import { observarSemInterromper, type ObservadorModelo } from './capturaModelo.ts';
 import type { Msg } from './historico.ts';
 import { INSTRUCAO_MEMORIA_HUMANA } from './memoriaHumana.ts';
@@ -279,6 +281,12 @@ export type OpcoesPedidoPrincipal = {
    * Usado pelo simulador para testar uma versão nova inteira; a produção nunca passa este campo.
    */
   regrasSubstitutas?: string;
+  /**
+   * Corte do prompt (corteDoPrompt.ts, chave prompt_enxuto): com este campo, os blocos de aula/evento,
+   * cursos livres e vínculo com a PPG só entram no system quando a conversa tem o assunto. Ausente = tudo
+   * entra, como sempre.
+   */
+  corte?: SituacoesDoPrompt;
 };
 
 /**
@@ -309,20 +317,24 @@ export function montarPedidoPrincipal(opts: OpcoesPedidoPrincipal): { pedido: Re
   // O MESMO pedido, na MESMA ordem; só muda de onde vem o texto (29/09/2026: a Luna tem a sua cópia,
   // prompts-luna.ts, para ser cortada sem mexer no João dos outros leads).
   const b = blocosDoPrompt(opts.conjunto ?? 'producao');
+  // Corte do prompt (corteDoPrompt.ts): bloco de assunto que a conversa não tem fica de fora. O texto de
+  // quem entra é o mesmo de sempre, no mesmo lugar.
+  const corte = opts.corte;
+  const fatosDoLead = corte && !corte.alunoPpg ? b.fatosDoLead.replace(`${INSTRUCAO_ALUNO_PPG}\n\n`, '') : b.fatosDoLead;
   const system: any[] = opts.regrasSubstitutas ? [
     { type: 'text', text: opts.promptAgente },
     { type: 'text', text: opts.regrasSubstitutas, cache_control: { type: 'ephemeral' } },
   ] : [
     { type: 'text', text: opts.promptAgente },
     { type: 'text', text: b.memoriaHumana },
-    { type: 'text', text: b.fatosDoLead },
+    { type: 'text', text: fatosDoLead },
     { type: 'text', text: b.disponibilidade },
-    { type: 'text', text: b.eventos },
+    ...(corte && !corte.eventos ? [] : [{ type: 'text', text: b.eventos }]),
     // Ficha do atendimento (canário): bloco ESTÁTICO, só para quem tem a ficha — o prefixo
     // desse lead é outro, mas continua idêntico entre as voltas e as rodadas dele.
     // Canário: a ficha (estado) e a VOZ DO JOÃO (persona, 21/09/2026) entram juntas.
     ...(opts.comFicha ? [{ type: 'text', text: opts.instrucaoFicha ?? b.ficha }, { type: 'text', text: b.voz }] : []),
-    { type: 'text', text: INSTRUCAO_CURSOS_LIVRES_VENDA },
+    ...(corte && !corte.cursosLivres ? [] : [{ type: 'text', text: INSTRUCAO_CURSOS_LIVRES_VENDA }]),
     { type: 'text', text: b.canalResposta, cache_control: { type: 'ephemeral' } },
   ];
 
@@ -387,9 +399,9 @@ export function montarPedidoPrincipal(opts: OpcoesPedidoPrincipal): { pedido: Re
   const base = opts.conjunto === 'luna-v2' ? 'prompts-luna-v2.ts' : opts.conjunto === 'luna' ? 'prompts-luna.ts' : 'instruções do agente SDR';
   const origens = { system: opts.regrasSubstitutas ? ['Persona do agente', 'Regras substitutas deste ensaio'] : [
     'Persona renderizada pelo fluxo (inclui nome, curso e notas)', `Memória humana · ${base}`, `Fatos do lead · ${base}`,
-    `Disponibilidade de contato · ${base}`, `Eventos · ${base}`,
+    `Disponibilidade de contato · ${base}`, ...(corte && !corte.eventos ? [] : [`Eventos · ${base}`]),
     ...(opts.comFicha ? [`Ficha do atendimento · ${base}`, `Voz do João · ${base}`] : []),
-    'Cursos livres à venda · cursosLivresVenda.ts · gestão 16/11/2026',
+    ...(corte && !corte.cursosLivres ? [] : ['Cursos livres à venda · cursosLivresVenda.ts · gestão 16/11/2026']),
     `Canal de resposta · ${base}`,
   ], ferramentas: opts.conjunto === 'luna-v2' ? 'tools-luna.ts + descrições de tools-luna-v2.ts' : opts.conjunto === 'luna' || opts.provedor?.formato === 'openai' ? 'tools-luna.ts · catálogo por persona' : 'lista_tools_claude + descricoesTools.ts' };
   // Só acrescenta a referência quando o produto/link aparece no contexto desta conversa.

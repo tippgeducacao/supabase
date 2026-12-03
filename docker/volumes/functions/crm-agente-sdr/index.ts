@@ -37,7 +37,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
-import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, textoDaMensagem } from './regrasV2.ts';
+import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
+import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -955,6 +956,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   tel.aoFecharRodada = (falasDaRodada) => historicoDaEtapa
     ? { ...lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada }), agente: agenteEfetivo }
     : {};
+  // Corte do prompt (corteDoPrompt.ts, chave prompt_enxuto): só o SDR Pós (abertura e fechamento) nas regras v2.
+  // Quatro blocos que iam para todo lead passam a entrar só quando a conversa tem o assunto.
+  const promptEnxuto = conjuntoPrompt === 'luna-v2' && !regrasSubstitutas && !aulaPiloto
+    && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador')
+    && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_ENXUTO, telefone);
   // Agente no n8n: a Luna é chamada pelo webhook do n8n (o router, feito no preparo, não).
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);
   const executarFerramenta = pontas?.executarFerramenta ?? ((chamada, c) => executarTool(supabase, chamada, c));
@@ -1208,7 +1214,10 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     }
     // Evidência vem das falas carregadas pelo servidor, nunca do motivo da tool.
     ctx.historicoConversa = historico;
-    const contextoComMateriais = contextoEfetivo;
+    // Corte do prompt: lido a cada volta, porque o assunto pode aparecer no retorno de uma ferramenta.
+    const situacoes = promptEnxuto ? situacoesDaConversa(messages, { temAula: Boolean(aulaDaCampanha) }) : null;
+    if (situacoes && rodada === 0) tel.registrar('prompt_enxuto', { ...situacoes, cortados: blocosCortados(situacoes) });
+    const contextoComMateriais = situacoes && !situacoes.estudante ? semReguaDeFormatura(contextoEfetivo) : contextoEfetivo;
     const instrucaoEncerramento = retornoPorFormatura ? INSTRUCAO_POS_RETORNO
       : encerramento?.tool === 'pausa_ia' && String(encerramento.input?.tipo ?? '') === 'pausa' ? INSTRUCAO_POS_PASSAGEM : INSTRUCAO_POS_PAUSA;
     const inicioLlm = Date.now();
@@ -1230,6 +1239,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       ...(aulaPiloto && !regrasSubstitutas ? { instrucaoFicha: blocosDoPrompt(conjuntoPrompt).instrucaoAula ?? INSTRUCAO_AULA_PILOTO } : {}),
       ...(regrasSubstitutas ? { regrasSubstitutas } : {}),
       conjunto: conjuntoPrompt,
+      ...(situacoes ? { corte: situacoes } : {}),
       // Encerramento vence reação: a despedida é o que importa nessa volta.
       contextoTemporal: encerrouPorTool
         ? `${contextoComMateriais}\n\n${instrucaoEncerramento}`

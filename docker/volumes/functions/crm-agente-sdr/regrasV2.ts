@@ -68,6 +68,19 @@ export function contextoTemporalV2(contexto: string, agora: Date = new Date()): 
   return contexto.replace(bloco, bloco.replace(TRECHO_C10, TRECHO_C10_V2)).replace(TRECHO_ACEITE, TRECHO_ACEITE_V2);
 }
 
+/**
+ * Corte do prompt (corteDoPrompt.ts, chave prompt_enxuto): o contexto da rodada SEM a régua de quem ainda
+ * cursa a graduação, para a conversa em que ninguém falou de estudar ou concluir. Tira a régua da v2 ou a
+ * original; se não achar o texto exato, devolve o contexto como veio.
+ */
+export function semReguaDeFormatura(contexto: string, agora: Date = new Date()): string {
+  const bloco = blocoElegibilidadeFormatura(agora);
+  for (const regua of [bloco.replace(TRECHO_C10, TRECHO_C10_V2), bloco]) {
+    for (const alvo of [`\n${regua}`, regua]) if (contexto.includes(alvo)) return contexto.replace(alvo, '');
+  }
+  return contexto;
+}
+
 // ── P5b: a parcela que o lead disse caber, lida em código ───────────────────────────────────────
 // Só depois da pergunta da parcela (âncora na última fala da IA) ou com "parcela/por mês" e moeda explícita
 // na fala do lead: um número solto em outra conversa (ano, período, horário) não vira parcela.
