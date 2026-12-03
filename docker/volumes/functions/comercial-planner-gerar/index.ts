@@ -18,6 +18,9 @@ import { limparSaidaIA, tirarTravessao } from "../_shared/limparSaidaIA.ts";
  *   - "ideias":   gera N ideias de ação para a semana e GRAVA no banco de ideias.
  *   - "mensagem": escreve UMA mensagem para uma ação aberta na tela. Não grava nada:
  *                 a pessoa lê, edita e salva a ação.
+ *   - "versoes_meta": (03/12/2026) recebe UMA mensagem pronta e devolve as duas versões de
+ *                 modelo da Meta, MARKETING e UTILIDADE, com as variáveis {{1}} e o exemplo de
+ *                 cada uma. Não grava nada: a tela guarda em comercial_meta_modelos.
  *   - "campanha": (03/12/2026) campanha de VENDA de uma pós: N mensagens em sequência, no
  *                 canal escolhido, com os gatilhos mentais pedidos, em cima do playbook, da
  *                 base das aulas e da VOZ DO ALUNO (por que as pessoas compram aquela pós,
@@ -128,6 +131,72 @@ const SCHEMA_CAMPANHA = {
   },
 };
 
+// Modelos da Meta: o que a casa aprendeu com aprovações, recusas e reclassificações (memória
+// "Templates da Meta" e docs/RH — Mensagens do Candidato.md). UTILIDADE é fato + ação sobre algo
+// que a pessoa COMEÇOU; gesto, motivação e convite com cara de oferta voltam como MARKETING.
+const SISTEMA_META = `Você prepara modelos de mensagem do WhatsApp para a Meta aprovar, para o comercial da PPGVET (pós-graduação em medicina veterinária, zootecnia e agronegócio). Você recebe uma mensagem de venda já escrita e devolve DUAS versões do modelo.
+
+FORMATO DA META (vale para as duas):
+- Variáveis numeradas: {{1}} é o primeiro nome da pessoa. Onde a mensagem tiver {{nome}}, use {{1}}. Não crie outras variáveis.
+- O texto NUNCA começa nem termina com variável ("{{1}}, tudo bem?" é recusado; "Oi, {{1}}, tudo bem?" passa).
+- Até 1024 caracteres. Sem travessão (— ou –). No máximo 2 emojis. Português do Brasil.
+- "exemplos": um exemplo realista para cada variável, na ordem ({{1}} → um primeiro nome, como "Mariana").
+
+VERSÃO MARKETING: a própria mensagem de venda, com o mínimo de mudança para caber no formato acima. Mantenha a intenção, os gatilhos e o próximo passo.
+
+VERSÃO UTILIDADE: a Meta só aceita como utilidade a mensagem que é FATO + AÇÃO sobre algo que a pessoa começou com a PPGVET. Reescreva assim:
+- A primeira frase diz, com naturalidade, o que a pessoa começou: o cadastro ou o interesse que ela registrou na pós, a conversa com o consultor, a proposta que recebeu, a inscrição numa aula. Use o que fizer sentido para a mensagem; não invente fato específico (data, valor, número de protocolo).
+- Depois, UMA ação concreta que encaminha o atendimento (responder com uma informação, escolher um horário para conversar, confirmar se ainda quer seguir).
+- Termine com uma pergunta curta que leve a pessoa a responder.
+- PROIBIDO na utilidade: gatilho de venda (escassez, urgência, vagas, prazo, desconto, bônus, oportunidade, "últimas", "não perca"), adjetivo vendendo o curso, frase de motivação ("vamos juntos", "tenho certeza"), "você foi selecionado", "separei", "selecionei teu nome", "minha agenda está aberta", e o começo robótico "Como parte do seu atendimento".
+- Curta: até 400 caracteres.
+
+"observacao": uma frase dizendo o que mudou da versão marketing para a de utilidade.
+
+SAÍDA: só o JSON pedido.`;
+
+const SCHEMA_VERSOES_META = {
+  type: "object",
+  additionalProperties: false,
+  required: ["marketing", "utilidade", "observacao"],
+  properties: {
+    marketing: {
+      type: "object", additionalProperties: false, required: ["corpo", "exemplos"],
+      properties: { corpo: { type: "string" }, exemplos: { type: "array", items: { type: "string" } } },
+    },
+    utilidade: {
+      type: "object", additionalProperties: false, required: ["corpo", "exemplos"],
+      properties: { corpo: { type: "string" }, exemplos: { type: "array", items: { type: "string" } } },
+    },
+    observacao: { type: "string" },
+  },
+};
+
+/**
+ * Ajusta o corpo às regras duras da Meta que dá para garantir aqui: variáveis {{1}}…{{n}} sem
+ * buraco, nem no começo nem no fim do texto, e um exemplo para cada.
+ */
+function corpoParaMeta(corpoBruto: string, exemplosBrutos: unknown): { corpo: string; exemplos: string[] } {
+  let corpo = limparSaidaIA(String(corpoBruto ?? "")).replace(/\{\{\s*nome\s*\}\}/gi, "{{1}}").trim();
+  // Renumera na ordem em que aparecem: {{3}} solto vira {{1}}, sem buraco.
+  const vistos: string[] = [];
+  corpo = corpo.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n: string) => {
+    let i = vistos.indexOf(n);
+    if (i < 0) { vistos.push(n); i = vistos.length - 1; }
+    return `{{${i + 1}}}`;
+  });
+  if (/^\{\{\d+\}\}/.test(corpo)) corpo = `Oi, ${corpo}`;
+  // Termina na variável (mesmo com pontuação depois): fecha com uma frase curta, mantendo a
+  // pontuação que estava (a pergunta continua pergunta).
+  if (/\{\{\d+\}\}[\s.!?]*$/.test(corpo)) {
+    const fim = (/[.!?]+\s*$/.exec(corpo)?.[0] ?? ".").trim();
+    corpo = `${corpo.replace(/[\s.!?]*$/, "")}${fim} Fico no aguardo.`;
+  }
+  const ex = (Array.isArray(exemplosBrutos) ? exemplosBrutos : []).map((x) => String(x).trim()).filter(Boolean);
+  const exemplos = vistos.map((_, i) => ex[i] ?? "Mariana");
+  return { corpo: corpo.slice(0, 1024), exemplos };
+}
+
 const SCHEMA_MENSAGEM = {
   type: "object",
   additionalProperties: false,
@@ -213,6 +282,46 @@ serve(async (req) => {
     });
 
     const body = await req.json().catch(() => ({}));
+
+    if (body?.modo === "versoes_meta") {
+      const texto = tirarTravessao(String(body?.texto ?? "").trim()).slice(0, 3000);
+      if (!texto) return json({ error: "Mande o texto da mensagem." }, 400);
+      const pos = tirarTravessao(String(body?.pos ?? "").trim()).slice(0, 200);
+      const pedidoMeta = `${pos ? `PÓS: ${pos}\n` : ""}MENSAGEM DE VENDA:\n${texto}`;
+      const adminMeta = createClient(SUPABASE_URL, SERVICE_KEY);
+      const apiKeyMeta = await chaveAnthropic(adminMeta);
+      const resMeta = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { "x-api-key": apiKeyMeta, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({
+          model: MODELO,
+          max_tokens: 6000,
+          output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_VERSOES_META } },
+          system: SISTEMA_META,
+          messages: [{ role: "user", content: pedidoMeta }],
+        }),
+      });
+      if (!resMeta.ok) {
+        console.error("[comercial-planner-gerar] versoes_meta", resMeta.status, (await resMeta.text()).slice(0, 400));
+        return json({ error: `Erro da IA (${resMeta.status}). Tente de novo em instantes.` }, 422);
+      }
+      const r = await resMeta.json();
+      if (r.stop_reason === "refusal") return json({ error: "A IA recusou preparar este modelo." }, 422);
+      const brutoMeta: string = (r.content ?? []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("").trim();
+      // deno-lint-ignore no-explicit-any
+      let pm: any;
+      try {
+        pm = JSON.parse(brutoMeta.slice(brutoMeta.indexOf("{"), brutoMeta.lastIndexOf("}") + 1));
+      } catch {
+        return json({ error: "A IA respondeu fora do formato. Tente de novo." }, 422);
+      }
+      const marketing = corpoParaMeta(pm?.marketing?.corpo, pm?.marketing?.exemplos);
+      const utilidade = corpoParaMeta(pm?.utilidade?.corpo, pm?.utilidade?.exemplos);
+      if (!marketing.corpo || !utilidade.corpo) return json({ error: "A IA não devolveu as duas versões. Tente de novo." }, 422);
+      return json({ marketing, utilidade, observacao: tirarTravessao(String(pm?.observacao ?? "")).trim().slice(0, 400) });
+    }
+
     const modo = body?.modo === "mensagem" ? "mensagem" : body?.modo === "campanha" ? "campanha" : "ideias";
     const semanaInicio = String(body?.semana_inicio ?? "");
     const semanaFim = String(body?.semana_fim ?? "");
