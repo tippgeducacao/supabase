@@ -64,7 +64,7 @@ export const falaConviteDepoisDoCronograma = (condicao: string) =>
 export const PERGUNTA_CONVITE_SEM_HORARIO = 'posso procurar um horário pra vc?';
 
 export function instrucaoResultadoMaterial(status: StatusMaterial, reenvioAgendado = false,
-  opcoes: { condicao?: string; soFatos?: boolean } = {}): string {
+  opcoes: { condicao?: string; soFatos?: boolean; proximoPasso?: string } = {}): string {
   const continuidade = ' Não chame pausa_ia nem encaminhe ao humano apenas por esta falha. Termine a mensagem com UMA pergunta: "Enquanto isso, podemos continuar com o agendamento?" Encerre esta rodada logo após essa pergunta. Não emende coleta de dados, perguntas de qualificação, oferta de horários nem argumentos de venda na mesma resposta. Aguarde o aceite; se preferir esperar o arquivo, respeite sem insistir. Se aceitar em uma nova mensagem, retome a qualificação/agenda sem exigir abertura do PDF, mantendo as verificações de elegibilidade e a escolha explícita de dia e horário.';
   // 10/10/2026 (Gustavo e Wellinton): o valor NÃO é mais escrito na conversa. Ele vai dentro do
   // cronograma (página de investimento, por modalidade), e a fala do envio diz isso. O convite vem na
@@ -86,7 +86,10 @@ export function instrucaoResultadoMaterial(status: StatusMaterial, reenvioAgenda
   const roteiro = `FALA AO LEAD, com estas palavras: "${FALA_CRONOGRAMA_ENVIADO}"`;
   // 13/11/2026: recuperação de acesso não segue o convite imediato do envio normal.
   // A ordem das condições impede que "te enviei" venha acompanhado de duas instruções opostas.
-  const proximoPasso = ` Se ele acabou de recusar a conversa com o monitor e só quis o material, diga só a fala do envio e pare: não convide nem ofereça horários.`
+  // Horário no envio (crm-agente-sdr/horarioNoEnvio.ts, 03/12/2026): quem chama já decidiu o passo seguinte em
+  // código (um horário real da agenda) e o entrega pronto; o roteiro longo abaixo não entra.
+  const proximoPasso = opcoes.proximoPasso !== undefined ? opcoes.proximoPasso
+    : ` Se ele acabou de recusar a conversa com o monitor e só quis o material, diga só a fala do envio e pare: não convide nem ofereça horários.`
     + ' Se esta tentativa RECUPERA ACESSO porque ele disse que não recebeu, não encontrou ou não conseguiu abrir, pergunte se conseguiu abrir e aguarde antes de retomar Meet, leitura ou análise; não use o convite do envio normal nesta rodada.'
     + ` Somente no ENVIO NORMAL, sem essas situações, sem formação/prazo REPROVADOS e sem repetir uma explicação já dada, emende: "${falaConviteDepoisDoCronograma(opcoes.condicao ?? 'a condição promocional exclusiva')}".`
     + ` Nesse envio normal, se a compatibilidade já está APROVADA nesta conversa, na mesma mensagem chame consulta_disponibilidade e ofereça até três horários reais pra essa conversa, sem esperar ele confirmar que abriu; sem APROVADO, feche com "${PERGUNTA_CONVITE_SEM_HORARIO}" ou siga a pendência real da ficha.`

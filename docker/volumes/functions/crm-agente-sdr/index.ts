@@ -39,6 +39,7 @@ import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, contextoSemExigirAprovacao, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
+import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
@@ -1037,6 +1038,13 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_POR_ETAPA, telefone);
   const toolsPorEtapa = porEtapa ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt)) : null;
   if (porEtapa) ctx.horarioAntesDaFormacao = true;
+  // Horário no envio (horarioNoEnvio.ts, chave horario_no_envio): só no SDR Pós. Depois de mandar o cronograma,
+  // a ferramenta consulta a agenda e devolve um horário com a pergunta pronta, no lugar da explicação da condição.
+  if (promptEnxuto && lead?.modo_recontato !== true && !ctx.semPosDefinida && !aulaDaCampanha
+    && await chaveDeEnsaioLigada(supabase, CHAVE_HORARIO_NO_ENVIO, telefone)) {
+    ctx.horarioNoEnvio = true;
+    tel.registrar('horario_no_envio', { ligado: true });
+  }
   let etapaDaVolta: string | null = null;
   // Agente no n8n: a Luna é chamada pelo webhook do n8n (o router, feito no preparo, não).
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);

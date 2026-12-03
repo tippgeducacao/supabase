@@ -28,6 +28,7 @@ import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_V
 import { FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
+import { retornoComHorario, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
@@ -98,6 +99,8 @@ export type CtxConversa = ContextoElegibilidade & {
   regrasV2?: boolean;
   /** Prompt por etapa (promptPorEtapa.ts): a agenda devolve horário sem exigir formação aprovada para mostrar. */
   horarioAntesDaFormacao?: boolean;
+  /** Horário no envio (horarioNoEnvio.ts): o envio do cronograma consulta a agenda e devolve um horário com a pergunta. */
+  horarioNoEnvio?: boolean;
 };
 
 function sdrApi(path: string, init: RequestInit = {}): Promise<Response> {
@@ -1416,8 +1419,10 @@ export async function executarTool(
         // Ficha (canário, 19/09/2026): sem o dado da coleta o cronograma NÃO sai — a recusa diz o
         // que perguntar. Bloqueio em rodada ANTERIOR + lead insistiu ⇒ libera (decisão do usuário:
         // pergunta uma vez, não segura o material). Ficha indisponível ⇒ envia como sempre.
+        // A ficha como estava ANTES deste envio: o horário no envio lê dela reunião, formação e envio anterior.
+        let fichaAntes: Awaited<ReturnType<typeof carregarFicha>> = null;
         if (ctx.ficha && !(ehPortfolio && ctx.semPosDefinida)) {
-          const ficha = await carregarFicha(supabase, ctx);
+          const ficha = fichaAntes = await carregarFicha(supabase, ctx);
           if (ficha && !ficha.avaliacao.liberaCronograma) {
             const jaBloqueouNestaRodada = (ficha.entrada.jornada.cronograma?.bloqueado_em ?? '') >= ctx.ficha.inicioRodada;
             if (!jaBloqueouNestaRodada) {
@@ -1437,6 +1442,24 @@ export async function executarTool(
               cronograma_erro: 'Sem resposta da integração de envio.', cronograma_codigo: 'envio_sem_confirmacao',
             } }, id, { soFatos: ctx.soInformar === true, condicao: condicaoDoConvite(ctx) });
           }
+        }
+        // Horário no envio (horarioNoEnvio.ts): o passo depois do envio é decidido aqui, com a agenda consultada em
+        // código. Falha na agenda não derruba o envio: o retorno fecha com a pergunta sem horário.
+        if (ctx.horarioNoEnvio && !ehPortfolio && !ctx.soInformar && retorno?.cronograma_enviado === true) {
+          const entrada = fichaAntes?.entrada;
+          const situacao: SituacaoDoEnvio = {
+            reuniaoMarcada: entrada?.agendado === true,
+            formacaoReprovada: ctx.ultimaElegibilidade?.decisao === 'reprovado' || entrada?.elegibilidade?.decisao === 'reprovado',
+            reenvio: Boolean(entrada?.jornada.cronograma?.enviado_em),
+            horario: null, hojeIso: hojeBrasilia().iso,
+          };
+          if (!situacao.reuniaoMarcada && !situacao.formacaoReprovada && !situacao.reenvio) {
+            try {
+              const agenda = await dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido || retorno.curso || '' }, ctx);
+              if (agenda.situacao === 'ok') situacao.horario = agenda.horarios[0] ?? null;
+            } catch (e) { console.error('[crm-agente-sdr] horário no envio (agenda):', (e as Error)?.message ?? e); }
+          }
+          retorno = retornoComHorario(retorno, situacao);
         }
         ctx.enviosMateriais.set(chave, retorno);
         // O portfólio não conta como "cronograma enviado" na ficha: a próxima pergunta dele é a da

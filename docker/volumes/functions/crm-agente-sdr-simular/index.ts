@@ -50,6 +50,7 @@ import { comAberturaNumero, NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/a
 import { VERSAO_MEMORIA_HUMANA } from '../crm-agente-sdr/memoriaHumana.ts';
 import { fatoDaColeta, proximoPassoDaColeta } from '../crm-agente-sdr/proximoPassoColeta.ts';
 import { instrucaoResultadoMaterial } from '../_shared/resultadoEnvioMaterial.ts';
+import { horarioDeSlot, retornoComHorario } from '../crm-agente-sdr/horarioNoEnvio.ts';
 import { comNotaNoContexto, comNotaParaRouter, notaTrocaDeNumero, sinalInerte } from '../crm-agente-sdr/trocaDeNumero.ts';
 import {
   aplicarColetaNaJornada, aplicarDeclaracaoNaJornada, aplicarPerguntasNaJornada, avaliarFicha, declaracaoDeConclusao, bloqueioCronograma, contarObjecaoNaJornada, detectarPedidoDeCronograma,
@@ -186,7 +187,9 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
     // (fn_sdr_api_resolver_pos_graduacao), o mesmo de produção.
     case 'consulta_pos_disponiveis':
       return await resolverPos(String(input?.trocar_para ?? '').trim());
-    case 'envia_informacoes':
+    case 'envia_informacoes': {
+      // Horário no envio (horarioNoEnvio.ts): a ficha como estava antes deste envio diz se é reenvio.
+      const jaEnviado = Boolean(ficha?.jornada.cronograma?.enviado_em);
       // 10/10/2026: pedido de preço faz o mesmo caminho do cronograma (trava da graduação + PDF).
       // O valor integral vai dentro do cronograma e não volta mais da ferramenta.
       // Ficha: espelho da trava do executor real — sem o dado da coleta o cronograma não sai;
@@ -209,7 +212,17 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
       }
       // Mesma instrução do executor real depois do aceite ("te enviei o cronograma por aqui"…):
       // sem ela o modelo escrevia "solicitei o envio" só no harness.
+      // Ensaio do horário no envio (`mocks.horario_no_envio`): o mesmo retorno do executor real, com o
+      // primeiro horário da agenda simulada.
+      if (mocks?.horario_no_envio === true && !soInformar) {
+        const slot = slotsDoTextoDeAgenda(disponibilidadeSimulada({}, mocks))[0];
+        return JSON.stringify(retornoComHorario({ cronograma_enviado: true, cronograma_status: 'aceito' }, {
+          reuniaoMarcada: false, formacaoReprovada: false, reenvio: jaEnviado,
+          horario: slot ? horarioDeSlot(slot) : null, hojeIso: new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10),
+        }));
+      }
       return `Cronograma enviado ao lead no WhatsApp (conteudo="${input?.conteudo ?? '?'}"). ${instrucaoResultadoMaterial('aceito', false, { soFatos: soInformar, condicao: ficha ? 'a condição promocional exclusiva' : 'a condição especial que a secretaria liberou hoje' })}`;
+    }
     case 'verificar_compatibilidade_curso': {
       // Espelho do executor (tools.ts, 13/10/2026): com a ficha, a conclusão sem confirmação devolve
       // a pergunta em vez de avaliar. Sem isto o simulador aprovava e não reproduzia a pergunta repetida.
@@ -689,6 +702,8 @@ Deno.serve(async (req) => {
         // A ficha simulada conta a objeção como o mock contava (o executor real grava no lead, que aqui não existe).
         if (real && nome === 'consulta_objecoes' && fichaSim) fichaSim.jornada = contarObjecaoNaJornada(fichaSim.jornada, String(dados?.tipo_objecao ?? ''));
         if (nome === 'consulta_disponibilidade') consultasDoEnsaio.push(slotsDoTextoDeAgenda(resposta));
+        // O horário que o envio do cronograma ofereceu também vale para criar a reunião (horarioNoEnvio.ts).
+        if (nome === 'envia_informacoes' && resposta.includes('"slots_raw"')) consultasDoEnsaio.push(slotsDoTextoDeAgenda(resposta));
         if (nome === 'verificar_compatibilidade_curso') reprovadoPorPrazo = resposta.startsWith('REPROVADO_PRAZO') || resposta.includes('"output":"REPROVADO_PRAZO"');
         if (nome === 'atualizar_dados_lead') {
           if (typeof dados?.nome === 'string') estado.nome = dados.nome;
