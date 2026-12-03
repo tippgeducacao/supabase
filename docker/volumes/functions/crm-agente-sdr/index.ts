@@ -977,9 +977,19 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // Etapa do atendimento (etapa.ts): vai em todo `rodada_fim` desta rodada, por eventos.ts. Só observa.
   // Rodada que se cala antes de ler o histórico sai sem etapa (o `motivo` dela já diz por quê).
   let historicoDaEtapa: readonly Msg[] | null = null;
-  tel.aoFecharRodada = (falasDaRodada) => historicoDaEtapa
-    ? { ...lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada }), agente: agenteEfetivo }
-    : {};
+  // A etapa também vai para o lead (cliente_ppg_leads_sdr.etapa_atendimento), para aparecer no card do CRM.
+  // É a foto da última resposta: a fonte continua sendo o cálculo. Só grava quando muda, e nunca derruba a rodada.
+  let etapaNoLead: string | null = lead?.etapa_atendimento ?? null;
+  tel.aoFecharRodada = (falasDaRodada) => {
+    if (!historicoDaEtapa) return {};
+    const leitura = lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada });
+    if (leitura.etapa !== etapaNoLead) {
+      etapaNoLead = leitura.etapa;
+      atualizarLead(supabase, remotejid, { etapa_atendimento: leitura.etapa, etapa_atendimento_em: new Date().toISOString() })
+        .catch((e) => console.error('[crm-agente-sdr] etapa no lead (segue sem gravar):', (e as Error)?.message ?? e));
+    }
+    return { ...leitura, agente: agenteEfetivo };
+  };
   // Corte do prompt (corteDoPrompt.ts, chave prompt_enxuto): só o SDR Pós (abertura e fechamento) nas regras v2.
   // Quatro blocos que iam para todo lead passam a entrar só quando a conversa tem o assunto.
   const promptEnxuto = conjuntoPrompt === 'luna-v2' && !regrasSubstitutas && !aulaPiloto
