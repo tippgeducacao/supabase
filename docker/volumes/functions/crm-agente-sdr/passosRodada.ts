@@ -16,7 +16,8 @@
 // Enquanto a produção roda no rodadaAgente, mudança de regra lá precisa vir para cá também — até a
 // produção passar a usar este motor (docs/Agente SDR — Mapa de execução.md).
 // deno-lint-ignore-file no-explicit-any
-import { agendaSemOferta, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, rebateSemHorario, soEsperaOLead } from './regrasV2.ts';
+import { entradaSemParcela } from './regrasV2.ts';
+import { conferirFala, type CotaDaTrava } from './travasDaFala.ts';
 import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import type { Telemetria } from './eventos.ts';
 import { resumir } from './eventos.ts';
@@ -45,9 +46,9 @@ import { posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento,
 import { confirmacaoDoResultado, falaEntregaConfirmacao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento } from './confirmacaoAgendamento.ts';
 import { comLinkPedido, comPresenteNaDespedida, jaTemOPresente } from './escolaGratuita.ts';
 import { semCertificadoAntesDoFim } from './prompts-aula.ts';
-import { conversaTexto, enviarResposta, horariosInventados, humanizarTexto, type ResultadoEnvioResposta } from './saida.ts';
+import { conversaTexto, enviarResposta, humanizarTexto, type ResultadoEnvioResposta } from './saida.ts';
 import { enviarComAberturaNumero } from './aberturaTrocaNumero.ts';
-import { afirmaReuniaoSemCriar, correcaoDaFala, horarioDaAula, horariosNaoOfertados, valoresInventados } from './travasDeterministicas.ts';
+import { horarioDaAula } from './travasDeterministicas.ts';
 import {
   CORRECAO_SILENCIO, CORRECAO_VAZIO, ehLevaSoReacao, instrucaoPosPausa, INSTRUCAO_POS_RETORNO, INSTRUCAO_REACAO, RE_RETENCAO,
   semRaciocinioNoTexto, TOOLS_QUE_ENCERRAM, TOOLS_QUE_PAUSAM,
@@ -94,7 +95,7 @@ export type EstadoRodada = {
   retornoPorFormatura: boolean;
   encerramento: Encerramento | null;
   corrigiuHorario: boolean;
-  corrigiuTrava: ('valor' | 'reuniao' | 'espera' | 'sem_horario')[];
+  corrigiuTrava: Exclude<CotaDaTrava, 'horario'>[];
   corrigiuVazio: boolean;
   corrigiuSilencio: boolean;
   confirmacaoPendente: ConfirmacaoAgendamento | null;
@@ -507,65 +508,21 @@ async function processarResposta(
     guardarCtx(e, ctx);
     return fim(deps, e, false);
   }
-  // Horário que não veio da agenda (canário: conferência estrita, travasDeterministicas.ts).
-  const inventados = ctx.ficha ? horariosNaoOfertados(texto, messages, { horario: horarioDaAula(e.aulaDaCampanha?.inicio_em) })
-    : horariosInventados(texto, conversaTexto(messages));
-  if (inventados.length && !e.corrigiuHorario) {
-    e.corrigiuHorario = true;
-    tel.registrar('horario_inventado', { horarios: inventados, acao: 'reinstruido', texto: resumir(texto, 600) });
-    await gravarMensagem(supabase, e.remotejid, {
-      role: 'user',
-      content: '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela oferece horário(s) ' +
-        `(${inventados.join(', ')}) que não vieram de consulta_disponibilidade nesta conversa — é proibido inventar ` +
-        (ctx.ficha ? 'horário.' : 'horário (Regra de ouro nº 2).') + ' O texto barrado foi:\n' +
-        `"""\n${resumir(texto, 600)}\n"""\n` +
-        'Refaça agora PRESERVANDO todo o conteúdo dele que não é horário — em especial a quebra de objeção, o ' +
-        'acolhimento e o argumento que você já tinha construído. A ÚNICA coisa que muda são os horários: rode ' +
-        'consulta_disponibilidade e ofereça SÓ o que ela devolver, ou repita a mesma mensagem sem citar horário ' +
-        'específico. Não corte a mensagem pra "só perguntar o horário", e não mencione esta correção ao lead.',
-    });
-    return await corrigir(deps, e, ctx, 'horario_inventado', texto);
+  // Travas da fala (travasDaFala.ts): a mesma lista do motor principal. Aqui não há a trava da abertura.
+  const veredito = await conferirFala({
+    texto, messages, comFicha: Boolean(ctx.ficha), v2: e.conjuntoPrompt === 'luna-v2', leadAgendado: e.leadAgendado,
+    marcadaNaAgenda: e.reuniaoMarcadaNaAgenda, agendouNestaRodada: e.agendouNestaRodada,
+    horarioDaAula: horarioDaAula(e.aulaDaCampanha?.inicio_em),
+  }, new Set<string>([...e.corrigiuTrava, ...(e.corrigiuHorario ? ['horario'] : [])]));
+  if (veredito.acao !== 'passa') tel.registrar(veredito.evento.tipo, veredito.evento.dados);
+  if (veredito.acao === 'reinstruir') {
+    // O estado viaja entre os pedidos do n8n: a cota do horário segue no campo que já existia.
+    if (veredito.cota === 'horario') e.corrigiuHorario = true;
+    else e.corrigiuTrava.push(veredito.cota);
+    await gravarMensagem(supabase, e.remotejid, { role: 'user', content: veredito.correcao });
+    return await corrigir(deps, e, ctx, veredito.rotulos.corrigir, texto);
   }
-  if (inventados.length) {
-    tel.registrar('horario_inventado', { horarios: inventados, acao: 'descartado', texto: resumir(texto, 600) });
-    return descartar(deps, e, ctx, 'horario_inventado');
-  }
-  if (ctx.ficha) {
-    const valores = valoresInventados(texto, messages);
-    const motivoTrava = valores.length ? 'valor' as const
-      : afirmaReuniaoSemCriar(texto, messages, e.leadAgendado,
-        { marcadaNaAgenda: e.reuniaoMarcadaNaAgenda, agendouNestaRodada: e.agendouNestaRodada }) ? 'reuniao' as const : null;
-    if (motivoTrava && !e.corrigiuTrava.includes(motivoTrava)) {
-      e.corrigiuTrava.push(motivoTrava);
-      tel.registrar('trava_fala', { motivo: motivoTrava, acao: 'reinstruido', valores, texto: resumir(texto, 600) });
-      await gravarMensagem(supabase, e.remotejid, { role: 'user', content: correcaoDaFala(motivoTrava, texto, valores.join(', ')) });
-      return await corrigir(deps, e, ctx, motivoTrava === 'valor' ? 'valor_inventado' : 'reuniao_sem_criar', texto);
-    }
-    if (motivoTrava) {
-      tel.registrar('trava_fala', { motivo: motivoTrava, acao: 'descartado', valores, texto: resumir(texto, 600) });
-      return descartar(deps, e, ctx, motivoTrava);
-    }
-  }
-  if (e.conjuntoPrompt === 'luna-v2' && !e.corrigiuTrava.includes('espera') && !e.leadAgendado && soEsperaOLead(texto)) {
-    e.corrigiuTrava.push('espera');
-    tel.registrar('trava_fala', { motivo: 'espera', acao: 'reinstruido', texto: resumir(texto, 600) });
-    await gravarMensagem(supabase, e.remotejid, { role: 'user', content: correcaoDaEspera(texto) });
-    return await corrigir(deps, e, ctx, 'so_espera', texto);
-  }
-  if (e.conjuntoPrompt === 'luna-v2' && !e.corrigiuTrava.includes('sem_horario') && !e.leadAgendado && rebateSemHorario(texto, messages)) {
-    e.corrigiuTrava.push('sem_horario');
-    tel.registrar('trava_fala', { motivo: 'sem_horario', acao: 'reinstruido', texto: resumir(texto, 600) });
-    await gravarMensagem(supabase, e.remotejid, { role: 'user', content: correcaoDoRebateSemHorario(texto) });
-    return await corrigir(deps, e, ctx, 'rebate_sem_horario', texto);
-  }
-  // 02/12/2026: APROVADO + agenda devolveu horário nesta rodada + fala sem horário (regrasV2.ts, agendaSemOferta).
-  if (e.conjuntoPrompt === 'luna-v2' && !e.corrigiuTrava.includes('sem_horario') && !e.leadAgendado && !e.reuniaoMarcadaNaAgenda
-    && !e.agendouNestaRodada && agendaSemOferta(texto, messages)) {
-    e.corrigiuTrava.push('sem_horario');
-    tel.registrar('trava_fala', { motivo: 'agenda_sem_oferta', acao: 'reinstruido', texto: resumir(texto, 600) });
-    await gravarMensagem(supabase, e.remotejid, { role: 'user', content: correcaoDaAgendaSemOferta(texto) });
-    return await corrigir(deps, e, ctx, 'agenda_sem_oferta', texto);
-  }
+  if (veredito.acao === 'descartar') return descartar(deps, e, ctx, veredito.rotulos.descartar);
   if (!humanizarTexto(texto) && !e.corrigiuVazio) {
     e.corrigiuVazio = true;
     tel.registrar('resposta_vazia_reinstruida', { onde: 'resposta', texto: resumir(texto, 600) });

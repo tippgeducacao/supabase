@@ -6,7 +6,7 @@ import type { Telemetria } from '../crm-agente-sdr/eventos.ts';
 import type { ProvedorIA } from '../crm-agente-sdr/agente.ts';
 import { type ConfigRouterJev, LIMIAR_PADRAO } from '../crm-agente-sdr/routerJev.ts';
 import type { ConjuntoPrompt } from '../crm-agente-sdr/conjuntoPrompt.ts';
-import { agendaSemOferta, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, rebateSemHorario, soEsperaOLead } from '../crm-agente-sdr/regrasV2.ts';
+import { conferirFala, TRAVAS_SO_DA_V2 } from '../crm-agente-sdr/travasDaFala.ts';
 import { modeloOpenaiEnsaioPermitido, modeloOpenaiPermitido } from '../crm-agente-sdr/modelosOpenai.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao } from '../crm-agente-sdr/evidenciaFormacao.ts';
@@ -482,8 +482,7 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       confirmacaoPendente = null;
     };
     const consultasDoTurno = rodada.comFicha ? new MemoriaDeConsultas() : null;
-    let corrigiuEspera = false; // espelho das travas da v2 (index.ts/passosRodada.ts)
-    let corrigiuSemHorario = false;
+    const travasCorrigidas = new Set<string>(); // cotas das travas já corrigidas neste turno (travasDaFala.ts)
     for (let volta = 0; volta < 6; volta++) {
       const contextoFicha = deps.fichaDaVolta?.(sanitizarHistorico(messages));
       const resp = await deps.chamarPrincipal({
@@ -503,27 +502,18 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
         && !avaliarEvidenciaSemGraduacao(messages).autorizada).map((tu) => tu.id));
       const pausasSemVinculo = new Map(toolUses.filter(tu => tu.name === 'pausa_ia')
         .map(tu => [tu.id, bloquearPausaSemVinculoPpg((tu.input ?? {}) as Record<string, unknown>, messages, tu.id)]));
-      if (!toolUses.length && texto && entrada.prompt === 'luna-v2' && !corrigiuEspera && soEsperaOLead(texto)) {
-        corrigiuEspera = true;
-        messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
-        messages.push({ role: 'user', content: correcaoDaEspera(texto) });
-        transcript.push({ quem: 'trava', motivo: 'espera', texto, turno });
-        continue;
-      }
-      if (!toolUses.length && texto && entrada.prompt === 'luna-v2' && !corrigiuSemHorario && rebateSemHorario(texto, messages)) {
-        corrigiuSemHorario = true;
-        messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
-        messages.push({ role: 'user', content: correcaoDoRebateSemHorario(texto) });
-        transcript.push({ quem: 'trava', motivo: 'sem_horario', texto, turno });
-        continue;
-      }
-      // 02/12/2026: APROVADO + agenda devolveu horário nesta rodada + fala sem horário (regrasV2.ts, agendaSemOferta).
-      if (!toolUses.length && texto && entrada.prompt === 'luna-v2' && !corrigiuSemHorario && agendaSemOferta(texto, messages)) {
-        corrigiuSemHorario = true;
-        messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
-        messages.push({ role: 'user', content: correcaoDaAgendaSemOferta(texto) });
-        transcript.push({ quem: 'trava', motivo: 'agenda_sem_oferta', texto, turno });
-        continue;
+      // Travas da fala: a MESMA lista da produção (travasDaFala.ts). O simulador roda só as das regras v2.
+      if (!toolUses.length && texto && entrada.prompt === 'luna-v2') {
+        const veredito = await conferirFala({
+          texto, messages, comFicha: false, v2: true, leadAgendado: false, marcadaNaAgenda: false, agendouNestaRodada: false, horarioDaAula: null,
+        }, travasCorrigidas, TRAVAS_SO_DA_V2);
+        if (veredito.acao === 'reinstruir') {
+          travasCorrigidas.add(veredito.cota);
+          messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
+          messages.push({ role: 'user', content: veredito.correcao });
+          transcript.push({ quem: 'trava', motivo: veredito.trava, texto, turno });
+          continue;
+        }
       }
       // Thinking permanece só na memória necessária para a cadeia ativa de tools.
       if (blocos.length) messages.push({ role: 'assistant', content: !toolUses.length && deps.prepararFala && texto

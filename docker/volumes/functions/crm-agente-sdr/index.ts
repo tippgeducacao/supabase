@@ -37,7 +37,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
-import { agendaSemOferta, conjuntoDaRodada, contextoTemporalV2, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2.ts';
+import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, textoDaMensagem } from './regrasV2.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -66,7 +66,8 @@ import { aberturaMapaLigada, blocoDaAbertura, comPassoDoMapa, faseDaAbertura } f
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { mapaDoLead } from './followupMapa.ts';
 import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
-import { conviteSemAbertura, correcaoDaAbertura, cursoDaAbertura } from './travaAbertura.ts';
+import { cursoDaAbertura } from './travaAbertura.ts';
+import { conferirFala, type CotaDaTrava } from './travasDaFala.ts';
 import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
@@ -88,7 +89,7 @@ import { blocoConviteAgenda } from './contexto.ts';
 import { prepararMensagem } from './midia.ts';
 import { persistirEntradasDoLote, registrarEntrada } from './historicoEntradaPausa.ts';
 import { aguardarAudiosDoHistorico, contarAudiosPendentes } from './sincronizacaoAudio.ts';
-import { conversaTexto, enviarResposta, horariosInventados, humanizarTexto, removerRaciocinioVazado } from './saida.ts';
+import { conversaTexto, enviarResposta, humanizarTexto, removerRaciocinioVazado } from './saida.ts';
 import { configurarVoz } from './envioVoz.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
@@ -112,7 +113,7 @@ import { type AgenteRouter, carregarConfigRouterJev, type LeituraJev, leituraDoR
 import { blocoDaLeitura, carregarConfigLeituraJev, efeitosDaLeitura, leituraDasRespostas, lerLeadComJev, type LeituraLead, pedidoJevLeitura } from './leituraJev.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, comNotaNoContexto, comNotaParaRouter, notaTrocaDeNumero, resumoDoSinal, sinalInerte, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
 import { enviarComAberturaNumero, NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
-import { afirmaReuniaoSemCriar, correcaoDaFala, horarioDaAula, horariosNaoOfertados, valoresInventados } from './travasDeterministicas.ts';
+import { horarioDaAula } from './travasDeterministicas.ts';
 import {
   agendamentoFeito, carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda, reunioesAgora, trocarNotaDasReunioes,
 } from './reunioesDoLead.ts';
@@ -984,8 +985,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // Reação sem texto (caso Peterson) e a instrução dela: regrasDaRodada.ts.
   const levaSoReacao = ehLevaSoReacao(conteudo);
   if (levaSoReacao) tel.registrar('leva_so_reacao', { conteudo: conteudo.slice(0, 40) });
-  let corrigiuHorario = false; // guarda de horário inventado: re-instrui só 1x
-  const corrigiuTrava = new Set<'valor' | 'reuniao' | 'abertura' | 'espera' | 'sem_horario'>(); // canário: travas de valor/reunião, 1x cada
+  const corrigiuTrava = new Set<CotaDaTrava>(); // travas da fala já corrigidas nesta rodada (travasDaFala.ts)
   let corrigiuVazio = false;   // resposta 100% bastidor: pede de novo 1x antes de calar
   let corrigiuSilencio = false; // silêncio explícito com pergunta do lead no ar: pede a fala 1x
   // CONFIRMAÇÃO DE AGENDAMENTO EM CÓDIGO (24/09/2026): a reunião criada por confirmar_agendamento
@@ -1398,100 +1398,28 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       continue;
     }
     if (texto) {
-      // Regra de ouro nº 2 em CÓDIGO (caso Marcello 2026-07-23): oferta de horário
-      // que não apareceu em lugar NENHUM da conversa (consulta_disponibilidade,
-      // fala do lead, turnos anteriores) = slot INVENTADO — o Sonnet 5 fez isso em
-      // resposta-reflexo, oferecendo inclusive horários já passados. Re-instrui o
-      // modelo 1x (turno interno + volta do loop); na reincidência, não envia.
-      // Canário (29/09/2026): conferência estrita — só horário das últimas consultas de agenda, do lead
-      // ou de agendamento real (travasDeterministicas.ts). A de sempre aceitava qualquer horário já visto.
-      // 02/12/2026: o horário da AULA (cadastro ou convite na conversa) não é oferta de reunião (travasDeterministicas.ts).
-      const inventados = ctx.ficha ? horariosNaoOfertados(texto, messages, { horario: horarioDaAula(aulaDaCampanha?.inicio_em) })
-        : horariosInventados(texto, conversaTexto(messages));
-      if (inventados.length && !corrigiuHorario) {
-        corrigiuHorario = true;
-        tel.registrar('horario_inventado', { horarios: inventados, acao: 'reinstruido', texto: resumir(texto, 600) });
-        // ⚠️ A correção é CIRÚRGICA: só o horário está errado, o resto da mensagem
-        // não (caso Carolina 2026-08-12). A lead objetou preço, o modelo respondeu
-        // com a quebra certa ("é justamente isso que a condição especial resolve")
-        // e fechou com "mais cedo ou mais perto das 19h?" — o 19h caiu aqui, a
-        // mensagem inteira foi descartada, e como a reinstrução só falava de
-        // horário o modelo reescreveu SÓ a logística: "consigo hoje às 17h, 17h30
-        // ou 19h. qual fica melhor?". A quebra de objeção evaporou junto com o
-        // rascunho e a lead levou um balão robótico em cima de uma dor de dinheiro.
-        // Por isso o texto barrado volta no corpo da correção, com ordem explícita
-        // de preservar o conteúdo e trocar SÓ os horários.
-        await gravarMensagem(supabase, remotejid, {
-          role: 'user',
-          content: '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela oferece horário(s) ' +
-            `(${inventados.join(', ')}) que não vieram de consulta_disponibilidade nesta conversa — é proibido inventar ` +
-            // A Luna (ctx.ficha) não tem mais "regras de ouro" no prompt: citar a nº 2 apontaria para o nada.
-            (ctx.ficha ? 'horário.' : 'horário (Regra de ouro nº 2).') + ' O texto barrado foi:\n' +
-            `"""\n${resumir(texto, 600)}\n"""\n` +
-            'Refaça agora PRESERVANDO todo o conteúdo dele que não é horário — em especial a quebra de objeção, o ' +
-            'acolhimento e o argumento que você já tinha construído. A ÚNICA coisa que muda são os horários: rode ' +
-            'consulta_disponibilidade e ofereça SÓ o que ela devolver, ou repita a mesma mensagem sem citar horário ' +
-            'específico. Não corte a mensagem pra "só perguntar o horário", e não mencione esta correção ao lead.',
-        });
+      // Travas da fala (travasDaFala.ts): UMA lista, a mesma do motor por passos e do simulador. Horário,
+      // valor e reunião inventados, convite sem abertura e as três das regras v2. 1ª vez a fala volta para a
+      // IA refazer; na reincidência, conforme a trava, a fala não sai ou sai como está.
+      const veredito = await conferirFala({
+        texto, messages, comFicha: Boolean(ctx.ficha), v2: conjuntoPrompt === 'luna-v2', leadAgendado: lead?.agendado === true,
+        marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em),
+        abertura: {
+          cabe: agenteEfetivo === 'agente_validacao' && !aulaPiloto,
+          ligada: () => chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone),
+          curso: () => cursoDaAbertura(messages, cursoDoCadastroParaFala(lead?.curso_interesse_original)),
+        },
+      }, corrigiuTrava);
+      if (veredito.acao !== 'passa') tel.registrar(veredito.evento.tipo, veredito.evento.dados);
+      if (veredito.acao === 'reinstruir') {
+        corrigiuTrava.add(veredito.cota);
+        await gravarMensagem(supabase, remotejid, { role: 'user', content: veredito.correcao });
         continue;
       }
-      if (inventados.length) {
-        tel.registrar('horario_inventado', { horarios: inventados, acao: 'descartado', texto: resumir(texto, 600) });
+      if (veredito.acao === 'descartar') {
         const enviou = await enviarConfirmacaoEmCodigo('fala_descartada_apos_agendamento');
         tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: enviou }, Date.now() - inicioRodada);
         return;
-      }
-      // Canário (29/09/2026, travasDeterministicas.ts): as regras de ouro de VALOR e de REUNIÃO saíram
-      // do prompt e viraram conferência. Mesmo trato do horário: 1ª vez volta para a IA corrigir
-      // (preservando o resto da fala); na reincidência a fala não sai.
-      if (ctx.ficha) {
-        const valores = valoresInventados(texto, messages);
-        const motivoTrava = valores.length ? 'valor' as const
-          : afirmaReuniaoSemCriar(texto, messages, lead?.agendado === true, { marcadaNaAgenda, agendouNestaRodada }) ? 'reuniao' as const : null;
-        if (motivoTrava && !corrigiuTrava.has(motivoTrava)) {
-          corrigiuTrava.add(motivoTrava);
-          tel.registrar('trava_fala', { motivo: motivoTrava, acao: 'reinstruido', valores, texto: resumir(texto, 600) });
-          await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDaFala(motivoTrava, texto, valores.join(', ')) });
-          continue;
-        }
-        if (motivoTrava) {
-          tel.registrar('trava_fala', { motivo: motivoTrava, acao: 'descartado', valores, texto: resumir(texto, 600) });
-          const enviou = await enviarConfirmacaoEmCodigo('fala_descartada_apos_agendamento');
-          tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: enviou }, Date.now() - inicioRodada);
-          return;
-        }
-        // Convite sem a abertura do lote (travaAbertura.ts, 16/10/2026, caso Antônio): volta UMA vez para a
-        // IA refazer começando pela abertura. Na reincidência a fala sai como está (melhor que silêncio).
-        if (!corrigiuTrava.has('abertura') && agenteEfetivo === 'agente_validacao' && !aulaPiloto && lead?.agendado !== true
-          && conviteSemAbertura(texto, messages) && await chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone)) {
-          corrigiuTrava.add('abertura');
-          tel.registrar('trava_fala', { motivo: 'abertura', acao: 'reinstruido', texto: resumir(texto, 600) });
-          await gravarMensagem(supabase, remotejid, { role: 'user',
-            content: correcaoDaAbertura(texto, cursoDaAbertura(messages, cursoDoCadastroParaFala(lead?.curso_interesse_original))) });
-          continue;
-        }
-      }
-      // Regras v2: fala que só espera o lead volta 1x (regrasV2.ts, soEsperaOLead).
-      if (conjuntoPrompt === 'luna-v2' && !corrigiuTrava.has('espera') && lead?.agendado !== true && soEsperaOLead(texto)) {
-        corrigiuTrava.add('espera');
-        tel.registrar('trava_fala', { motivo: 'espera', acao: 'reinstruido', texto: resumir(texto, 600) });
-        await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDaEspera(texto) });
-        continue;
-      }
-      if (conjuntoPrompt === 'luna-v2' && !corrigiuTrava.has('sem_horario') && lead?.agendado !== true && rebateSemHorario(texto, messages)) {
-        corrigiuTrava.add('sem_horario');
-        tel.registrar('trava_fala', { motivo: 'sem_horario', acao: 'reinstruido', texto: resumir(texto, 600) });
-        await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDoRebateSemHorario(texto) });
-        continue;
-      }
-      // Regras v2 (02/12/2026): APROVADO + agenda devolveu horário nesta rodada + fala sem horário volta 1x
-      // (regrasV2.ts, agendaSemOferta). Mesma cota do rebate sem horário: uma correção de horário por rodada.
-      if (conjuntoPrompt === 'luna-v2' && !corrigiuTrava.has('sem_horario') && lead?.agendado !== true && !marcadaNaAgenda
-        && !agendouNestaRodada && agendaSemOferta(texto, messages)) {
-        corrigiuTrava.add('sem_horario');
-        tel.registrar('trava_fala', { motivo: 'agenda_sem_oferta', acao: 'reinstruido', texto: resumir(texto, 600) });
-        await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDaAgendaSemOferta(texto) });
-        continue;
       }
       // Resposta que só existia como bastidor: pede de novo em vez de calar.
       if (!humanizarTexto(texto) && !corrigiuVazio) {
