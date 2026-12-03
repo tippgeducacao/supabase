@@ -14,10 +14,14 @@ import { limparSaidaIA, tirarTravessao } from "../_shared/limparSaidaIA.ts";
  *   - o que vai acontecer: aulas gratuitas, aberturas de turma, aulas da semana;
  *   - a base de conhecimento das aulas (o que o professor disse em aula).
  *
- * Dois modos:
+ * Três modos:
  *   - "ideias":   gera N ideias de ação para a semana e GRAVA no banco de ideias.
  *   - "mensagem": escreve UMA mensagem para uma ação aberta na tela. Não grava nada:
  *                 a pessoa lê, edita e salva a ação.
+ *   - "campanha": (03/12/2026) campanha de VENDA de uma pós: N mensagens em sequência, no
+ *                 canal escolhido, com os gatilhos mentais pedidos, em cima do playbook, da
+ *                 base das aulas e da VOZ DO ALUNO (por que as pessoas compram aquela pós,
+ *                 `comercial_planner_voz_do_aluno`). GRAVA em comercial_campanhas/_mensagens.
  *
  * Mesmo desenho do `marketing-gerar-ideias`: o modelo nunca escreve id. Cada fonte entra
  * com uma etiqueta (G1, B1, A1) e o id real é resolvido aqui.
@@ -80,6 +84,44 @@ const SCHEMA_IDEIAS = {
           formatos: { type: "array", items: { type: "string", enum: [...FORMATOS] } },
           assunto: { type: "string" },
           mensagem: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+// Gatilhos mentais da campanha de venda. A regra de cada um diz o que ele PODE usar: escassez
+// e urgência só com fato real (data das fontes ou condição que a pessoa escreveu), nunca
+// vaga, prazo ou desconto inventado. Sem isso a IA "fecha a turma" que não está fechando.
+const GATILHOS: Record<string, string> = {
+  escassez: "Escassez: o que é limitado de verdade. Use a data de início da turma das fontes (depois dela, só na próxima turma) ou a quantidade de vagas/condição que o direcionamento informar. Nunca invente número de vagas nem diga que está acabando sem o dado.",
+  urgencia: "Urgência: um motivo real para decidir agora. Data de abertura de turma ou de aula gratuita das fontes, ou prazo de condição que o direcionamento informar. Sem prazo informado, use o custo de adiar (mais um ciclo, safra ou ano sem a especialização), sem inventar data.",
+  autoridade: "Autoridade: professores em destaque do playbook (nome e o que fazem), o conteúdo técnico das aulas e os números oficiais da instituição: mais de 12 mil alunos, 300 professores e 25 pós-graduações. Nada além disso (sem prêmio, ranking ou nota inventada).",
+  prova_social: "Prova social: o que move quem já entrou, tirado da voz do aluno (motivos, metas, o que convenceu), dito de forma geral (\"quem entrou na última turma buscava...\"). Nunca cite nome, nunca invente depoimento entre aspas nem número de aprovação.",
+  reciprocidade: "Reciprocidade: entregue algo útil antes de pedir: um ponto técnico de aula, um dado do professor, um convite para aula gratuita com data das fontes.",
+  novidade: "Novidade/curiosidade: abra com algo que a pessoa não sabe ou com uma pergunta técnica que ela vai querer responder, tirado do conteúdo das aulas.",
+  exclusividade: "Exclusividade: condição ou acesso só para quem recebe a mensagem, APENAS se o direcionamento informar qual é. Sem informação, trate como atenção pessoal (\"separei para você\"), sem prometer benefício.",
+  compromisso: "Compromisso: peça um primeiro passo pequeno e fácil (responder uma pergunta, confirmar interesse, marcar uma conversa curta), antes do grande.",
+  aversao_perda: "Aversão à perda: mostre o que a pessoa perde ficando como está (a dor do playbook e da voz do aluno: renda, posição, segurança técnica), sem terrorismo e sem número inventado.",
+};
+
+const SCHEMA_CAMPANHA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["titulo", "mensagens"],
+  properties: {
+    titulo: { type: "string" },
+    mensagens: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["momento", "gatilhos", "assunto", "texto"],
+        properties: {
+          momento: { type: "string" },
+          gatilhos: { type: "array", items: { type: "string", enum: Object.keys(GATILHOS) } },
+          assunto: { type: "string" },
+          texto: { type: "string" },
         },
       },
     },
@@ -171,7 +213,7 @@ serve(async (req) => {
     });
 
     const body = await req.json().catch(() => ({}));
-    const modo = body?.modo === "mensagem" ? "mensagem" : "ideias";
+    const modo = body?.modo === "mensagem" ? "mensagem" : body?.modo === "campanha" ? "campanha" : "ideias";
     const semanaInicio = String(body?.semana_inicio ?? "");
     const semanaFim = String(body?.semana_fim ?? "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(semanaInicio) || !/^\d{4}-\d{2}-\d{2}$/.test(semanaFim)) {
@@ -203,6 +245,9 @@ serve(async (req) => {
 
     if (modo === "ideias" && !produto && !area && !objetivo) {
       return json({ error: "Escolha um produto ou uma área, ou escreva o direcionamento." }, 400);
+    }
+    if (modo === "campanha" && !produto) {
+      return json({ error: "Escolha a pós da campanha." }, 400);
     }
 
     // 2) Base de conhecimento das aulas, presa à pós (ou à área). Sem escopo, não busca:
@@ -291,6 +336,27 @@ serve(async (req) => {
       blocos.push(partes.join("\n"));
     });
 
+    // Voz do aluno (só na campanha): por que as pessoas compram esta pós, nas palavras delas.
+    // deno-lint-ignore no-explicit-any
+    let voz: any = null;
+    if (modo === "campanha" && produto?.id) {
+      const { data: v, error: vErr } = await userClient.rpc("comercial_planner_voz_do_aluno", { _produto_id: produto.id, _limite: 40 });
+      if (vErr) console.warn("[comercial-planner-gerar] voz:", vErr.message);
+      else voz = v;
+      const metas: string[] = (voz?.metas ?? []).map((m: { meta: string }) => `- ${tirarTravessao(String(m.meta)).replace(/\s+/g, " ")}`);
+      const comps: string[] = (voz?.compradores ?? []).map((c: Record<string, string>) =>
+        "- " + [c.resumo && `Quem é/o que quer: ${c.resumo}`, c.dor && `Dor/objetivo: ${c.dor}`, c.objecoes && `Objeções: ${c.objecoes}`, c.venda && `Na venda: ${c.venda}`]
+          .filter(Boolean).map((x) => tirarTravessao(String(x)).replace(/\s+/g, " ")).join(" | "));
+      if (metas.length || comps.length) {
+        const txt = [
+          "VOZ DO ALUNO: por que as pessoas compram esta pós, nas palavras de quem comprou e de alunos novos. É para você ENTENDER o público (motivos, dores, objeções, o que convenceu). Nunca cite, nunca ponha entre aspas, nunca atribua a alguém e nunca use nome de pessoa. Ignore valores, parcelas e descontos que aparecem aqui: são de negociações individuais.",
+          metas.length ? `Metas que os alunos novos contaram:\n${metas.join("\n")}` : "",
+          comps.length ? `Reuniões de quem comprou:\n${comps.join("\n")}` : "",
+        ].filter(Boolean).join("\n");
+        blocos.push(txt.slice(0, 9000));
+      }
+    }
+
     const contexto = blocos.length ? blocos.join("\n\n") : "(sem produto, área ou aula: escreva a partir do objetivo)";
 
     // Sem a data de hoje o modelo sugeria disparo em dia que já tinha passado e escrevia
@@ -302,7 +368,42 @@ serve(async (req) => {
     let schema: Record<string, unknown>;
     let canalUnico: Canal | null = null;
 
-    if (modo === "ideias") {
+    const CANAIS_CAMPANHA: Record<string, string> = {
+      api: "WhatsApp oficial (disparo individual pela API): 300 a 700 caracteres, parágrafos curtos, texto puro, {{nome}} onde entra o primeiro nome. Pode usar *negrito* em no máximo uma expressão.",
+      web: "WhatsApp Web (mensagem individual, enviada por uma pessoa do time): 250 a 600 caracteres, tom de conversa, {{nome}} onde entra o primeiro nome.",
+      grupo: "Grupo de WhatsApp: até 900 caracteres; pode ter uma lista curta; sem {{nome}}.",
+      email: "E-mail: \"assunto\" com até 60 caracteres, específico; corpo em texto puro, 3 a 6 parágrafos curtos, {{nome}} na saudação, assinatura \"Equipe PPGVET\".",
+    };
+    const canalCampanha = ["api", "web", "grupo", "email"].includes(String(body?.canal)) ? String(body.canal) : "api";
+    const gatilhosPedidos: string[] = (Array.isArray(body?.gatilhos) ? body.gatilhos : [])
+      .map(String).filter((g: string) => g in GATILHOS);
+
+    if (modo === "campanha") {
+      schema = SCHEMA_CAMPANHA;
+      const publico = tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 300);
+      pedido = `CAMPANHA DE VENDA.
+HOJE: ${hoje}.
+CANAL: ${CANAIS_CAMPANHA[canalCampanha]}
+QUANTAS MENSAGENS: ${quantidade}, em sequência (a 1ª abre a conversa; as seguintes retomam quem não respondeu, sem repetir o argumento; a última fecha).
+PÚBLICO: ${publico || "leads interessados nesta pós"}
+GATILHOS MENTAIS PEDIDOS: ${gatilhosPedidos.length ? gatilhosPedidos.join(", ") : "nenhum específico: use o que combinar com o público"}
+${gatilhosPedidos.map((g) => `- ${GATILHOS[g]}`).join("\n")}
+
+CONTEXTO (playbook, aulas e voz do aluno; material de apoio):
+${contexto}
+${objetivo ? `
+DIRECIONAMENTO DE QUEM PEDIU: «${objetivo}»
+Ele manda no assunto e no próximo passo. Condição comercial (prazo, vagas, desconto, bônus) só existe se estiver escrita aqui; fora dele, não invente nenhuma.
+` : `
+Sem direcionamento: o próximo passo é conversar com o consultor sobre a pós. Não mencione preço, desconto, prazo ou vagas.
+`}
+O objetivo é VENDER a pós: cada mensagem leva a pessoa um passo mais perto de conversar com o consultor e fechar.
+- Distribua os gatilhos pedidos pela sequência: cada mensagem usa um ou dois, e cada gatilho pedido aparece em pelo menos uma mensagem. Em "gatilhos", liste os que a mensagem usa de fato.
+- Escreva a partir da voz do aluno: as dores, os motivos e as objeções de quem comprou esta pós são a matéria-prima; responda às objeções mais comuns ao longo da sequência.
+- "momento": quando a mensagem sai, em poucas palavras (ex.: "Abertura", "2 dias depois, para quem não respondeu", "Última chamada").
+- "titulo": um nome curto para a campanha.
+- "assunto": só no e-mail; nos outros canais, string vazia.`;
+    } else if (modo === "ideias") {
       schema = SCHEMA_IDEIAS;
       const semana = `HOJE: ${hoje}.
 SEMANA: ${dataBR(semanaInicio)} a ${dataBR(semanaFim)} (segunda a domingo).
@@ -380,7 +481,7 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
           max_tokens: 16000,
           ...(opcoes.reserva ? { fallbacks: "default" } : {}),
           output_config: {
-            effort: modo === "ideias" ? "medium" : "low",
+            effort: modo === "mensagem" ? "low" : "medium",
             ...(opcoes.formato ? { format: { type: "json_schema", schema } } : {}),
           },
           system: SISTEMA,
@@ -409,7 +510,7 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
 
     const msg = await res.json();
     if (msg.stop_reason === "refusal") return json({ error: "A IA recusou escrever esta mensagem." }, 422);
-    if (msg.stop_reason === "max_tokens") return json({ error: "A resposta da IA foi cortada. Peça menos ideias por vez." }, 422);
+    if (msg.stop_reason === "max_tokens") return json({ error: modo === "campanha" ? "A resposta da IA foi cortada. Peça menos mensagens por vez." : "A resposta da IA foi cortada. Peça menos ideias por vez." }, 422);
     const bruto: string = (msg.content ?? [])
       .filter((b: { type: string }) => b.type === "text")
       .map((b: { text: string }) => b.text)
@@ -428,6 +529,54 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
 
     const formatosOk = (arr: unknown): string[] =>
       Array.isArray(arr) ? [...new Set(arr.map(String).filter((f) => (FORMATOS as readonly string[]).includes(f)))] : [];
+
+    if (modo === "campanha") {
+      const msgs = (parsed?.mensagens ?? [])
+        // deno-lint-ignore no-explicit-any
+        .filter((m: any) => m && String(m.texto ?? "").trim())
+        .slice(0, quantidade)
+        // deno-lint-ignore no-explicit-any
+        .map((m: any, i: number) => ({
+          ordem: i + 1,
+          momento: tirarTravessao(String(m.momento ?? "")).trim().slice(0, 120) || null,
+          gatilhos: (Array.isArray(m.gatilhos) ? m.gatilhos : []).map(String).filter((g: string) => g in GATILHOS),
+          assunto: canalCampanha === "email" ? tirarTravessao(String(m.assunto ?? "")).trim().slice(0, 120) || null : null,
+          texto: limparSaidaIA(String(m.texto)),
+        }));
+      if (!msgs.length) return json({ error: "A IA não devolveu nenhuma mensagem aproveitável. Tente de novo." }, 422);
+
+      const segmentoIds = (Array.isArray(body?.segmento_ids) ? body.segmento_ids : []).map(String)
+        .filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 30);
+      const { data: camp, error: cErr } = await userClient
+        .from("comercial_campanhas")
+        .insert({
+          titulo: tirarTravessao(String(parsed?.titulo ?? "")).trim().slice(0, 200) || `Campanha ${produto?.nome ?? ""}`.trim(),
+          produto_id: produto?.id ?? null,
+          canal: canalCampanha,
+          gatilhos: gatilhosPedidos,
+          quantidade,
+          publico_descricao: tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 300) || null,
+          segmento_ids: segmentoIds,
+          direcionamento: objetivo || null,
+          base_usada: {
+            playbook: !!produto?.playbook,
+            aulas_base: base.length,
+            voz_compradores: voz?.contagem?.com_texto ?? 0,
+            voz_metas: voz?.contagem?.metas ?? 0,
+          },
+        })
+        .select("id")
+        .single();
+      if (cErr || !camp) return json({ error: `Gerei a campanha mas não consegui salvar: ${cErr?.message ?? "sem retorno"}` }, 500);
+      const { error: mErr } = await userClient
+        .from("comercial_campanha_mensagens")
+        .insert(msgs.map((m: Record<string, unknown>) => ({ ...m, campanha_id: camp.id })));
+      if (mErr) {
+        await userClient.from("comercial_campanhas").delete().eq("id", camp.id);
+        return json({ error: `Gerei as mensagens mas não consegui salvar: ${mErr.message}` }, 500);
+      }
+      return json({ success: true, campanha_id: camp.id, mensagens: msgs.length });
+    }
 
     if (modo === "mensagem") {
       const mensagem = limparSaidaIA(String(parsed?.mensagem ?? ""));
