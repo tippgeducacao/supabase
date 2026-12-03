@@ -120,6 +120,20 @@ const ESTRATEGIA_TEMPO_BASE: Record<string, string> = {
   misto: "PÚBLICO MISTURADO (tempos de base diferentes). Escreva para quem não lembra da conversa: diga por que está falando agora, traga o fato novo e peça uma resposta fácil.",
 };
 
+// Quem fala e o tom (03/12/2026, pedido do Rafael: "o número do vendedor tem que ser ele
+// falando, em primeira pessoa"; "mais consultiva").
+const VOZES: Record<string, string> = {
+  vendedor: "O VENDEDOR, em primeira pessoa do singular (\"eu\"). A mensagem sai do número dele: é ele falando por ele mesmo, nunca \"a gente\", \"nós\" ou \"a PPGVET informa\". Pode citar a PPGVET como o lugar onde trabalha (\"aqui na PPGVET\").",
+  marca: "A PPGVET, em primeira pessoa do plural (\"a gente\"), mas com jeito de gente, não de empresa: nada de \"nossa equipe\", \"informamos\" ou \"a instituição\".",
+  coordenacao: "A COORDENAÇÃO DA PÓS, em primeira pessoa (\"eu\" ou \"a coordenação\"), com a autoridade de quem cuida da turma e do conteúdo, sem ser formal demais.",
+};
+const TONS: Record<string, string> = {
+  consultivo: "CONSULTIVO: entende o momento da pessoa antes de oferecer; faz uma pergunta boa, orienta, e a pós aparece como solução para o que ela contou.",
+  direto: "DIRETO: vai ao ponto em poucas frases; o fato, o motivo e o pedido claro, sem rodeio.",
+  proximo: "PRÓXIMO: leve e informal, como quem já conhece a pessoa; frases de conversa, sem perder o respeito.",
+  tecnico: "TÉCNICO: de colega da área para colega; usa o termo técnico certo e um dado concreto das aulas, sem virar aula.",
+};
+
 const SCHEMA_CAMPANHA = {
   type: "object",
   additionalProperties: false,
@@ -504,6 +518,9 @@ serve(async (req) => {
     };
     const canalCampanha = ["api", "web", "grupo", "email"].includes(String(body?.canal)) ? String(body.canal) : "api";
     const tempoBase = String(body?.tempo_base ?? "") in ESTRATEGIA_TEMPO_BASE ? String(body.tempo_base) : "misto";
+    const vozCampanha = String(body?.voz ?? "") in VOZES ? String(body.voz) : "vendedor";
+    const tom = String(body?.tom ?? "") in TONS ? String(body.tom) : "consultivo";
+    const remetente = tirarTravessao(String(body?.remetente ?? "").trim()).slice(0, 60);
     const gatilhosPedidos: string[] = (Array.isArray(body?.gatilhos) ? body.gatilhos : [])
       .map(String).filter((g: string) => g in GATILHOS);
     // O fato que a pessoa deu para cada gatilho (03/12/2026): a data da turma escolhida, as
@@ -525,6 +542,8 @@ CANAL: ${CANAIS_CAMPANHA[canalCampanha]}
 QUANTAS MENSAGENS: ${quantidade}, em sequência (a 1ª abre a conversa; as seguintes retomam quem não respondeu, sem repetir o argumento; a última fecha).
 PÚBLICO: ${publico || "leads interessados nesta pós"}
 TEMPO DE BASE E ESTRATÉGIA: ${ESTRATEGIA_TEMPO_BASE[tempoBase]}
+QUEM FALA: ${VOZES[vozCampanha]}${remetente ? ` O nome de quem fala é ${remetente}: na 1ª mensagem ele pode se apresentar ("aqui é o ${remetente}, da PPGVET"), nas outras não precisa.` : " Sem nome definido: não invente nome de pessoa."}
+TOM: ${TONS[tom]}
 GATILHOS MENTAIS PEDIDOS: ${gatilhosPedidos.length ? gatilhosPedidos.join(", ") : "nenhum específico: use o que combinar com o público"}
 ${gatilhosPedidos.map((g) => `- ${GATILHOS[g]}${gatilhosDetalhe[g] ? `\n  FATO INFORMADO POR QUEM PEDIU (é verdade; use do jeito que está, sem aumentar nem trocar número ou data): ${gatilhosDetalhe[g]}` : ""}`).join("\n")}
 
@@ -697,6 +716,9 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
           gatilhos: gatilhosPedidos,
           gatilhos_detalhe: gatilhosDetalhe,
           tempo_base: tempoBase,
+          voz: vozCampanha,
+          tom,
+          remetente: remetente || null,
           quantidade,
           publico_descricao: tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 1400) || null,
           segmento_ids: segmentoIds,
