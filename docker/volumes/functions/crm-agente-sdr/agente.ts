@@ -270,7 +270,7 @@ export type OpcoesPedidoPrincipal = {
   conjunto?: ConjuntoPrompt;
   /**
    * Agente no n8n (30/09/2026): monta o pedido SEM os blocos de contexto no fim da última mensagem;
-   * eles voltam à parte em `contexto`, para o n8n mostrar e juntar (passosRodada.ts, pecasDoPedido).
+   * eles voltam à parte em `contexto`, para o n8n mostrar e juntar (pecasDoPedido).
    */
   semBlocosDeContexto?: boolean;
   /**

@@ -3,7 +3,7 @@
 // Chave: crm_agente_sdr_config.regras_v2 (todos) ou regras_v2_telefones (lista), padrão das chaves de
 // ensaio (chaveDeEnsaioLigada). Desligada = conjunto 'luna' e tudo como antes. Ligada = conjunto 'luna-v2'
 // (prompts-luna-v2.ts + tools-luna-v2.ts) e os textos de rodada abaixo, nos dois motores (index.ts e
-// passosRodada.ts) e no simulador (prompt: 'luna-v2').
+// antes também no motor por passos do n8n, apagado em 03/12/2026) e no simulador (prompt: 'luna-v2').
 import type { ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';

@@ -1,9 +1,9 @@
 // Travas da fala: UMA lista (03/12/2026, fase 3 do plano conjunto).
 //
 // Antes de a fala sair, o código confere o que ela afirma. Cada conferência estava escrita três vezes
-// (index.ts, passosRodada.ts e o simulador), e as cópias já tinham se afastado. Agora a ordem, a condição,
-// o texto da correção e o evento de cada trava moram aqui; os três lugares só perguntam `conferirFala` e
-// obedecem ao veredito. Trava nova entra NESTA lista, e em nenhum outro lugar (travasDaFala.test.ts reprova).
+// (index.ts, o motor por passos do n8n, apagado em 03/12/2026, e o simulador), e as cópias já tinham se
+// afastado. Agora a ordem, a condição, o texto da correção e o evento de cada trava moram aqui; o motor e
+// o simulador só perguntam `conferirFala` e obedecem ao veredito. Trava nova entra NESTA lista, e em nenhum outro lugar (travasDaFala.test.ts reprova).
 //
 // Como cada trava funciona:
 //  · barrou pela 1ª vez na rodada → a fala volta para a IA refazer (turno interno com a correção);
@@ -34,7 +34,7 @@ export type SituacaoDaFala = {
   agendouNestaRodada: boolean;
   /** Horário da aula da campanha ("19:00"), que não é oferta de reunião. */
   horarioDaAula: string | null;
-  /** Só o motor principal tem a trava da abertura do lote. */
+  /** A trava da abertura do lote: só a produção informa (o simulador não tem a chave nem o cadastro). */
   abertura?: { cabe: boolean; ligada: () => Promise<boolean>; curso: () => string };
 };
 
@@ -43,8 +43,6 @@ type Trava = {
   nome: NomeDaTrava;
   cota: CotaDaTrava;
   naReincidencia: 'descarta' | 'passa';
-  /** Rótulos que o motor por passos devolve ao n8n. */
-  rotulos: { corrigir: string; descartar: string };
   barra: (s: SituacaoDaFala) => Achado | null | Promise<Achado | null>;
   correcao: (s: SituacaoDaFala, achado: Achado) => string;
   evento: (s: SituacaoDaFala, achado: Achado, acao: 'reinstruido' | 'descartado') => { tipo: string; dados: Record<string, unknown> };
@@ -63,7 +61,6 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     // Com ficha (29/09/2026) a conferência é estrita: só horário das últimas consultas de agenda, do lead ou
     // de agendamento real. 02/12/2026: o horário da AULA não é oferta de reunião (travasDeterministicas.ts).
     nome: 'horario', cota: 'horario', naReincidencia: 'descarta',
-    rotulos: { corrigir: 'horario_inventado', descartar: 'horario_inventado' },
     barra: (s) => {
       const inventados = s.comFicha ? horariosNaoOfertados(s.texto, s.messages, { horario: s.horarioDaAula })
         : horariosInventados(s.texto, conversaTexto(s.messages));
@@ -89,7 +86,6 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     // 29/09/2026 (travasDeterministicas.ts): as regras de ouro de VALOR e de REUNIÃO saíram do prompt e
     // viraram conferência. Mesmo trato do horário: 1ª vez volta para a IA corrigir; na reincidência não sai.
     nome: 'valor', cota: 'valor', naReincidencia: 'descarta',
-    rotulos: { corrigir: 'valor_inventado', descartar: 'valor' },
     barra: (s) => {
       if (!s.comFicha) return null;
       const valores = valoresInventados(s.texto, s.messages);
@@ -100,7 +96,6 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
   },
   {
     nome: 'reuniao', cota: 'reuniao', naReincidencia: 'descarta',
-    rotulos: { corrigir: 'reuniao_sem_criar', descartar: 'reuniao' },
     barra: (s) => s.comFicha && afirmaReuniaoSemCriar(s.texto, s.messages, s.leadAgendado,
       { marcadaNaAgenda: s.marcadaNaAgenda, agendouNestaRodada: s.agendouNestaRodada }) ? true : null,
     correcao: (s) => correcaoDaFala('reuniao', s.texto, ''),
@@ -110,7 +105,6 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     // Convite sem a abertura do lote (travaAbertura.ts, 16/10/2026, caso Antônio): volta UMA vez para a IA
     // refazer começando pela abertura. Na reincidência a fala sai como está (melhor que silêncio).
     nome: 'abertura', cota: 'abertura', naReincidencia: 'passa',
-    rotulos: { corrigir: 'abertura', descartar: 'abertura' },
     barra: async (s) => s.comFicha && s.abertura?.cabe === true && !s.leadAgendado
       && conviteSemAbertura(s.texto, s.messages) && await s.abertura.ligada() ? true : null,
     correcao: (s) => correcaoDaAbertura(s.texto, s.abertura?.curso() ?? ''),
@@ -119,7 +113,6 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
   {
     // Regras v2: fala que só espera o lead volta 1x (regrasV2.ts, soEsperaOLead).
     nome: 'espera', cota: 'espera', naReincidencia: 'passa',
-    rotulos: { corrigir: 'so_espera', descartar: 'so_espera' },
     barra: (s) => s.v2 && !s.leadAgendado && soEsperaOLead(s.texto) ? true : null,
     correcao: (s) => correcaoDaEspera(s.texto),
     evento: eventoDaTrava('espera'),
@@ -127,7 +120,6 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
   {
     // Regras v2: rebateu objeção e não levou horário (regrasV2.ts, rebateSemHorario).
     nome: 'sem_horario', cota: 'sem_horario', naReincidencia: 'passa',
-    rotulos: { corrigir: 'rebate_sem_horario', descartar: 'rebate_sem_horario' },
     barra: (s) => s.v2 && !s.leadAgendado && rebateSemHorario(s.texto, s.messages) ? true : null,
     correcao: (s) => correcaoDoRebateSemHorario(s.texto),
     evento: eventoDaTrava('sem_horario'),
@@ -136,7 +128,6 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     // Regras v2 (02/12/2026): APROVADO + agenda devolveu horário nesta rodada + fala sem horário volta 1x
     // (regrasV2.ts, agendaSemOferta). Mesma cota do rebate: uma correção de horário por rodada.
     nome: 'agenda_sem_oferta', cota: 'sem_horario', naReincidencia: 'passa',
-    rotulos: { corrigir: 'agenda_sem_oferta', descartar: 'agenda_sem_oferta' },
     barra: (s) => s.v2 && !s.leadAgendado && !s.marcadaNaAgenda && !s.agendouNestaRodada
       && agendaSemOferta(s.texto, s.messages) ? true : null,
     correcao: (s) => correcaoDaAgendaSemOferta(s.texto),
@@ -157,7 +148,6 @@ export type VereditoDaFala =
     /** Só em 'reinstruir': o turno interno que volta para a IA. */
     correcao: string;
     evento: { tipo: string; dados: Record<string, unknown> };
-    rotulos: { corrigir: string; descartar: string };
   };
 
 /**
@@ -173,7 +163,7 @@ export async function conferirFala(
     if (gasta && trava.naReincidencia === 'passa') continue;
     const achado = await trava.barra(s);
     if (!achado) continue;
-    const base = { trava: trava.nome, cota: trava.cota, rotulos: trava.rotulos };
+    const base = { trava: trava.nome, cota: trava.cota };
     return gasta
       ? { acao: 'descartar', ...base, correcao: '', evento: trava.evento(s, achado, 'descartado') }
       : { acao: 'reinstruir', ...base, correcao: trava.correcao(s, achado), evento: trava.evento(s, achado, 'reinstruido') };

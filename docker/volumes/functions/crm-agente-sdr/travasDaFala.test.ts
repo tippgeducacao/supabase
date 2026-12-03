@@ -91,10 +91,10 @@ describe('lista única das travas da fala', () => {
   });
 });
 
-// Trava contra a volta das cópias: os três motores perguntam `conferirFala` e não conferem por conta própria.
+// Trava contra a volta das cópias: o motor e o simulador perguntam `conferirFala` e não conferem por conta própria.
 describe('nenhum motor escreve trava da fala fora da lista', () => {
   const aqui = dirname(fileURLToPath(import.meta.url));
-  const motores = ['index.ts', 'passosRodada.ts', join('..', 'crm-agente-sdr-simular', 'simulacao.ts')];
+  const motores = ['index.ts', join('..', 'crm-agente-sdr-simular', 'simulacao.ts')];
   const DETECTORES = ['horariosNaoOfertados', 'horariosInventados', 'valoresInventados', 'afirmaReuniaoSemCriar', 'conviteSemAbertura',
     'soEsperaOLead', 'rebateSemHorario', 'agendaSemOferta', 'correcaoDaFala', 'correcaoDaEspera', 'correcaoDoRebateSemHorario',
     'correcaoDaAgendaSemOferta', 'correcaoDaAbertura', "'trava_fala'", "'horario_inventado'"];

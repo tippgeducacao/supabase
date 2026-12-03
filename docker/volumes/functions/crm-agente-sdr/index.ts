@@ -75,15 +75,9 @@ import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardand
 import { ehComandoLimpar, ehTelefoneDeTeste, limparConversaDeTeste, limpoEm } from './limparTeste.ts';
 import { carregarDesvioN8n, type DesvioN8n, vaiParaN8n } from '../_shared/desvioN8n.ts';
 import {
-  assinarEstado, autorizarN8n, ctxDeJson, ctxParaJson, ehAcaoN8n, estadoConfere, executarFerramentaPeloN8n, itensDoLoteN8n,
-  mesmoTelefone, PASSOS_COM_ESTADO, payloadDaMensagem, provedorPeloN8n, segredoDoPedido, tratarMidiaN8n,
+  autorizarN8n, ctxDeJson, ctxParaJson, ehAcaoN8n, executarFerramentaPeloN8n, itensDoLoteN8n,
+  mesmoTelefone, payloadDaMensagem, provedorPeloN8n, segredoDoPedido, tratarMidiaN8n,
 } from './rotasN8n.ts';
-import {
-  type DepsPassos, enviar as enviarPasso, estadoInicial, type EstadoRodada, executarFerramenta as executarFerramentaPasso,
-  gravarResultados, lerResposta, montarVolta, type Saida,
-} from './passosRodada.ts';
-import { agenteDaRespostaRouter, pedidoRouter } from './agente.ts';
-import { paraPedidoOpenai, paraRespostaAnthropic } from './provedorOpenai.ts';
 import { respostaJev } from './jev.ts';
 import { blocoConviteAgenda } from './contexto.ts';
 import { prepararMensagem } from './midia.ts';
@@ -970,7 +964,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const fracionamentoAtual = () => (ctx.ficha && provedor !== null)
     ? 'codigo' as const : 'modelo' as const;
 
-  // ▸ Regras de encerramento e instruções pós-pausa/retorno: regrasDaRodada.ts (o motor por passos usa as mesmas).
+  // ▸ Regras de encerramento e instruções pós-pausa/retorno: regrasDaRodada.ts.
   let pausouPorTool = false;
   let encerrouPorTool = false;
   let retornoPorFormatura = false;
@@ -1398,7 +1392,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       continue;
     }
     if (texto) {
-      // Travas da fala (travasDaFala.ts): UMA lista, a mesma do motor por passos e do simulador. Horário,
+      // Travas da fala (travasDaFala.ts): UMA lista, a mesma do simulador. Horário,
       // valor e reunião inventados, convite sem abertura e as três das regras v2. 1ª vez a fala volta para a
       // IA refazer; na reincidência, conforme a trava, a fala não sai ou sai como está.
       const veredito = await conferirFala({
@@ -1685,192 +1679,6 @@ async function rodadaPeloN8n(lote: any, cfg: DesvioN8n): Promise<Response> {
   return json({ ok: true, rodada: 'iniciada' });
 }
 
-// ═══ AGENTE POR PASSOS (30/09/2026, passosRodada.ts) — o loop desenhado no n8n ══════════════
-//   iniciar  → gates + trava + preparo; devolve os pedidos do router (Jev e Luna) e da leitura do Jev
-//   definir  → recebe a decisão do router e a leitura; ratchet, prompt, ferramentas → 1ª volta
-//   volta    → a resposta da Luna → ferramentas | corrigir | enviar | fim
-//   executar → uma ferramenta · gravar → os resultados · enviar → WhatsApp
-// Fim da rodada: se chegou mensagem no meio, já devolve a próxima rodada (nova_rodada); senão solta a trava.
-
-function depsDoPasso(e: { remotejid: string }, provedor: ProvedorIA | null, tel: Telemetria): DepsPassos {
-  return { supabase, tel, provedor, iaPausada: () => iaPausada(e.remotejid), renovar: lockRenovar(e.remotejid) };
-}
-
-async function comAssinatura(corpo: Record<string, any>, cfg: DesvioN8n): Promise<Response> {
-  return json({ ok: true, ...corpo, ...(corpo.estado ? { assinatura: await assinarEstado(corpo.estado, cfg.segredo) } : {}) });
-}
-
-/**
- * Pedidos que o n8n faz no router: Jev (router e leitura do lead) e Luna (reserva). Os do Jev vêm
- * SEMPRE, com o modo da config: o fluxo fica em linha reta, e quem ignora a resposta de um Jev
- * desligado ('off') é o `definir`, não um IF no n8n.
- */
-async function pedidosDoRouter(pre: PreRouter, provedor: ProvedorIA & { formato: 'openai' }) {
-  const historico = await carregarHistorico(supabase, pre.remotejid);
-  const historicoRouter = limparParaRouter(comNotaParaRouter(historico, pre.notaTroca));
-  const novas = pre.itens.map((i: any) => String(i?.mensagem ?? '')).filter(Boolean);
-  return {
-    precisa: pre.precisaRouter,
-    jev: pre.precisaRouter
-      ? { modo: pre.configJev?.modo ?? 'off', limiar: pre.configJev?.limiar ?? 0.9, pedido: pedidoJevRouter(historicoRouter, pre.notaTroca) } : null,
-    luna: pre.precisaRouter
-      ? { pedido: paraPedidoOpenai(pedidoRouter(historicoRouter), { modelo: provedor.modelo, esforco: provedor.esforco, raciocinio: provedor.raciocinio }) }
-      : null,
-    leitura: { modo: pre.configLeitura?.modo ?? 'off', limiar: pre.configLeitura?.limiar ?? 0.9, pedido: pedidoJevLeitura(limparParaRouter(historico), novas) },
-  };
-}
-
-/** Começa uma rodada com a trava já pega: preparo até o router. */
-async function comecarRodadaPorPassos(remotejid: string, itens: any[], cfg: DesvioN8n): Promise<Record<string, unknown>> {
-  if (await iaPausada(remotejid)) {
-    await persistirEntradasDoLote(supabase, remotejid, itens, true);
-    criarTelemetria(supabase, remotejid).registrar('envio_abortado_pausa', { onde: 'agente_por_passos', mensagens_preservadas: itens.length });
-    await lockSoltar(remotejid);
-    return { acao: 'fim', motivo: 'ia_pausada' };
-  }
-  const tel = criarTelemetria(supabase, remotejid);
-  tel.registrar('agente_pelo_n8n', { mensagens: itens.length, passos: true });
-  const inicio = await prepararAntesDoRouter(remotejid, itens, tel);
-  if (!inicio) {
-    await lockSoltar(remotejid);
-    return { acao: 'fim', motivo: 'lote_sem_entrada_ativa' };
-  }
-  const { pre, provedor } = inicio;
-  if (provedor?.formato !== 'openai') {
-    // O agente no n8n é só a Luna. Número fora do canário dela não roda aqui (e não fica sem trava).
-    tel.registrar('erro', { onde: 'agente_por_passos' }, undefined, 'telefone fora do canário da Luna');
-    await lockSoltar(remotejid);
-    return { acao: 'fim', motivo: 'sem_luna' };
-  }
-  const { ctx, ...resto } = pre;
-  const estado = { fase: 'router', rodadaId: tel.rodadaId, remotejid: pre.remotejid, telefone: pre.telefone, ctx: ctxParaJson(ctx), pre: resto };
-  return { acao: 'rotear', estado, router: await pedidosDoRouter(pre, provedor) };
-}
-
-async function iniciarPorPassos(lote: any, cfg: DesvioN8n): Promise<Response> {
-  let remotejid = String(lote?.remotejid ?? '');
-  if (!remotejid || !mesmoTelefone(remotejid, lote?.telefone)) return json({ error: 'remotejid/telefone obrigatórios' }, 400);
-  const itens = itensDoLoteN8n(lote);
-  if (!itens.length) return json({ error: 'lote_vazio' }, 400);
-  for (const item of itens) {
-    const payload = payloadDaMensagem(lote, item);
-    const barrado = await gatesDeEntrada(payload, true);
-    if (barrado) return json({ ok: true, acao: 'barrado', gate: await barrado.json() });
-    remotejid = String(payload.remotejid ?? remotejid);
-  }
-  if (!(await lockClaim(remotejid))) {
-    for (const item of itens) await bufferInserir(remotejid, item);
-    return json({ ok: true, acao: 'enfileirado' });
-  }
-  try {
-    return await comAssinatura(await comecarRodadaPorPassos(remotejid, itens, cfg), cfg);
-  } catch (e) {
-    await lockSoltar(remotejid);
-    throw e;
-  }
-}
-
-/**
- * Fim de rodada: solta a trava. Mensagem que chegou no meio (ficou na fila do sistema) volta como
- * `nova_rodada` com o LOTE — o n8n manda para o 03 Router como se viesse do 02 (mesmas barreiras).
- */
-async function depoisDoPasso(saida: Saida, cfg: DesvioN8n): Promise<Response> {
-  if (saida.acao !== 'fim') return await comAssinatura(saida as Record<string, any>, cfg);
-  const e = saida.estado;
-  const proximos = await bufferDrenar(e.remotejid);
-  await lockSoltar(e.remotejid);
-  const { estado: _e, ...resto } = saida as Record<string, any>;
-  const resumo = { ok: true, ...resto, agente: e.agenteEfetivo, voltas: e.volta };
-  if (!proximos.length) return json(resumo);
-  return json({
-    ...resumo, acao: 'nova_rodada',
-    lote: {
-      remotejid: e.remotejid, telefone: e.telefone,
-      mensagens: proximos.map((i: any) => ({
-        id: i.msg_id ?? null, conteudo: i.mensagem ?? '', ...(i.arquivo ? { arquivo: i.arquivo } : {}), timestamp: i.timestamp ?? null,
-        wa_account_id: i.wa_account_id ?? null, agente_ia_persona: i.agente_ia_persona ?? null,
-        lead_id: i.lead_id ?? null, oportunidade_id: i.oportunidade_id ?? null,
-      })),
-    },
-  });
-}
-
-async function definirPorPassos(corpo: any, cfg: DesvioN8n): Promise<Response> {
-  const e = corpo.estado;
-  const pre = { ...e.pre, ctx: ctxDeJson(e.ctx) } as PreRouter;
-  const provedor = await provedorDoLead(pre.telefone);
-  const tel = criarTelemetria(supabase, pre.remotejid, e.rodadaId);
-  await lockRenovar(pre.remotejid)();
-  let decisao: DecisaoRouter | null = null;
-  if (pre.precisaRouter) {
-    const r = corpo.router ?? {};
-    const leituraJev = pre.configJev && (r.jev_resposta || r.jev_erro)
-      ? leituraDoRouter(r.jev_resposta ? respostaJev(r.jev_resposta) : null, pre.configJev, Number(r.jev_ms ?? 0), r.jev_erro)
-      : undefined;
-    let agente: AgenteRouter | null = null;
-    let fonte = 'nenhuma';
-    if (leituraJev && pre.configJev?.modo === 'ativo'
-      && (leituraJev.decisao === 'agente_validacao' || leituraJev.decisao === 'agente_qualificador')) {
-      agente = leituraJev.decisao;
-      fonte = 'jev';
-    } else if (r.luna_resposta) {
-      try {
-        const resp: any = paraRespostaAnthropic(r.luna_resposta);
-        tel.registrar('llm_chamada', {
-          volta: 0, agente: 'router', provedor: 'openai', modelo: resp.model ?? null,
-          tokens_entrada: resp.usage?.input_tokens ?? null, tokens_saida: resp.usage?.output_tokens ?? null,
-          cache_lido: resp.usage?.cache_read_input_tokens ?? null, cache_escrito: resp.usage?.cache_creation_input_tokens ?? null,
-          agente_pelo_n8n: true,
-        });
-        agente = agenteDaRespostaRouter(resp);
-        fonte = 'luna';
-      } catch (err) {
-        console.error('[crm-agente-sdr] router (n8n) sem decisão, mantendo agente atual:', err);
-      }
-    }
-    decisao = { agente, ms: Number(r.ms ?? 0), fonte,
-      ...(leituraJev ? { jev: { ...leituraJev, decidiu_sozinho: fonte === 'jev' } } : {}) };
-  }
-  const depois = await definirAgente(pre, provedor, tel, decisao);
-  const l = corpo.leitura ?? {};
-  const leitura = pre.configLeitura
-    ? leituraDasRespostas(l.resposta ? respostaJev(l.resposta) : null, Number(l.ms ?? 0), l.erro ?? (l.resposta ? undefined : 'sem leitura'))
-    : null;
-  const estado = estadoInicial(pre as any, depois, e.rodadaId, leitura);
-  const saida = await montarVolta(depsDoPasso(estado, provedor, tel), estado);
-  // A decisão do router vai junto da resposta, para o n8n mostrar (não muda nada no fluxo).
-  const res = await depoisDoPasso(saida, cfg);
-  const dados = await res.json();
-  return json({ ...dados, router_decidiu: { agente: depois.agenteEfetivo, fonte: decisao?.fonte ?? 'sem_router' } }, res.status);
-}
-
-async function passoPorPassos(acao: string, corpo: any, cfg: DesvioN8n): Promise<Response> {
-  const e = corpo.estado as EstadoRodada;
-  const provedor = await provedorDoLead(e.telefone);
-  const tel = criarTelemetria(supabase, e.remotejid, e.rodadaId);
-  await lockRenovar(e.remotejid)();
-  const deps = depsDoPasso(e, provedor, tel);
-  if (acao === 'executar') {
-    if (!corpo?.chamada?.id || !corpo?.chamada?.name) return json({ error: 'chamada_invalida' }, 400);
-    const r = await executarFerramentaPasso(deps, e, corpo.chamada, Array.isArray(corpo.anteriores) ? corpo.anteriores : []);
-    return json({ ok: true, ...r });
-  }
-  const saida = acao === 'volta' ? await lerResposta(deps, e, { resposta: corpo.resposta, erro: corpo.erro, correcao: corpo.correcao === true, rascunho: corpo.rascunho })
-    : acao === 'gravar' ? await gravarResultados(deps, e, corpo.chamadas ?? [], corpo.resultados ?? [])
-    : await enviarPasso(deps, e, { tipo: corpo.tipo, texto: corpo.texto, motivo: corpo.motivo });
-  return await depoisDoPasso(saida, cfg);
-}
-
-/** O n8n avisa que a rodada quebrou no meio: registra e solta a trava (o lote fica no histórico). */
-async function encerrarPorPassos(corpo: any): Promise<Response> {
-  const remotejid = String(corpo?.remotejid ?? '');
-  if (!remotejid || !mesmoTelefone(remotejid, corpo?.telefone)) return json({ error: 'remotejid/telefone obrigatórios' }, 400);
-  criarTelemetria(supabase, remotejid, typeof corpo?.rodadaId === 'string' ? corpo.rodadaId : undefined)
-    .registrar('erro', { onde: 'agente_por_passos', no_n8n: String(corpo?.no ?? '') }, undefined, String(corpo?.erro ?? 'rodada interrompida no n8n').slice(0, 500));
-  await lockSoltar(remotejid);
-  return json({ ok: true, acao: 'fim', motivo: 'interrompida' });
-}
-
 async function ferramentaPeloN8n(chamada: any, ctx: CtxConversa): Promise<Response> {
   if (!chamada?.id || !chamada?.name) return json({ error: 'chamada_invalida' }, 400);
   if (!mesmoTelefone(ctx.remotejid, ctx.telefone)) return json({ error: 'ctx_invalido' }, 400);
@@ -2125,25 +1933,17 @@ Deno.serve(async (req) => {
     try { corpo = await req.json(); } catch { return json({ error: 'payload inválido' }, 400); }
     const desvio = await carregarDesvioN8n(supabase);
     const ctxDaFerramenta = acao === 'ferramenta' ? ctxDeJson(corpo?.ctx) : null;
-    const alvo = acao === 'ferramenta' ? ctxDaFerramenta?.telefone
-      : PASSOS_COM_ESTADO.has(acao) ? corpo?.estado?.telefone
-      : (corpo?.remotejid ?? corpo?.telefone);
+    const alvo = acao === 'ferramenta' ? ctxDaFerramenta?.telefone : (corpo?.remotejid ?? corpo?.telefone);
     const auth = autorizarN8n(desvio, segredoDoPedido(req), alvo);
     if (!auth.ok) return json({ error: auth.erro }, auth.status);
-    // O estado viajou pelo n8n: quem (lead, conta, oportunidade) não pode ter mudado.
-    if (PASSOS_COM_ESTADO.has(acao) && !(await estadoConfere(corpo?.estado, corpo?.assinatura, desvio!))) {
-      return json({ error: 'estado_invalido' }, 403);
-    }
     try {
       if (acao === 'midia') {
         return json({ ok: true, ...(await tratarMidiaN8n(corpo, criarTelemetria(supabase, String(corpo.remotejid ?? '')))) });
       }
       if (acao === 'ferramenta') return await ferramentaPeloN8n(corpo?.chamada, ctxDaFerramenta!);
-      if (acao === 'rodada') return await rodadaPeloN8n(corpo, desvio!);
-      if (acao === 'iniciar') return await iniciarPorPassos(corpo, desvio!);
-      if (acao === 'definir') return await definirPorPassos(corpo, desvio!);
-      if (acao === 'fim') return await encerrarPorPassos(corpo);
-      return await passoPorPassos(acao, corpo, desvio!);
+      // O agente por passos (iniciar, definir, volta, executar, gravar, enviar, fim) saiu em 03/12/2026:
+      // nenhum fluxo do n8n chamava mais essas ações (os fluxos atuais usam as rotas do v9, rotasV9.ts).
+      return await rodadaPeloN8n(corpo, desvio!);
     } catch (e) {
       console.error(`[crm-agente-sdr] n8n/${acao} falhou:`, (e as Error)?.message ?? e);
       return json({ ok: false, error: `falha_${acao}` }, 502);
