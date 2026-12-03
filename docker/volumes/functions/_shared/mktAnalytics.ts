@@ -109,6 +109,23 @@ export const taxa = (num: number, den: number): number | null => (den > 0 ? (100
 export const ESCOLA = 'academy.ppgvet.com.br/escola';
 
 /**
+ * O endereço antigo da Escola faz 301 para a Academy (01/12/2026) e não tem mais página: a visita e o lead que
+ * entraram por ele contam na página de hoje (pedido do usuário, 03/12/2026). Espelho das 2 regras de rota do
+ * projeto da Academy na Vercel ("escola-antiga-pos" e "escola-antiga-resto", as donas): /ee-<sigla> e
+ * /form-<sigla> → /escola/<sigla>; todo o resto → /escola. Espelhos: `mkt_analytics_crm` (migration
+ * 20261203190000) e `filtroDaPagina` (mkt-ga4-relatorio/ga4.ts). Mudou a regra na Vercel, mude os três.
+ */
+export const ESCOLA_ANTIGA = 'escoladeespecializacao.ppgvet.com.br';
+export const SIGLAS_DA_ESCOLA_ANTIGA = ['sa', 'ngb', 'rngb', 'cmcb', 'ps', 'cbea', 'cmmv', 'qsaoa', 'suz', 'gpera', 'crcv', 'coop', 'gcc'];
+const POS_DA_ESCOLA_ANTIGA = new RegExp(`^/(?:form|ee)-(${SIGLAS_DA_ESCOLA_ANTIGA.join('|')})/?(?:[?#]|$)`, 'i');
+
+/** Caminho no endereço antigo da Escola → o caminho para onde ele redireciona hoje. */
+export function caminhoNaEscolaDeHoje(caminho: string): string {
+  const m = caminho.match(POS_DA_ESCOLA_ANTIGA);
+  return m ? `/escola/${m[1].toLowerCase()}` : '/escola';
+}
+
+/**
  * Os sites do menu (pedido do usuário, 01/12/2026: só os atuais, com nome). Fora: os antigos, a Central de Talentos
  * (fora do Analytics) e a Universidade A+ (sem GA4). Site novo no ar: entra aqui.
  */

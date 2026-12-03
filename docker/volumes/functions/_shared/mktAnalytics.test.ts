@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, ordenar, paginasDoSeletor, semMarcaNoTitulo, sitesDoSeletor, slugDaPagina, titulosPorSlug, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
+import { caminhoNaEscolaDeHoje, nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, ordenar, paginasDoSeletor, semMarcaNoTitulo, sitesDoSeletor, slugDaPagina, titulosPorSlug, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
 
 const crm = (n: number) => ({ leads: n, qualificados: 0, reunioes: 0, matriculas: 0 });
 
@@ -244,4 +244,16 @@ describe('linkDaVersao', () => {
     expect(nomeDaPagina('pos-sa', 'site.ppgvet.com.br', new Map([['sa', 'Sanidade Avícola']]), new Map([['pos-sa', 'outro']]))).toBe('Sanidade Avícola');
     expect(semMarcaNoTitulo('Micotoxinas na TMR - Blog PPGVET')).toBe('Micotoxinas na TMR');
   });
+});
+
+describe('caminhoNaEscolaDeHoje (espelho das regras de rota da Academy na Vercel)', () => {
+  it.each([
+    ['/ee-coop', '/escola/coop'],
+    ['/form-cbea/', '/escola/cbea'],
+    ['/EE-SA?utm_source=whatsapp', '/escola/sa'],
+    ['/form-escoladeespecializacao', '/escola'],
+    ['/ee-xyz', '/escola'],
+    ['/', '/escola'],
+    ['/ee-coop-2', '/escola'],
+  ])('%s → %s', (antigo, hoje) => expect(caminhoNaEscolaDeHoje(antigo)).toBe(hoje));
 });

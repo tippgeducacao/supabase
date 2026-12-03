@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, paginasDoSitemap, periodoAnterior, pontosAcumulados, regexDaPagina, soEntradasReais, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
+import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, paginasDoSitemap, periodoAnterior, pontosAcumulados, filtroDaPagina, naEscolaDeHoje, paginasNoAr, regexDaPagina, soEntradasReais, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
 
 describe('mkt-ga4-relatorio', () => {
   it('período anterior: mesmo tamanho, logo antes', () => {
@@ -229,5 +229,44 @@ describe('mkt-ga4-relatorio', () => {
     const filtros = JSON.stringify(entradas.dimensionFilter);
     expect(filtros).toContain('"session_start"');
     expect(filtros).toContain('"site.ppgvet.com.br"');
+  });
+
+  it('Escola: o endereço antigo conta na página de hoje', () => {
+    expect(naEscolaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '/ee-coop', sessoes: 2 })).toEqual({ host: 'academy.ppgvet.com.br', pagina: '/escola/coop', sessoes: 2 });
+    expect(naEscolaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '/form-escoladeespecializacao' }).pagina).toBe('/escola');
+    expect(naEscolaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '(not set)' }).pagina).toBe('(not set)');
+    const deHoje = { host: 'academy.ppgvet.com.br', pagina: '/escola/coop' };
+    expect(naEscolaDeHoje(deHoje)).toBe(deHoje);
+  });
+
+  it('Escola: a página escolhida soma o endereço antigo; fora da Escola, só o caminho', () => {
+    const coop = JSON.stringify(filtroDaPagina('academy.ppgvet.com.br/escola', 'coop'));
+    expect(coop).toContain('escoladeespecializacao.ppgvet.com.br');
+    expect(coop).toContain('/(form|ee)-(coop)/*');
+    const inicio = JSON.stringify(filtroDaPagina('academy.ppgvet.com.br/escola', 'escola'));
+    expect(inicio).toContain('notExpression');
+    expect(filtroDaPagina('site.ppgvet.com.br', 'pos-sa')).toEqual({
+      filter: { fieldName: 'landingPage', stringFilter: { matchType: 'FULL_REGEXP', value: regexDaPagina('site.ppgvet.com.br', 'pos-sa'), caseSensitive: false } },
+    });
+  });
+
+  it('menu: páginas do último ano que ainda abrem, sem 404, sem redirecionamento e sem repetir o sitemap', async () => {
+    const status: Record<string, number> = { '/wellinton': 200, '/termos-de-uso': 301, '/sumiu': 404, '/bloqueado': 403 };
+    const pedidos: string[] = [];
+    const buscar = (async (u: string) => {
+      const c = new URL(u).pathname;
+      pedidos.push(c);
+      if (c === '/cai') throw new Error('rede');
+      return new Response('', { status: status[c] ?? 200 });
+    }) as unknown as typeof fetch;
+    const titulos: LinhaGa4[] = ['/', '/podcasts/', '/wellinton', '/termos-de-uso', '/sumiu', '/bloqueado', '/cai', '/x*']
+      .map((caminho) => ({ caminho, titulo: caminho === '/x*' ? 'Página não encontrada | PPGVET' : 'ok' }));
+    const vivas = await paginasNoAr('links.ppgvet.com.br', titulos, ['/', '/podcasts'], buscar);
+    expect(vivas.sort()).toEqual(['/bloqueado', '/cai', '/wellinton']);
+    expect(pedidos).not.toContain('/');
+    expect(pedidos).not.toContain('/x*');
+    // Blog: sem os posts; Escola: só /escola.
+    expect(await paginasNoAr('blog.ppgvet.com.br', [{ caminho: '/posts/a', titulo: 'a' }, { caminho: '/pet-food', titulo: 'b' }], [], buscar)).toEqual(['/pet-food']);
+    expect(await paginasNoAr('academy.ppgvet.com.br/escola', [{ caminho: '/ee-coop', titulo: 'a' }, { caminho: '/escola/sa', titulo: 'b' }], [], buscar)).toEqual(['/escola/sa']);
   });
 });

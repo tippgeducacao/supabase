@@ -3,7 +3,7 @@
 // (batchRunReports aceita até 5 relatórios; o de experimento vai à parte porque a dimensão
 // exp_variant_string pode não existir, e um erro derrubaria o lote inteiro).
 // Sem Deno.* de propósito: roda no vitest e na prévia local (Node).
-import { ESCOLA } from "../_shared/mktAnalytics.ts";
+import { BLOG, caminhoNaEscolaDeHoje, ESCOLA, ESCOLA_ANTIGA, SIGLAS_DA_ESCOLA_ANTIGA } from "../_shared/mktAnalytics.ts";
 
 export const PROPRIEDADE_GA4 = "559939938";
 export const ESCOPO_GA4 = "https://www.googleapis.com/auth/analytics.readonly";
@@ -114,6 +114,21 @@ export function filtroDoSite(site: string): Filtro {
 }
 
 /**
+ * Uma página escolhida (`slug`), pela página de entrada. Na Escola, a página de hoje soma o endereço antigo que
+ * redireciona para ela (`caminhoNaEscolaDeHoje`): /escola/coop ← /ee-coop e /form-coop; /escola ← o resto do antigo.
+ */
+export function filtroDaPagina(site: string, slug: string): Filtro {
+  const entrada = (regex: string): Filtro => ({ filter: { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value: regex, caseSensitive: false } } });
+  const hoje = entrada(regexDaPagina(site, slug));
+  if (site !== ESCOLA) return hoje;
+  const doAntigo = (f: Filtro): Filtro => ({ andGroup: { expressions: [filtroCampo("hostName", ESCOLA_ANTIGA), f] } });
+  const posAntiga = (siglas: string) => entrada(`/(form|ee)-(${siglas})/*`);
+  if (SIGLAS_DA_ESCOLA_ANTIGA.includes(slug)) return { orGroup: { expressions: [hoje, doAntigo(posAntiga(slug))] } };
+  if (slug === "escola") return { orGroup: { expressions: [hoje, doAntigo({ notExpression: posAntiga(SIGLAS_DA_ESCOLA_ANTIGA.join("|")) })] } };
+  return hoje;
+}
+
+/**
  * O período da comparação "↑↓ contra o anterior" (decisão do usuário, 18/11/2026). Dono único: o CRM usa as mesmas datas.
  * - Mês inteiro (1 ao último dia) → o mês inteiro antes (outubro → setembro).
  * - Começa no dia 1 sem fechar o mês (Este mês) → os mesmos dias do mês anterior (1–17/11 → 1–17/10; o dia que o mês
@@ -143,9 +158,7 @@ export function montarRelatorios(p: PedidoGa4) {
   const semForaDoAnalytics: Filtro = {
     andGroup: { expressions: [{ notExpression: { filter: { fieldName: "hostName", inListFilter: { values: FORA_DO_ANALYTICS } } } }, semTeste] },
   };
-  const daPagina: Filtro[] = p.site && p.pagina
-    ? [{ filter: { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value: regexDaPagina(p.site, p.pagina), caseSensitive: false } } }]
-    : [];
+  const daPagina: Filtro[] = p.site && p.pagina ? [filtroDaPagina(p.site, p.pagina)] : [];
   const doSite: Filtro = p.site ? { andGroup: { expressions: [filtroDoSite(p.site), semTeste, ...daPagina] } } : semForaDoAnalytics;
   const m = (...nomes: string[]) => nomes.map((name) => ({ name }));
   const porSessoes = [{ metric: { metricName: "sessions" }, desc: true }];
@@ -251,6 +264,45 @@ export function soEntradasReais(porPagina: LinhaGa4[], entradas: LinhaGa4[] | nu
   return porPagina.filter((l) => reais.has(`${l.host}|${l.pagina}`));
 }
 
+/** A linha do endereço antigo da Escola vira a página de hoje para onde ele redireciona (`caminhoNaEscolaDeHoje`). */
+export function naEscolaDeHoje(l: LinhaGa4): LinhaGa4 {
+  if (String(l.host ?? "").toLowerCase().replace(/^www\./, "") !== ESCOLA_ANTIGA || l.pagina === "(not set)") return l;
+  return { ...l, host: "academy.ppgvet.com.br", pagina: caminhoNaEscolaDeHoje(String(l.pagina ?? "")) };
+}
+
+/** shortcut: confere no máximo 300 endereços por abertura do menu; site com mais páginas fora do sitemap, subir. */
+const MAX_A_CONFERIR = 300;
+
+/**
+ * Menu "Página" com todas as páginas no ar (pedido do usuário, 03/12/2026): além do sitemap, cada caminho que o site
+ * teve no último ano (`titulos`) e que ainda abre. Sai só o que o site diz que não existe: 404/410 ou redirecionamento.
+ * Erro de rede, tempo esgotado ou desafio de robô (403/429) mantém a página: na dúvida, não some com página real.
+ * Blog: só as páginas fixas (um pedaço no endereço), sem os posts; Escola: só /escola.
+ */
+export async function paginasNoAr(site: string, titulos: LinhaGa4[], sitemap: string[], buscar: typeof fetch = fetch): Promise<string[]> {
+  const host = site.split("/")[0];
+  const sem = (c: string) => c.replace(/\/+$/, "") || "/";
+  const ja = new Set(sitemap.map(sem));
+  const candidatos = [...new Set(
+    titulos
+      .filter((t) => !PAGINA_NAO_ENCONTRADA.test(String(t.titulo ?? "")))
+      .map((t) => sem(String(t.caminho ?? "")))
+      .filter((c) => c.startsWith("/") && !ja.has(c))
+      .filter((c) => site !== ESCOLA || /^\/escola(\/|$)/.test(c))
+      .filter((c) => site !== BLOG || c.split("/").filter(Boolean).length <= 1),
+  )].slice(0, MAX_A_CONFERIR);
+  const vivas: string[] = [];
+  for (let i = 0; i < candidatos.length; i += 10) {
+    await Promise.all(candidatos.slice(i, i + 10).map(async (c) => {
+      const r = await buscar(new URL(c, `https://${host}`).href, { redirect: "manual", signal: AbortSignal.timeout(5000) }).catch(() => null);
+      await r?.body?.cancel().catch(() => {});
+      const sumiu = !!r && (r.status === 404 || r.status === 410 || (r.status >= 300 && r.status < 400));
+      if (!sumiu) vivas.push(c);
+    }));
+  }
+  return vivas;
+}
+
 /**
  * Os dias da série acumulada, do início ao fim. shortcut: no máximo 30 pontos (teste longo pula dias, sempre com o
  * último), para não passar de 6 chamadas ao GA4 por abertura da aba; mais pontos se a cota sobrar.
@@ -345,7 +397,8 @@ export interface RespostaGa4 {
   } | null;
   /**
    * Menu "Página" (só com site e sem página escolhida, 02/12/2026): o título que cada caminho teve no último ano (`caminho`,
-   * `titulo`, da mais vista à menos) e os caminhos do sitemap do site, para listar também as páginas sem visita.
+   * `titulo`, da mais vista à menos) e os caminhos do sitemap do site mais os do último ano que ainda abrem
+   * (`paginasNoAr`, 03/12/2026), para listar também as páginas sem visita.
    */
   titulos: LinhaGa4[];
   paginas_do_site: string[];
@@ -420,6 +473,9 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
     post(token, "runReport", entradas).catch(() => null),
   ]);
   const reais = ent ? linhas(ent as RelatorioGa4) : null;
+  const titulosDoMenu = t ? linhas(t as RelatorioGa4) : [];
+  const noAr = doMenu ? await paginasNoAr(p.site!, titulosDoMenu, sitemap).catch(() => []) : [];
+  const porEntrada = (r: RelatorioGa4 | undefined) => soEntradasReais(linhas(r ?? {}), reais).map(naEscolaDeHoje);
   const [resumo, porDia, porUtm, porPagina, porCanal] = (l.reports ?? []) as RelatorioGa4[];
   const [resumoAnt, porDiaAnt, comecouAtual, comecouAnt, comecouPag] = (a.reports ?? []) as RelatorioGa4[];
   const total = (r: RelatorioGa4 | undefined, c: RelatorioGa4 | undefined): Resumo => {
@@ -436,14 +492,14 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
     por_dia_anterior: linhas(porDiaAnt ?? {}),
     por_dia: linhas(porDia ?? {}),
     por_utm: linhas(porUtm ?? {}),
-    por_pagina: soEntradasReais(linhas(porPagina ?? {}), reais),
-    comecou_por_pagina: soEntradasReais(linhas(comecouPag ?? {}), reais),
+    por_pagina: porEntrada(porPagina),
+    comecou_por_pagina: porEntrada(comecouPag),
     por_canal: linhas(porCanal ?? {}),
     cortado: { por_utm: (porUtm?.rowCount ?? 0) > 2000, por_pagina: (porPagina?.rowCount ?? 0) > 2000 },
     ...lerExperimentos(e),
     experimentos_detalhe: null,
-    titulos: t ? linhas(t as RelatorioGa4) : [],
-    paginas_do_site: sitemap,
+    titulos: titulosDoMenu,
+    paginas_do_site: [...sitemap, ...noAr],
   };
 }
 
