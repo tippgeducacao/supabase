@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { corsHeaders } from "../_shared/cors.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { limparSaidaIA, tirarTravessao } from "../_shared/limparSaidaIA.ts";
+import { IDS_MOLDES, MOLDES, chanceFinal, ordenarVariacoes, type VariacaoUtilidade } from "../_shared/chanceUtilidade.ts";
 
 /**
  * MOTOR DO PLANEJAMENTO DE AÇÕES COMERCIAIS (01/12/2026)
@@ -18,9 +19,12 @@ import { limparSaidaIA, tirarTravessao } from "../_shared/limparSaidaIA.ts";
  *   - "ideias":   gera N ideias de ação para a semana e GRAVA no banco de ideias.
  *   - "mensagem": escreve UMA mensagem para uma ação aberta na tela. Não grava nada:
  *                 a pessoa lê, edita e salva a ação.
- *   - "versoes_meta": (03/12/2026) recebe UMA mensagem pronta e devolve as duas versões de
- *                 modelo da Meta, MARKETING e UTILIDADE, com as variáveis {{1}} e o exemplo de
- *                 cada uma. Não grava nada: a tela guarda em comercial_meta_modelos.
+ *   - "versoes_meta": (03/12/2026) recebe UMA mensagem pronta e devolve as versões de modelo
+ *                 da Meta: a MARKETING e até TRÊS de UTILIDADE, cada uma com a chance de passar
+ *                 como utilidade (régua da casa em `_shared/chanceUtilidade.ts`), com as
+ *                 variáveis {{1}} e o exemplo de cada uma. Não grava nada: a tela guarda em
+ *                 comercial_meta_modelos.
+ *   - "chance_utilidade": recalcula a chance de UM texto de utilidade depois de editado.
  *   - "campanha": (03/12/2026) campanha de VENDA de uma pós: N mensagens em sequência, no
  *                 canal escolhido, com os gatilhos mentais pedidos, em cima do playbook, da
  *                 base das aulas e da VOZ DO ALUNO (por que as pessoas compram aquela pós,
@@ -160,41 +164,116 @@ const SCHEMA_CAMPANHA = {
 // Modelos da Meta: o que a casa aprendeu com aprovações, recusas e reclassificações (memória
 // "Templates da Meta" e docs/RH — Mensagens do Candidato.md). UTILIDADE é fato + ação sobre algo
 // que a pessoa COMEÇOU; gesto, motivação e convite com cara de oferta voltam como MARKETING.
-const SISTEMA_META = `Você prepara modelos de mensagem do WhatsApp para a Meta aprovar, para o comercial da PPGVET (pós-graduação em medicina veterinária, zootecnia e agronegócio). Você recebe uma mensagem de venda já escrita e devolve DUAS versões do modelo.
+//
+// 03/12/2026 (pedido do Rafael): a utilidade saía robótica ("Você registrou interesse na pós…
+// Para dar sequência ao seu atendimento…"). Agora são TRÊS versões no jeito da cadência por pós do
+// novo lead, que está rodando aprovada (textos reais abaixo), cada uma com a CHANCE de passar como
+// utilidade, ancorada na régua medida na casa (`_shared/chanceUtilidade.ts`).
+const REGUA_UTILIDADE = `A RÉGUA DA CASA (tentativas submetidas como utilidade na cadência por pós do novo lead, nov/2026). É a base da chance:
+- cadastro_pergunta: abre com o cadastro e pergunta sobre a pessoa (onde trabalha, o que faz hoje, o que busca na pós). ${MOLDES.cadastro_pergunta.base}% aprovados.
+- encerramento: avisa que vai encerrar o atendimento e pergunta se mantém o cadastro. ${MOLDES.encerramento.base}%. Só serve para quem está na base há tempo e não respondeu.
+- acompanhamento: alguém está acompanhando o cadastro e pergunta como a pessoa prefere receber as informações (ou se pode mandar). ${MOLDES.acompanhamento.base}%.
+- conteudo_pergunta: o cadastro + UMA informação do curso (professor, o que se vê na aula) + pergunta sobre a rotina. ${MOLDES.conteudo_pergunta.base}%.
+- material: checklist, resumo das habilidades do curso, ficha. ${MOLDES.material.base}%.
+- dado_setor: o cadastro + um número do setor + pergunta. ${MOLDES.dado_setor.base}%.
+- cena: uma situação do dia a dia + "isso já aconteceu com você?". ${MOLDES.cena.base}%.
+- diretor_explica: alguém explicando a pós, falando de bolsa ou chamando para reunião. ${MOLDES.diretor_explica.base}%.
 
-FORMATO DA META (vale para as duas):
-- Variáveis numeradas: {{1}} é o primeiro nome da pessoa. Onde a mensagem tiver {{nome}}, use {{1}}. Não crie outras variáveis.
+APROVADAS COMO UTILIDADE E RODANDO (copie o jeito, nunca as palavras nem a pós):
+1. [cadastro_pergunta] "Oii {{1}}, tudo bem?\\n\\nJá estou com seu cadastro na nossa Pós-graduação em Reprodução, Nutrição e Gestão de Bovinos, sou o monitor responsável pelo seu atendimento!\\n\\nMe fala, hoje você atende fazendas de forma autônoma, com a sua consultoria, ou é contratado de uma cooperativa ou empresa?\\n\\nConsegue me retornar?"
+2. [cadastro_pergunta] "Oii {{1}}, tudo bem?\\n\\nRecebi o seu cadastro na nossa Pós em Produção de Suínos, sou o monitor responsável pelo seu atendimento!\\n\\nMe fala, hoje você trabalha com suinocultura? Numa integradora ou cooperativa, numa empresa do setor ou tem granja própria?\\n\\nConsegue me retornar?"
+3. [acompanhamento, com botões] "Oi, {{1}}, tudo bem? Aqui é o João, supervisor do time comercial da PPGVET.\\n\\nO Rafael, nosso diretor, me pediu pra acompanhar de perto o seu cadastro na Pós em Produção de Suínos. Vi que a gente ainda não conseguiu conversar.\\n\\nMe diz em um clique o que fica melhor pra você:"
+4. [conteudo_pergunta] "Oi, {{1}}! Sobre a Pós em Postura Comercial, em que você se cadastrou: o professor Guilherme Freitas, zootecnista e auditor de bem-estar animal em granjas de postura, dá aulas no curso.\\n\\nNas aulas, ele mostra o que muda na granja na transição pro cage-free e o que precisa estar pronto antes da auditoria.\\n\\nNa sua empresa, já se fala em cage-free?"
+5. [encerramento] "Oi, {{1}}. Como não consegui falar com você, vou encerrar por aqui o seu atendimento na Pós em Cannabis Medicinal na Veterinária.\\n\\nAntes de encerrar, me confirma: prefere que eu mantenha o seu cadastro ou posso encerrar?"`;
+
+const SISTEMA_META = `Você prepara modelos de mensagem do WhatsApp para a Meta aprovar, para o comercial da PPGVET (pós-graduação em medicina veterinária, zootecnia e agronegócio). Você recebe uma mensagem de venda já escrita e devolve UMA versão MARKETING e TRÊS versões de UTILIDADE, cada uma com a chance de a Meta aprovar como utilidade.
+
+FORMATO DA META (vale para todas):
+- {{1}} é o primeiro nome. Onde a mensagem tiver {{nome}}, use {{1}}. Não crie outras variáveis.
 - O texto NUNCA começa nem termina com variável ("{{1}}, tudo bem?" é recusado; "Oi, {{1}}, tudo bem?" passa).
-- Até 1024 caracteres. Sem travessão (— ou –). No máximo 2 emojis. Português do Brasil.
+- Até 1024 caracteres. Sem travessão (— ou –). No máximo 1 emoji. Português do Brasil, do jeito que se escreve no WhatsApp.
 - "exemplos": um exemplo realista para cada variável, na ordem ({{1}} → um primeiro nome, como "Mariana").
 
-VERSÃO MARKETING: a própria mensagem de venda, com o mínimo de mudança para caber no formato acima. Mantenha a intenção, os gatilhos e o próximo passo.
+VERSÃO MARKETING: a própria mensagem de venda, com o mínimo de mudança para caber no formato. Mantenha a intenção, os gatilhos e o próximo passo.
 
-VERSÃO UTILIDADE: a Meta só aceita como utilidade a mensagem que é FATO + AÇÃO sobre algo que a pessoa começou com a PPGVET. Reescreva assim:
-- A primeira frase diz, com naturalidade, o que a pessoa começou: o cadastro ou o interesse que ela registrou na pós, a conversa com o consultor, a proposta que recebeu, a inscrição numa aula. Use o que fizer sentido para a mensagem; não invente fato específico (data, valor, número de protocolo).
-- Depois, UMA ação concreta que encaminha o atendimento (responder com uma informação, escolher um horário para conversar, confirmar se ainda quer seguir).
-- Termine com uma pergunta curta que leve a pessoa a responder.
-- PROIBIDO na utilidade: gatilho de venda (escassez, urgência, vagas, prazo, desconto, bônus, oportunidade, "últimas", "não perca"), adjetivo vendendo o curso, frase de motivação ("vamos juntos", "tenho certeza"), "você foi selecionado", "separei", "selecionei teu nome", "minha agenda está aberta", e o começo robótico "Como parte do seu atendimento".
-- Curta: até 400 caracteres.
+VERSÕES DE UTILIDADE: a Meta aprova como utilidade a mensagem que fala de algo que a pessoa COMEÇOU com a gente (o cadastro na pós, o interesse que ela demonstrou, a pós que ela está buscando) e pede uma resposta sobre isso.
 
-"observacao": uma frase dizendo o que mudou da versão marketing para a de utilidade.
+${REGUA_UTILIDADE}
+
+AS TRÊS VERSÕES (uma de cada, da mais segura para a mais perto da venda):
+1. A mais segura: molde cadastro_pergunta (ou encerramento, se o pedido disser que é base antiga). A pergunta sobre a pessoa puxa o ASSUNTO da mensagem de venda. Ex.: a venda fala de estresse térmico e taxa de prenhez; a pergunta é "hoje você cuida da reprodução do rebanho no dia a dia da fazenda ou mais como consultor?". Leva o tema, não o conteúdo.
+2. A do meio: molde acompanhamento. Quem fala está acompanhando o cadastro da pessoa e oferece as informações sobre o tema da mensagem de venda, perguntando se pode mandar ou como ela prefere receber.
+3. A mais perto da venda: leva UM fato concreto da mensagem de venda (o que o professor mostra em aula, o que a pós trabalha), sem gatilho nenhum, com o cadastro na primeira frase e uma pergunta sobre a rotina da pessoa no fim. Quase sempre conteudo_pergunta.
+
+COMO ESCREVER A UTILIDADE:
+- A primeira frase diz o que a pessoa começou, com palavras diferentes em cada versão: "Recebi o seu cadastro na Pós em…", "Sobre o seu cadastro na Pós em…", "Vi que você demonstrou interesse na Pós em…", "Sobre a Pós em…, em que você se cadastrou", "Sobre a pós que você está buscando, a de…". Use o nome da pós.
+- Primeira pessoa: quem fala é quem manda a mensagem de venda (se ela se apresenta ou assina, mantenha). Tom de conversa, como alguém escreve no WhatsApp: frases curtas, "pra", "me fala", "me conta". Pode separar em parágrafos curtos com linha em branco.
+- Termine com UMA pergunta curta e fácil de responder. Se o pedido trouxer BOTÕES, pode terminar chamando para tocar no botão.
+- Até 400 caracteres.
+- PROIBIDO: "protocolo", "Como parte do seu atendimento", "dar sequência", "dar continuidade", "registrou interesse", "Para seguir com o seu atendimento", "Podemos combinar?", "nosso time", "nossa equipe", "a equipe", falar do consultor em terceira pessoa ("o consultor vai te ligar"), a palavra "atendimento" mais de uma vez. E toda palavra de venda: vagas, desconto, bolsa, valor, preço, reajuste, condição, prazo, data de início ou de fechamento de turma, últimas, oportunidade, exclusivo, garanta, aproveite, "separei", "selecionado", adjetivo vendendo o curso, frase de motivação.
+- Não invente fato (nome de professor, número, data) que não esteja na mensagem de venda, nem quem pediu o acompanhamento ou o cargo de alguém: o "O Rafael me pediu" do exemplo 3 é daquela mensagem, não de todas.
+
+PARA CADA VERSÃO DE UTILIDADE:
+- "angulo": rótulo curto, até 30 caracteres, de como ela aborda ("Pelo cadastro", "Acompanhando o cadastro", "Com a dica da aula").
+- "molde": o da régua que ela mais se parece.
+- "chance": de 1 a 95, a chance de a Meta aprovar como utilidade. Parta da régua do molde e ajuste pelo texto: muito parecida com as aprovadas, sobe até uns 10 pontos; qualquer cheiro de venda, desce muito. Seja honesto: versão com conteúdo do curso raramente passa de 35.
+- "motivo": uma frase curta dizendo por que essa chance (o molde e o que pesa).
+
+"observacao": uma frase dizendo qual versão você mandaria e por quê.
 
 SAÍDA: só o JSON pedido.`;
+
+// Recalcular a chance de UM texto de utilidade (depois que a pessoa editou).
+const SISTEMA_CHANCE = `Você avalia modelos de mensagem do WhatsApp que o comercial da PPGVET (pós-graduação em medicina veterinária, zootecnia e agronegócio) vai submeter à Meta como UTILIDADE. A Meta aprova como utilidade a mensagem que fala de algo que a pessoa começou (o cadastro na pós, o interesse que demonstrou) e pede uma resposta sobre isso; palavra de venda (vagas, desconto, bolsa, valor, prazo, data de turma, oportunidade, "separei", adjetivo vendendo o curso) faz voltar como marketing.
+
+${REGUA_UTILIDADE}
+
+Para o texto recebido, devolva:
+- "molde": o da régua que ele mais se parece.
+- "chance": de 1 a 95, a chance de a Meta aprovar como utilidade. Parta da régua do molde e ajuste pelo texto: muito parecido com os aprovados, sobe até uns 10 pontos; qualquer cheiro de venda, desce muito. Seja honesto.
+- "motivo": uma frase curta dizendo por que essa chance, e o que mudar para subir, se houver.
+
+SAÍDA: só o JSON pedido.`;
+
+const SCHEMA_CORPO_META = {
+  type: "object", additionalProperties: false, required: ["corpo", "exemplos"],
+  properties: { corpo: { type: "string" }, exemplos: { type: "array", items: { type: "string" } } },
+};
 
 const SCHEMA_VERSOES_META = {
   type: "object",
   additionalProperties: false,
-  required: ["marketing", "utilidade", "observacao"],
+  required: ["marketing", "utilidades", "observacao"],
   properties: {
-    marketing: {
-      type: "object", additionalProperties: false, required: ["corpo", "exemplos"],
-      properties: { corpo: { type: "string" }, exemplos: { type: "array", items: { type: "string" } } },
-    },
-    utilidade: {
-      type: "object", additionalProperties: false, required: ["corpo", "exemplos"],
-      properties: { corpo: { type: "string" }, exemplos: { type: "array", items: { type: "string" } } },
+    marketing: SCHEMA_CORPO_META,
+    utilidades: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["angulo", "molde", "corpo", "exemplos", "chance", "motivo"],
+        properties: {
+          angulo: { type: "string" },
+          molde: { type: "string", enum: IDS_MOLDES },
+          corpo: { type: "string" },
+          exemplos: { type: "array", items: { type: "string" } },
+          chance: { type: "integer" },
+          motivo: { type: "string" },
+        },
+      },
     },
     observacao: { type: "string" },
+  },
+};
+
+const SCHEMA_CHANCE = {
+  type: "object",
+  additionalProperties: false,
+  required: ["molde", "chance", "motivo"],
+  properties: {
+    molde: { type: "string", enum: IDS_MOLDES },
+    chance: { type: "integer" },
+    motivo: { type: "string" },
   },
 };
 
@@ -316,11 +395,15 @@ serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
 
-    if (body?.modo === "versoes_meta") {
+    if (body?.modo === "versoes_meta" || body?.modo === "chance_utilidade") {
       const texto = tirarTravessao(String(body?.texto ?? "").trim()).slice(0, 3000);
       if (!texto) return json({ error: "Mande o texto da mensagem." }, 400);
       const pos = tirarTravessao(String(body?.pos ?? "").trim()).slice(0, 200);
-      const pedidoMeta = `${pos ? `PÓS: ${pos}\n` : ""}MENSAGEM DE VENDA:\n${texto}`;
+      const botoes = (Array.isArray(body?.botoes) ? body.botoes : [])
+        .map((b: unknown) => String(b ?? "").trim()).filter(Boolean).slice(0, 3) as string[];
+      const opcoesChance = { temBotoes: botoes.length > 0 };
+      const linhaBotoes = botoes.length ? `BOTÕES QUE VÃO JUNTO: ${botoes.join(" | ")}\n` : "SEM BOTÕES: a utilidade termina com pergunta.\n";
+      const ehChance = body?.modo === "chance_utilidade";
       const adminMeta = createClient(SUPABASE_URL, SERVICE_KEY);
       const apiKeyMeta = await chaveAnthropic(adminMeta);
       const resMeta = await fetch("https://api.anthropic.com/v1/messages", {
@@ -329,18 +412,27 @@ serve(async (req) => {
         headers: { "x-api-key": apiKeyMeta, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({
           model: MODELO,
-          max_tokens: 6000,
-          output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA_VERSOES_META } },
-          system: SISTEMA_META,
-          messages: [{ role: "user", content: pedidoMeta }],
+          max_tokens: ehChance ? 2000 : 8000,
+          output_config: {
+            effort: ehChance ? "low" : "medium",
+            format: { type: "json_schema", schema: ehChance ? SCHEMA_CHANCE : SCHEMA_VERSOES_META },
+          },
+          system: ehChance ? SISTEMA_CHANCE : SISTEMA_META,
+          messages: [{
+            role: "user",
+            content: ehChance
+              ? `${pos ? `PÓS: ${pos}\n` : ""}${linhaBotoes}TEXTO DE UTILIDADE PARA AVALIAR:\n${texto}`
+              : `${pos ? `PÓS: ${pos}\n` : ""}${linhaBotoes}MENSAGEM DE VENDA:\n${texto}`,
+          }],
         }),
       });
       if (!resMeta.ok) {
-        console.error("[comercial-planner-gerar] versoes_meta", resMeta.status, (await resMeta.text()).slice(0, 400));
+        console.error("[comercial-planner-gerar]", body?.modo, resMeta.status, (await resMeta.text()).slice(0, 400));
         return json({ error: `Erro da IA (${resMeta.status}). Tente de novo em instantes.` }, 422);
       }
       const r = await resMeta.json();
       if (r.stop_reason === "refusal") return json({ error: "A IA recusou preparar este modelo." }, 422);
+      if (r.stop_reason === "max_tokens") return json({ error: "A resposta da IA foi cortada. Tente de novo." }, 422);
       const brutoMeta: string = (r.content ?? []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("").trim();
       // deno-lint-ignore no-explicit-any
       let pm: any;
@@ -349,10 +441,26 @@ serve(async (req) => {
       } catch {
         return json({ error: "A IA respondeu fora do formato. Tente de novo." }, 422);
       }
+
+      if (ehChance) {
+        // O texto chega já no formato da Meta ({{1}}); a régua avalia o que vai ser enviado.
+        const c = chanceFinal(pm?.chance, pm?.molde, texto, tirarTravessao(String(pm?.motivo ?? "")), opcoesChance);
+        return json({ chance: c.chance, motivo: c.motivo });
+      }
+
       const marketing = corpoParaMeta(pm?.marketing?.corpo, pm?.marketing?.exemplos);
-      const utilidade = corpoParaMeta(pm?.utilidade?.corpo, pm?.utilidade?.exemplos);
-      if (!marketing.corpo || !utilidade.corpo) return json({ error: "A IA não devolveu as duas versões. Tente de novo." }, 422);
-      return json({ marketing, utilidade, observacao: tirarTravessao(String(pm?.observacao ?? "")).trim().slice(0, 400) });
+      const utilidades = ordenarVariacoes(
+        (Array.isArray(pm?.utilidades) ? pm.utilidades : []).map((u: Record<string, unknown>): VariacaoUtilidade => {
+          const { corpo, exemplos } = corpoParaMeta(String(u?.corpo ?? ""), u?.exemplos);
+          const c = chanceFinal(u?.chance, u?.molde, corpo, tirarTravessao(String(u?.motivo ?? "")), opcoesChance);
+          return {
+            angulo: tirarTravessao(String(u?.angulo ?? "")).trim().slice(0, 40) || "Versão",
+            corpo, exemplos, chance: c.chance, motivo: c.motivo,
+          };
+        }),
+      );
+      if (!marketing.corpo || !utilidades.length) return json({ error: "A IA não devolveu as versões. Tente de novo." }, 422);
+      return json({ marketing, utilidades, observacao: tirarTravessao(String(pm?.observacao ?? "")).trim().slice(0, 400) });
     }
 
     const modo = body?.modo === "mensagem" ? "mensagem" : body?.modo === "campanha" ? "campanha" : "ideias";
