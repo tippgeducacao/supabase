@@ -61,7 +61,9 @@ export function perguntaDoHorario(h: HorarioDaAgenda, hojeIso: string): string {
   return `quer garantir o horário das ${quandoDoHorario(h, hojeIso)} com o monitor?`;
 }
 
-/** O passo seguinte ao envio, já decidido. `oferecido` = o horário que entra em `slots_raw`. */
+/** O passo seguinte ao envio, já decidido. `oferecido` = o horário que entra em `slots_raw`.
+ * O motivo vai no retorno que o modelo lê: "horario_a_oferecer", e não "oferecido", porque "oferecido" foi lido
+ * como "o lead já recebeu a oferta" e a rodada terminou sem texto (2 de 9 ensaios em 03/12/2026). */
 export function passoDepoisDoEnvio(s: SituacaoDoEnvio): { texto: string; oferecido: HorarioDaAgenda | null; motivo: string } {
   if (s.reuniaoMarcada) return { texto: ' Já existe reunião marcada para este lead.' + SO_O_ENVIO, oferecido: null, motivo: 'reuniao_marcada' };
   if (s.formacaoReprovada) return { texto: ' A formação deste lead não foi aprovada para esta pós.' + SO_O_ENVIO, oferecido: null, motivo: 'formacao_reprovada' };
@@ -75,9 +77,10 @@ export function passoDepoisDoEnvio(s: SituacaoDoEnvio): { texto: string; ofereci
   const h = s.horario;
   return {
     texto: ` Em seguida, feche com esta pergunta, sem trocar o horário: "${perguntaDoHorario(h, s.hojeIso)}"` + SEM_REPETIR + SE_RECUSOU
-      + ' É um horário só; se ele não puder, consulte a agenda no dia ou período que ele disser.'
+      + ' Este horário acabou de ser conferido na agenda: não chame consulta_disponibilidade nesta resposta. É um horário só; se ele não puder, consulte a agenda no dia ou período que ele disser.'
+      + ' O lead ainda não recebeu esta pergunta: é você quem escreve a fala do envio e a pergunta agora.'
       + `\nHorário que a agenda devolveu agora para a conversa com o monitor (Brasília):\n- ${h.display} de ${h.dia_semana}, dia ${h.data} (vendedor_id: ${h.vendedor_id}, nome: ${h.vendedor_nome})\n`,
-    oferecido: h, motivo: 'oferecido',
+    oferecido: h, motivo: 'horario_a_oferecer',
   };
 }
 

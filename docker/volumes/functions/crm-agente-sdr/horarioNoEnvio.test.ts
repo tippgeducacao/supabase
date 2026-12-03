@@ -29,7 +29,8 @@ describe('horário no envio do cronograma', () => {
     expect(texto).not.toContain('são 10 minutos');
     expect(texto).not.toContain('consulta_disponibilidade e ofereça até três');
     expect(r.slots_raw).toEqual([{ data: HOJE, dia_semana: 'quinta-feira', horario: '17:00', vendedor_id: 'v-1', vendedor_nome: 'Monitor' }]);
-    expect(r.horario_no_envio).toBe('oferecido');
+    expect(r.horario_no_envio).toBe('horario_a_oferecer');
+    expect(String(r.resultado)).toContain('não chame consulta_disponibilidade nesta resposta');
   });
 
   it('o horário oferecido pelo envio vale para criar a reunião', () => {
