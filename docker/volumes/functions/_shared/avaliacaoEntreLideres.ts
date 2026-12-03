@@ -333,7 +333,10 @@ export const PERGUNTA_AUTOAVALIACAO: PerguntaUnica = {
   opcoes: ESTILOS_DE_LIDERAR,
 };
 
-/** Quantas pessoas cada um avalia, no mínimo — só quem tem trabalho em comum com ele. */
+/**
+ * Quantas pessoas cada um avalia, no mínimo — só quem tem trabalho em comum com ele. Quem abre a
+ * rodada escolhe quem participa (02/12/2026): com menos gente marcada, o mínimo é "todos os outros".
+ */
 export const MINIMO_DE_AVALIACOES = 3;
 
 /**
@@ -371,27 +374,30 @@ export function metaEntreLideres(
   const autoavaliacao = feitos.has(eu.id);
   if (eu.papel === "lider" && DIRETORIA_OBRIGATORIA_PARA_LIDERES) {
     const diretores = outros.filter((p) => p.papel === "diretor");
-    const avaliados = outros.filter((p) => p.papel === "lider" && feitos.has(p.id)).length;
+    const lideres = outros.filter((p) => p.papel === "lider");
+    const avaliados = lideres.filter((p) => feitos.has(p.id)).length;
+    const minimo = Math.min(MINIMO_DE_AVALIACOES, lideres.length);
     const diretoriaAvaliada = diretores.filter((p) => feitos.has(p.id)).length;
     return {
       papel: "lider",
       avaliados,
-      minimo: MINIMO_DE_AVALIACOES,
+      minimo,
       diretoriaAvaliada,
       diretoriaTotal: diretores.length,
       autoavaliacao,
-      cumprida: avaliados >= MINIMO_DE_AVALIACOES && diretoriaAvaliada >= diretores.length && autoavaliacao,
+      cumprida: avaliados >= minimo && diretoriaAvaliada >= diretores.length && autoavaliacao,
     };
   }
   const avaliados = outros.filter((p) => feitos.has(p.id)).length;
+  const minimo = Math.min(MINIMO_DE_AVALIACOES, outros.length);
   return {
     papel: eu.papel,
     avaliados,
-    minimo: MINIMO_DE_AVALIACOES,
+    minimo,
     diretoriaAvaliada: 0,
     diretoriaTotal: 0,
     autoavaliacao,
-    cumprida: avaliados >= MINIMO_DE_AVALIACOES && autoavaliacao,
+    cumprida: avaliados >= minimo && autoavaliacao,
   };
 }
 
