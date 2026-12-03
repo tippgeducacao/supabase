@@ -42,6 +42,7 @@ import { INSTRUCAO_RESPOSTA_APROVADA_V2, respostaAprovadaV2 } from '../crm-agent
 import { temDorFinanceira } from '../crm-agente-sdr/objecaoFinanceira.ts';
 import { contextoSemExigirAprovacao, contextoTemporalV2, FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
 import { descricoesPorEtapa, voltaPorEtapa } from '../crm-agente-sdr/promptPorEtapa.ts';
+import { chamarRoteadorDeEtapa, etapaDoRoteador } from '../crm-agente-sdr/roteadorDeEtapa.ts';
 import { blocoCarreira, carregarCarreiraPorNome } from '../crm-agente-sdr/carreiraPos.ts';
 import { contextoEspecialidadeCannabis } from '../crm-agente-sdr/especialidadeCannabis.ts';
 import { comAberturaNumero, NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/aberturaTrocaNumero.ts';
@@ -344,6 +345,28 @@ Deno.serve(async (req) => {
     const bruto = await req.text();
     if (bruto.length > MAX_CARACTERES_SIMULACAO) return json({ error: 'limite de 200000 caracteres excedido' }, 400);
     const corpo = JSON.parse(bruto);
+    // Ensaio do roteador de etapa (roteadorDeEtapa.ts, 03/12/2026): recebe um histórico em texto e devolve o que o
+    // roteador de hoje e o roteador de etapa respondem, pelo mesmo caminho da produção. Não grava nem envia nada.
+    if (corpo.roteador_etapa) {
+      const brutas = Array.isArray(corpo.roteador_etapa.historico) ? corpo.roteador_etapa.historico : [];
+      const historico = limparParaRouter(brutas
+        .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+        .map((m: any) => ({ role: m.role, content: m.content })));
+      if (!historico.length) return json({ error: 'roteador_etapa.historico vazio' }, 400);
+      const provedorRoteador = provedorOpenai();
+      if (!provedorRoteador) return json({ error: 'chave do provedor openai ausente no ambiente' }, 400);
+      try {
+        const [atual, novo] = await Promise.all([
+          corpo.roteador_etapa.comparar === false ? Promise.resolve(null) : chamarRouter(historico, undefined, provedorRoteador),
+          chamarRoteadorDeEtapa(historico, undefined, provedorRoteador),
+        ]);
+        const reuniaoMarcada = typeof corpo.roteador_etapa.reuniao_marcada === 'boolean' ? corpo.roteador_etapa.reuniao_marcada : null;
+        return json({ ok: true, modelo: provedorRoteador.modelo, roteador_atual: atual, roteador_de_etapa: novo,
+          etapa: etapaDoRoteador(novo, { reuniaoMarcada }) });
+      } catch (e) {
+        return json({ error: `falha no roteador: ${String((e as Error)?.message ?? e).slice(0, 160)}` }, 502);
+      }
+    }
     if (corpo.laboratorio) {
       if (!['preparar', 'executar', 'avaliar_chamada'].includes(corpo.laboratorio.acao)) throw new Error('Ação de laboratório inválida.');
       laboratorio = { acao: corpo.laboratorio.acao,
