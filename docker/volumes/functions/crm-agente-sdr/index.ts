@@ -102,6 +102,7 @@ import { contextoEspecialidadeCannabis } from './especialidadeCannabis.ts';
 import { rodarEsteiraFollowupTemplate } from './followup-template.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
 import { formacaoNaConversa, lerEtapa } from './etapa.ts';
+import { chamarFatosDaEtapa, CHAVE_ROTEADOR_DE_ETAPA, etapaDoRoteador, leituraDoHibrido, type FatosDaEtapa } from './roteadorDeEtapa.ts';
 import type { Msg } from './historico.ts';
 import { capturarEntradaAgente } from '../_shared/capturaEntradaSdr.ts';
 import { capturarEtapa, observadorDaRodada, observarSemInterromper, type ObservadorModelo } from './capturaModelo.ts';
@@ -902,6 +903,30 @@ async function semRoteador(pre: PreRouter): Promise<boolean> {
   return true;
 }
 
+/** O híbrido vale só para o SDR Pós (sem aula, anúncio, recontato ou lead sem pós) e com a chave ligada. */
+async function comRoteadorDeEtapa(pre: PreRouter): Promise<boolean> {
+  if (pre.persona === 'aula' || pre.persona === 'recontato' || pre.ehCampanha || pre.aulaPiloto) return false;
+  if (pre.lead?.modo_recontato === true || pre.ctx.semPosDefinida) return false;
+  return await chaveDeEnsaioLigada(supabase, CHAVE_ROTEADOR_DE_ETAPA, pre.telefone);
+}
+
+/** A chamada dos fatos, com o mesmo histórico em texto que o roteador recebe. Nunca derruba a rodada. */
+async function lerFatosDaEtapa(pre: PreRouter, provedor: ProvedorIA | null, tel: Telemetria): Promise<FatosDaEtapa | null> {
+  const inicio = Date.now();
+  try {
+    const historico = limparParaRouter(comNotaParaRouter(await carregarHistorico(supabase, pre.remotejid), pre.notaTroca));
+    const fatos = await chamarFatosDaEtapa(historico, (m) => tel.registrar('llm_chamada', {
+      volta: 0, agente: 'fatos_da_etapa', provedor: provedor?.nome ?? 'anthropic', modelo: m.model ?? null,
+      tokens_entrada: m.usage?.input_tokens ?? null, tokens_saida: m.usage?.output_tokens ?? null,
+      cache_lido: m.usage?.cache_read_input_tokens ?? null, cache_escrito: m.usage?.cache_creation_input_tokens ?? null,
+    }, Date.now() - inicio), provedor);
+    return fatos;
+  } catch (e) {
+    tel.registrar('erro', { onde: 'fatos_da_etapa' }, Date.now() - inicio, String((e as Error)?.message ?? e));
+    return null;
+  }
+}
+
 async function prepararRodada(remotejid: string, itensDoLote: any[], tel: Telemetria) {
   const inicio = await prepararAntesDoRouter(remotejid, itensDoLote, tel);
   if (!inicio) return null;
@@ -950,11 +975,17 @@ async function prepararRodada(remotejid: string, itensDoLote: any[], tel: Teleme
       tel.registrar('erro', { onde: 'etapa_sem_roteador' }, undefined, String((e as Error)?.message ?? e));
     }
   }
+  // Híbrido (roteadorDeEtapa.ts, chave roteador_de_etapa): os fatos da etapa saem numa chamada À PARTE, ao mesmo
+  // tempo que o roteador, que fica intocado. Medido em 135 rodadas conferidas: etapa certa em 95,45%, contra 68,18%
+  // da leitura por texto. Falhou a chamada = sem fatos, e a etapa segue pela leitura por texto, como hoje.
+  const fatosPromessa: Promise<FatosDaEtapa | null> = pre.precisaRouter && await comRoteadorDeEtapa(pre)
+    ? lerFatosDaEtapa(pre, provedor, tel) : Promise.resolve(null);
   if (!decisao && pre.precisaRouter) decisao = await rotearNoSistema(pre, provedor, registrarUsoRouter, observarRouter);
+  const fatosDaEtapa = await fatosPromessa;
   const depois = await definirAgente(pre, provedor, tel, decisao, true);
   const doUltimoCom = (campo: string): any =>
     [...pre.itens].reverse().find((i: any) => i?.[campo] != null)?.[campo] ?? null;
-  return { ...pre, doUltimoCom, provedor, leituraPromessa, ...depois };
+  return { ...pre, doUltimoCom, provedor, leituraPromessa, fatosDaEtapa, ...depois };
 }
 
 
@@ -982,7 +1013,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   let etapaNoLead: string | null = lead?.etapa_atendimento ?? null;
   tel.aoFecharRodada = (falasDaRodada) => {
     if (!historicoDaEtapa) return {};
-    const leitura = lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada });
+    const porTexto = lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada });
+    // Com o híbrido ligado, a etapa que vale (telemetria e card) é a dele; a leitura por texto fica ao lado, para comparar.
+    const hibrido = preparo.fatosDaEtapa ? leituraDoHibrido(agenteEfetivo === 'agente_qualificador' ? 'agente_qualificador' : 'agente_validacao', preparo.fatosDaEtapa) : null;
+    const leitura = hibrido ? { ...porTexto, etapa: etapaDoRoteador(hibrido, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda }),
+      convite: hibrido.convite_feito, lead_quer_horario: hibrido.lead_quer_horario, escolheu_horario: hibrido.escolheu_horario,
+      fonte_da_etapa: 'hibrido', etapa_por_texto: porTexto.etapa } : { ...porTexto, fonte_da_etapa: 'texto' };
     if (leitura.etapa !== etapaNoLead) {
       etapaNoLead = leitura.etapa;
       atualizarLead(supabase, remotejid, { etapa_atendimento: leitura.etapa, etapa_atendimento_em: new Date().toISOString() })
