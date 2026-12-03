@@ -28,6 +28,10 @@ describe('o lead escolheu um horário oferecido (caso Manu)', () => {
     expect(followupDosHorarios(HIST, 'manu', AGORA))
       .toBe('manu, pra sua conversa com o monitor, segunda às 10h, 10h30 ou 11h ainda estão livres. qual fica melhor pra vc?');
     expect(followupDosHorarios(HIST, 'manu', Date.parse('2026-10-19T14:00:00Z'))).toBe('');
+    // Segunda, 09:45 em Brasília: só o das 11h ainda vale. Com um horário a pergunta é de sim ou não.
+    const umSo = followupDosHorarios(HIST, 'manu', Date.parse('2026-10-19T12:45:00Z'));
+    expect(umSo).toBe('manu, quer garantir o horário das 11h de hoje com o monitor?');
+    expect(ultimaFalaOfereceuHorario([{ role: 'assistant', content: umSo }] as any)).toBe(true);
     expect(ultimaFalaOfereceuHorario([{ role: 'assistant', content: 'vc já se formou em agronomia?' }] as any)).toBe(false);
   });
 });

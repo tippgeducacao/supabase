@@ -62,7 +62,7 @@ import { sinaisMetaDe } from "../_shared/sinaisMeta.ts";
 import { CAMPOS_RASTREAMENTO, complementarPrimeiraAtribuicao, extrairRastreamento, fonteSemUtmDoReferrer, limparValorRastreamento, podeComplementarAtribuicao, rastreamentoDoReferrer, temRastreamento } from "../_shared/utmCaptura.ts";
 import { telefoneEnviavel } from "../_shared/telefone.ts";
 import { normalizeWhatsapp } from "./normalizaWhatsapp.ts";
-import { aplicarFiltrosToken, parseTokenWebhook } from "./tokenFiltros.ts";
+import { aplicarFiltrosToken, nomeDeEntrada, parseTokenWebhook } from "./tokenFiltros.ts";
 import { processarWebhookModulosPraticos } from "./modulosPraticos.ts";
 import { receberModulosPraticosHttp } from "./modulosPraticosHttp.ts";
 import { obterMotivoExclusaoModulosPraticos } from "./modulosPraticosExclusoes.ts";
@@ -666,7 +666,8 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
   }
 
   // (4) extrai campos do lead via mapping
-  const nome     = asString(pickByMapping(dados, mapping, "lead.nome"), 200);
+  // O nome nasce aqui: caixa única (tudo maiúsculo ou tudo minúsculo) é corrigida na entrada (tokenFiltros.ts).
+  const nome     = nomeDeEntrada(asString(pickByMapping(dados, mapping, "lead.nome"), 200));
   const email    = normalizeEmail(pickByMapping(dados, mapping, "lead.email"));
   const whatsapp = normalizeWhatsapp(pickByMapping(dados, mapping, "lead.whatsapp"));
 
@@ -790,7 +791,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
   }
 
   // Valores "de entrada" mesclando target fixo (lead.*) + campo:<alias> físico.
-  const inNome  = nome ?? campoFisico.nome ?? null;
+  const inNome  = nome ?? nomeDeEntrada(campoFisico.nome ?? null);
   const inCurso = cursoInteresse ?? campoFisico.curso_interesse ?? null;
   const inProf  = formacaoLead ?? campoFisico.profissao ?? null;
   const inArea  = areaLead ?? campoFisico.area_interesse ?? null;

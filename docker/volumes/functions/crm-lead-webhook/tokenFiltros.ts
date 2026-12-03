@@ -40,6 +40,22 @@ export function capitalizarNome(valor: string): string {
     .join(" ");
 }
 
+/**
+ * O nome do lead como ele NASCE no cadastro (03/12/2026). Formulário preenchido todo em maiúsculas
+ * ("GUSTAVO SILVA") ou todo em minúsculas ("maria da silva") entra como "Gustavo Silva" / "Maria da Silva".
+ * Nome que já mistura maiúsculas e minúsculas fica como a pessoa escreveu ("McDonald", "Ana de Souza").
+ * É aqui, na entrada, e não em cada lugar que escreve o nome (IA, follow-up, e-mail, template): em 30 dias,
+ * 2,54% dos leads chegaram todos em maiúsculas e 3,78% todos em minúsculas.
+ */
+export function nomeDeEntrada(valor: string | null | undefined): string | null {
+  if (valor == null) return null;
+  const s = String(valor);
+  const letras = s.replace(/[^\p{L}]/gu, "");
+  if (letras.length < 2) return s;
+  const umaCaixaSo = letras === letras.toLocaleUpperCase("pt-BR") || letras === letras.toLocaleLowerCase("pt-BR");
+  return umaCaixaSo ? capitalizarNome(s) : s;
+}
+
 /** Filtros disponíveis. `arg` é o texto depois do "=" (só `padrao` usa hoje). */
 const FILTROS: Record<string, (valor: string, arg: string) => string> = {
   primeiro_nome: (v) => primeiroNome(v),

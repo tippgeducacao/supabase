@@ -51,8 +51,10 @@ export function followupDosHorarios(historico: readonly Msg[], nome: string, ago
   const horas = [...new Set(validos.filter((o) => o.data === dia).map((o) => o.horario))].sort().slice(0, 3).map(falaDaHora);
   const lista = horas.length === 1 ? horas[0] : `${horas.slice(0, -1).join(', ')} ou ${horas.at(-1)}`;
   const quem = nome ? `${nome}, ` : '';
-  const livres = horas.length === 1 ? 'ainda está livre' : 'ainda estão livres';
-  return `${quem}pra sua conversa com o monitor, ${falaDoDia(dia, agora)} às ${lista} ${livres}. qual fica melhor pra vc?`;
+  // Um horário só (03/12/2026): "qual fica melhor pra vc?" não tem o que escolher. Mesmo molde do envio do
+  // cronograma (horarioNoEnvio.ts): a pergunta é de sim ou não.
+  if (horas.length === 1) return `${quem}quer garantir o horário das ${horas[0]} de ${falaDoDia(dia, agora)} com o monitor?`;
+  return `${quem}pra sua conversa com o monitor, ${falaDoDia(dia, agora)} às ${lista} ainda estão livres. qual fica melhor pra vc?`;
 }
 
 /** A última fala nossa (fora os marcadores do follow-up) ofereceu horário? */
@@ -63,7 +65,7 @@ export function ultimaFalaOfereceuHorario(historico: readonly Msg[]): boolean {
     const t = typeof m.content === 'string' ? m.content
       : Array.isArray(m.content) ? m.content.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join(' ') : '';
     if (!t.trim()) continue;
-    return /\b\d{1,2}h(?:\d{2})?\b/.test(t) && /qual fica melhor|funciona|prefere/i.test(t);
+    return /\b\d{1,2}h(?:\d{2})?\b/.test(t) && /qual fica melhor|funciona|prefere|quer garantir/i.test(t);
   }
   return false;
 }

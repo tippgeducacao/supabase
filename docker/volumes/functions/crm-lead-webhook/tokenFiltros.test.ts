@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarFiltrosToken, capitalizarNome, parseTokenWebhook, primeiroNome } from './tokenFiltros';
+import { aplicarFiltrosToken, capitalizarNome, nomeDeEntrada, parseTokenWebhook, primeiroNome } from './tokenFiltros';
 
 /** Espelha o `resolveWebhookVar` do index.ts (o resolvedor real, que depende do Deno). */
 function resolve(miolo: string, valor: string): string {
@@ -90,5 +90,23 @@ describe('caixa', () => {
   it('maiusculo e minusculo', () => {
     expect(resolve('x|maiusculo', 'Pós Cannabis')).toBe('PÓS CANNABIS');
     expect(resolve('x|minusculo', 'Pós Cannabis')).toBe('pós cannabis');
+  });
+});
+
+describe('o nome do lead nasce com a caixa certa (03/12/2026)', () => {
+  it('tudo maiúsculo ou tudo minúsculo é corrigido na entrada', () => {
+    expect(nomeDeEntrada('GUSTAVO DA SILVA')).toBe('Gustavo da Silva');
+    expect(nomeDeEntrada('maria aparecida dos santos')).toBe('Maria Aparecida dos Santos');
+    expect(nomeDeEntrada('  JOÃO  ')).toBe('João');
+  });
+  it('nome que já mistura as caixas fica como a pessoa escreveu', () => {
+    expect(nomeDeEntrada('Ana de Souza')).toBe('Ana de Souza');
+    expect(nomeDeEntrada('Ronald McDonald')).toBe('Ronald McDonald');
+    expect(nomeDeEntrada('Maria DA Silva')).toBe('Maria DA Silva');
+  });
+  it('vazio, nulo e uma letra só passam sem mexer', () => {
+    expect(nomeDeEntrada(null)).toBeNull();
+    expect(nomeDeEntrada('')).toBe('');
+    expect(nomeDeEntrada('A')).toBe('A');
   });
 });
