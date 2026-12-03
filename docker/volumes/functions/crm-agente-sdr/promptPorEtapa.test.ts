@@ -53,6 +53,9 @@ describe('prompt por etapa', () => {
 
   it('cancelar reunião passa para o time, como hoje', () => {
     expect(blocoDaEtapa('reuniao_marcada', 'x')).toContain('passe para o time; não diga que cancelou');
+    // 03/12: "não vou poder participar" é objeção de tempo ou de canal, não cancelamento.
+    expect(blocoDaEtapa('reuniao_marcada', 'x')).toContain('objeção de tempo ou de canal, não cancelamento');
+    expect(blocoDaEtapa('agendamento', 'x')).toContain('resposta curta, sem ferramenta');
   });
 
   it('checkpoint: só fatos, com quem convidou e o que falta', () => {
@@ -83,6 +86,8 @@ describe('o que é função de ferramenta vai na descrição dela', () => {
     expect(novas.verificar_compatibilidade_curso).not.toContain('a elegibilidade vem antes de horário');
     expect(novas.envia_informacoes).toContain('só sai com a formação conferida');
     expect(novas.consulta_objecoes).toContain('Falta de tempo AGORA');
+    expect(novas.consulta_objecoes).toContain('é objeção de tempo ou de canal');
+    expect(novas.pausa_ia).toContain('passa antes por consulta_objecoes');
     expect(novas.pausa_ia).toContain('Uma objeção não é recusa');
     expect(novas.confirmar_agendamento).toBe('descrição de confirmar_agendamento');
     // Não muda a lista original.

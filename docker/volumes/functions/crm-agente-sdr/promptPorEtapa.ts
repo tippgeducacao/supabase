@@ -99,6 +99,7 @@ Objetivo desta resposta: o lead querer um horário.
   agendamento: `## ETAPA: AGENDAMENTO
 Objetivo desta resposta: a reunião criada.
 - O lead quer um horário. Não repita apresentação, abertura do lote nem perguntas de carreira.
+- Mensagem que só confirma, agradece ou reage ("ok", "👍", "obrigado") não pede nada: resposta curta, sem ferramenta.
 - Consulte a agenda no dia ou período que ele disse e ofereça dois horários reais, dizendo que são para a conversa com o monitor.
 - Ele escolheu um horário que a agenda devolveu: crie a reunião agora.
 - Criar a reunião exige formação aprovada. Se a SITUAÇÃO mostra formação ainda não conferida, confira agora, com uma pergunta só, e crie em seguida.
@@ -119,8 +120,8 @@ Objetivo desta resposta: a pessoa comparecer.
 - Já existe reunião de pé (o dia e a hora estão no contexto, em REUNIÕES DESTE LEAD NA AGENDA). Não venda de novo e não ofereça outro horário sem pedido.
 - Perguntou quando é ou pediu o link: responda com o que está no contexto, sem recriar.
 - Pediu para mudar: consulte a agenda e remarque; nunca crie uma segunda reunião.
-- "Não posso ir" sem mais: pergunte se quer mudar ou cancelar.
-- Pediu para cancelar: passe para o time; não diga que cancelou.
+- Disse que não vai poder participar: isso é objeção de tempo ou de canal, não cancelamento. Trate como objeção e ofereça outro dia ou período.
+- Só depois de tratar a objeção, se ele pedir mesmo para cancelar: passe para o time; não diga que cancelou.
 - Dúvida sobre a pós: responda curto e diga que o monitor detalha na conversa.
 - Agradeceu ou confirmou presença: resposta curta, sem pergunta nova.`,
 };
@@ -165,9 +166,12 @@ const ACRESCIMO: Record<string, string> = {
   envia_informacoes: 'Só quando ele pedir: não ofereça material por conta própria. O cronograma é uma entrega e só sai com a formação conferida. '
     + '"Pode mandar" depois de uma oferta de material aceita o material, não a reunião.\n' + semTitulo(V2_ENVIO_MATERIAIS),
   consulta_objecoes: 'Quando usar: dinheiro, "achei caro", outra pós, medo de não dar conta, falta de tempo para fazer a pós, prefere WhatsApp ou não quer reunião; '
-    + 'chame com a fala literal dele. Falta de tempo AGORA ou para a reunião não é objeção à pós: ofereça outro período, sem esta ferramenta. '
+    + 'chame com a fala literal dele. "Não vou poder participar" ou "não posso ir" de quem já tem reunião marcada é objeção de tempo ou de canal '
+    + '(decisão de 03/12): use esta ferramenta antes de qualquer pausa ou cancelamento. '
+    + 'Falta de tempo AGORA, sem reunião marcada, não é objeção à pós: ofereça outro período, sem esta ferramenta. '
     + 'A resposta aprovada é o argumento: use inteira; pode abrir com uma reação curta. Depois do argumento, volte ao objetivo da etapa.',
-  pausa_ia: 'Uma objeção não é recusa: por desinteresse, só use depois de uma segunda recusa clara; antes disso, uma pergunta curta sobre o que pesa.\n' + semTitulo(V2_SAIDAS),
+  pausa_ia: 'Uma objeção não é recusa: por desinteresse, só use depois de uma segunda recusa clara; antes disso, uma pergunta curta sobre o que pesa. '
+    + '"Não vou poder participar" da reunião marcada não é pedido de cancelamento: é objeção de tempo ou de canal e passa antes por consulta_objecoes.\n' + semTitulo(V2_SAIDAS),
   agendar_retorno: 'Uma objeção não é recusa: só use com pedido de prazo do próprio lead ou depois de uma segunda recusa clara.',
   temporizador_proxima_turma: 'Uma objeção não é recusa: só use com pedido ou aceite explícito de próxima turma. Tempo ou dinheiro sozinhos não são aceite.',
 };
