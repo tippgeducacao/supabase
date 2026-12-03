@@ -47,8 +47,10 @@ describe('prompt por etapa', () => {
   });
 
   it('horário antes da formação: o convite deixa mostrar; o agendamento exige aprovada só para criar', () => {
-    expect(blocoDaEtapa('convite', 'x')).toContain('mesmo sem a formação conferida');
-    expect(blocoDaEtapa('agendamento', 'x')).toContain('Criar a reunião exige formação aprovada');
+    expect(blocoDaEtapa('convite', 'x')).toContain('Não pergunte a formação antes de mostrar os horários');
+    expect(blocoDaEtapa('agendamento', 'x')).toContain('Primeiro os horários');
+    expect(blocoDaEtapa('agendamento', 'x')).toContain('criar a reunião exige formação aprovada');
+    expect(blocoDaEtapa('agendamento', 'x')).toContain('copiado linha por linha');
   });
 
   it('cancelar reunião passa para o time, como hoje', () => {
