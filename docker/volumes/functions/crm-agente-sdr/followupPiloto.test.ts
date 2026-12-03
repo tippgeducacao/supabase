@@ -48,7 +48,7 @@ beforeEach(() => {
   });
 });
 
-describe('follow-up do piloto chega ao mesmo pipeline de voz', () => {
+describe('follow-up do piloto chega ao mesmo pipeline de envio', () => {
   it('nova resposta reinicia a preferência do ciclo sem apagar histórico ou temas usados', () => {
     const antigo = [{ role: 'user' as const, content: 'quero conhecer' }, { role: 'user' as const, content: MARCADOR_FOLLOWUP }];
     expect(contarTentativasDoCiclo(antigo)).toBe(1);
@@ -66,7 +66,7 @@ describe('follow-up do piloto chega ao mesmo pipeline de voz', () => {
     vi.mocked(registrarNaJornada).mockImplementation(async (_b, _t, mutar) => (lead.jornada = mutar(lead.jornada)));
     vi.mocked(enviarResposta).mockImplementation(async (_ctx, _texto, _r, _tel, _p, _v, _f, abertura) => {
       await abertura?.primeiroAceite();
-      return { aceitos: 1, canal: 'audio', estado: 'aceito' };
+      return { aceitos: 1, canal: 'texto', estado: 'aceito' };
     });
     expect(await processarFollowupLead(banco, lead, 1)).toBe(true);
     expect(vi.mocked(enviarResposta).mock.calls[0][1]).toContain(ABERTURAS_TROCA_NUMERO[0]);
@@ -100,13 +100,13 @@ describe('follow-up do piloto chega ao mesmo pipeline de voz', () => {
       escopo: 'cannabis', pergunta_id: 'retomada:geral_duvida',
     })]);
   });
-  it('persiste a pergunta de carreira só depois do áudio aceito', async () => {
+  it('persiste a pergunta de carreira só depois do envio aceito', async () => {
     lead.curso_interesse_original = 'Reprodução, Nutrição e Gestão de Bovinos (3em1)';
     vi.mocked(chamarAnthropic).mockResolvedValue({ ...fala, content: [{ type: 'text', text: JSON.stringify({ message: 'como você imagina seu trabalho com bovinos no futuro?', final_answer: 'futuro', pergunta_id: 'bovinos_3em1:futuro' }) }] });
     vi.mocked(enviarResposta).mockImplementation(async (_ctx, _texto, _renovar, telemetria) => {
       expect(registrarNaJornada).not.toHaveBeenCalled();
-      telemetria?.registrar('chunk_enviado', { ok: true, canal: 'audio' });
-      return { aceitos: 1, canal: 'audio', estado: 'aceito' };
+      telemetria?.registrar('chunk_enviado', { ok: true });
+      return { aceitos: 1, canal: 'texto', estado: 'aceito' };
     });
     expect(await processarFollowupLead(banco, lead, 1)).toBe(true);
     const mutar = vi.mocked(registrarNaJornada).mock.calls[0][2];
@@ -120,18 +120,17 @@ describe('follow-up do piloto chega ao mesmo pipeline de voz', () => {
     expect(await processarFollowupLead(banco, lead, 1)).toBe(false);
     expect(registrarNaJornada).not.toHaveBeenCalled();
   });
-  it('usa Luna e transmite o provedor efetivo para permitir áudio pela cadência', async () => {
+  it('usa Luna e fraciona a fala em código', async () => {
     expect(await processarFollowupLead(banco, lead, 1)).toBe(true);
     expect(chamarAnthropic).toHaveBeenCalledWith(expect.objectContaining({ system: expect.arrayContaining([{ type: 'text', text: FOLLOWUP_PILOTO_SYSTEM }]) }), {}, provedor);
-    expect(vi.mocked(enviarResposta).mock.calls[0][5]).toMatchObject({ origem: 'followup', provedorResposta: 'openai', interacaoId: 'rodada-teste' });
-    expect(vi.mocked(enviarResposta).mock.calls[0][6]).toBe('codigo');
+    expect(vi.mocked(enviarResposta).mock.calls[0][5]).toBe('codigo');
     expect(JSON.stringify(vi.mocked(chamarAnthropic).mock.calls[0][0])).toContain('Medicina Veterinária');
   });
-  it('fora do piloto permanece o gerador Anthropic e sem permissão de voz OpenAI', async () => {
+  it('fora do piloto permanece o gerador Anthropic, com o fracionamento do modelo', async () => {
     vi.mocked(selecionarProvedorDoLead).mockResolvedValue(null);
     expect(await processarFollowupLead(banco, lead, 1)).toBe(true);
     expect(vi.mocked(chamarAnthropic).mock.calls[0][0].system).toContainEqual({ type: 'text', text: FOLLOWUP_SYSTEM });
-    expect(vi.mocked(enviarResposta).mock.calls[0][5]).toMatchObject({ provedorResposta: 'anthropic' });
+    expect(vi.mocked(enviarResposta).mock.calls[0][5]).toBe('modelo');
   });
   it('Luna falhou: o follow-up não vai para o Claude e nada é enviado (09/11/2026)', async () => {
     vi.mocked(chamarAnthropic).mockRejectedValueOnce(new Error('OpenAI: HTTP 429'));

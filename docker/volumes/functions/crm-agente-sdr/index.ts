@@ -87,7 +87,6 @@ import { prepararMensagem } from './midia.ts';
 import { persistirEntradasDoLote, registrarEntrada } from './historicoEntradaPausa.ts';
 import { aguardarAudiosDoHistorico, contarAudiosPendentes } from './sincronizacaoAudio.ts';
 import { conversaTexto, enviarResposta, humanizarTexto, removerRaciocinioVazado } from './saida.ts';
-import { configurarVoz } from './envioVoz.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
 import { cliqueDoPayload, notaCliqueLigada, notaConviteLigada, notaDosCliques, type Clique } from './cliqueDeBotao.ts';
@@ -372,13 +371,13 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   const doUltimoCom = (campo: string): any =>
     [...itens].reverse().find((i: any) => i?.[campo] != null)?.[campo] ?? null;
   const telefone = String(remotejid).split('@')[0];
-  // No piloto de voz a preparação pode ser cancelada por uma entrada nova.
-  // A fala final só passa a ser memória depois de pelo menos um envio aceito.
+  // Na abertura controlada (troca de número) a fala final só vira memória depois de um envio aceito.
+  // O envio por áudio (ElevenLabs) foi removido em 03/12/2026: a IA responde só por texto.
   // `let`: se o provedor alternativo falhar no meio da rodada, o resto dela volta para o Claude.
   // ▸ Qual IA responde este lead: o Claude do piloto (`claude_telefones`), a Luna (OpenAI) na lista ou
   //   na fatia; senão, `null` = Claude de reserva (Sonnet).
   let provedor = await provedorDoLead(telefone);
-  let registrarFalaAposEnvio = Boolean(configurarVoz(telefone, (nome) => Deno.env.get(nome), provedor?.nome));
+  let registrarFalaAposEnvio = false;
   // ▸ Qual TEXTO a IA lê: o da Luna (prompts-luna.ts + tools-luna.ts) para QUALQUER modelo desde
   //   14/10/2026. Até ali o Claude lia o texto antigo, 1,8x maior e sem os ajustes do canário, e o
   //   duelo de 09/10 comparou modelos com textos diferentes. O conjunto 'producao' ficou só no webchat.
@@ -1094,7 +1093,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
       registrar: (tipo, dados) => tel.registrar(tipo, dados),
       enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel,
-        pausouPorTool ? undefined : () => iaPausada(remotejid), undefined,
+        pausouPorTool ? undefined : () => iaPausada(remotejid),
         aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
     });
     if (aberturaControlada && enviada.envio.aceitos) {
@@ -1134,7 +1133,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         banco: supabase, telefone, interacaoId: tel.rodadaId, texto: FALA_PARA_ROBO,
         sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
         registrar: (tipo, dados) => tel.registrar(tipo, dados),
-        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid), undefined,
+        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
           aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
       });
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
@@ -1154,7 +1153,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         banco: supabase, telefone, interacaoId: tel.rodadaId, texto: FALA_DEPOIS_DO_PORTFOLIO_INDICACAO,
         sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
         registrar: (tipo, dados) => tel.registrar(tipo, dados),
-        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid), undefined,
+        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
           aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
       });
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
@@ -1470,7 +1469,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
             sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
             registrar: (tipo, dados) => tel.registrar(tipo, dados),
             enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel,
-              pausouPorTool ? undefined : () => iaPausada(remotejid), undefined,
+              pausouPorTool ? undefined : () => iaPausada(remotejid),
               aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
           });
           if (aberturaControlada && despedidaEnviada.envio.aceitos) {
@@ -1584,14 +1583,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
           registrar: (tipo, dados) => tel.registrar(tipo, dados),
           enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, pausouPorTool ? undefined : () => iaPausada(remotejid),
-          // Sem voz (ElevenLabs) na persona AULA: pedido do Gustavo em 30/09/2026 — só texto.
-          encerrouPorTool || aulaDaCampanha || aulaPiloto ? undefined : {
-            supabase, origem: 'conversa', historico, iniciadaEm: inicioRodada,
-            provedorResposta: provedor?.nome === 'openai' && provedor.formato === 'openai' ? 'openai' : 'anthropic',
-            interacaoId: tel.rodadaId,
-            referenciaMensagemId: doUltimoCom('msg_id') ?? undefined,
-            interrompido: () => iaPausada(remotejid),
-          }, aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
+          aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
         });
         if (registrarFalaAposEnvio && envio?.aceitos) {
           await gravarMensagem(supabase, remotejid, { role: 'assistant', content: textoEnviado });

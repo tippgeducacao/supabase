@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contextoFollowupCarreira, corrigirPremissaDeCarreira, planejarFollowupCarreira, perguntaRepetida, validarFollowupCarreira } from './followupCarreira';
 import { PERFIS_CARREIRA, perfilCarreira } from './perguntasCarreira';
-import { avaliarPoliticaVoz } from './politicaVoz';
 import { preferenciaFollowup } from './perguntasRetomada';
 
 describe('follow-up sobre a pessoa na área escolhida', () => {
@@ -84,7 +83,6 @@ describe('follow-up sobre a pessoa na área escolhida', () => {
     const pergunta = plano.perguntas.find(p => p.id === 'cannabis:especialidade')!;
     expect(pergunta).toBeDefined();
     expect(validarFollowupCarreira(pergunta.exemplo, pergunta.id, plano, [])).toBeNull();
-    expect(avaliarPoliticaVoz({ habilitada: true, origem: 'followup', texto: pergunta.exemplo, cadenciaAtingida: true }).permitido).toBe(true);
     const depois = planejarFollowupCarreira('Cannabis Medicinal Veterinária', [{ escopo: 'cannabis', pergunta_id: pergunta.id, enviado_em: '2026-09-24' }]);
     expect(validarFollowupCarreira(pergunta.exemplo, pergunta.id, depois, [])).toBe('pergunta_indisponivel');
     expect(contextoFollowupCarreira(plano)).toContain('Concluir a pós da PPG não concede automaticamente');
@@ -116,12 +114,6 @@ describe('follow-up sobre a pessoa na área escolhida', () => {
     expect(validarFollowupCarreira(corrigida, 'bovinos_3em1:valorizacao', plano, [{ role: 'assistant', content: corrigida }])).toBe('pergunta_repetida');
     expect(corrigirPremissaDeCarreira(resposta, 'bovinos_3em1:valorizacao', plano, [{ role: 'user', content: 'quero cobrar mais pelas visitas' }])).toBe(resposta);
     expect(corrigirPremissaDeCarreira(resposta, 'bovinos_3em1:valorizacao', plano, [{ role: 'user', content: 'não quero cobrar mais' }])).toBe(corrigida);
-  });
-  it.each(PERFIS_CARREIRA)('as perguntas de $id cabem em áudio quando o intervalo vence', perfil => {
-    for (const pergunta of perfil.perguntas) {
-      expect(avaliarPoliticaVoz({ habilitada: true, origem: 'followup', texto: pergunta, cadenciaAtingida: true }).permitido).toBe(true);
-      expect(avaliarPoliticaVoz({ habilitada: true, origem: 'followup', texto: pergunta, cadenciaAtingida: false }).permitido).toBe(false);
-    }
   });
 });
 

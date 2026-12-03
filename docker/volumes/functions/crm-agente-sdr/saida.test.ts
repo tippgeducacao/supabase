@@ -121,7 +121,7 @@ describe('fracionamento determinístico no pipeline de saída', () => {
     transporte.mockResolvedValue(new Response('{}', { status: 200 }));
     const registrar = vi.fn();
     const resultado = await saida.enviarResposta({ telefone: '5511999990001' } as never,
-      'claro, vc já trabalha nessa área?', vi.fn(), { registrar }, undefined, undefined, 'codigo');
+      'claro, vc já trabalha nessa área?', vi.fn(), { registrar }, undefined, 'codigo');
     expect(resultado).toEqual({ aceitos: 1, canal: 'texto', estado: 'aceito' });
     expect(transporte).toHaveBeenCalledTimes(1);
     expect(transporte.mock.calls[0][0]).toContain('crm-whatsapp-send');
@@ -135,7 +135,7 @@ describe('fracionamento determinístico no pipeline de saída', () => {
     const capturas = vi.fn();
     const texto = 'a'.repeat(410);
     const resultado = await saida.enviarResposta({ telefone: '5511999990001' } as never,
-      texto, vi.fn(), { registrar: vi.fn(), capturarEtapa: (etapa, entrada, retorno) => capturarEtapa(capturas, etapa, entrada, retorno) }, undefined, undefined, 'codigo');
+      texto, vi.fn(), { registrar: vi.fn(), capturarEtapa: (etapa, entrada, retorno) => capturarEtapa(capturas, etapa, entrada, retorno) }, undefined, 'codigo');
     expect(resultado.aceitos).toBe(1);
     expect(transporte).toHaveBeenCalledTimes(1);
     const envio = capturas.mock.calls.map(c => c[0]).find(c => c.enviado.etapa === 'envio_whatsapp');
@@ -148,14 +148,14 @@ describe('fracionamento determinístico no pipeline de saída', () => {
     const { capturarEtapa } = await import('./capturaModelo');
     const falha = vi.fn().mockRejectedValue(new Error('captura fora'));
     const resultado = await saida.enviarResposta({ telefone: '5511999990001' } as never,
-      'mensagem do teste', vi.fn(), { registrar: vi.fn(), capturarEtapa: (etapa, entrada, retorno) => capturarEtapa(falha, etapa, entrada, retorno) }, undefined, undefined, 'codigo');
+      'mensagem do teste', vi.fn(), { registrar: vi.fn(), capturarEtapa: (etapa, entrada, retorno) => capturarEtapa(falha, etapa, entrada, retorno) }, undefined, 'codigo');
     expect(resultado.aceitos).toBe(1);
     expect(transporte).toHaveBeenCalledTimes(1);
   });
 
   it('honra pausa antes do primeiro envio, mesmo sem a chamada de chunking', async () => {
     const resultado = await saida.enviarResposta({ telefone: '5511999990001' } as never,
-      'claro, vc já trabalha nessa área?', vi.fn(), undefined, async () => true, undefined, 'codigo');
+      'claro, vc já trabalha nessa área?', vi.fn(), undefined, async () => true, 'codigo');
     expect(resultado).toEqual({ aceitos: 0, canal: 'texto', estado: 'cancelado' });
     expect(transporte).not.toHaveBeenCalled();
   });

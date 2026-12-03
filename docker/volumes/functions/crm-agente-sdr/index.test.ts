@@ -6,7 +6,6 @@ const fronteiras = vi.hoisted(() => ({
   prepararMensagem: vi.fn(), chamarPrincipal: vi.fn(), chamarRouter: vi.fn(), enviar: vi.fn(),
   registrar: vi.fn(), bufferInserir: vi.fn(), buffer: [] as { id: number; payload: Record<string, unknown> }[],
   pausaNoDebounce: false,
-  vozAtiva: false,
   raciocinioEncadeado: false,
   executar: vi.fn(), tools: vi.fn(), gravar: vi.fn(), historico: vi.fn(),
   humanizar: vi.fn(), horarios: vi.fn(), conversa: vi.fn(),
@@ -67,9 +66,6 @@ beforeAll(async () => {
     env: { get: (chave: string) => {
       if (chave === 'SUPABASE_URL') return 'https://supabase.invalid';
       if (chave === 'SUPABASE_SERVICE_ROLE_KEY') return 'chave-servico-teste';
-      if (fronteiras.vozAtiva) return ({
-        AGENTE_SDR_VOZ_ATIVA: 'true', AGENTE_SDR_VOZ_TELEFONES: '5511999990001', ELEVENLABS_API_KEY: 'chave-sintetica',
-      } as Record<string, string>)[chave] ?? '';
       return '';
     } },
     serve: (fn: typeof handler) => { handler = fn; },
@@ -83,7 +79,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   fronteiras.buffer = [];
   fronteiras.pausaNoDebounce = false;
-  fronteiras.vozAtiva = false;
   fronteiras.raciocinioEncadeado = false;
   fronteiras.lunaTelefones = [];
   fronteiras.claudeTelefones = [];
@@ -536,7 +531,6 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
   });
 
   it('Luna fora do ar: sem Claude de reserva e sem mensagem ao lead (09/11/2026)', async () => {
-    fronteiras.vozAtiva = true;
     fronteiras.lunaTelefones = [payload.telefone];
     fronteiras.provedorOpenai.mockReturnValue(luna);
     fronteiras.chamarPrincipal.mockRejectedValueOnce(new Error('OpenAI: HTTP 429'));
@@ -583,24 +577,6 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
     fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'certo.' }] });
     await chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
     expect(fronteiras.chamarPrincipal.mock.calls[0][0].provedor).toBeNull();
-  });
-
-  it.each(['aceito', 'cancelado', 'desconhecido'] as const)('canário de voz só registra fala final após aceite: %s', async (estado) => {
-    fronteiras.vozAtiva = true;
-    fronteiras.lunaTelefones = [payload.telefone];
-    fronteiras.provedorOpenai.mockReturnValue(luna);
-    const texto = 'a conversa com o monitor é para tirar suas dúvidas sobre a pós.';
-    fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: texto }] });
-    fronteiras.enviar.mockResolvedValueOnce({ estado, canal: 'audio', aceitos: estado === 'aceito' ? 1 : 0 });
-    await chamar({ wa_account_id: 'conta-sintetica', agente_ia_persona: 'recontato' });
-    expect(fronteiras.enviar).toHaveBeenCalledOnce();
-    expect(fronteiras.enviar.mock.calls[0][5]).toMatchObject({ origem: 'conversa', provedorResposta: 'openai', referenciaMensagemId: payload.id });
-    const falas = fronteiras.gravar.mock.calls.filter(([, , mensagem]) => mensagem.role === 'assistant');
-    expect(falas).toHaveLength(estado === 'aceito' ? 1 : 0);
-    if (estado === 'aceito') {
-      expect(falas[0][2].content).toBe(texto);
-      expect(fronteiras.gravar.mock.invocationCallOrder[0]).toBeGreaterThan(fronteiras.enviar.mock.invocationCallOrder[0]);
-    }
   });
 
   it('canal bloqueado não envia nem persiste assistant vazio', async () => {

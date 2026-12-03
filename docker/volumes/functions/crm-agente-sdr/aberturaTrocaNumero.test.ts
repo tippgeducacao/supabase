@@ -70,12 +70,12 @@ describe('registro durável integrado ao envio', () => {
     const enviar = vi.fn(async (_texto, controle) => {
       expect(jornada.aberturas_numero?.eventos[0].estado).toBe('reservada');
       await controle?.primeiroAceite();
-      return { aceitos: 1, canal: 'audio' as const, estado: 'aceito' as const };
+      return { aceitos: 1, canal: 'texto' as const, estado: 'aceito' as const };
     });
     const r = await enviarComAberturaNumero({ ...args(), enviar });
     expect(r.texto).toBe(`${ABERTURAS_TROCA_NUMERO[0]}\n\n${args().texto}`);
     expect(jornada.aberturas_numero?.eventos[0].estado).toBe('enviada');
-    enviar.mockImplementation(async () => ({ aceitos: 1, canal: 'audio', estado: 'aceito' }));
+    enviar.mockImplementation(async () => ({ aceitos: 1, canal: 'texto', estado: 'aceito' }));
     const seguinte = await enviarComAberturaNumero({ ...args(), interacaoId: 'followup', enviar });
     expect(seguinte.texto).toBe(args().texto);
   });
@@ -85,7 +85,7 @@ describe('registro durável integrado ao envio', () => {
     expect(jornada.aberturas_numero?.sequencia).toBe(1);
   });
   it('transporte incerto não autoriza duplicar apresentação', async () => {
-    await enviarComAberturaNumero({ ...args(), enviar: async () => ({ aceitos: 0, canal: 'audio', estado: 'desconhecido' }) });
+    await enviarComAberturaNumero({ ...args(), enviar: async () => ({ aceitos: 0, canal: 'texto', estado: 'desconhecido' }) });
     expect(jornada.aberturas_numero?.eventos[0].estado).toBe('incerta');
   });
   it('queda depois de parte aceita preserva confirmação; queda antes mantém incerteza', async () => {

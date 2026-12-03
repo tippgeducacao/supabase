@@ -13,8 +13,6 @@ import type { CtxConversa } from './tools.ts';
 import type { Telemetria } from './eventos.ts';
 import { contemArtefatoAntml, contemAvaliacaoInterna } from './bastidorEditorial.ts';
 import { limparTagsDoCanal } from './canalResposta.ts';
-import { configurarVoz, conferirEstadoVoz, tentarEnviarVoz, type OpcoesVozSdr } from './envioVoz.ts';
-import { confirmarInteracaoVoz, planejarCadenciaVoz, type ChaveCadenciaVoz, type PlanoCadenciaVoz } from './cadenciaVoz.ts';
 import { contemLinkCritico, contemLinkReuniao, fracionarTextoDeterministico, prepararQuebras } from './fracionamentoTexto.ts';
 import type { ControleAceiteAbertura } from './aberturaTrocaNumero.ts';
 export { contemLinkCritico, contemLinkReuniao } from './fracionamentoTexto.ts';
@@ -498,7 +496,7 @@ async function enviarChunk(ctx: CtxConversa, conteudo: string, confirmarAceite =
 // `pausada` (opcional): rechecagem FRESCA da pausa da IA — os chunks pingam ao longo
 // de 2-12s CADA, então entre um balão e outro o atendente pode ter pausado a IA. Antes
 // de cada envio relê o flag e ABORTA os chunks restantes (a pausa precisa valer "em voo").
-export type ResultadoEnvioResposta = { aceitos: number; canal: 'texto' | 'audio'; estado: 'aceito' | 'cancelado' | 'desconhecido' | 'falhou' };
+export type ResultadoEnvioResposta = { aceitos: number; canal: 'texto'; estado: 'aceito' | 'cancelado' | 'desconhecido' | 'falhou' };
 
 export async function enviarResposta(
   ctx: CtxConversa,
@@ -506,7 +504,6 @@ export async function enviarResposta(
   renovarLock: () => Promise<void>,
   tel?: Pick<Telemetria, 'registrar' | 'capturarEtapa'>,
   pausada?: () => Promise<boolean>,
-  voz?: OpcoesVozSdr,
   modoFracionamento: ModoFracionamento = 'modelo',
   abertura?: ControleAceiteAbertura,
 ): Promise<ResultadoEnvioResposta> {
@@ -529,51 +526,6 @@ export async function enviarResposta(
       avaliacao_interna: contemAvaliacaoInterna(texto) || undefined,
     });
     return { aceitos: 0, canal: 'texto', estado: 'cancelado' };
-  }
-  let plano: PlanoCadenciaVoz | null = null;
-  let chave: ChaveCadenciaVoz | null = null;
-  if (voz && ctx.waAccountId && ctx.canal !== 'webchat' && configurarVoz(ctx.telefone, (nome) => Deno.env.get(nome), voz.provedorResposta)) {
-    chave = { contaId: ctx.waAccountId, telefone: ctx.telefone, interacaoId: voz.interacaoId ?? crypto.randomUUID(), origem: voz.origem };
-    try {
-      plano = await planejarCadenciaVoz(voz.supabase, chave);
-      tel?.registrar('voz_cadencia', { origem: voz.origem, alvo: plano.alvo, interacoes: plano.interacoes, audio_devido: plano.audioDevido, concluida: plano.concluida });
-      if (plano.concluida) return { aceitos: 0, canal: 'texto', estado: 'cancelado' };
-    } catch {
-      // Sem contador confiável, seguir por texto e nunca sortear de novo no isolate.
-      tel?.registrar('voz_cadencia_indisponivel', { acao: 'texto' });
-      chave = null;
-    }
-  }
-  const confirmar = async (canal: 'texto' | 'audio', waMessageId?: string) => {
-    if (!chave || !voz) return;
-    try { await confirmarInteracaoVoz(voz.supabase, chave, canal, waMessageId); }
-    catch {
-      // O destinatário já recebeu: erro de contador nunca autoriza repetir envio.
-      tel?.registrar('voz_cadencia_confirmacao_falhou', { canal, interacao_id: chave.interacaoId });
-    }
-  };
-  if (voz) {
-    const resultado = await tentarEnviarVoz({
-      ctx, texto: textoLimpo, opcoes: voz, renovarLock, tel, sendUrl: SEND_URL, serviceRole: SERVICE_ROLE,
-      cadenciaAtingida: plano?.audioDevido ?? false,
-    });
-    if (resultado === 'texto_revalidar') {
-      const pausaOriginal = pausada;
-      // O fracionador também leva tempo. Uma validação só após TTS deixaria
-      // passar uma entrada recebida enquanto o fallback era dividido em texto.
-      pausada = async () => {
-        try {
-          if (pausaOriginal && await pausaOriginal()) return true;
-          return !(await conferirEstadoVoz(ctx, voz)).permitido;
-        } catch { return true; }
-      };
-    } else if (resultado !== 'texto') {
-      if (resultado === 'aceito') {
-        await abertura?.primeiroAceite();
-        await confirmar('audio');
-      }
-      return { aceitos: resultado === 'aceito' ? 1 : 0, canal: 'audio', estado: resultado };
-    }
   }
   const chunks = await fracionarResposta(textoLimpo, modoFracionamento);
   await tel?.capturarEtapa?.('preparar_resposta', { texto: textoLimpo, metodo: modoFracionamento }, { mensagens: chunks });
@@ -611,13 +563,12 @@ export async function enviarResposta(
       });
       break;
     }
-    const env = await enviarChunk(ctx, chunk, Boolean(plano || abertura));
+    const env = await enviarChunk(ctx, chunk, Boolean(abertura));
     await tel?.capturarEtapa?.('envio_whatsapp', { texto: chunk, delay_s: delay }, { ok: env.ok, status: env.status, desconhecido: env.desconhecido === true });
     if (env.ok) {
       enviados++;
       if (enviados === 1) {
         await abertura?.primeiroAceite();
-        await confirmar('texto', env.waMessageId);
       }
     }
     tel?.registrar(
