@@ -97,13 +97,13 @@ const SCHEMA_IDEIAS = {
 // e urgência só com fato real (data das fontes ou condição que a pessoa escreveu), nunca
 // vaga, prazo ou desconto inventado. Sem isso a IA "fecha a turma" que não está fechando.
 const GATILHOS: Record<string, string> = {
-  escassez: "Escassez: o que é limitado de verdade. Use a data de início da turma das fontes (depois dela, só na próxima turma) ou a quantidade de vagas/condição que o direcionamento informar. Nunca invente número de vagas nem diga que está acabando sem o dado.",
-  urgencia: "Urgência: um motivo real para decidir agora. Data de abertura de turma ou de aula gratuita das fontes, ou prazo de condição que o direcionamento informar. Sem prazo informado, use o custo de adiar (mais um ciclo, safra ou ano sem a especialização), sem inventar data.",
+  escassez: "Escassez: o que é limitado de verdade. Use a data de início da turma das fontes (depois dela, só na próxima turma) ou a quantidade de vagas/condição informada (no fato do gatilho ou no direcionamento). Nunca invente número de vagas nem diga que está acabando sem o dado.",
+  urgencia: "Urgência: um motivo real para decidir agora. Data de abertura de turma ou de aula gratuita das fontes, ou prazo de condição informado (no fato do gatilho ou no direcionamento). Sem prazo informado, use o custo de adiar (mais um ciclo, safra ou ano sem a especialização), sem inventar data.",
   autoridade: "Autoridade: professores em destaque do playbook (nome e o que fazem), o conteúdo técnico das aulas e os números oficiais da instituição: mais de 12 mil alunos, 300 professores e 25 pós-graduações. Nada além disso (sem prêmio, ranking ou nota inventada).",
   prova_social: "Prova social: o que move quem já entrou, tirado da voz do aluno (motivos, metas, o que convenceu), dito de forma geral (\"quem entrou na última turma buscava...\"). Nunca cite nome, nunca invente depoimento entre aspas nem número de aprovação.",
   reciprocidade: "Reciprocidade: entregue algo útil antes de pedir: um ponto técnico de aula, um dado do professor, um convite para aula gratuita com data das fontes.",
   novidade: "Novidade/curiosidade: abra com algo que a pessoa não sabe ou com uma pergunta técnica que ela vai querer responder, tirado do conteúdo das aulas.",
-  exclusividade: "Exclusividade: condição ou acesso só para quem recebe a mensagem, APENAS se o direcionamento informar qual é. Sem informação, trate como atenção pessoal (\"separei para você\"), sem prometer benefício.",
+  exclusividade: "Exclusividade: condição ou acesso só para quem recebe a mensagem, APENAS se o fato do gatilho ou o direcionamento informar qual é. Sem informação, trate como atenção pessoal (\"separei para você\"), sem prometer benefício.",
   compromisso: "Compromisso: peça um primeiro passo pequeno e fácil (responder uma pergunta, confirmar interesse, marcar uma conversa curta), antes do grande.",
   aversao_perda: "Aversão à perda: mostre o que a pessoa perde ficando como está (a dor do playbook e da voz do aluno: renda, posição, segurança técnica), sem terrorismo e sem número inventado.",
 };
@@ -486,25 +486,34 @@ serve(async (req) => {
     const canalCampanha = ["api", "web", "grupo", "email"].includes(String(body?.canal)) ? String(body.canal) : "api";
     const gatilhosPedidos: string[] = (Array.isArray(body?.gatilhos) ? body.gatilhos : [])
       .map(String).filter((g: string) => g in GATILHOS);
+    // O fato que a pessoa deu para cada gatilho (03/12/2026): a data da turma escolhida, as
+    // vagas, o prazo da condição… É verdade informada por quem pediu: usa do jeito que está.
+    const gatilhosDetalhe: Record<string, string> = {};
+    if (body?.gatilhos_detalhe && typeof body.gatilhos_detalhe === "object") {
+      for (const g of gatilhosPedidos) {
+        const v = tirarTravessao(String(body.gatilhos_detalhe[g] ?? "").trim()).slice(0, 500);
+        if (v) gatilhosDetalhe[g] = v;
+      }
+    }
 
     if (modo === "campanha") {
       schema = SCHEMA_CAMPANHA;
-      const publico = tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 300);
+      const publico = tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 1400);
       pedido = `CAMPANHA DE VENDA.
 HOJE: ${hoje}.
 CANAL: ${CANAIS_CAMPANHA[canalCampanha]}
 QUANTAS MENSAGENS: ${quantidade}, em sequência (a 1ª abre a conversa; as seguintes retomam quem não respondeu, sem repetir o argumento; a última fecha).
 PÚBLICO: ${publico || "leads interessados nesta pós"}
 GATILHOS MENTAIS PEDIDOS: ${gatilhosPedidos.length ? gatilhosPedidos.join(", ") : "nenhum específico: use o que combinar com o público"}
-${gatilhosPedidos.map((g) => `- ${GATILHOS[g]}`).join("\n")}
+${gatilhosPedidos.map((g) => `- ${GATILHOS[g]}${gatilhosDetalhe[g] ? `\n  FATO INFORMADO POR QUEM PEDIU (é verdade; use do jeito que está, sem aumentar nem trocar número ou data): ${gatilhosDetalhe[g]}` : ""}`).join("\n")}
 
 CONTEXTO (playbook, aulas e voz do aluno; material de apoio):
 ${contexto}
 ${objetivo ? `
 DIRECIONAMENTO DE QUEM PEDIU: «${objetivo}»
-Ele manda no assunto e no próximo passo. Condição comercial (prazo, vagas, desconto, bônus) só existe se estiver escrita aqui; fora dele, não invente nenhuma.
+Ele manda no assunto e no próximo passo. Condição comercial (prazo, vagas, desconto, bônus) só existe se estiver escrita aqui ou nos FATOS INFORMADOS dos gatilhos; fora deles, não invente nenhuma.
 ` : `
-Sem direcionamento: o próximo passo é conversar com o consultor sobre a pós. Não mencione preço, desconto, prazo ou vagas.
+Sem direcionamento: o próximo passo é conversar com o consultor sobre a pós. Não mencione preço, desconto, prazo ou vagas que não estejam nos FATOS INFORMADOS dos gatilhos.
 `}
 O objetivo é VENDER a pós: cada mensagem leva a pessoa um passo mais perto de conversar com o consultor e fechar.
 - Distribua os gatilhos pedidos pela sequência: cada mensagem usa um ou dois, e cada gatilho pedido aparece em pelo menos uma mensagem. Em "gatilhos", liste os que a mensagem usa de fato.
@@ -663,8 +672,9 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
           produto_id: produto?.id ?? null,
           canal: canalCampanha,
           gatilhos: gatilhosPedidos,
+          gatilhos_detalhe: gatilhosDetalhe,
           quantidade,
-          publico_descricao: tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 300) || null,
+          publico_descricao: tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 1400) || null,
           segmento_ids: segmentoIds,
           direcionamento: objetivo || null,
           base_usada: {
