@@ -20,7 +20,7 @@ import { processarRelatoriosGrupo } from "./relatoriosGrupoTick.ts";
 import { processarRelatorioTime } from "./relatorioTimeTick.ts";
 import { processarAvisosTarefas, sugerirParaTarefa } from "./avisosTarefasTick.ts";
 import { previaAvisosPessoais, processarAvisosPessoais } from "./avisosPessoaisTick.ts";
-import { processarBotComandos } from "./botComandosTick.ts";
+import { previaBotTarefas, processarBotTarefas } from "./botTarefasTick.ts";
 import { pensar } from "./brain.ts";
 
 // Áudio maior que isto = REUNIÃO → pipeline Gemini em background. A fronteira é o teto do
@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
   // relatorios_grupo = comercial das 8h + feedback do TI completo → grupo de WhatsApp (a cada 5 min);
   // avisos_tarefas = tarefa criada/arrastada numa etapa vigiada → grupo (gatilho + a cada 5 min);
   // avisos_pessoais = menção/canal/DM do Gestor → WhatsApp da pessoa (gatilho + a cada 5 min);
-  // bot_comandos = responde os comandos da linha-bot (gatilho da fila + a cada 2 min);
+  // bot_comandos = cria tarefa pela conversa com a linha-bot (gatilho da fila + a cada 2 min);
   // relatorio_time = Relatório do time comercial (diário 8h, semanal quarta 12h) → WhatsApp dos donos.
   const cron = url.searchParams.get("cron");
   if (
@@ -84,7 +84,10 @@ Deno.serve(async (req) => {
           ? (url.searchParams.get("sugerir")
             ? await sugerirParaTarefa(admin, url.searchParams.get("sugerir")!)
             : await processarAvisosTarefas(admin))
-        : cron === "bot_comandos" ? await processarBotComandos(admin)
+        : cron === "bot_comandos"
+          ? (url.searchParams.get("previa")
+            ? await previaBotTarefas(admin, url.searchParams.get("previa")!.split(",").map(Number).filter(Number.isInteger))
+            : await processarBotTarefas(admin))
         : cron === "relatorio_time" ? await processarRelatorioTime(admin, {
           previa: url.searchParams.get("previa"),
           gerar: url.searchParams.get("gerar"),
@@ -113,7 +116,7 @@ Deno.serve(async (req) => {
 
   // ⚠️ BUMPE esta string a cada deploy: é o ÚNICO jeito de confirmar, de fora, que a versão
   // nova já está servindo (o edge-runtime serve o worker antigo por ~1 min após o push).
-  if (req.method === "GET") return new Response("assistente-interno ok · build 20261201a", { headers: cors });
+  if (req.method === "GET") return new Response("assistente-interno ok · build 20261203a", { headers: cors });
 
   // Autenticação do webhook (anti-spoofing): se ASSIST_WEBHOOK_SECRET estiver setado, exige ?k igual.
   // O número declarado no payload NÃO é autenticação (quem POSTa controla msg.fromDigits).

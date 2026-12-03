@@ -196,11 +196,11 @@ Deno.serve(async (req) => {
       return typeof u === "string" && u.startsWith("http") ? u : null;
     })();
 
-    // ── Linha-bot (wa_bot_comandos, 16/10/2026) ───────────────────────────────
-    // Mensagem PRIVADA recebida de quem está no grupo autorizado da linha é COMANDO do bot
-    // "Monitor": vai para wa_bot_comandos_fila (o assistente-interno-whatsapp responde) e NÃO entra
-    // no CRM. Quem não é do grupo segue o fluxo normal. Qualquer falha aqui também segue o fluxo
-    // normal: o pior caso é uma mensagem interna virar atendimento, nunca uma mensagem perdida.
+    // ── Linha-bot (wa_bot_comandos, 16/10/2026; robô de tarefas desde 03/12/2026) ─────────
+    // Mensagem PRIVADA recebida de quem cria tarefa por aqui (wa_bot_tarefas_pessoas) ou de quem está
+    // no grupo autorizado da linha vai para wa_bot_comandos_fila (o assistente-interno-whatsapp
+    // responde) e NÃO entra no CRM. Os demais seguem o fluxo normal. Qualquer falha aqui também segue
+    // o fluxo normal: o pior caso é uma mensagem interna virar atendimento, nunca uma mensagem perdida.
     let botGrupo: string | null = null;
     try {
       const { data: bot } = await admin.from("wa_bot_comandos")
@@ -211,20 +211,34 @@ Deno.serve(async (req) => {
     const ehComandoDoBot = async (m: (typeof parsed.messages)[number], telefone: string): Promise<boolean> => {
       if (!botGrupo || m.fromMe) return false;
       try {
-        if (!membrosBot) {
-          const tok = await getToken();
-          if (!tok) return false;
-          const fones = await provider.listGroupParticipantPhones(conex.server_url, tok, botGrupo);
-          membrosBot = new Set(fones.map(canonTelBr).filter((c): c is string => !!c));
-        }
         const c = canonTelBr(telefone);
-        if (!c || !membrosBot.has(c)) return false;
+        if (!c) return false;
+        const { data: pessoa } = await admin.from("wa_bot_tarefas_pessoas")
+          .select("user_id").eq("wa_conexao_id", conexaoId).eq("canon", c).eq("ativo", true).maybeSingle();
+        if (!pessoa) {
+          if (!membrosBot) {
+            const tok = await getToken();
+            if (!tok) return false;
+            const fones = await provider.listGroupParticipantPhones(conex.server_url, tok, botGrupo);
+            membrosBot = new Set(fones.map(canonTelBr).filter((x): x is string => !!x));
+          }
+          if (!membrosBot.has(c)) return false;
+        }
+        if (m.tipo === "reaction" || m.tipo === "sticker") return true; // 👍 num aviso não é pedido
+        const comArquivo = m.tipo === "image" || m.tipo === "video" || m.tipo === "document" || m.tipo === "audio";
         const { error } = await admin.from("wa_bot_comandos_fila").insert({
           wa_conexao_id: conexaoId,
           external_id: m.externalId || `syn:${telefone}:${(m.conteudo ?? "").slice(0, 60)}`,
           de_telefone: telefone,
-          texto: m.tipo === "text" ? (m.conteudo ?? "") : null,
+          texto: comArquivo ? null : (m.conteudo ?? ""),
           tipo: m.tipo,
+          encaminhada: m.encaminhada === true,
+          citada: m.citada ?? null,
+          // O WhatsApp repete o nome do arquivo na legenda do documento: aí não é legenda.
+          legenda: comArquivo && m.caption && m.caption !== m.mediaFilename ? m.caption : null,
+          arquivo_nome: comArquivo ? (m.mediaFilename ?? null) : null,
+          arquivo_mime: comArquivo ? (m.mediaMime ?? null) : null,
+          arquivo_bytes: comArquivo ? (m.mediaBytes ?? null) : null,
         });
         if (error && error.code !== "23505") throw new Error(error.message); // 23505 = reentrega, já está na fila
         return true;

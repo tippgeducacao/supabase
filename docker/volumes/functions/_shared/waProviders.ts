@@ -77,6 +77,10 @@ export interface WaInboundMessage {
   /** Anúncio que abriu a conversa (clique-para-WhatsApp). Só na 1ª mensagem. */
   referral?: WaAdReferral | null;
   timestamp: number; // epoch seconds
+  /** Mensagem encaminhada de outra conversa (`contextInfo.isForwarded`). */
+  encaminhada?: boolean;
+  /** Texto da mensagem que esta responde (`contextInfo.quotedMessage`), quando houver. */
+  citada?: string | null;
 }
 
 export interface WaConnectionEvent {
@@ -591,6 +595,9 @@ const uazapi: WaProvider = {
         // O anúncio que abriu a conversa. Vem só na 1ª mensagem e não se recupera.
         referral: extrairReferral(m),
         timestamp: Number(pick(m, ["messageTimestamp", "timestamp", "t"])) || Math.floor(Date.now() / 1000),
+        encaminhada: pick(m, ["content.contextInfo.isForwarded", "contextInfo.isForwarded"]) === true
+          || Number(pick(m, ["content.contextInfo.forwardingScore", "contextInfo.forwardingScore"])) > 0,
+        citada: textoCitado(m),
       });
     }
     return out;
@@ -607,6 +614,17 @@ const uazapi: WaProvider = {
     }
   },
 };
+
+/** O texto da mensagem respondida (texto, legenda ou nome do arquivo); null se não é resposta. */
+function textoCitado(m: any): string | null {
+  const q = pick<any>(m, ["content.contextInfo.quotedMessage", "contextInfo.quotedMessage"]);
+  if (!q || typeof q !== "object") return null;
+  const t = pick<string>(q, [
+    "conversation", "extendedTextMessage.text", "imageMessage.caption", "videoMessage.caption",
+    "documentMessage.caption", "documentMessage.fileName",
+  ]);
+  return typeof t === "string" && t.trim() ? t.trim() : null;
+}
 
 /** Deriva tipo + conteúdo/placeholder + mídia de uma mensagem uazapiGO (tolerante a campos). */
 function normalizeUazapiMessageType(m: any, tipoRaw: string): {
