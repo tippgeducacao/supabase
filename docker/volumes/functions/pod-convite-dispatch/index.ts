@@ -556,7 +556,7 @@ function corpoEmail(nome: string, podcast: string, youtube: string, toque: numbe
   let corpo: string;
   if (toque === 1) {
     corpo =
-      `<p>Aqui é a Janaína, falo em nome da PPGVET e dos nossos podcasts (O Aviário, Suinocast, Mais Rúmen e PetFood).</p>` +
+      `<p>Aqui é a Janaína, falo em nome da PPGVET e dos nossos podcasts (O Aviário, Suinocast, Mais Rúmen e Mundo Pet).</p>` +
       `<p>O motivo do meu contato é um convite: eu gostaria de convidar você para uma gravação de episódio no <strong>${p} Podcast</strong>.</p>` +
       (youtube ? `<p>Caso ainda não conheça, deixo aqui o nosso canal: 🎬 <a href="${htmlEscape(youtube)}">${htmlEscape(youtube)}</a></p>` : "") +
       `<p>É um bate-papo técnico de 45 a 60 minutos, gravado remotamente e sem necessidade de slides. Uma conversa leve com um host da área, focada em conteúdo prático e relevante para o setor.</p>`;
