@@ -25,11 +25,12 @@ import { transcreverAudio } from "../crm-transcrever-audio/transcricao.ts";
 import { resolverGemini } from "../crm-transcrever-audio/configuracao.ts";
 import { branchNovo, custosPorResposta, estado, paraTela, pendentes, type Ev } from "./eventos.ts";
 import { lerOutroSite, verSiteDeReferencia } from "./leitura.ts";
+import { cadastrarTesteAb, erroDoTesteAb, ligarAoCrm, type Ligacao, type TesteAb } from "./ligacoes.ts";
 import { criarBranch, deployDoCommit, ErroGitHub, gh, lerTexto, publicar, shaDe, versoes, voltar, type Json } from "./github.ts";
 
 const SKILLS = "tippgeducacao/construtor-skills";
 // Mudou ferramenta ou instrução do agente: nome novo (o agente é criado uma vez e achado pelo nome).
-const NOME_AGENTE = "Construtor PPGVET v2";
+const NOME_AGENTE = "Construtor PPGVET v3";
 const NOME_AMBIENTE = "construtor-sites";
 const MODELO = Deno.env.get("MKT_CONSTRUTOR_MODEL") ?? "claude-opus-5-5";
 const INDEXNOW_CHAVE = "44968b3430c3bed25fb39ae7a6198103"; // a mesma em public/ dos 6 sites
@@ -99,6 +100,37 @@ const FERRAMENTAS = [
         resumo: { type: "string", description: "O que vai ao ar, em uma ou duas frases." },
         conferencias: { type: "array", items: { type: "string" }, description: "O que rodou e o resultado." },
         urls: { type: "array", items: { type: "string" }, description: "Endereços completos das páginas mudadas." },
+        ligacoes: {
+          type: "array",
+          description: "Formulário NOVO que o sistema liga ao CRM antes de publicar (receita em RECEITAS.md). Falhou o teste, não publica.",
+          items: {
+            type: "object",
+            properties: {
+              tipo: { type: "string", enum: ["aula", "trilha", "evento"] },
+              chave: { type: "string", description: "aula: o `evento` da aula; trilha: o slug; evento: a rota de /pos-<sigla>/<rota>." },
+              nome: { type: "string", description: "aula: nome da aula como na página; evento: nome do evento." },
+              tema: { type: "string", description: "aula: tema curto (ex. Piscicultura)." },
+              data: { type: "string", description: "aula: DD/MM." },
+              pos: { type: "string", description: "aula: sigla da pós ligada." },
+              siglas: { type: "array", items: { type: "string" }, description: "evento: siglas das pós com a página." },
+              pergunta: { type: "string", description: "trilha: a pergunta do WhatsApp que a pessoa aprovou." },
+            },
+            required: ["tipo", "chave"],
+          },
+        },
+        teste_ab: {
+          type: "object",
+          description: "Teste A/B novo (já em src/lib/experimentosDoSite.ts): o sistema cadastra na aba Testes A/B.",
+          properties: {
+            chave: { type: "string" },
+            nome: { type: "string" },
+            hipotese: { type: "string", description: "A hipótese que a pessoa deu." },
+            versoes: { type: "array", items: { type: "string" } },
+            pesos: { type: "object" },
+            paginas: { type: "array", items: { type: "string" }, description: "Endereços completos das páginas em teste." },
+          },
+          required: ["chave", "nome", "hipotese", "paginas"],
+        },
       },
       required: ["resumo", "conferencias", "urls"],
     },
@@ -220,7 +252,7 @@ const mensagem = (texto: string, recursos: { mount_path: string }[]) => ({
 });
 
 // ── Ferramentas próprias: o sistema atende quando a tela pergunta pelos eventos ─────────────────
-async function atenderFerramenta(ai: Anthropic, token: string, sessao: string, meta: Meta, site: Site, ev: Ev) {
+async function atenderFerramenta(ai: Anthropic, admin: Db, token: string, sessao: string, meta: Meta, site: Site, ev: Ev) {
   const responder = (texto: string) =>
     ai.beta.sessions.events.send(sessao, { events: [{ type: "user.custom_tool_result", custom_tool_use_id: ev.id, content: [{ type: "text", text: texto }] }] });
   const input0 = (ev.input ?? {}) as Json;
@@ -247,12 +279,28 @@ async function atenderFerramenta(ai: Anthropic, token: string, sessao: string, m
     if (dep.estado === "failure" || dep.estado === "error")
       return responder("A prévia na Vercel não montou (o build falhou lá). Rode o build, ache o erro, corrija, dê push e chame pronto_para_publicar de novo.");
     if (dep.estado !== "success") return null; // ainda montando: responde na próxima pergunta da tela
+
+    // Antes do merge: teste A/B conferido e formulário novo ligado ao CRM e testado. Falhou, não publica.
+    const lerDoRascunho = (caminho: string) => lerTexto(token, site.repo, caminho, cabeca).catch(() => null);
+    const ab = input.teste_ab && typeof input.teste_ab === "object" ? input.teste_ab as TesteAb : null;
+    const erroAb = ab ? erroDoTesteAb(ab, site.dominio) : null;
+    if (erroAb) return responder(`Não publiquei. Teste A/B: ${erroAb}. Corrija e chame pronto_para_publicar de novo.`);
+    const ligacoes = Array.isArray(input.ligacoes) ? (input.ligacoes as Ligacao[]).slice(0, 5) : [];
+    const crm = ligacoes.length ? await ligarAoCrm(admin, site.id, ligacoes, lerDoRascunho) : { ok: true, linhas: [] };
+    if (!crm.ok) {
+      return responder(`Não publiquei: a ligação com o CRM falhou e eu desfiz o que tinha criado.\n${crm.linhas.join("\n")}\n` +
+        "Se for algo da página (chave, PDF, dados), corrija e chame pronto_para_publicar de novo. Se for do CRM, diga à pessoa em palavras simples e peça para avisar o Marketing.");
+    }
+
     const resumo = String(input.resumo ?? meta.titulo ?? "Construtor");
+    const conferencias = [...((input.conferencias as string[]) ?? []), ...crm.linhas];
     const sha = await publicar(token, site.repo, branch, cabeca, `feat(construtor): ${resumo.slice(0, 90)}`,
-      `Publicado pelo Construtor do sistema.\n\nConferências:\n${((input.conferencias as string[]) ?? []).map((c) => `- ${c}`).join("\n")}`);
+      `Publicado pelo Construtor do sistema.\n\nConferências:\n${conferencias.map((c) => `- ${c}`).join("\n")}`);
     const urls = ((input.urls as string[]) ?? []).filter((u) => u.startsWith(`https://${site.dominio}/`)).slice(0, 20);
     await ai.beta.sessions.update(sessao, { metadata: { ...meta, publicado: `${new Date().toISOString()}|${sha}|${urls.join(" ")}`.slice(0, 512) } });
-    return responder(`Publicado na main (${sha.slice(0, 7)}). A Vercel põe no ar em 2 a 3 minutos. Antes de mexer de novo: git fetch origin && git reset --hard origin/${branch}`);
+    const testeAb = ab ? await cadastrarTesteAb(admin, ab, site.dominio, await lerDoRascunho("src/lib/experimentosDoSite.ts")) : { ok: true, linhas: [] };
+    const feito = [...crm.linhas, ...testeAb.linhas];
+    return responder(`Publicado na main (${sha.slice(0, 7)}). A Vercel põe no ar em 2 a 3 minutos.${feito.length ? `\n${feito.join("\n")}` : ""}\nConte à pessoa, em palavras simples, o que foi ligado. Antes de mexer de novo: git fetch origin && git reset --hard origin/${branch}`);
   }
   return responder("Ferramenta desconhecida.");
 }
@@ -433,7 +481,7 @@ Deno.serve(async (req) => {
       for (const e of p.permissoes)
         await ai.beta.sessions.events.send(sessao, { events: [{ type: "user.tool_confirmation", tool_use_id: e.id, result: "deny", deny_message: "Recusado pelo sistema: o Construtor não aprova comando arriscado. Siga sem ele ou explique à pessoa." }] } as never);
       let atendeu = p.permissoes.length > 0;
-      for (const e of p.ferramentas) if (await atenderFerramenta(ai, token, sessao, meta, site, e)) atendeu = true;
+      for (const e of p.ferramentas) if (await atenderFerramenta(ai, admin, token, sessao, meta, site, e)) atendeu = true;
       if (atendeu) evs = await todosOsEventos(ai, sessao);
       const desde = Number(corpo.desde ?? 0);
       const fresco = (await ai.beta.sessions.retrieve(sessao)) as unknown as Json;

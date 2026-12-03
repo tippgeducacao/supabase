@@ -19,6 +19,7 @@ export async function lerOutroSite(token: string, sites: { id: string; repo: str
     const arq = r as Json;
     const bruto = typeof arq.content === "string" ? atob(arq.content.replace(/\n/g, "")) : "";
     const texto = new TextDecoder("utf-8", { fatal: false }).decode(Uint8Array.from(bruto, (c) => c.charCodeAt(0)));
+    // eslint-disable-next-line no-control-regex -- byte de controle no começo = arquivo binário
     if (/[\u0000-\u0008]/.test(texto.slice(0, 1000))) return `${limpo} é um arquivo binário (${arq.size} bytes): não dá para ler como texto.`;
     return texto.length > LIMITE_ARQUIVO ? `${texto.slice(0, LIMITE_ARQUIVO)}\n\n[cortado: o arquivo tem ${texto.length} caracteres]` : texto;
   } catch {

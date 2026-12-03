@@ -3,7 +3,6 @@
  * em funções puras. A tela só desenha.
  */
 import { ALFA, faltam, sequencial, srm, veredito, type Braco, type Comparacao, type Faltam, type Veredito } from './testeAb.ts';
-import { TRILHAS } from './trilhas.ts';
 
 // ---------------------------------------------------------------- formatos que chegam
 
@@ -220,7 +219,8 @@ const NOME_FIXO: Record<string, string> = {
 
 /**
  * Nome da página para gente (pedido do usuário, 01/12/2026): "/pos-sa" → "Sanidade Avícola", a home → "Página inicial".
- * `nomePorChave` = chave da fila de grupos → nome (Landing Pages: "sa", "curso-nb"…). null = sem nome: fica o endereço.
+ * `nomePorChave` = chave da fila de grupos → nome (Landing Pages: "sa", "curso-nb"…) e cada trilha (`<slug>` e
+ * `trilha-<slug>` → "Trilha: <título>", tabela `mkt_trilhas`). null = sem nome: fica o endereço.
  */
 export function nomeDaPagina(
   slug: string | null, host: string | null, nomePorChave: ReadonlyMap<string, string>, titulos?: ReadonlyMap<string, string>,
@@ -233,8 +233,6 @@ export function nomeDaPagina(
     return pos ? `${pos.replace(/^Página inicial da Escola.*$/, 'Escola')} (formulário)` : null;
   }
   if (NOME_FIXO[slug]) return NOME_FIXO[slug];
-  const trilha = TRILHAS[slug.replace(/^trilha-/, '')];
-  if (trilha) return `Trilha: ${trilha}`;
   if (host && slug === host.split('.')[0]) return 'Página inicial';
   // PPGVET e PPG: pos-<sigla> e curso-<sigla> (a fila do curso já tem a chave "curso-…"); Escola: /escola/<sigla>.
   // Sem nome conhecido: o título que a página teve no GA4 (02/12/2026); sem título, fica o endereço.

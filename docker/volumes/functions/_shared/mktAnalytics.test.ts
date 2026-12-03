@@ -28,7 +28,12 @@ describe('sitesDoSeletor', () => {
 });
 
 describe('nomeDaPagina', () => {
-  const nomes = new Map([['sa', 'Sanidade Avícola']]);
+  // Como a tela monta: filas de grupos + trilhas (mkt_trilhas) pelo slug e por trilha-<slug>.
+  const nomes = new Map([
+    ['sa', 'Sanidade Avícola'],
+    ['trilha-doenca-de-newcastle', 'Trilha: Doença de Newcastle'],
+    ['redefinindo-a-nutricao-de-pets', 'Trilha: Redefinindo a nutrição de pets ideal'],
+  ]);
   it('pós pela sigla, home e o resto sem nome', () => {
     expect(nomeDaPagina('pos-sa', 'site.ppgvet.com.br', nomes)).toBe('Sanidade Avícola');
     expect(nomeDaPagina('sa', 'academy.ppgvet.com.br', nomes)).toBe('Sanidade Avícola');
