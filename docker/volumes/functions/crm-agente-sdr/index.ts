@@ -39,7 +39,7 @@ import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, contextoSemExigirAprovacao, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
-import { CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
+import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -892,6 +892,16 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
 
 // Preparo completo da PRODUÇÃO: as duas metades com o router do sistema no meio (o agente no n8n
 // chama as metades separadas, com o router dele no meio). Mesma ordem de antes do corte.
+/** O roteador sai de cena? Só no SDR Pós (sem aula, anúncio, recontato ou lead sem pós) com o prompt por etapa ligado. */
+async function semRoteador(pre: PreRouter): Promise<boolean> {
+  if (pre.conjuntoPrompt !== 'luna-v2' || pre.persona === 'aula' || pre.persona === 'recontato' || pre.ehCampanha || pre.aulaPiloto) return false;
+  if (pre.lead?.modo_recontato === true || pre.ctx.semPosDefinida) return false;
+  for (const chave of [CHAVE_PROMPT_ENXUTO, CHAVE_PROMPT_POR_ETAPA, CHAVE_ETAPA_SEM_ROTEADOR]) {
+    if (!(await chaveDeEnsaioLigada(supabase, chave, pre.telefone))) return false;
+  }
+  return true;
+}
+
 async function prepararRodada(remotejid: string, itensDoLote: any[], tel: Telemetria) {
   const inicio = await prepararAntesDoRouter(remotejid, itensDoLote, tel);
   if (!inicio) return null;
@@ -927,7 +937,20 @@ async function prepararRodada(remotejid: string, itensDoLote: any[], tel: Teleme
       origem: 'cliente_ppg_leads_sdr + ajustes registrados nesta rodada',
     }, { variaveis_do_prompt: pre.vars, contexto_temporal: pre.contextoTemporal, persona: pre.persona });
   }
-  const decisao = pre.precisaRouter ? await rotearNoSistema(pre, provedor, registrarUsoRouter, observarRouter) : null;
+  // Fase 2 (03/12/2026, chave etapa_sem_roteador): no SDR Pós com o prompt por etapa, o que a IA lê e as
+  // ferramentas dela já não dependem do roteador. A etapa, calculada pelos fatos, passa a indicar o agente,
+  // e a chamada de modelo do roteador deixa de existir. Se a leitura falhar, o roteador roda como sempre.
+  let decisao: DecisaoRouter | null = null;
+  if (pre.precisaRouter && await semRoteador(pre)) {
+    const inicioEtapa = Date.now();
+    try {
+      const leitura = lerEtapa(sanitizarHistorico(await carregarHistorico(supabase, remotejid)), { reuniaoMarcada: pre.reuniaoMarcadaNaAgenda });
+      decisao = { agente: agenteDaEtapa(leitura.etapa), ms: Date.now() - inicioEtapa, fonte: `etapa:${leitura.etapa}` };
+    } catch (e) {
+      tel.registrar('erro', { onde: 'etapa_sem_roteador' }, undefined, String((e as Error)?.message ?? e));
+    }
+  }
+  if (!decisao && pre.precisaRouter) decisao = await rotearNoSistema(pre, provedor, registrarUsoRouter, observarRouter);
   const depois = await definirAgente(pre, provedor, tel, decisao, true);
   const doUltimoCom = (campo: string): any =>
     [...pre.itens].reverse().find((i: any) => i?.[campo] != null)?.[campo] ?? null;

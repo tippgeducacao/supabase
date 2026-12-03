@@ -19,6 +19,17 @@ import { lerEtapa, type Etapa, type LeituraDaEtapa, type OrigemDoConvite } from 
 import { V2_ELEGIBILIDADE, V2_ENVIO_MATERIAIS, V2_SAIDAS } from './prompts-luna-v2.ts';
 
 export const CHAVE_PROMPT_POR_ETAPA = 'prompt_por_etapa';
+/** Fase 2 (03/12/2026): com o prompt por etapa, a etapa decide no lugar do modelo roteador. */
+export const CHAVE_ETAPA_SEM_ROTEADOR = 'etapa_sem_roteador';
+
+/**
+ * O agente que a etapa indica, para o que ainda depende dele (agente_atual do lead, mapa da pós, telemetria).
+ * Quem quer horário ou já tem reunião está no fechamento; o resto, na abertura. É a mesma divisão que o
+ * roteador fazia lendo a conversa, agora pelos fatos.
+ */
+export function agenteDaEtapa(etapa: Etapa): 'agente_validacao' | 'agente_qualificador' {
+  return etapa === 'agendamento' || etapa === 'reuniao_marcada' ? 'agente_qualificador' : 'agente_validacao';
+}
 
 export const PROMPT_FIXO = `# JOÃO, SDR DA PPG EDUCAÇÃO
 

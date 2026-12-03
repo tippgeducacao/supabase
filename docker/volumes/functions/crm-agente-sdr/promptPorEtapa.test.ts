@@ -3,8 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('Deno', { env: { get: () => '' } });
 
 import type { Msg } from './historico';
-import { blocoDaEtapa, checkpoint, descricoesPorEtapa, PROMPT_FIXO, voltaPorEtapa } from './promptPorEtapa';
+import { agenteDaEtapa, blocoDaEtapa, checkpoint, descricoesPorEtapa, PROMPT_FIXO, voltaPorEtapa } from './promptPorEtapa';
 import { contextoSemExigirAprovacao, contextoTemporalV2, FRASE_AGENDA_ETAPA } from './regrasV2';
+
+describe('fase 2: a etapa indica o agente no lugar do roteador', () => {
+  it('quem quer horário ou já tem reunião está no fechamento; o resto, na abertura', () => {
+    expect(agenteDaEtapa('abordagem')).toBe('agente_validacao');
+    expect(agenteDaEtapa('convite')).toBe('agente_validacao');
+    expect(agenteDaEtapa('agendamento')).toBe('agente_qualificador');
+    expect(agenteDaEtapa('reuniao_marcada')).toBe('agente_qualificador');
+  });
+});
 
 const lead = (t: string): Msg => ({ role: 'user', content: t });
 const ia = (t: string): Msg => ({ role: 'assistant', content: t });
