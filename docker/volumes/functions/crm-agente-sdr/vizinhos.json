@@ -1,0 +1,111 @@
+{
+  "_shared": [
+    "capturaModelo",
+    "elegibilidadeFormatura",
+    "escolaGratuita"
+  ],
+  "crm-agente-sdr-esteiras": [
+    "followup",
+    "followup-template",
+    "testeFollowup"
+  ],
+  "crm-agente-sdr-simular": [
+    "aberturaTrocaNumero",
+    "agente",
+    "anotacoesVendedor",
+    "capturaModelo",
+    "carreiraPos",
+    "confirmacaoAgendamento",
+    "confirmacaoPelaConversa",
+    "conjuntoPrompt",
+    "consultaRepetida",
+    "contexto",
+    "contextoAulaPiloto",
+    "elegibilidadeAgendamento",
+    "elegibilidadeFormatura",
+    "encerramento",
+    "escolaGratuita",
+    "especialidadeCannabis",
+    "eventos",
+    "evidenciaAlunoPpg",
+    "evidenciaFormacao",
+    "fatoSemFonte",
+    "fichaAtendimento",
+    "followup",
+    "ganchoLote",
+    "historico",
+    "memoriaHumana",
+    "modelosOpenai",
+    "objecaoFinanceira",
+    "objecoesAprovadas",
+    "perguntasRecentes",
+    "portfolio",
+    "prefixoFixo",
+    "prompts-aula",
+    "prompts-campanha-direta",
+    "proximoPassoColeta",
+    "regrasV2",
+    "routerJev",
+    "saida",
+    "saudacao",
+    "tools",
+    "tools-luna",
+    "tools-luna-v2",
+    "toolsDaVez",
+    "travasDeterministicas",
+    "trocaDeNumero"
+  ],
+  "crm-followup-worker": [
+    "fila",
+    "followup",
+    "followup-template"
+  ],
+  "crm-transcrever-audio": [
+    "eventos"
+  ],
+  "crm-webchat": [
+    "agente",
+    "canalResposta",
+    "contexto",
+    "elegibilidadeAgendamento",
+    "encerramento",
+    "escolaGratuita",
+    "evidenciaAlunoPpg",
+    "evidenciaFormacao",
+    "historico",
+    "instrucaoElegibilidade",
+    "memoriaHumana",
+    "nomeDoLead",
+    "saida",
+    "tools"
+  ],
+  "email-template-ai": [
+    "catalogoCursos"
+  ],
+  "ig-agente": [
+    "agente",
+    "elegibilidadeFormatura",
+    "escolaGratuita"
+  ],
+  "sac-v2-avaliacao-fim-conversa": [
+    "eventos"
+  ],
+  "sdr-api": [
+    "anotacoesVendedor",
+    "compatibilidadeCurso",
+    "contexto",
+    "cursoDoCard",
+    "elegibilidadeAgendamento",
+    "elegibilidadeFormatura",
+    "envioMateriais",
+    "fichaAtendimento",
+    "historico",
+    "limparTeste",
+    "pausa",
+    "prazoModelo",
+    "respostaAutomatica",
+    "resumoParaVendedor",
+    "reunioesDoLead",
+    "tools"
+  ]
+}

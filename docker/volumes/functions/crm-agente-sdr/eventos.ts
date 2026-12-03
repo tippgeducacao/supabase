@@ -9,14 +9,26 @@ export type Telemetria = {
   // os eventos resumidos que a operação produz para todos os atendimentos.
   capturarEtapa?: (etapa: string, entrada: Record<string, unknown>, saida: Record<string, unknown>) => Promise<void>;
   registrar: (tipo: string, dados?: Record<string, unknown>, duracaoMs?: number, erro?: string) => void;
+  // Etapa do atendimento (etapa.ts, 03/12/2026): o que a rodada acrescenta a TODO `rodada_fim`. A rodada
+  // fecha em mais de 15 lugares; o acréscimo mora aqui para nenhum deles precisar lembrar. Recebe as falas
+  // entregues nesta rodada (os `chunk_enviado` com ok), que ainda não estão no histórico em memória.
+  aoFecharRodada?: (falasEnviadas: readonly string[]) => Record<string, unknown>;
 };
 
 // `rodadaId` já existente: o agente no n8n faz a rodada em vários pedidos, e a trilha é uma só.
 export function criarTelemetria(supabase: any, remotejid: string, rodadaExistente?: string): Telemetria {
   const rodadaId = rodadaExistente ?? crypto.randomUUID();
-  return {
+  const falasEnviadas: string[] = [];
+  const tel: Telemetria = {
     rodadaId,
-    registrar(tipo, dados = {}, duracaoMs, erro) {
+    registrar(tipo, dadosDoEvento = {}, duracaoMs, erro) {
+      let dados = dadosDoEvento;
+      if (tipo === 'chunk_enviado' && dados.ok === true && typeof dados.texto === 'string') falasEnviadas.push(dados.texto);
+      if (tipo === 'rodada_fim' && tel.aoFecharRodada) {
+        // Observação nunca derruba a rodada: se a leitura falhar, o `rodada_fim` sai como sempre saiu.
+        try { dados = { ...dados, ...tel.aoFecharRodada(falasEnviadas) }; }
+        catch (e) { console.log(`[crm-agente-sdr] etapa da rodada não lida: ${(e as Error).message}`); }
+      }
       try {
         supabase
           .from('crm_agente_sdr_eventos')
@@ -36,6 +48,7 @@ export function criarTelemetria(supabase: any, remotejid: string, rodadaExistent
       }
     },
   };
+  return tel;
 }
 
 // Encurta valores grandes pra caber legível na timeline de debug.

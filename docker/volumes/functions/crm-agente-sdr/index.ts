@@ -104,6 +104,8 @@ import { rodarEsteiraFollowup } from './followup.ts';
 import { contextoEspecialidadeCannabis } from './especialidadeCannabis.ts';
 import { rodarEsteiraFollowupTemplate } from './followup-template.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
+import { lerEtapa } from './etapa.ts';
+import type { Msg } from './historico.ts';
 import { capturarEntradaAgente } from '../_shared/capturaEntradaSdr.ts';
 import { capturarEtapa, observadorDaRodada, observarSemInterromper, type ObservadorModelo } from './capturaModelo.ts';
 import { type AgenteRouter, carregarConfigRouterJev, type LeituraJev, leituraDoRouter, pedidoJevRouter, rotearComJev } from './routerJev.ts';
@@ -952,6 +954,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const observarModelo = await observadorDaRodada(supabase, remotejid, tel.rodadaId, agenteEfetivo, itensDoLote.map(i => i.msg_id).filter(Boolean));
   // Reunião criada ou remarcada NESTA rodada: a agenda lida no preparo ainda não a conhece.
   let agendouNestaRodada = false;
+  // Etapa do atendimento (etapa.ts): vai em todo `rodada_fim` desta rodada, por eventos.ts. Só observa.
+  // Rodada que se cala antes de ler o histórico sai sem etapa (o `motivo` dela já diz por quê).
+  let historicoDaEtapa: readonly Msg[] | null = null;
+  tel.aoFecharRodada = (falasDaRodada) => historicoDaEtapa
+    ? { ...lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada }), agente: agenteEfetivo }
+    : {};
   // Agente no n8n: a Luna é chamada pelo webhook do n8n (o router, feito no preparo, não).
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);
   const executarFerramenta = pontas?.executarFerramenta ?? ((chamada, c) => executarTool(supabase, chamada, c));
@@ -1189,6 +1197,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     }
     // ▸ NÓ 5 · HISTÓRICO — limpa a memória para a API (tira pensamento antigo, junta falas seguidas).
     let messages = sanitizarHistorico(historico);
+    historicoDaEtapa = messages;
     // Só na 1ª volta: depois de uma tool o último turno é sempre o tool_result (user).
     if (rodada === 0) {
       const fim = avaliarFimDoHistorico(messages);
@@ -1199,7 +1208,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         return;
       }
       if (fim === 'entrada_antes_da_ultima_fala') {
-        messages = comEntradaPendente(messages, conteudo);
+        messages = historicoDaEtapa = comEntradaPendente(messages, conteudo);
         tel.registrar('entrada_reapresentada', { motivo: 'lead escreveu enquanto a fala anterior da IA era gravada' });
       }
     }

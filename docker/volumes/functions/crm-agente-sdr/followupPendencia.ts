@@ -15,7 +15,8 @@ const textoDe = (m: Msg): string => typeof m?.content === 'string' ? m.content
   : Array.isArray(m?.content) ? m.content.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('\n') : '';
 
 // "primeiro lote" sozinho não é convite: o próprio toque da pendência fala dele. Convite = meet, monitor ou horário.
-const RE_CONVITE = /\bno meet\b|monitor especialista|conversa (?:r[aá]pida |individual )?com o monitor|\b\d{1,2}(?::\d{2})?h(?:\d{2})?\b[^?]*\?/i;
+// Exportado: é a mesma leitura de "convite" que a etapa do atendimento usa (etapa.ts).
+export const RE_CONVITE = /\bno meet\b|monitor especialista|conversa (?:r[aá]pida |individual )?com o monitor|\b\d{1,2}(?::\d{2})?h(?:\d{2})?\b[^?]*\?/i;
 
 const ehFalaDoLead = (t: string) => Boolean(t.trim()) && !t.includes('AUTO_IGNORE') && !t.startsWith('[RESPOSTA AUTOM') && !t.startsWith('[início');
 

@@ -1,0 +1,134 @@
+// Etapa do atendimento (03/12/2026, fase 1 do plano conjunto: ENXERGAR).
+//
+// Até aqui só dava para saber onde uma conversa parou lendo a conversa. Este módulo calcula a etapa a
+// partir de três fatos e ela vai gravada em todo `rodada_fim` (eventos.ts, `aoFecharRodada`).
+// Só observa: nenhuma fala, trava ou escolha de agente depende disto ainda (isso é a fase 2).
+//
+// A etapa é o primeiro fato que ainda falta:
+//   abordagem        ninguém convidou para a conversa com o monitor
+//   convite          houve convite (IA, vendedor ou disparo) e o lead ainda não pediu, escolheu nem propôs horário
+//   agendamento      o lead quer horário e a reunião ainda não existe
+//   reuniao_marcada  há reunião de pé na agenda (ou criada nesta rodada)
+// Formação NÃO é etapa: é condição (pendente, aprovada, reprovada) e só trava a criação da reunião.
+// Preço, material, dúvida, objeção e ausência são desvios: não mudam a etapa.
+//
+// Limites conhecidos desta leitura (por texto, sem data nas mensagens):
+//  · o ciclo só reinicia depois de uma reunião criada que não está mais de pé; cadastro novo e troca de
+//    pós ainda não reiniciam (fase 7);
+//  · "lead quer horário" é lido da fala (hora dita depois de um convite, pedido para marcar, período do
+//    dia) ou de uma tentativa de criar a reunião; negativa com essas palavras ("não quero agendar") conta.
+import type { Msg } from './historico.ts';
+import { MARCADOR_ATENDIMENTO_HUMANO } from './historico.ts';
+import { RE_CONVITE } from './followupPendencia.ts';
+import { horariosDoLead, resultadosDeFerramenta } from './travasDeterministicas.ts';
+
+export type Etapa = 'abordagem' | 'convite' | 'agendamento' | 'reuniao_marcada';
+export type Formacao = 'pendente' | 'aprovada' | 'reprovada';
+/** Quem convidou: a IA respondendo o lead, um vendedor, ou um disparo (campanha ou toque automático). */
+export type OrigemDoConvite = 'conversa' | 'vendedor' | 'disparo';
+export type Fatos = { convite: boolean; leadQuerHorario: boolean; reuniaoMarcada: boolean };
+
+export function etapaDosFatos(f: Fatos): Etapa {
+  if (f.reuniaoMarcada) return 'reuniao_marcada';
+  if (f.leadQuerHorario) return 'agendamento';
+  if (f.convite) return 'convite';
+  return 'abordagem';
+}
+
+const textoDe = (m: Msg): string => typeof m?.content === 'string' ? m.content
+  : Array.isArray(m?.content) ? m.content.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('\n') : '';
+
+/** Fala de gente do lead: não é resultado de ferramenta, turno interno, resposta automática nem cabeçalho. */
+const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim()) && !t.includes('AUTO_IGNORE')
+  && !t.startsWith('[RESPOSTA AUTOM') && !t.startsWith('[início') && !t.startsWith('[CONTEXTO DO ATENDIMENTO');
+
+const RE_PEDE_PARA_MARCAR = /\b(?:agendar|agendamento|marcar|remarcar|reagendar)\b|\bque horas?\b|\bqual (?:o |seria o )?(?:melhor )?hor[aá]rio\b|\b(?:tem|teria|tem algum|outro) hor[aá]rio\b/i;
+// "boa tarde" e "boa noite" não são período: só vale com a preposição.
+const RE_PERIODO = /(?<![\p{L}])(?:de manh[ãa]|pela manh[ãa]|de tarde|[àa] tarde|de noite|[àa] noite|no per[ií]odo da)(?![\p{L}])/iu;
+
+const criouReuniao = (m: Msg): boolean => resultadosDeFerramenta([m])
+  .some((r) => typeof r.agendamento_id === 'string' && r.agendamento_id.length > 0);
+
+const tentouCriar = (m: Msg): boolean => m?.role === 'assistant' && Array.isArray(m.content)
+  && m.content.some((b: any) => b?.type === 'tool_use' && b.name === 'confirmar_agendamento');
+
+function origemDoConvite(historico: readonly Msg[], i: number): OrigemDoConvite {
+  if (textoDe(historico[i]).trimStart().startsWith(MARCADOR_ATENDIMENTO_HUMANO)) return 'vendedor';
+  for (let j = i - 1; j >= 0; j--) {
+    if (historico[j]?.role !== 'user') continue;       // outros pedaços da mesma resposta
+    const u = textoDe(historico[j]);
+    if (!u.trim()) continue;                            // resultado de ferramenta
+    return ehFalaDoLead(historico[j], u) ? 'conversa' : 'disparo';
+  }
+  return 'disparo';
+}
+
+export type LeituraDaEtapa = {
+  etapa: Etapa;
+  convite: boolean;
+  convite_de: OrigemDoConvite[];
+  lead_quer_horario: boolean;
+  /** null = a agenda não pôde ser lida (a etapa trata como sem reunião). */
+  reuniao_marcada: boolean | null;
+  formacao: Formacao;
+  /** 1 no primeiro ciclo; soma 1 a cada reunião criada antes que não está mais de pé. */
+  ciclo: number;
+};
+
+export function formacaoNaConversa(historico: readonly Msg[]): Formacao {
+  let veredito: Formacao = 'pendente';
+  for (const r of resultadosDeFerramenta(historico)) {
+    const saida = String(r.output ?? '');
+    if (r.compativel === true || saida === 'APROVADO') veredito = 'aprovada';
+    else if (r.compativel === false || r.pode_cursar === false || saida.startsWith('REPROVADO')) veredito = 'reprovada';
+  }
+  return veredito;
+}
+
+/**
+ * Lê a etapa do histórico. `falasDaRodada` são as falas enviadas nesta rodada, que ainda não estão no
+ * histórico em memória: sem elas, o convite feito agora só apareceria se o lead respondesse.
+ */
+export function lerEtapa(
+  historico: readonly Msg[],
+  opcoes: { reuniaoMarcada: boolean | null; falasDaRodada?: readonly string[] },
+): LeituraDaEtapa {
+  const falas = (opcoes.falasDaRodada ?? []).filter((f) => f.trim());
+  const todas: Msg[] = falas.length ? [...historico, { role: 'assistant', content: falas.join('\n') }] : [...historico];
+  const marcada = opcoes.reuniaoMarcada === true;
+  // Ciclo: o que veio antes de uma reunião criada que não está mais de pé não conta para a etapa de agora.
+  const criadas = todas.map((m, i) => criouReuniao(m) ? i : -1).filter((i) => i >= 0);
+  const passadas = marcada ? criadas.slice(0, -1) : criadas;
+  const inicio = passadas.length ? passadas[passadas.length - 1] + 1 : 0;
+  const doCiclo = todas.slice(inicio);
+
+  const origens: OrigemDoConvite[] = [];
+  let primeiroConvite = -1;
+  let querHorario = false;
+  doCiclo.forEach((m, i) => {
+    const t = textoDe(m);
+    if (m?.role === 'assistant') {
+      if (t.trim() && RE_CONVITE.test(t)) {
+        if (primeiroConvite < 0) primeiroConvite = i;
+        const origem = origemDoConvite(doCiclo, i);
+        if (!origens.includes(origem)) origens.push(origem);
+      }
+      if (tentouCriar(m)) querHorario = true;
+      return;
+    }
+    if (!ehFalaDoLead(m, t)) return;
+    if (RE_PEDE_PARA_MARCAR.test(t)) querHorario = true;
+    else if (primeiroConvite >= 0 && (horariosDoLead(t).size > 0 || RE_PERIODO.test(t))) querHorario = true;
+  });
+
+  const convite = origens.length > 0;
+  return {
+    etapa: etapaDosFatos({ convite, leadQuerHorario: querHorario, reuniaoMarcada: marcada }),
+    convite,
+    convite_de: origens,
+    lead_quer_horario: querHorario,
+    reuniao_marcada: opcoes.reuniaoMarcada,
+    formacao: formacaoNaConversa(todas),
+    ciclo: passadas.length + 1,
+  };
+}
