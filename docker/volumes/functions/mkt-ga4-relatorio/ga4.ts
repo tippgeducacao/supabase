@@ -225,7 +225,30 @@ export function montarRelatorios(p: PedidoGa4) {
         dias,
       }
     : null;
-  return { lote, anterior, experimentos, detalheTeste };
+  // Onde cada visita começou de verdade (site + caminho + título): o landingPage do GA4 é só o caminho, sem o site, e a visita
+  // que entra por links.ppgvet.com.br/podcasts e passa pelo site.ppgvet.com.br virava "site.ppgvet.com.br/podcasts" (03/12/2026).
+  const entradas = {
+    dateRanges,
+    dimensions: m("hostName", "pagePath", "pageTitle"),
+    metrics: m("eventCount"),
+    dimensionFilter: { andGroup: { expressions: [filtroCampo("eventName", "session_start"), doSite] } },
+    limit: 10000,
+  };
+  return { lote, anterior, experimentos, detalheTeste, entradas };
+}
+
+const PAGINA_NAO_ENCONTRADA = /^p[áa]gina n[ãa]o encontrada/i;
+
+/**
+ * Linhas por página de entrada (`host` + `pagina`) só onde houve entrada naquele site, fora as que caíram na página
+ * não encontrada (404). `entradas` null (o GA4 falhou nesse relatório): devolve tudo, como antes.
+ */
+export function soEntradasReais(porPagina: LinhaGa4[], entradas: LinhaGa4[] | null): LinhaGa4[] {
+  if (!entradas) return porPagina;
+  const reais = new Set(
+    entradas.filter((e) => !PAGINA_NAO_ENCONTRADA.test(String(e.titulo ?? ""))).map((e) => `${e.host}|${e.caminho}`),
+  );
+  return porPagina.filter((l) => reais.has(`${l.host}|${l.pagina}`));
 }
 
 /**
@@ -370,7 +393,7 @@ function lerExperimentos(e: RelatorioGa4 | Error): Pick<RespostaGa4, "experiment
 const RESUMO_VAZIO: Resumo = { sessoes: 0, usuarios: 0, leads: 0, pessoas_lead: 0, comecou: 0 };
 
 export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guardado): Promise<RespostaGa4> {
-  const { lote, anterior, experimentos, detalheTeste } = montarRelatorios(p);
+  const { lote, anterior, experimentos, detalheTeste, entradas } = montarRelatorios(p);
   if (detalheTeste) {
     // Aba Testes A/B: só o que ela usa (o resto gastava cota e esperava à toa).
     const [e, d] = await Promise.all([
@@ -388,13 +411,15 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
   }
   // Nomes e páginas do menu: só na consulta do site inteiro (a com página escolhida não monta o menu). Falhar não derruba.
   const doMenu = !!p.site && !p.pagina;
-  const [l, a, e, t, sitemap] = await Promise.all([
+  const [l, a, e, t, sitemap, ent] = await Promise.all([
     post(token, "batchRunReports", lote),
     post(token, "batchRunReports", anterior),
     post(token, "runReport", experimentos).catch((err: Error) => err),
     doMenu ? post(token, "runReport", titulosDoSite(p.site!)).catch(() => null) : null,
     doMenu ? paginasDoSitemap(p.site!).catch(() => []) : [],
+    post(token, "runReport", entradas).catch(() => null),
   ]);
+  const reais = ent ? linhas(ent as RelatorioGa4) : null;
   const [resumo, porDia, porUtm, porPagina, porCanal] = (l.reports ?? []) as RelatorioGa4[];
   const [resumoAnt, porDiaAnt, comecouAtual, comecouAnt, comecouPag] = (a.reports ?? []) as RelatorioGa4[];
   const total = (r: RelatorioGa4 | undefined, c: RelatorioGa4 | undefined): Resumo => {
@@ -411,8 +436,8 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
     por_dia_anterior: linhas(porDiaAnt ?? {}),
     por_dia: linhas(porDia ?? {}),
     por_utm: linhas(porUtm ?? {}),
-    por_pagina: linhas(porPagina ?? {}),
-    comecou_por_pagina: linhas(comecouPag ?? {}),
+    por_pagina: soEntradasReais(linhas(porPagina ?? {}), reais),
+    comecou_por_pagina: soEntradasReais(linhas(comecouPag ?? {}), reais),
     por_canal: linhas(porCanal ?? {}),
     cortado: { por_utm: (porUtm?.rowCount ?? 0) > 2000, por_pagina: (porPagina?.rowCount ?? 0) > 2000 },
     ...lerExperimentos(e),

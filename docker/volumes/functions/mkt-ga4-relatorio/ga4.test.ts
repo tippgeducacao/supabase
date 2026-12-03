@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, paginasDoSitemap, periodoAnterior, pontosAcumulados, regexDaPagina, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
+import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, paginasDoSitemap, periodoAnterior, pontosAcumulados, regexDaPagina, soEntradasReais, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
 
 describe('mkt-ga4-relatorio', () => {
   it('período anterior: mesmo tamanho, logo antes', () => {
@@ -203,5 +203,31 @@ describe('mkt-ga4-relatorio', () => {
     expect(await paginasDoSitemap('site.ppgvet.com.br', buscar)).toEqual(['/', '/pos-sa']);
     expect(await paginasDoSitemap('academy.ppgvet.com.br/escola', buscar)).toEqual(['/escola/sa']);
     expect(await paginasDoSitemap('site.ppgvet.com.br', (async () => new Response('', { status: 404 })) as unknown as typeof fetch)).toEqual([]);
+  });
+
+  it('por página: só onde a visita entrou naquele site, sem a página não encontrada', () => {
+    const porPagina: LinhaGa4[] = [
+      { host: 'site.ppgvet.com.br', pagina: '/', sessoes: 830 },
+      // Entrou em links.ppgvet.com.br/podcasts e passou pelo site: o landingPage não diz o site.
+      { host: 'site.ppgvet.com.br', pagina: '/podcasts', sessoes: 8 },
+      { host: 'links.ppgvet.com.br', pagina: '/podcasts', sessoes: 15 },
+      { host: 'site.ppgvet.com.br', pagina: '/trabalhe-conosco*', sessoes: 1 },
+    ];
+    const entradas: LinhaGa4[] = [
+      { host: 'site.ppgvet.com.br', caminho: '/', titulo: 'PPGVET', eventCount: 830 },
+      { host: 'links.ppgvet.com.br', caminho: '/podcasts', titulo: 'Podcasts | PPGVET', eventCount: 15 },
+      { host: 'site.ppgvet.com.br', caminho: '/trabalhe-conosco*', titulo: 'Página não encontrada | PPGVET', eventCount: 1 },
+    ];
+    expect(soEntradasReais(porPagina, entradas).map((l) => `${l.host}${l.pagina}`)).toEqual(['site.ppgvet.com.br/', 'links.ppgvet.com.br/podcasts']);
+    // O relatório de entradas falhou: fica tudo, como antes.
+    expect(soEntradasReais(porPagina, null)).toBe(porPagina);
+  });
+
+  it('entradas: início de visita, com site, caminho e título, no mesmo filtro do site', () => {
+    const { entradas } = montarRelatorios({ inicio: '2026-11-26', fim: '2026-12-02', site: 'site.ppgvet.com.br', pagina: null });
+    expect(entradas.dimensions.map((d) => d.name)).toEqual(['hostName', 'pagePath', 'pageTitle']);
+    const filtros = JSON.stringify(entradas.dimensionFilter);
+    expect(filtros).toContain('"session_start"');
+    expect(filtros).toContain('"site.ppgvet.com.br"');
   });
 });
