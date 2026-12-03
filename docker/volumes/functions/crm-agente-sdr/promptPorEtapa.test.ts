@@ -51,6 +51,11 @@ describe('prompt por etapa', () => {
     expect(blocoDaEtapa('agendamento', 'x')).toContain('Primeiro os horários');
     expect(blocoDaEtapa('agendamento', 'x')).toContain('criar a reunião exige formação aprovada');
     expect(blocoDaEtapa('agendamento', 'x')).toContain('copiado linha por linha');
+    // A etapa é relida a cada volta: depois de criar a reunião a IA lê o bloco seguinte, que também traz o molde.
+    for (const etapa of ['agendamento', 'reuniao_marcada'] as const) {
+      expect(blocoDaEtapa(etapa, 'x')).toContain('Horário reservado pra você:');
+      expect(blocoDaEtapa(etapa, 'x')).toContain('2h de antecedência');
+    }
   });
 
   it('cancelar reunião passa para o time, como hoje', () => {
