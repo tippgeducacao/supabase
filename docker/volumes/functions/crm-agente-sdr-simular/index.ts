@@ -42,7 +42,8 @@ import { INSTRUCAO_RESPOSTA_APROVADA_V2, respostaAprovadaV2 } from '../crm-agent
 import { temDorFinanceira } from '../crm-agente-sdr/objecaoFinanceira.ts';
 import { contextoSemExigirAprovacao, contextoTemporalV2, FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
 import { descricoesPorEtapa, voltaPorEtapa } from '../crm-agente-sdr/promptPorEtapa.ts';
-import { chamarRoteadorDeEtapa, etapaDoRoteador } from '../crm-agente-sdr/roteadorDeEtapa.ts';
+import { chamarFatosDaEtapa, chamarRoteadorDeEtapa, etapaDoRoteador, leituraDoHibrido } from '../crm-agente-sdr/roteadorDeEtapa.ts';
+import { modeloOpenaiPermitido } from '../crm-agente-sdr/modelosOpenai.ts';
 import { blocoCarreira, carregarCarreiraPorNome } from '../crm-agente-sdr/carreiraPos.ts';
 import { contextoEspecialidadeCannabis } from '../crm-agente-sdr/especialidadeCannabis.ts';
 import { comAberturaNumero, NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/aberturaTrocaNumero.ts';
@@ -353,16 +354,25 @@ Deno.serve(async (req) => {
         .filter((m: any) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
         .map((m: any) => ({ role: m.role, content: m.content })));
       if (!historico.length) return json({ error: 'roteador_etapa.historico vazio' }, 400);
-      const provedorRoteador = provedorOpenai();
+      let provedorRoteador = provedorOpenai();
       if (!provedorRoteador) return json({ error: 'chave do provedor openai ausente no ambiente' }, 400);
+      // O roteador de produção roda no modelo configurado para o lead; o ensaio pode pedir o mesmo modelo.
+      if (corpo.roteador_etapa.modelo !== undefined) {
+        if (!modeloOpenaiPermitido(corpo.roteador_etapa.modelo)) return json({ error: 'roteador_etapa.modelo não permitido' }, 400);
+        provedorRoteador = { ...provedorRoteador, modelo: corpo.roteador_etapa.modelo };
+      }
       try {
-        const [atual, novo] = await Promise.all([
-          corpo.roteador_etapa.comparar === false ? Promise.resolve(null) : chamarRouter(historico, undefined, provedorRoteador),
-          chamarRoteadorDeEtapa(historico, undefined, provedorRoteador),
+        // Três leituras do mesmo histórico: o roteador de hoje (intocado), os fatos numa chamada à parte, e a
+        // versão que pede tudo na mesma chamada (só para comparar; ela mexe no campo agent).
+        const [atual, fatos, junto] = await Promise.all([
+          chamarRouter(historico, undefined, provedorRoteador),
+          chamarFatosDaEtapa(historico, undefined, provedorRoteador),
+          corpo.roteador_etapa.junto === true ? chamarRoteadorDeEtapa(historico, undefined, provedorRoteador) : Promise.resolve(null),
         ]);
         const reuniaoMarcada = typeof corpo.roteador_etapa.reuniao_marcada === 'boolean' ? corpo.roteador_etapa.reuniao_marcada : null;
-        return json({ ok: true, modelo: provedorRoteador.modelo, roteador_atual: atual, roteador_de_etapa: novo,
-          etapa: etapaDoRoteador(novo, { reuniaoMarcada }) });
+        const hibrido = leituraDoHibrido(atual, fatos);
+        return json({ ok: true, modelo: provedorRoteador.modelo, roteador_atual: atual, fatos, hibrido,
+          etapa: etapaDoRoteador(hibrido, { reuniaoMarcada }), ...(junto ? { roteador_de_etapa: junto } : {}) });
       } catch (e) {
         return json({ error: `falha no roteador: ${String((e as Error)?.message ?? e).slice(0, 160)}` }, 502);
       }

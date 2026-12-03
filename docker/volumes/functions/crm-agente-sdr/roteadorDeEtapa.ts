@@ -103,3 +103,86 @@ export async function chamarRoteadorDeEtapa(
     ...(resp.raciocinio_encadeado === true ? { raciocinio_encadeado: true, raciocinios_reenviados: resp.raciocinios_reenviados ?? 0 } : {}) });
   return leituraDoRoteadorDeEtapa(resp);
 }
+
+// ── Fatos da etapa numa chamada À PARTE (03/12/2026, depois da primeira medição) ─────────────────────────────
+// Medido em 135 rodadas conferidas: pedir os fatos na MESMA chamada mudou o campo `agent` em 8 rodadas (7 foram
+// para o fechamento sem horário escolhido) e o acerto dele caiu de 97,78% para 96,30%. A regra é não baixar a
+// assertividade, então o roteador fica intocado e os fatos vêm de uma segunda chamada, com prompt próprio.
+export const PROMPT_SO_FATOS_DA_ETAPA = `# FATOS DE UM ATENDIMENTO POR WHATSAPP
+
+Você lê a conversa entre o SDR de uma escola de pós-graduação e um lead. O objetivo do atendimento é marcar uma reunião curta do lead com um monitor, no meet. Responda duas perguntas de sim ou não sobre a conversa inteira, pelo estado de AGORA. Sem análise, sem explicação.
+
+Quem fala: \`assistant\` é o SDR; [ATENDIMENTO_HUMANO] no começo de uma fala do assistant marca um vendedor humano; \`user\` é o lead.
+
+## convite_feito
+O lead já foi convidado, NA CONVERSA, para a reunião com o monitor?
+- true: o SDR, respondendo o lead, ou um vendedor chamou o lead para a conversa com o monitor, para o meet ou para uma reunião, ofereceu horário ou perguntou quando ele pode conversar ("procuro um encaixe pra ainda hoje?", "consegue conversar hoje?", "tenho 15h ou 16h30").
+- false: ninguém convidou ainda.
+- Mensagens de campanha ou disparo enviadas ANTES de o lead escrever qualquer coisa NÃO contam, mesmo que ofereçam horário ou tragam botão. Se todos os convites vieram antes da primeira fala do lead, responda false.
+- Convite para AULA, live ou evento não é convite para a reunião.
+- Pergunta de qualificação (formação, atuação, interesse) não é convite.
+- Convite antigo conta, desde que tenha vindo depois de o lead ter escrito.
+
+## lead_quer_horario
+O lead já pediu, escolheu ou propôs horário para a reunião, e isso continua valendo agora?
+- true: pediu para marcar ("quero agendar", "pode marcar", "que horas tem?"), aceitou um horário oferecido, propôs dia ou hora, ou disse em que período pode ("amanhã à tarde", "depois das 18h").
+- true: respondeu "sim", "pode ser", "claro" ou um emoji de positivo logo depois de um convite para a reunião ou de uma pergunta sobre conversar.
+- false: só tirou dúvida, pediu material ou preço, objetou, recusou, ou disse que agora não pode sem dizer quando pode.
+- false: adiou sem data ("vou ver e te aviso", "depois eu falo", "só ano que vem").
+- false: só tocou num botão de campanha, respondeu enquete ou mandou resposta automática.
+- false: a hora que ele cita não é para a reunião (trabalho, aula, evento).
+- false: a reunião de que falavam já aconteceu ou foi cancelada e ele não pediu outra.`;
+
+/** O pedido só dos fatos: prompt próprio, o mesmo histórico em texto que o roteador recebe. */
+export function pedidoFatosDaEtapa(historicoLimpo: Msg[]): Record<string, unknown> {
+  const base = pedidoRouter(historicoLimpo) as Record<string, unknown>;
+  return {
+    model: base.model,
+    max_tokens: 256,
+    thinking: { type: 'disabled' },
+    system: [{ type: 'text', text: PROMPT_SO_FATOS_DA_ETAPA, cache_control: { type: 'ephemeral' } }],
+    messages: historicoLimpo,
+    tools: [{
+      name: 'fatos_output',
+      description: 'Informa os dois fatos da etapa do atendimento.',
+      input_schema: {
+        type: 'object',
+        properties: { convite_feito: { type: 'boolean' }, lead_quer_horario: { type: 'boolean' } },
+        required: ['convite_feito', 'lead_quer_horario'],
+        additionalProperties: false,
+      },
+    }],
+    tool_choice: { type: 'tool', name: 'fatos_output' },
+  };
+}
+
+export type FatosDaEtapa = { convite_feito: boolean; lead_quer_horario: boolean };
+
+/** A resposta → os dois fatos. Fora do contrato é erro: quem chama cai na reserva, sem inventar fato. */
+export function fatosDaResposta(resp: any): FatosDaEtapa {
+  const entrada = (resp?.content ?? []).find((b: any) => b.type === 'tool_use')?.input;
+  if (typeof entrada?.convite_feito !== 'boolean' || typeof entrada?.lead_quer_horario !== 'boolean') {
+    throw new Error(`Fatos da etapa fora do contrato: ${JSON.stringify(entrada ?? null).slice(0, 120)}`);
+  }
+  return { convite_feito: entrada.convite_feito, lead_quer_horario: entrada.lead_quer_horario };
+}
+
+export async function chamarFatosDaEtapa(
+  historicoLimpo: Msg[],
+  aoResponder?: (metadados: MetadadosRespostaRouter) => void,
+  provedor: ProvedorIA | null = null,
+  observarModelo?: ObservadorModelo,
+): Promise<FatosDaEtapa> {
+  const resp = await chamarAnthropic(pedidoFatosDaEtapa(historicoLimpo), { 'anthropic-beta': 'structured-outputs-2025-11-13' }, provedor, undefined, observarModelo);
+  aoResponder?.({ model: resp.model, usage: resp.usage });
+  return fatosDaResposta(resp);
+}
+
+/**
+ * Os fatos do híbrido: o roteador de sempre diz se há horário escolhido (o `agent`, intocado) e a chamada à
+ * parte diz os outros dois. Quem escolheu horário quer horário e foi convidado ou se convidou.
+ */
+export function leituraDoHibrido(agente: 'agente_validacao' | 'agente_qualificador', fatos: FatosDaEtapa): LeituraDoRoteador {
+  const escolheu = agente === 'agente_qualificador';
+  return { agente, convite_feito: fatos.convite_feito, lead_quer_horario: escolheu || fatos.lead_quer_horario, escolheu_horario: escolheu };
+}

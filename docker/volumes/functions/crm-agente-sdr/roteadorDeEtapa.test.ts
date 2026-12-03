@@ -73,3 +73,32 @@ describe('a etapa sai dos fatos, e o dado do sistema vence', () => {
     expect(etapaDoRoteador(f(true, true), { reuniaoMarcada: null })).toBe('agendamento');
   });
 });
+
+describe('fatos da etapa numa chamada à parte: o roteador fica intocado', () => {
+  it('prompt próprio, sem o campo agent, com o mesmo histórico', async () => {
+    const { pedidoFatosDaEtapa, PROMPT_SO_FATOS_DA_ETAPA } = await import('./roteadorDeEtapa');
+    const p = pedidoFatosDaEtapa(historico) as any;
+    expect(p.system).toHaveLength(1);
+    expect(p.system[0].text).toBe(PROMPT_SO_FATOS_DA_ETAPA);
+    expect(p.messages).toEqual((pedidoRouter(historico) as any).messages);
+    expect(Object.keys(p.tools[0].input_schema.properties)).toEqual(['convite_feito', 'lead_quer_horario']);
+    expect(PROMPT_SO_FATOS_DA_ETAPA).toContain('ANTES de o lead escrever qualquer coisa NÃO contam');
+    expect(PROMPT_SO_FATOS_DA_ETAPA).toContain('Convite para AULA, live ou evento não é convite para a reunião');
+  });
+
+  it('resposta fora do contrato é erro; dentro, vira os dois fatos', async () => {
+    const { fatosDaResposta } = await import('./roteadorDeEtapa');
+    expect(fatosDaResposta({ content: [{ type: 'tool_use', input: { convite_feito: true, lead_quer_horario: false } }] }))
+      .toEqual({ convite_feito: true, lead_quer_horario: false });
+    expect(() => fatosDaResposta({ content: [{ type: 'tool_use', input: { convite_feito: 'sim' } }] })).toThrow();
+    expect(() => fatosDaResposta({ content: [] })).toThrow();
+  });
+
+  it('híbrido: o agent do roteador decide o horário escolhido; quem escolheu quer horário', async () => {
+    const { leituraDoHibrido } = await import('./roteadorDeEtapa');
+    expect(leituraDoHibrido('agente_qualificador', { convite_feito: true, lead_quer_horario: false }))
+      .toEqual({ agente: 'agente_qualificador', convite_feito: true, lead_quer_horario: true, escolheu_horario: true });
+    expect(leituraDoHibrido('agente_validacao', { convite_feito: true, lead_quer_horario: true }))
+      .toEqual({ agente: 'agente_validacao', convite_feito: true, lead_quer_horario: true, escolheu_horario: false });
+  });
+});
