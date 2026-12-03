@@ -45,6 +45,17 @@ describe('leitura da etapa no histórico', () => {
     expect(lerEtapa([lead('oi'), ia('com o que vc trabalha hoje?')], semReuniao).etapa).toBe('abordagem');
   });
 
+  it('disparo antes de o lead falar não é convite da conversa: o lead segue em abordagem', () => {
+    const r = lerEtapa([ia('Oi! Podemos conversar 16h30 ou às 19h30 sobre a pós?'), lead('oi, do que se trata?')], semReuniao);
+    expect(r).toMatchObject({ etapa: 'abordagem', convite: false, convite_de: ['disparo'] });
+    // Mesmo com uma frase de convite do sistema dentro do template.
+    expect(lerEtapa([ia('consigo te encaixar ainda hoje, pode ser?'), lead('quem é?')], semReuniao).etapa).toBe('abordagem');
+    // Respondeu ao disparo escolhendo um horário: vai direto para agendamento.
+    expect(lerEtapa([ia('Podemos conversar 16h30 ou às 19h30?'), lead('pode ser às 19h30')], semReuniao)).toMatchObject({ etapa: 'agendamento', convite: false });
+    // Depois que a IA convida na conversa, aí é convite.
+    expect(lerEtapa([ia('Podemos conversar 16h30 ou às 19h30?'), lead('do que se trata?'), ia(CONVITE)], semReuniao)).toMatchObject({ etapa: 'convite', convite_de: ['disparo', 'conversa'] });
+  });
+
   it('convite feito NESTA rodada entra pela fala enviada, que ainda não está no histórico', () => {
     const historico = [lead('sou veterinária')];
     expect(lerEtapa(historico, semReuniao).etapa).toBe('abordagem');

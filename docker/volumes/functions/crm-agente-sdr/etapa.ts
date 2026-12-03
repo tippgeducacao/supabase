@@ -6,7 +6,8 @@
 //
 // A etapa é o primeiro fato que ainda falta:
 //   abordagem        ninguém convidou para a conversa com o monitor
-//   convite          houve convite (IA, vendedor ou disparo) e o lead ainda não pediu, escolheu nem propôs horário
+//   convite          houve convite NA CONVERSA (a IA respondendo o lead, ou um vendedor) e o lead ainda não pediu,
+//                    escolheu nem propôs horário. Disparo antes de o lead falar não conta (fica em `convite_de`)
 //   agendamento      o lead quer horário e a reunião ainda não existe
 //   reuniao_marcada  há reunião de pé na agenda (ou criada nesta rodada)
 // Formação NÃO é etapa: é condição (pendente, aprovada, reprovada) e só trava a criação da reunião.
@@ -127,7 +128,12 @@ export function lerEtapa(
     else if (primeiroConvite >= 0 && (horariosDoLead(t).size > 0 || RE_PERIODO.test(t))) querHorario = true;
   });
 
-  const convite = origens.length > 0;
+  // Disparo não é convite da conversa (decisão de 03/12/2026): um template ou toque automático enviado antes
+  // de o lead falar fica registrado em `convite_de`, mas não tira o lead da abordagem. Medido no dia: 39 de 116
+  // rodadas lidas como "convite" tinham só o disparo, e o lead pulava as perguntas de carreira e a abertura.
+  // É a mesma regra que o follow-up já seguia (followupPendencia.ts, conviteFeito, caso de 20/10/2026).
+  // Se o lead responde ao disparo escolhendo um horário, isso conta: ele vai direto para agendamento.
+  const convite = origens.some((o) => o !== 'disparo');
   return {
     etapa: etapaDosFatos({ convite, leadQuerHorario: querHorario, reuniaoMarcada: marcada }),
     convite,

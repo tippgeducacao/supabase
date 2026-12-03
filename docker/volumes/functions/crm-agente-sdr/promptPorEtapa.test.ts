@@ -79,11 +79,11 @@ describe('prompt por etapa', () => {
 
   it('checkpoint: só fatos, com quem convidou e o que falta', () => {
     const v = voltaPorEtapa([ia('Podemos conversar 16h30 ou às 19h30?'), lead('oi')], { ...dados, dadosColetados: { formacao: 'Medicina Veterinária' } });
-    expect(v.checkpoint).toContain('feito pela campanha, antes de o lead falar');
+    expect(v.checkpoint).toContain('ainda não feito na conversa (a campanha mandou uma mensagem antes de o lead falar');
     expect(v.checkpoint).toContain('Lead quer horário: ainda não');
     expect(v.checkpoint).toContain('Formação: ainda não conferida');
     expect(v.checkpoint).toContain('"formacao":"Medicina Veterinária"');
-    expect(v.checkpoint).toContain('ETAPA: convite.');
+    expect(v.checkpoint).toContain('ETAPA: abordagem.');
     expect(checkpoint({ ...v.leitura, reuniao_marcada: null })).toContain('não foi possível ler a agenda agora');
   });
 });

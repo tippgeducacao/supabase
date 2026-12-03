@@ -165,7 +165,8 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
   const reuniao = l.reuniao_marcada === true ? 'há reunião marcada' : l.reuniao_marcada === false ? 'não há reunião marcada' : 'não foi possível ler a agenda agora';
   const dados = dadosColetados && Object.keys(dadosColetados).length ? `\nDados coletados (não são um roteiro): ${JSON.stringify(dadosColetados)}` : '';
   return '[SITUAÇÃO DO ATENDIMENTO — gerada pelo sistema, não é fala do lead]\n'
-    + `Convite para a conversa com o monitor: ${l.convite ? `feito ${l.convite_de.map((o) => QUEM_CONVIDOU[o]).join(' e ')}` : 'ainda não feito'}\n`
+    + `Convite para a conversa com o monitor: ${l.convite ? `feito ${l.convite_de.filter((o) => o !== 'disparo').map((o) => QUEM_CONVIDOU[o]).join(' e ')}`
+      : l.convite_de.includes('disparo') ? 'ainda não feito na conversa (a campanha mandou uma mensagem antes de o lead falar; ela não conta como convite)' : 'ainda não feito'}\n`
     + `Lead quer horário: ${l.lead_quer_horario ? 'sim' : 'ainda não'}\n`
     + `Formação: ${formacao}\n`
     + `Reunião: ${reuniao}${dados}\n`
