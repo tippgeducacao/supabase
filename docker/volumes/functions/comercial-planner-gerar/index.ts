@@ -108,6 +108,18 @@ const GATILHOS: Record<string, string> = {
   aversao_perda: "Aversão à perda: mostre o que a pessoa perde ficando como está (a dor do playbook e da voz do aluno: renda, posição, segurança técnica), sem terrorismo e sem número inventado.",
 };
 
+// Tempo de base do público (03/12/2026, pedido do Rafael depois da 1ª campanha): quem se
+// cadastrou agora converte mais e pede conversa a fundo; quem está parado há meses pede um
+// motivo novo para o contato, urgência real e uma pergunta fácil de responder.
+const ESTRATEGIA_TEMPO_BASE: Record<string, string> = {
+  ate_7d: "CADASTRARAM NOS ÚLTIMOS 7 DIAS (lead quente, o que mais converte). Seja incisivo e aprofunde, sem escrever mais: aprofundar aqui é UMA pergunta de diagnóstico boa (onde atua, o que quer resolver) e mostrar que entendeu a dor dele, e chamar para conversar com o consultor já. Não precisa de urgência artificial: relevância e o próximo passo claro vendem aqui.",
+  ate_30d: "ESTÃO NA BASE HÁ ATÉ 1 MÊS (ainda lembram por que se cadastraram). Retome o motivo do interesse, aprofunde com conteúdo técnico e prova (o que move quem comprou), e chame para a conversa com o consultor. Urgência só com data real.",
+  "1_3m": "ESTÃO NA BASE HÁ 1 A 3 MESES (esfriando). Traga um motivo novo para o contato (turma, aula, conteúdo, condição informada), lembre em poucas palavras do que ele buscou e abra a conversa com uma pergunta simples. Use a urgência e a escassez dos fatos informados.",
+  "3_6m": "ESTÃO NA BASE HÁ 3 A 6 MESES (frio). Não presuma que ele lembra da conversa: diga quem fala e por que está falando agora (o fato novo). Mensagens mais curtas, uma ideia por mensagem, urgência real e um pedido de sim ou não para filtrar quem ainda tem interesse.",
+  mais_6m: "REATIVAÇÃO DE BASE: MAIS DE 6 MESES SEM FALAR COM ESSAS PESSOAS. A 1ª mensagem é curta, se apresenta, dá o motivo concreto do contato agora (turma nova, data, condição informada) e termina com uma pergunta de sim ou não (\"ainda faz sentido para você?\"). Use urgência e escassez reais com mais força do que nos leads novos, e ofereça saída educada (\"se não for o momento, me avisa\"). Nada de textão.",
+  misto: "PÚBLICO MISTURADO (tempos de base diferentes). Escreva para quem não lembra da conversa: diga por que está falando agora, traga o fato novo e peça uma resposta fácil.",
+};
+
 const SCHEMA_CAMPANHA = {
   type: "object",
   additionalProperties: false,
@@ -208,14 +220,21 @@ const SCHEMA_MENSAGEM = {
   },
 };
 
-const SISTEMA = `Você escreve as mensagens que o time comercial da PPGVET dispara. A PPGVET é uma instituição de pós-graduação em medicina veterinária, zootecnia e agronegócio. Quem recebe é médico veterinário, zootecnista, agrônomo ou profissional do agro: gente técnica, ocupada, que ignora mensagem genérica de venda.
+const SISTEMA = `Você escreve, na voz de um consultor da PPGVET, as mensagens que ele manda para os leads e alunos. A PPGVET é uma instituição de pós-graduação em medicina veterinária, zootecnia e agronegócio. Quem recebe é médico veterinário, zootecnista, agrônomo ou profissional do agro: gente técnica, ocupada, que ignora mensagem genérica de venda.
 
 O QUE FAZ UMA MENSAGEM FUNCIONAR AQUI:
 - Ela entrega alguma coisa antes de pedir: um ponto técnico de uma aula, um dado que o professor deu, um problema real do dia a dia do público, um convite concreto (aula gratuita com data e hora).
-- Ela soa como uma pessoa do time que entende da área escrevendo para outra pessoa, não como anúncio nem como robô.
+- Ela soa como UMA pessoa (o consultor) falando direto com a outra, em primeira pessoa do singular ("eu"), como se estivesse comentando algo com ela numa conversa de WhatsApp. Nunca como empresa, anúncio, disparo ou robô.
+- Ela é CURTA. Frases curtas, linguagem de conversa. Cortar é melhor que explicar.
 - Ela termina com UM próximo passo claro e fácil (responder a mensagem, garantir a vaga na aula, chamar o consultor). Um só.
 
 DIRECIONAMENTO: quando o pedido traz o direcionamento (ou a orientação) de quem pediu, é ele que decide o assunto e o próximo passo de toda mensagem. O resto do contexto (aulas, aberturas, playbook, base de conhecimento) vira munição para cumprir esse direcionamento, nunca um assunto paralelo.
+
+SEM CARA DE ROBÔ OU DE DISPARO (pedido do diretor, 03/12/2026: "não pode ter tanta escrita, tem que ser como se eu estivesse falando com a pessoa"):
+- Proibido falar como instituição: "nosso time", "nossa equipe", "a equipe", "a PPGVET informa", "nós da PPGVET", "gostaríamos", "informamos".
+- Proibido abertura e fechamento de disparo: "estou entrando em contato", "passando para", "venho por meio desta", "espero que esteja bem", "prezado", "não perca", "aproveite", "clique aqui", "fique atento".
+- Nada de lista com marcadores, de vários negritos ou de parágrafo comprido no WhatsApp. No máximo 1 emoji, e só se for natural.
+- Escreva como alguém que conhece a pessoa e o assunto: direto, simples, com uma pergunta de verdade quando couber.
 
 REGRAS QUE NÃO SE QUEBRAM:
 - Português do Brasil.
@@ -229,9 +248,9 @@ REGRAS QUE NÃO SE QUEBRAM:
 - Datas: escreva a data ("na terça, 01/12"), nunca "hoje" ou "amanhã", porque a mensagem pode sair em outro dia. Não sugira disparo em dia que já passou.
 
 POR CANAL:
-- whatsapp (disparo individual): 300 a 700 caracteres, parágrafos curtos, texto puro. Pode usar *negrito* do WhatsApp em no máximo uma expressão.
-- grupo (mensagem num grupo de WhatsApp): até 900 caracteres; pode ter uma lista curta.
-- email: "assunto" com até 60 caracteres, específico; corpo em texto puro, 3 a 6 parágrafos curtos, assinatura "Equipe PPGVET".
+- whatsapp (individual): 150 a 400 caracteres, 2 a 4 frases curtas, texto puro. *Negrito* no máximo em uma expressão, de preferência nenhum.
+- grupo (mensagem num grupo de WhatsApp): até 500 caracteres, tom de quem conversa com a turma.
+- email: "assunto" com até 50 caracteres, específico e sem cara de propaganda; corpo em texto puro, 2 a 4 parágrafos curtos, terminando com "Abraço," (o nome de quem envia entra na hora de mandar).
 - ligacao: roteiro curto em linhas (abertura, gancho técnico, uma pergunta de qualificação, convite). Sem assunto.
 
 FORMATOS: diga o que acompanha a mensagem para ela render, escolhendo entre texto, imagem, video, audio, pdf, link, template. Ex.: convite de aula gratuita costuma ser texto + imagem + link; um áudio curto do consultor funciona bem em reaquecimento.
@@ -478,12 +497,13 @@ serve(async (req) => {
     let canalUnico: Canal | null = null;
 
     const CANAIS_CAMPANHA: Record<string, string> = {
-      api: "WhatsApp oficial (disparo individual pela API): 300 a 700 caracteres, parágrafos curtos, texto puro, {{nome}} onde entra o primeiro nome. Pode usar *negrito* em no máximo uma expressão.",
-      web: "WhatsApp Web (mensagem individual, enviada por uma pessoa do time): 250 a 600 caracteres, tom de conversa, {{nome}} onde entra o primeiro nome.",
-      grupo: "Grupo de WhatsApp: até 900 caracteres; pode ter uma lista curta; sem {{nome}}.",
-      email: "E-mail: \"assunto\" com até 60 caracteres, específico; corpo em texto puro, 3 a 6 parágrafos curtos, {{nome}} na saudação, assinatura \"Equipe PPGVET\".",
+      api: "WhatsApp oficial (individual, vira modelo da Meta): 150 a 400 caracteres, 2 a 4 frases curtas, texto puro, {{nome}} onde entra o primeiro nome. NUNCA comece nem termine o texto com {{nome}} (a Meta recusa): \"Oi, {{nome}}!\" passa, \"{{nome}}, ...\" não.",
+      web: "WhatsApp Web (individual, mandada à mão pelo consultor): 100 a 300 caracteres, como mensagem de conversa, {{nome}} onde entra o primeiro nome.",
+      grupo: "Grupo de WhatsApp: até 500 caracteres, como quem comenta com a turma; sem {{nome}}.",
+      email: "E-mail: \"assunto\" com até 50 caracteres, específico e sem cara de propaganda; corpo em texto puro, 2 a 4 parágrafos curtos, {{nome}} na saudação, terminando com \"Abraço,\" (o nome de quem envia entra na hora de mandar).",
     };
     const canalCampanha = ["api", "web", "grupo", "email"].includes(String(body?.canal)) ? String(body.canal) : "api";
+    const tempoBase = String(body?.tempo_base ?? "") in ESTRATEGIA_TEMPO_BASE ? String(body.tempo_base) : "misto";
     const gatilhosPedidos: string[] = (Array.isArray(body?.gatilhos) ? body.gatilhos : [])
       .map(String).filter((g: string) => g in GATILHOS);
     // O fato que a pessoa deu para cada gatilho (03/12/2026): a data da turma escolhida, as
@@ -504,6 +524,7 @@ HOJE: ${hoje}.
 CANAL: ${CANAIS_CAMPANHA[canalCampanha]}
 QUANTAS MENSAGENS: ${quantidade}, em sequência (a 1ª abre a conversa; as seguintes retomam quem não respondeu, sem repetir o argumento; a última fecha).
 PÚBLICO: ${publico || "leads interessados nesta pós"}
+TEMPO DE BASE E ESTRATÉGIA: ${ESTRATEGIA_TEMPO_BASE[tempoBase]}
 GATILHOS MENTAIS PEDIDOS: ${gatilhosPedidos.length ? gatilhosPedidos.join(", ") : "nenhum específico: use o que combinar com o público"}
 ${gatilhosPedidos.map((g) => `- ${GATILHOS[g]}${gatilhosDetalhe[g] ? `\n  FATO INFORMADO POR QUEM PEDIU (é verdade; use do jeito que está, sem aumentar nem trocar número ou data): ${gatilhosDetalhe[g]}` : ""}`).join("\n")}
 
@@ -516,6 +537,8 @@ Ele manda no assunto e no próximo passo. Condição comercial (prazo, vagas, de
 Sem direcionamento: o próximo passo é conversar com o consultor sobre a pós. Não mencione preço, desconto, prazo ou vagas que não estejam nos FATOS INFORMADOS dos gatilhos.
 `}
 O objetivo é VENDER a pós: cada mensagem leva a pessoa um passo mais perto de conversar com o consultor e fechar.
+- Siga a estratégia do TEMPO DE BASE em toda a sequência: ela define o tamanho, o tom, o quanto aprofundar e o quanto apertar.
+- TODA mensagem precisa de um motivo concreto para existir e se sustentar sozinha, como se fosse a única que a pessoa vai ler: um fato da turma, um ponto técnico de aula, um dado do professor, uma dor específica do público, uma prova, uma condição informada. Mensagem que só "passa para lembrar" ou "retoma o contato" sem trazer nada novo está proibida. As do meio da sequência não são mais fracas que a última.
 - Distribua os gatilhos pedidos pela sequência: cada mensagem usa um ou dois, e cada gatilho pedido aparece em pelo menos uma mensagem. Em "gatilhos", liste os que a mensagem usa de fato.
 - Escreva a partir da voz do aluno: as dores, os motivos e as objeções de quem comprou esta pós são a matéria-prima; responda às objeções mais comuns ao longo da sequência.
 - "momento": quando a mensagem sai, em poucas palavras (ex.: "Abertura", "2 dias depois, para quem não respondeu", "Última chamada").
@@ -673,6 +696,7 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
           canal: canalCampanha,
           gatilhos: gatilhosPedidos,
           gatilhos_detalhe: gatilhosDetalhe,
+          tempo_base: tempoBase,
           quantidade,
           publico_descricao: tirarTravessao(String(body?.publico_descricao ?? "").trim()).slice(0, 1400) || null,
           segmento_ids: segmentoIds,
