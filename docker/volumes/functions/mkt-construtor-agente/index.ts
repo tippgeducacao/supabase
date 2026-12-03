@@ -102,14 +102,16 @@ const FERRAMENTAS = [
         urls: { type: "array", items: { type: "string" }, description: "Endereços completos das páginas mudadas." },
         ligacoes: {
           type: "array",
-          description: "Formulário NOVO que o sistema liga ao CRM antes de publicar (receitas em RECEITAS.md: aula, trilha, pós num site, curso, podcast). Falhou o teste, não publica.",
+          description: "Formulário NOVO que o sistema liga ao CRM antes de publicar (receitas em RECEITAS.md: aula, trilha, evento de pós, pós num site, curso, podcast). Falhou o teste, não publica.",
           items: {
             type: "object",
             properties: {
-              tipo: { type: "string", enum: ["aula", "trilha", "pos", "curso", "podcast"] },
-              chave: { type: "string", description: "aula: o `evento` da aula; trilha: o slug; pós e curso: a sigla; podcast: o slug." },
-              nome: { type: "string", description: "aula: nome da aula como na página; curso e podcast: o nome; pós nova: o nome oficial." },
+              tipo: { type: "string", enum: ["aula", "trilha", "evento", "pos", "curso", "podcast"] },
+              chave: { type: "string", description: "aula: o `evento` da aula; trilha: o slug; evento: a rota de /pos-<sigla>/<rota>; pós e curso: a sigla; podcast: o slug." },
+              nome: { type: "string", description: "aula: nome da aula como na página; evento, curso e podcast: o nome; pós nova: o nome oficial." },
               segmento: { type: "string", description: "aula e curso: o nome exato do segmento, só quando o sistema pedir (a pessoa escolhe da lista)." },
+              siglas: { type: "array", items: { type: "string" }, description: "evento: as siglas das pós com a página do evento." },
+              tag: { type: "string", description: "evento: o nome exato da tag do evento, ou \"sem tag\", só quando o sistema pedir." },
               tema: { type: "string", description: "aula: tema curto (ex. Piscicultura)." },
               data: { type: "string", description: "aula: DD/MM." },
               pos: { type: "string", description: "aula: sigla da pós ligada." },

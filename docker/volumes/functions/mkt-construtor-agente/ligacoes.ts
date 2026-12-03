@@ -29,6 +29,8 @@ export type Ligacao = {
   /** trilha e curso: a pergunta do WhatsApp (o agente propõe, a pessoa aprova). */
   /** aula e curso: o nome exato do segmento do CRM quando o sistema não acha sozinho (a pessoa escolhe da lista). */
   segmento?: string;
+  /** evento: o nome exato da tag do evento no CRM, ou "sem tag" (a pessoa decide) quando o sistema não acha sozinho. */
+  tag?: string;
   pergunta?: string;
 };
 
@@ -37,8 +39,10 @@ const SITE_DA_LIGACAO: Record<Ligacao["tipo"], string[]> = {
   aula: ["aulagratuitappgvet"], trilha: ["trilhas-ppgvet"], evento: ["paginappgvet"],
   pos: ["paginappgvet", "p-gina-ppg"], curso: ["paginappgvet"], podcast: ["paginappgvet"],
 };
+// Evento de pós (/pos-<sigla>/<rota>, lead de venda): uma ficha por pós, cópia da ficha da pós com "[EVENTO]" no card
+// e a tag do evento (padrão das fichas "Feira Nordeste | Pós | …" e "Simpósio Brasil | Pós | …", 2026). Evento de outro
+// tipo (RH, como o PPGVET Day; parceiros) fica com o time.
 const TEMPLATE_DO_MODELO: Partial<Record<Ligacao["tipo"], string>> = { aula: "aula_inscricao_confirmada_utility", trilha: "prova_08_doc", curso: "prova_07" };
-const MODELO_DO_EVENTO = "sites-evento-ppgvetday";
 const FUNIL_DO_MODELO: Partial<Record<Ligacao["tipo"], string>> = { aula: "1.2 LEAD AULA", trilha: "1.8 EBOOK", curso: "1.2 LEAD AULA" };
 const DOMINIO_TRILHAS = "https://trilhas.ppgvet.com.br";
 
@@ -49,8 +53,11 @@ const umaLinha = (v: unknown, min: number, max: number) => typeof v === "string"
 /** O que falta ou está errado na ligação que o agente declarou (null = certa). */
 export function erroDaLigacao(l: Ligacao, site: string): string | null {
   if (!SITE_DA_LIGACAO[l.tipo]) return `tipo "${l.tipo}" desconhecido (aula, trilha, pos, curso ou podcast)`;
-  // A ficha modelo de evento (PPGVET Day) é de RH, não de venda: evento fica com o time até o dono decidir (03/12).
-  if (l.tipo === "evento") return "a ligação de evento ainda não é automática: deixe a rota com o time de sites (diga isso à pessoa)";
+  if (l.tipo === "evento") {
+    if (!umaLinha(l.nome, 3, 80)) return "evento sem nome";
+    if (!l.siglas?.length || l.siglas.length > 20 || !l.siglas.every((x) => SIGLA.test(x))) return "evento sem as siglas das pós";
+    if (l.tag !== undefined && !umaLinha(l.tag, 3, 120)) return "tag inválida";
+  }
   if (!SITE_DA_LIGACAO[l.tipo].includes(site)) return `${l.tipo} só se liga pelo site ${SITE_DA_LIGACAO[l.tipo].join(" ou ")}`;
   if (!SLUG.test(l.chave ?? "") || l.chave.length > 60) return `chave "${l.chave}" inválida (minúsculas, números e hífen)`;
   if (l.tipo === "aula") {
@@ -119,6 +126,7 @@ export function modeloServe(tipo: Ligacao["tipo"], config: Json): boolean {
 
 export type Dados = {
   aula?: { segmento: string; segmentoNome?: string; etapa: string | null };
+  evento?: { nomeDaPos: string; tag: string | null };
   trilha?: { titulo: string; pdf: string };
   curso?: { segmento: string };
 };
@@ -162,10 +170,13 @@ export function montarFicha(l: Ligacao, config: Json, dados: Dados): { nome: str
     }
     return { nome: `Sites | Curso | ${nome}`, base: `sites-curso-${l.chave}` };
   }
-  // Evento: o modelo (PPGVET Day) com o nome trocado, inclusive no "[NOME]" do título do card.
+  // Evento de pós: a ficha da pós com "[EVENTO]" na frente do card e a tag do evento.
   const nome = l.nome!.trim();
-  if (typeof card.titulo === "string") card.titulo = card.titulo.replace(/^\[[^\]]*\]/, `[${nome.toLocaleUpperCase("pt-BR")}]`);
-  return { nome: `Sites | Evento | ${nome}`, base: `sites-evento-${l.chave}` };
+  const ev = dados.evento!;
+  card.titulo = `[${nome.toLocaleUpperCase("pt-BR")}] ${String(card.titulo ?? "").replace(/^\[[^\]]*\]\s*/, "")}`.trim();
+  if (ev.tag) for (const t of doTipo(config, "modificar_tags")) t.adicionar = [...new Set([...((t.adicionar as string[] | undefined) ?? []), ev.tag])];
+  const sigla = l.siglas![0];
+  return { nome: `Sites | Evento | ${nome} | ${ev.nomeDaPos}`, base: `sites-evento-${l.chave}-${sigla}` };
 }
 
 // ── Banco e porta do CRM ─────────────────────────────────────────────────────────────────────────
@@ -189,7 +200,11 @@ const exata = (r: Etiqueta, e: Etiqueta) => r.site === e.site && r.formulario ==
 async function modeloDa(admin: Db, l: Ligacao, posDaTrilha: string | null) {
   let candidatas: Json[] = [];
   if (l.tipo === "evento") {
-    const { data } = await admin.from("crm_webhook_integrations").select(COLUNAS_DA_FICHA).eq("slug", MODELO_DO_EVENTO);
+    const { data: rotas } = await admin.from("crm_webhook_rotas").select("integration_id")
+      .in("site", ["ppgvet", "ppg"]).eq("formulario", "pos").eq("pos", l.siglas![0]).eq("ativa", true).limit(1);
+    const id = (rotas?.[0] as Json | undefined)?.integration_id;
+    if (!id) return null;
+    const { data } = await admin.from("crm_webhook_integrations").select(COLUNAS_DA_FICHA).eq("id", id).eq("ativa", true);
     candidatas = data ?? [];
   } else if (l.tipo === "aula") {
     const { data } = await admin.from("crm_webhook_integrations").select(COLUNAS_DA_FICHA).ilike("nome", "Aulas |%")
@@ -290,6 +305,15 @@ async function conferirNoRascunho(l: Ligacao, r: Rascunho): Promise<void> {
     }
     throw new Error(`não achei a aula com evento "${l.chave}" em src/config/aulas`);
   }
+  if (l.tipo === "evento") {
+    const fonte = (await r.ler("src/lib/eventos.ts")) ?? "";
+    const lista = fonte.match(/export const EVENTOS[^=]*=\s*\[([\s\S]*?)\n\];/)?.[1] ?? "";
+    const inicio = lista.search(new RegExp(`\\brota:\\s*["']${l.chave}["']`));
+    const siglas = inicio >= 0 ? (lista.slice(inicio).match(/siglas:\s*\[([^\]]*)\]/)?.[1] ?? "") : "";
+    if (inicio < 0) throw new Error(`o evento "${l.chave}" não está em EVENTOS (src/lib/eventos.ts)`);
+    const faltam = l.siglas!.filter((x) => !new RegExp(`["']${x}["']`).test(siglas));
+    if (faltam.length) throw new Error(`as siglas ${faltam.join(", ")} não estão no evento "${l.chave}" em src/lib/eventos.ts`);
+  }
   if (l.tipo === "pos" && !(await r.ler(`src/config/pos/${l.chave}.ts`))) throw new Error(`não achei src/config/pos/${l.chave}.ts no rascunho`);
   if (l.tipo === "curso" && !new RegExp(`["']${l.chave}["']`).test((await r.ler("src/config/cursosSiglas.ts")) ?? "")) {
     throw new Error(`a sigla "${l.chave}" não está em src/config/cursosSiglas.ts`);
@@ -350,81 +374,107 @@ export async function ligarAoCrm(admin: Db, site: string, ligacoes: Ligacao[], r
     }
   };
   try {
-    for (const l of ligacoes) {
-      const erro = erroDaLigacao(l, site);
+    for (const l0 of ligacoes) {
+      const erro = erroDaLigacao(l0, site);
       if (erro) throw new Error(erro);
-      await conferirNoRascunho(l, r);
-      let trilha: { titulo: string; pos: string; pdf: string | null; fichaCrm: string | null } | null = null;
-      if (l.tipo === "trilha") {
-        const fonte = await r.ler(`src/trilhas/${l.chave}/index.ts`);
-        trilha = fonte ? metaDaTrilha(fonte) : null;
-        if (!trilha) throw new Error(`não achei a trilha src/trilhas/${l.chave}/index.ts no rascunho`);
-        if (!trilha.pdf) throw new Error("a trilha não tem PDF (pdf.href): a mensagem do WhatsApp manda o PDF");
-      }
-      if (l.tipo === "podcast") linhas.push(`CRM: ${await segmentoDoPodcast(admin, l, r)}`);
-      const curso = l.tipo === "curso" ? await segmentoDe(admin, ["[Cursos] ", "Curso | "], l.nome!, l.segmento) : null;
+      await conferirNoRascunho(l0, r);
+      // Evento: uma ficha por pós (como "Feira Nordeste | Pós | Sanidade Avícola"); a tag é a mesma em todas.
+      const tag = l0.tipo === "evento" ? await tagDoEvento(admin, l0) : null;
+      if (tag) linhas.push(`CRM: evento ${l0.chave} com a tag "${tag.nome}"`);
+      for (const l of l0.tipo === "evento" ? l0.siglas!.map((x) => ({ ...l0, siglas: [x] })) : [l0]) {
+        let trilha: { titulo: string; pos: string; pdf: string | null; fichaCrm: string | null } | null = null;
+        if (l.tipo === "trilha") {
+          const fonte = await r.ler(`src/trilhas/${l.chave}/index.ts`);
+          trilha = fonte ? metaDaTrilha(fonte) : null;
+          if (!trilha) throw new Error(`não achei a trilha src/trilhas/${l.chave}/index.ts no rascunho`);
+          if (!trilha.pdf) throw new Error("a trilha não tem PDF (pdf.href): a mensagem do WhatsApp manda o PDF");
+        }
+        if (l.tipo === "podcast") linhas.push(`CRM: ${await segmentoDoPodcast(admin, l, r)}`);
+        const curso = l.tipo === "curso" ? await segmentoDe(admin, ["[Cursos] ", "Curso | "], l.nome!, l.segmento) : null;
 
-      const etiquetas = etiquetasDa(l, site);
-      const existentes = await Promise.all(etiquetas.map(async (e) => (await rotasDe(admin, e)).find((x) => exata(x, e)) ?? null));
-      let fichaId = existentes.find(Boolean)?.integration_id ?? null;
-      let fichaSlug = "";
-      let cursoDaRota: string | null = null;
-      if (fichaId) {
-        fichaSlug = String((await admin.from("crm_webhook_integrations").select("slug").eq("id", fichaId).single()).data?.slug);
-        linhas.push(`CRM: a rota de ${l.chave} já existia (ficha ${fichaSlug})`);
-      } else if (l.tipo === "pos") {
-        const ficha = await fichaDaPos(admin, l);
-        fichaId = ficha.id;
-        fichaSlug = ficha.slug;
-        cursoDaRota = ficha.curso;
-        linhas.push(`CRM: pós ${l.chave} neste site usa a ficha da pós "${ficha.nome}" (${ficha.slug})`);
-      } else if (l.tipo === "podcast") {
-        throw new Error("a rota dos podcasts (ppgvet newsletter) não existe mais: avise o Marketing");
-      } else {
-        const modelo = await modeloDa(admin, l, trilha?.pos ?? null);
-        if (!modelo) throw new Error(l.tipo === "trilha" ? `não há ficha de trilha da pós ${trilha!.pos} para copiar` : `não achei a ficha modelo de ${l.tipo}`);
-        const config = regerarIds(modelo.config);
-        const dados: Dados = {};
-        if (l.tipo === "aula") dados.aula = await dadosDaAula(admin, l, config);
-        if (l.tipo === "trilha") dados.trilha = { titulo: trilha!.titulo, pdf: trilha!.pdf! };
-        if (curso) dados.curso = { segmento: curso.id };
-        const { nome, base } = montarFicha(l, config, dados);
-        fichaSlug = await slugLivre(admin, base, l.tipo === "trilha" ? trilha!.fichaCrm : null);
-        const { data: nova, error } = await admin.from("crm_webhook_integrations").insert({
-          slug: fichaSlug, nome, secret: secretNovo(), ativa: true, config,
-          field_mapping: modelo.field_mapping, metodo: modelo.metodo, corpo_esperado: modelo.corpo_esperado,
-          codigo_status: modelo.codigo_status, forcar_status_erros: modelo.forcar_status_erros, grupo_id: modelo.grupo_id,
-          processador: modelo.processador, regras_importacao: modelo.regras_importacao,
-          descricao: `Criada pelo Construtor ao publicar (${new Date().toISOString().slice(0, 10)}), copiada de "${modelo.nome}".`,
-        }).select("id").single();
-        if (error) throw new Error(`ficha: ${error.message}`);
-        fichaId = String(nova.id);
-        criadas.fichas.push(fichaId);
-        const seg = dados.aula?.segmentoNome ?? curso?.nome;
-        linhas.push(`CRM: ficha "${nome}" (${fichaSlug}) copiada de "${modelo.nome}"${seg ? `, segmento "${seg}"` : ""}`);
+        const etiquetas = etiquetasDa(l, site);
+        const existentes = await Promise.all(etiquetas.map(async (e) => (await rotasDe(admin, e)).find((x) => exata(x, e)) ?? null));
+        let fichaId = existentes.find(Boolean)?.integration_id ?? null;
+        let fichaSlug = "";
+        let cursoDaRota: string | null = null;
+        if (fichaId) {
+          fichaSlug = String((await admin.from("crm_webhook_integrations").select("slug").eq("id", fichaId).single()).data?.slug);
+          linhas.push(`CRM: a rota de ${l.chave} já existia (ficha ${fichaSlug})`);
+        } else if (l.tipo === "pos") {
+          const ficha = await fichaDaPos(admin, l);
+          fichaId = ficha.id;
+          fichaSlug = ficha.slug;
+          cursoDaRota = ficha.curso;
+          linhas.push(`CRM: pós ${l.chave} neste site usa a ficha da pós "${ficha.nome}" (${ficha.slug})`);
+        } else if (l.tipo === "podcast") {
+          throw new Error("a rota dos podcasts (ppgvet newsletter) não existe mais: avise o Marketing");
+        } else {
+          const modelo = await modeloDa(admin, l, trilha?.pos ?? null);
+          if (!modelo) throw new Error(l.tipo === "trilha" ? `não há ficha de trilha da pós ${trilha!.pos} para copiar` : `não achei a ficha modelo de ${l.tipo}`);
+          const config = regerarIds(modelo.config);
+          const dados: Dados = {};
+          if (l.tipo === "aula") dados.aula = await dadosDaAula(admin, l, config);
+          if (l.tipo === "trilha") dados.trilha = { titulo: trilha!.titulo, pdf: trilha!.pdf! };
+          if (curso) dados.curso = { segmento: curso.id };
+          if (l.tipo === "evento") {
+            const { data: rp } = await admin.from("crm_webhook_rotas").select("curso").in("site", ["ppgvet", "ppg"]).eq("formulario", "pos").eq("pos", l.siglas![0]).limit(1);
+            cursoDaRota = ((rp?.[0] as Json | undefined)?.curso as string | null) ?? null;
+            dados.evento = { nomeDaPos: cursoDaRota ?? l.siglas![0].toUpperCase(), tag: tag?.id ?? null };
+          }
+          const { nome, base } = montarFicha(l, config, dados);
+          fichaSlug = await slugLivre(admin, base, l.tipo === "trilha" ? trilha!.fichaCrm : null);
+          const { data: nova, error } = await admin.from("crm_webhook_integrations").insert({
+            slug: fichaSlug, nome, secret: secretNovo(), ativa: true, config,
+            field_mapping: modelo.field_mapping, metodo: modelo.metodo, corpo_esperado: modelo.corpo_esperado,
+            codigo_status: modelo.codigo_status, forcar_status_erros: modelo.forcar_status_erros, grupo_id: modelo.grupo_id,
+            processador: modelo.processador, regras_importacao: modelo.regras_importacao,
+            descricao: `Criada pelo Construtor ao publicar (${new Date().toISOString().slice(0, 10)}), copiada de "${modelo.nome}".`,
+          }).select("id").single();
+          if (error) throw new Error(`ficha: ${error.message}`);
+          fichaId = String(nova.id);
+          criadas.fichas.push(fichaId);
+          const seg = dados.aula?.segmentoNome ?? curso?.nome;
+          linhas.push(`CRM: ficha "${nome}" (${fichaSlug}) copiada de "${modelo.nome}"${seg ? `, segmento "${seg}"` : ""}`);
+        }
+        for (const [i, e] of etiquetas.entries()) {
+          if (existentes[i]) continue;
+          const { data: rota, error } = await admin.from("crm_webhook_rotas").insert({ ...e, integration_id: fichaId, ...(cursoDaRota ? { curso: cursoDaRota } : {}) }).select("id").single();
+          if (error) throw new Error(`rota: ${error.message}`);
+          criadas.rotas.push(String(rota.id));
+          linhas.push(`CRM: rota ${e.site} ${e.formulario} ${e.pos || "''"} ${e.evento || "''"}`);
+        }
+        for (const e of etiquetas) {
+          // A mesma conta do roteador, antes do teste de verdade na porta.
+          const venceu = escolherRota(await rotasDe(admin, e), e);
+          if (venceu?.integration_id !== fichaId) throw new Error(`a rota de ${e.evento || e.pos || e.formulario} perde para outra`);
+          const falha = await testarNaPorta(admin, e, fichaSlug);
+          if (falha) throw new Error(`teste do lead (${e.pos || e.site} ${e.evento}): ${falha}`);
+        }
+        linhas.push(`CRM: lead de teste de ${l.chave} chegou na ficha ${fichaSlug} (só log, sem contato nem card)`);
+        if (trilha) trilhas.push({ slug: l.chave, titulo: trilha.titulo, pos: trilha.pos });
       }
-      for (const [i, e] of etiquetas.entries()) {
-        if (existentes[i]) continue;
-        const { data: rota, error } = await admin.from("crm_webhook_rotas").insert({ ...e, integration_id: fichaId, ...(cursoDaRota ? { curso: cursoDaRota } : {}) }).select("id").single();
-        if (error) throw new Error(`rota: ${error.message}`);
-        criadas.rotas.push(String(rota.id));
-        linhas.push(`CRM: rota ${e.site} ${e.formulario} ${e.pos || "''"} ${e.evento || "''"}`);
-      }
-      for (const e of etiquetas) {
-        // A mesma conta do roteador, antes do teste de verdade na porta.
-        const venceu = escolherRota(await rotasDe(admin, e), e);
-        if (venceu?.integration_id !== fichaId) throw new Error(`a rota de ${e.evento || e.pos || e.formulario} perde para outra`);
-        const falha = await testarNaPorta(admin, e, fichaSlug);
-        if (falha) throw new Error(`teste do lead (${e.pos || e.site} ${e.evento}): ${falha}`);
-      }
-      linhas.push(`CRM: lead de teste de ${l.chave} chegou na ficha ${fichaSlug} (só log, sem contato nem card)`);
-      if (trilha) trilhas.push({ slug: l.chave, titulo: trilha.titulo, pos: trilha.pos });
     }
     return { ok: true, linhas, desfazer, trilhas };
   } catch (e) {
     await desfazer();
     return { ok: false, linhas: [...linhas, `CRM: ${e instanceof Error ? e.message : String(e)}`], desfazer: async () => {}, trilhas: [] };
   }
+}
+
+/** Tag do evento que já existe no CRM (o sistema não cria tag): a declarada, ou a única com o nome do evento. */
+async function tagDoEvento(admin: Db, l: Ligacao): Promise<{ id: string; nome: string } | null> {
+  if (l.tag && junto(l.tag) === "semtag") return null;
+  const { data } = await admin.from("crm_tags").select("id, nome").ilike("nome", `%${escaparLike(l.nome!.trim().split(/\s+/)[0])}%`);
+  const todos = (data ?? []) as { id: string; nome: string }[];
+  if (l.tag) {
+    const { data: exata } = await admin.from("crm_tags").select("id, nome").eq("nome", l.tag.trim()).maybeSingle();
+    if (exata) return exata;
+    throw new Error(`a tag "${l.tag}" não existe no CRM. Parecidas: ${todos.map((x) => x.nome).join(" · ") || "nenhuma"}`);
+  }
+  const achadas = todos.filter((x) => junto(x.nome).includes(junto(l.nome!)));
+  if (achadas.length === 1) return achadas[0];
+  throw new Error(`não sei qual tag do evento usar. Pergunte à pessoa: uma destas (${(achadas.length ? achadas : todos).map((x) => x.nome).join(" · ") || "nenhuma parecida"}), ` +
+    `"sem tag", ou pedir ao Marketing criar a tag (padrão "<Evento> | <área>"); depois declare tag`);
 }
 
 /** Segmento "[Aulas] <área>" da pós da aula (como as fichas de aula de hoje) e a etapa comum das aulas. */

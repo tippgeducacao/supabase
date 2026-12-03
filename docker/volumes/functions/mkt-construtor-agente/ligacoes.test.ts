@@ -49,12 +49,18 @@ it("trilha: link, pergunta, PDF e nome", () => {
   expect([zap.header_media_url, zap.header_media_format]).toEqual(["https://trilhas.ppgvet.com.br/trilhas/coccidiose/coccidiose-ppgvet.pdf", "DOCUMENT"]);
 });
 
-it("evento: uma rota por pós e o nome no título do card", () => {
-  const cfg = { acoes: { itens: [{ id: U1, tipo: "criar_oportunidade", params: { titulo: "[PPGVET DAY] {webhook=formacao}" } }] } };
-  const l = { tipo: "evento" as const, chave: "simposio-sul", nome: "Simpósio Sul", siglas: ["rngb", "ngb"] };
-  expect(etiquetasDa(l).map((e) => e.pos)).toEqual(["rngb", "ngb"]);
-  expect(montarFicha(l, cfg, {}).nome).toBe("Sites | Evento | Simpósio Sul");
-  expect(cfg.acoes.itens[0].params.titulo).toBe("[SIMPÓSIO SUL] {webhook=formacao}");
+it("evento de pós: ficha da pós com [EVENTO] no card, a tag e uma rota por pós", () => {
+  const cfg = { acoes: { itens: [
+    { id: U1, tipo: "criar_oportunidade", params: { titulo: "SANIDADE AVÍCOLA" } },
+    { id: U2, tipo: "modificar_tags", params: { adicionar: ["tag-semestre"] } },
+  ] } };
+  const l = { tipo: "evento" as const, chave: "feira-nordeste", nome: "Feira Nordeste", siglas: ["sa"] };
+  expect(erroDaLigacao(l, "paginappgvet")).toBeNull();
+  expect(etiquetasDa({ ...l, siglas: ["sa", "ps"] }).map((e) => e.pos)).toEqual(["sa", "ps"]);
+  expect(montarFicha(l, cfg, { evento: { nomeDaPos: "Sanidade Avícola", tag: "tag-feira" } }))
+    .toEqual({ nome: "Sites | Evento | Feira Nordeste | Sanidade Avícola", base: "sites-evento-feira-nordeste-sa" });
+  const [card, tags] = params(cfg);
+  expect([card.titulo, tags.adicionar]).toEqual(["[FEIRA NORDESTE] SANIDADE AVÍCOLA", ["tag-semestre", "tag-feira"]]);
 });
 
 it("ligação errada é recusada com o motivo", () => {
@@ -123,6 +129,6 @@ it("pesos do teste vêm do registro do site, não do agente", () => {
   expect(pesosDoRegistro(registro.replace("b: 0.5", "b: 0.7"), "hero-curto")).toBeNull();
 });
 
-it("evento fica com o time (a ficha modelo é de RH)", () => {
-  expect(erroDaLigacao({ tipo: "evento", chave: "simposio", nome: "Simpósio", siglas: ["sa"] }, "paginappgvet")).toContain("não é automática");
+it("evento sem siglas é recusado", () => {
+  expect(erroDaLigacao({ tipo: "evento", chave: "simposio", nome: "Simpósio", siglas: [] }, "paginappgvet")).toContain("siglas");
 });
