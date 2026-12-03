@@ -3,7 +3,13 @@
 // user.custom_tool_result, user.tool_confirmation, session.status_idle...).
 
 export type Ev = Record<string, unknown> & { id: string; type: string };
-export type NaTela = { id: string; papel: "pessoa" | "ia" | "passo" | "aviso"; texto: string };
+export type NaTela = {
+  id: string; papel: "pessoa" | "ia" | "passo" | "aviso"; texto: string;
+  /** Quando o evento foi processado (processed_at): data e hora na tela. */
+  em?: string;
+  /** Entrega do agente: as páginas que a prévia abre (caminhos, ex. "/form-x"). */
+  paginas?: string[];
+};
 
 const textoDe = (c: unknown) =>
   (Array.isArray(c) ? c : []).filter((b) => b?.type === "text").map((b) => String(b.text)).join("\n").trim();
@@ -24,6 +30,11 @@ export function passo(nome: string, input: Record<string, unknown>): string {
 }
 
 export function paraTela(ev: Ev): NaTela | null {
+  const n = paraTelaSemHora(ev);
+  return n && typeof ev.processed_at === "string" ? { ...n, em: ev.processed_at } : n;
+}
+
+function paraTelaSemHora(ev: Ev): NaTela | null {
   switch (ev.type) {
     case "user.message": {
       const t = textoDe(ev.content);
@@ -35,8 +46,13 @@ export function paraTela(ev: Ev): NaTela | null {
       return t ? { id: ev.id, papel: "ia", texto: t } : null;
     }
     case "agent.tool_use":
-    case "agent.custom_tool_use":
-      return { id: ev.id, papel: "passo", texto: passo(String(ev.name), (ev.input as Record<string, unknown>) ?? {}) };
+    case "agent.custom_tool_use": {
+      const input = (ev.input as Record<string, unknown>) ?? {};
+      const paginas = ev.name === "entregar" && Array.isArray(input.paginas)
+        ? input.paginas.map(String).filter((c) => c.startsWith("/")).slice(0, 10)
+        : undefined;
+      return { id: ev.id, papel: "passo", texto: passo(String(ev.name), input), ...(paginas?.length ? { paginas } : {}) };
+    }
     case "session.status_idle": {
       const motivo = (ev.stop_reason as Record<string, unknown> | undefined)?.type;
       return motivo === "budget_reached"
@@ -48,6 +64,34 @@ export function paraTela(ev: Ev): NaTela | null {
     default:
       return null;
   }
+}
+
+/**
+ * Gasto e tempo de cada resposta, como no Lovable ("trabalhou 16 s · US$ 0,30"): o custo é a diferença entre um
+ * `session.usage` (o acumulado, em centavos a preço de tabela, que a sessão manda antes de cada parada) e o anterior;
+ * o tempo vai do último pedido da pessoa até esse `session.usage`. Os dois ficam na última fala do agente antes dele.
+ */
+export function custosPorResposta(evs: Ev[]): Record<string, { centavos: number; segundos: number | null }> {
+  const out: Record<string, { centavos: number; segundos: number | null }> = {};
+  let antes = 0;
+  let ultima: string | null = null;
+  let inicio: number | null = null;
+  const hora = (e: Ev) => (typeof e.processed_at === "string" ? Date.parse(e.processed_at) : NaN);
+  for (const e of evs) {
+    if (e.type === "user.message" && Number.isFinite(hora(e))) inicio = hora(e);
+    if (e.type === "agent.message") ultima = e.id;
+    if (e.type !== "session.usage") continue;
+    const agora = Number(((e.usage as Record<string, unknown> | undefined)?.list_cost as Record<string, unknown> | undefined)?.amount ?? NaN);
+    if (!Number.isFinite(agora)) continue;
+    if (ultima && agora > antes) {
+      const fim = hora(e);
+      const segundos = inicio !== null && Number.isFinite(fim) && fim >= inicio ? Math.round((fim - inicio) / 1000) : null;
+      const ja = out[ultima];
+      out[ultima] = { centavos: (ja?.centavos ?? 0) + (agora - antes), segundos: segundos ?? ja?.segundos ?? null };
+    }
+    antes = Math.max(antes, agora);
+  }
+  return out;
 }
 
 /** O que está parado esperando o sistema: ferramenta própria sem resultado e pedido de permissão sem resposta. */
