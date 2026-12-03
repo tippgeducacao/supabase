@@ -1,6 +1,7 @@
 // Edge Function: emb-avisos — Programa de Embaixadores (26/11/2026).
-// O cron (a cada 5 min, só quando há pendência) chama esta edge; ela manda o e-mail de reunião marcada,
-// remarcada ou cancelada ao embaixador dono do indicado e marca o que saiu em emb_avisos_reuniao.
+// O cron (a cada 1 min, só quando há pendência) chama esta edge; ela manda o e-mail de reunião marcada,
+// remarcada ou cancelada, e os lembretes de 2 h, 30 min e na hora (03/12/2026), ao embaixador dono do
+// indicado e marca o que saiu em emb_avisos_reuniao.
 // Porta: segredo próprio no cabeçalho (app_secrets EMB_AVISOS_SECRET) ou a chave de serviço.
 // Ver docs/Embaixadores.md.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";

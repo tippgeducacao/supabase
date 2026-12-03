@@ -4,7 +4,7 @@ export interface AvisoPendente {
   agendamento_id: string;
   embaixador_id: string;
   data_agendamento: string;
-  tipo: "marcada" | "remarcada" | "cancelada";
+  tipo: "marcada" | "remarcada" | "cancelada" | "lembrete_2h" | "lembrete_30min" | "na_hora";
   email: string;
   embaixador: string;
   indicado: string;
@@ -27,16 +27,28 @@ export function quandoPorExtenso(iso: string): string {
 
 export function emailDeReuniao(a: AvisoPendente, urlDaAgenda: string) {
   const quando = quandoPorExtenso(a.data_agendamento);
-  const titulo = { marcada: "Reunião marcada", remarcada: "Reunião remarcada", cancelada: "Reunião cancelada" }[a.tipo];
+  const titulo = {
+    marcada: "Reunião marcada", remarcada: "Reunião remarcada", cancelada: "Reunião cancelada",
+    lembrete_2h: "Faltam 2 horas", lembrete_30min: "Faltam 30 minutos", na_hora: "Começando agora",
+  }[a.tipo];
   const assunto = `${titulo}: ${a.indicado}, ${quando}`;
   const com = a.consultor ? ` com ${a.consultor}` : "";
   const sobre = a.pos ? ` (${a.pos})` : "";
-  const frase = a.tipo === "cancelada"
+  const lembrete = {
+    lembrete_2h: `Faltam 2 horas para a reunião de ${a.indicado}${sobre}${com}, ${quando} (horário de Brasília).`,
+    lembrete_30min: `Faltam 30 minutos para a reunião de ${a.indicado}${sobre}${com}, ${quando} (horário de Brasília).`,
+    na_hora: `A reunião de ${a.indicado}${sobre}${com} está começando agora.`,
+  } as Partial<Record<AvisoPendente["tipo"], string>>;
+  const frase = lembrete[a.tipo] ?? (a.tipo === "cancelada"
     ? `A reunião de ${a.indicado}${sobre}, que seria ${quando}, foi cancelada.`
-    : `A reunião de ${a.indicado}${sobre}${com} ${a.tipo === "remarcada" ? "passou para" : "é"} ${quando} (horário de Brasília).`;
+    : `A reunião de ${a.indicado}${sobre}${com} ${a.tipo === "remarcada" ? "passou para" : "é"} ${quando} (horário de Brasília).`);
   const participe = a.tipo === "cancelada"
     ? ""
-    : "Entre no horário e se apresente ao indicado. A matrícula vale o dobro quando você participa da reunião em que ela é fechada: se houver uma segunda reunião, participe dela também. O consultor não espera.";
+    : a.tipo === "lembrete_30min"
+      ? "Abra o link e peça para participar, que o consultor libera a sua entrada. A matrícula vale o dobro quando você participa."
+      : a.tipo === "na_hora"
+        ? "Entre pelo link agora e se apresente ao indicado. O consultor não espera."
+        : "Entre no horário e se apresente ao indicado. A matrícula vale o dobro quando você participa da reunião em que ela é fechada: se houver uma segunda reunião, participe dela também. O consultor não espera.";
   const sala = a.tipo !== "cancelada" && a.link ? a.link : null;
   const botao = (href: string, rotulo: string) =>
     `<p style="margin:0 0 14px"><a href="${esc(href)}" style="display:inline-block;padding:10px 18px;background:#7B2D7E;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">${rotulo}</a></p>`;

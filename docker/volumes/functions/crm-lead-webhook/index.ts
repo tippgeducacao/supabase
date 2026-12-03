@@ -74,6 +74,7 @@ import { decidirAvanco, etapasDeOrigem } from "./avancarCard.ts";
 import { nomeComPrefixo } from "./prefixoNome.ts";
 import { codigoErroEmpresa, dadosDaEmpresa, falhaDaEmpresa, responsavelDaEmpresa } from "./empresaWebhook.ts";
 import { rotearSites } from "./roteador.ts";
+import { donoDoIndicado } from "./donoDoIndicado.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1342,6 +1343,9 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
     const estrategia = resp?.estrategia ?? "do_contato";
     try {
       if (estrategia === "nenhum") return { id: null, logId: null };
+      // Indicado de embaixador que já tinha consultor continua com ele (sem entrar no rodízio).
+      const jaAtende = await donoDoIndicado({ admin, payload: payload as Record<string, unknown>, contatoJaExistia: duplicado, leadId, estrategia });
+      if (jaAtende) return { id: jaAtende, logId: null };
       // Rodízio no TIME DO PRODUTO (27/10/2026): o mesmo pool por departamento do CRM do
       // setor_equipe, só que o departamento vem do produto da ação. Sem produto = sem dono.
       if (estrategia === "time_do_produto") {
