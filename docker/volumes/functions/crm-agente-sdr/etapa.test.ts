@@ -36,6 +36,15 @@ describe('leitura da etapa no histórico', () => {
     expect(r).toMatchObject({ etapa: 'convite', convite_de: ['conversa'] });
   });
 
+  it('as frases de convite que o sistema entrega à IA contam, mesmo sem falar em meet ou monitor', () => {
+    for (const frase of ['procuro um encaixe pra ainda hoje?', 'consigo te encaixar ainda hoje, pode ser?', 'consegue conversar amanhã, logo no primeiro horário?',
+      'hoje fica melhor de manhã ou à tarde?', 'amanhã cedo fica bom pra vc?', 'vejo um horário pra vc no próximo dia de atendimento, pode ser?']) {
+      expect(lerEtapa([lead('sou veterinária'), ia(frase)], semReuniao).etapa, frase).toBe('convite');
+    }
+    // Pergunta comum da abordagem não é convite.
+    expect(lerEtapa([lead('oi'), ia('com o que vc trabalha hoje?')], semReuniao).etapa).toBe('abordagem');
+  });
+
   it('convite feito NESTA rodada entra pela fala enviada, que ainda não está no histórico', () => {
     const historico = [lead('sou veterinária')];
     expect(lerEtapa(historico, semReuniao).etapa).toBe('abordagem');

@@ -42,6 +42,12 @@ const textoDe = (m: Msg): string => typeof m?.content === 'string' ? m.content
 const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim()) && !t.includes('AUTO_IGNORE')
   && !t.startsWith('[RESPOSTA AUTOM') && !t.startsWith('[início') && !t.startsWith('[CONTEXTO DO ATENDIMENTO');
 
+// As frases do CONVITE DE AGENDA (contexto.ts, variantesConviteAgenda) são entregues pelo sistema à IA e não
+// falam em meet nem em monitor. Medido em 03/12: 3 de 18 leads lidos como "abordagem" já tinham recebido um
+// convite assim. São frases nossas, conhecidas: entram na leitura por texto exato, não por adivinhação.
+const RE_CONVITE_DA_AGENDA = /procuro um encaixe|consigo te encaixar|consegue conversar\b|vejo um hor[aá]rio pra vc|hoje fica melhor (?:de manh[ãa]|[àa] tarde|[àa] noite)|cedo fica bom pra vc/i;
+const ehConvite = (t: string) => RE_CONVITE.test(t) || RE_CONVITE_DA_AGENDA.test(t);
+
 const RE_PEDE_PARA_MARCAR = /\b(?:agendar|agendamento|marcar|remarcar|reagendar)\b|\bque horas?\b|\bqual (?:o |seria o )?(?:melhor )?hor[aá]rio\b|\b(?:tem|teria|tem algum|outro) hor[aá]rio\b/i;
 // "boa tarde" e "boa noite" não são período: só vale com a preposição.
 const RE_PERIODO = /(?<![\p{L}])(?:de manh[ãa]|pela manh[ãa]|de tarde|[àa] tarde|de noite|[àa] noite|no per[ií]odo da)(?![\p{L}])/iu;
@@ -108,7 +114,7 @@ export function lerEtapa(
   doCiclo.forEach((m, i) => {
     const t = textoDe(m);
     if (m?.role === 'assistant') {
-      if (t.trim() && RE_CONVITE.test(t)) {
+      if (t.trim() && ehConvite(t)) {
         if (primeiroConvite < 0) primeiroConvite = i;
         const origem = origemDoConvite(doCiclo, i);
         if (!origens.includes(origem)) origens.push(origem);
