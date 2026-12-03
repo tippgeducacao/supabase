@@ -348,11 +348,12 @@ Deno.serve(async (req) => {
     /** Sessão nova do agente para o site (o rascunho é o branch dado; já começa trabalhando com `texto`). */
     const novaSessao = async (site: Site, branch: string, texto: string, anexos: Awaited<ReturnType<typeof subirAnexos>>, antes = "") => {
       const { agente, ambiente } = await agenteEAmbiente(ai, sites);
-      const modelo = ((await getSegredo(admin, "MKT_CONSTRUTOR_MODELO")) || MODELO).trim();
+      // "claude-sonnet-5-5" ou "claude-opus-5-5 medium": o modelo e, se vier, o esforço (low, medium, high...).
+      const [modelo, esforco] = ((await getSegredo(admin, "MKT_CONSTRUTOR_MODELO")) || MODELO).trim().split(/\s+/);
       const titulo = texto.replace(/\s+/g, " ").slice(0, 80);
       const s = await ai.beta.sessions.create({
         // O modelo vem da chave MKT_CONSTRUTOR_MODELO (app_secrets), para testar outro sem mexer no código.
-        agent: { type: "agent_with_overrides", id: agente, model: { id: modelo } },
+        agent: { type: "agent_with_overrides", id: agente, model: esforco ? { id: modelo, effort: esforco } : { id: modelo } },
         environment_id: ambiente,
         title: `${site.nome}: ${titulo}`,
         resources: [
@@ -360,7 +361,7 @@ Deno.serve(async (req) => {
           { type: "github_repository", url: `https://github.com/${SKILLS}`, mount_path: "/workspace/construtor-skills", authorization_token: token },
           ...anexos,
         ],
-        metadata: { construtor: "1", site: site.id, branch, usuario: usuarioId, titulo, modelo },
+        metadata: { construtor: "1", site: site.id, branch, usuario: usuarioId, titulo, modelo: esforco ? `${modelo} ${esforco}` : modelo },
         initial_events: [mensagem(`Site: ${site.nome} (${site.dominio}).${antes ? `\n\n${antes}` : ""}\n\n${texto}`, anexos)],
       } as never);
       return String((s as unknown as Json).id);
