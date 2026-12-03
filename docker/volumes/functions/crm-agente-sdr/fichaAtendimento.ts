@@ -436,7 +436,28 @@ export function bloqueioCronograma(id: string, a: AvaliacaoFicha, material: 'cro
 }
 
 // ── Leitura e escrita no banco ───────────────────────────────────────────────
-type Banco = { from: (tabela: string) => any };
+type Banco = { from: (tabela: string) => any; rpc?: (nome: string, params: Record<string, unknown>) => any };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A verificação de formação do CURSO ATUAL do lead (03/12/2026). Antes vinha a última do telefone, de
+ * qualquer curso: quem foi aprovado na pós A e trocou para a B aparecia como aprovado na ficha. A trava
+ * do confirmar_agendamento sempre conferiu por curso; aqui a ficha passa a dizer a mesma coisa que ela.
+ * Curso vazio ou que o catálogo não resolve = sem verificação (a trava também recusa nesse caso).
+ */
+export async function elegibilidadeDoCurso(
+  supabase: Banco, telefone: string, curso: unknown,
+): Promise<EntradaFicha['elegibilidade']> {
+  const nome = texto(curso);
+  if (!nome || !supabase.rpc) return null;
+  const { data: pos } = await supabase.rpc('fn_sdr_api_resolver_pos_graduacao', { p_valor: nome });
+  const cursoId = String(pos?.id ?? '');
+  if (!UUID.test(cursoId)) return null;
+  const { data: e } = await supabase.from('crm_agente_elegibilidade').select('decisao, motivo, atualizada_em')
+    .in('telefone_canonico', phoneVariants(telefone)).eq('curso_id', cursoId)
+    .order('atualizada_em', { ascending: false }).limit(1).maybeSingle();
+  return e?.decisao ? { decisao: String(e.decisao), motivo: e.motivo ?? null } : null;
+}
 export type ContextoFicha = { telefone: string; leadId?: string | null; ficha?: { inicioRodada: string } | null };
 export type FichaCarregada = { texto: string; avaliacao: AvaliacaoFicha; entrada: EntradaFicha };
 
@@ -460,7 +481,7 @@ async function cadastroDoCrm(supabase: Banco, ctx: ContextoFicha): Promise<strin
 export async function carregarFicha(supabase: Banco, ctx: ContextoFicha): Promise<FichaCarregada | null> {
   try {
     const { data: lead, error } = await supabase.from('cliente_ppg_leads_sdr')
-      .select('id, jornada, formacao_academica, agendado')
+      .select('id, jornada, formacao_academica, agendado, curso_interesse_original')
       .in('remotejid', jidsDoTelefone(ctx.telefone))
       .order('id', { ascending: false }).limit(1).maybeSingle();
     if (error) throw new Error(error.message);
@@ -468,9 +489,7 @@ export async function carregarFicha(supabase: Banco, ctx: ContextoFicha): Promis
     const cadastro = (await cadastroDoCrm(supabase, ctx)) ?? (texto(lead?.formacao_academica) || null);
     let elegibilidade: EntradaFicha['elegibilidade'] = null;
     try {
-      const { data: e } = await supabase.from('crm_agente_elegibilidade').select('decisao, motivo, atualizada_em')
-        .in('telefone_canonico', phoneVariants(ctx.telefone)).order('atualizada_em', { ascending: false }).limit(1).maybeSingle();
-      if (e?.decisao) elegibilidade = { decisao: String(e.decisao), motivo: e.motivo ?? null };
+      elegibilidade = await elegibilidadeDoCurso(supabase, ctx.telefone, lead?.curso_interesse_original);
     } catch { /* elegibilidade é informativa na ficha; a trava dela vive no confirmar_agendamento */ }
     const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, inicioRodada: ctx.ficha?.inicioRodada ?? null };
     const avaliacao = avaliarFicha(entrada);
