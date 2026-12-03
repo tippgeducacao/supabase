@@ -39,11 +39,12 @@ describe('dias sem atendimento no contexto da IA', () => {
     expect(comFeriado).toContain('• 13/10/2026 (2026-10-13) = Terça-feira\n');
     expect(comFeriado).toContain('DIAS SEM ATENDIMENTO (exceção à grade acima): segunda-feira, 12/10/2026 (feriado).');
     expect(comFeriado).toContain('O próximo dia com atendimento depois de hoje é terça-feira, 13/10/2026.');
-    expect(comFeriado).toContain('Próximo disponível: terça-feira a partir das 09:30.');
+    // 03/12/2026: sábado não tem mais expediente; o aviso de hoje é o de dia sem atendimento.
+    expect(comFeriado).toContain('HOJE É SÁBADO - Não atendemos aos sábados e domingos (o atendimento é de segunda a sexta). Próximo atendimento: terça-feira a partir das 09:30.');
     // Sem a lista, o dia fechado não aparece e o próximo atendimento segue sendo a segunda.
     const semLista = montarContextoTemporal();
     expect(semLista).not.toContain('SEM ATENDIMENTO');
-    expect(semLista).toContain('Próximo disponível: segunda-feira a partir das 09:30.');
+    expect(semLista).toContain('Próximo atendimento: segunda-feira a partir das 09:30.');
     expect(montarContextoTemporal([])).toBe(semLista);
   });
 
@@ -56,9 +57,9 @@ describe('dias sem atendimento no contexto da IA', () => {
     expect(normal).toContain('Nunca peça ao lead para te chamar outro dia para conferir a agenda.');
     // Com o feriado na segunda: terça e quarta são os dois dias, e a terça que a lead pediu está dentro.
     expect(montarContextoTemporal(FERIADO)).toContain('ATÉ QUANDO OFERECER A CONVERSA: até quarta-feira, 14/10/2026 (2026-10-14).');
-    // Quinta à tarde: sexta e sábado.
+    // Quinta à tarde: sexta e segunda (sábado não tem mais expediente, 03/12/2026).
     vi.setSystemTime(new Date('2026-10-08T18:00:00Z'));
-    expect(montarContextoTemporal()).toContain('ATÉ QUANDO OFERECER A CONVERSA: até sábado, 10/10/2026 (2026-10-10).');
+    expect(montarContextoTemporal()).toContain('ATÉ QUANDO OFERECER A CONVERSA: até segunda-feira, 12/10/2026 (2026-10-12).');
   });
 
   it('no dia do feriado o contexto diz que hoje não tem atendimento', () => {

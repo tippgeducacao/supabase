@@ -20,9 +20,8 @@ describe('agendaRealNoDia', () => {
     expect(t).not.toContain('2026-09-21');
   });
 
-  it('sábado só tem manhã; domingo e data passada não têm agenda real', () => {
-    expect(agendaRealNoDia(REAL, { data_desejada: '2026-09-26' }, agora)).toContain('- 10h de sábado, dia 2026-09-26');
-    expect(agendaRealNoDia(REAL, { data_desejada: '2026-09-26' }, agora)).not.toContain('19h');
+  it('sábado, domingo e data passada não têm agenda real (sem expediente no sábado desde 03/12/2026)', () => {
+    expect(agendaRealNoDia(REAL, { data_desejada: '2026-09-26' }, agora)).toBeNull();
     expect(agendaRealNoDia(REAL, { data_desejada: '2026-09-27' }, agora)).toBeNull();
     expect(agendaRealNoDia(REAL, { data_desejada: '2026-09-24' }, agora)).toBeNull();
   });
@@ -44,8 +43,8 @@ describe("disponibilidadeSimulada com mocks.disponibilidade = 'realista'", () =>
     expect(disponibilidadeSimulada({ data_desejada: '2026-09-28', periodo_desejado: 'noite' }, { disponibilidade: 'realista' }, agoraSexta))
       .toContain('- 19h30 de segunda, dia 2026-09-28');
   });
-  it('sábado só manhã, domingo nada, sem data só os 4 primeiros', () => {
-    expect(disponibilidadeSimulada({ data_desejada: '2026-09-26', periodo_desejado: 'tarde' }, { disponibilidade: 'realista' }, agoraSexta)).toContain('Nenhum horário');
+  it('sábado e domingo nada, sem data só os 4 primeiros', () => {
+    expect(disponibilidadeSimulada({ data_desejada: '2026-09-26', periodo_desejado: 'manhã' }, { disponibilidade: 'realista' }, agoraSexta)).toContain('Nenhum horário');
     expect(disponibilidadeSimulada({ data_desejada: '2026-09-27' }, { disponibilidade: 'realista' }, agoraSexta)).toContain('Nenhum horário');
     const semData = disponibilidadeSimulada({}, { disponibilidade: 'realista' }, agoraSexta);
     expect(semData.split('\n').filter((l) => l.startsWith('- ')).length).toBe(4);

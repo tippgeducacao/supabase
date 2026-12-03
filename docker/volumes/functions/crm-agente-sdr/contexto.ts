@@ -185,7 +185,9 @@ const HORARIOS: Record<number, Janela[] | null> = {
   3: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
   4: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 18, m: 30 } }],
   5: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 13, m: 30 }, fim: { h: 17, m: 30 } }],
-  6: [{ inicio: { h: 8, m: 30 }, fim: { h: 11, m: 30 } }],
+  // 03/12/2026 (decisão do usuário): não há mais expediente no sábado. A reunião com o monitor é de segunda a
+  // sexta; a agenda do banco segue a mesma regra (fn_sdr_api_dia_de_reuniao).
+  6: null,
 };
 
 const fmt = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -270,8 +272,8 @@ function proximoDiaAtendimento(diaSemana: number, fechados: DiaSemAtendimento[] 
 }
 
 function verificarDisponibilidade(diaSemana: number, hora: number, minuto: number, fechados: DiaSemAtendimento[] = [], hojeIso: string = hojeIsoBrasilia()) {
-  if (diaSemana === 0) {
-    return { disponivel: false, mensagem: `⚠️ HOJE É DOMINGO - Não atendemos aos domingos. Próximo atendimento: ${proximoDiaAtendimento(diaSemana, fechados, hojeIso)}.` };
+  if (!HORARIOS[diaSemana]) {
+    return { disponivel: false, mensagem: `⚠️ HOJE É ${diaSemana === 6 ? 'SÁBADO' : 'DOMINGO'} - Não atendemos aos sábados e domingos (o atendimento é de segunda a sexta). Próximo atendimento: ${proximoDiaAtendimento(diaSemana, fechados, hojeIso)}.` };
   }
   const hojeFechado = diaFechado(fechados, hojeIso);
   if (hojeFechado) {

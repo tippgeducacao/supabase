@@ -307,7 +307,7 @@ export function disponibilidadeSimulada(entrada: unknown, mocksDoEnsaio: unknown
   // 'realista' (25/09/2026, duelo em amostra nova): a agenda enxuta abaixo não tem nada HOJE, no
   // sábado nem à noite — o Sonnet procurou "hoje à tarde" até esgotar as voltas em 7 de 40 casos,
   // contra 1 limite de voltas em 6.033 rodadas reais de 7 dias. Aqui: hoje (o que não passou) e os
-  // próximos 4 dias, manhã/tarde/noite, sábado só manhã, domingo nada. Sem data: os 4 primeiros.
+  // próximos 4 dias, manhã/tarde/noite, sábado e domingo nada (sem sábado desde 03/12/2026). Sem data: os 4 primeiros.
   const agenda = mocks.disponibilidade === 'realista'
     ? (() => {
       const agoraSP = new Intl.DateTimeFormat('en-GB', { timeZone: fuso, hour: '2-digit', minute: '2-digit', hour12: false })
@@ -316,9 +316,8 @@ export function disponibilidadeSimulada(entrada: unknown, mocksDoEnsaio: unknown
       for (let dias = 0; dias <= 4; dias++) {
         const d = new Date(agora.getTime() + dias * 86_400_000);
         const dow = semanaCurta(d);
-        if (dow === 'Sun') continue;
+        if (dow === 'Sun' || dow === 'Sat') continue; // 03/12/2026: sem expediente no sábado
         for (const hora of ['09:00', '10:30', '11:30', '14:00', '15:30', '17:00', '19:00', '19:30', '20:30']) {
-          if (dow === 'Sat' && hora >= '12:00') continue;
           if (dias === 0 && hora <= agoraSP) continue;
           const [h, m] = hora.split(':');
           slots.push({ data: isoSP(d), hora, rotulo: `${Number(h)}h${m === '00' ? '' : m}`, vid: 'v1', nome: 'Ana', semana: semanaDe(d) });
@@ -374,7 +373,7 @@ export function disponibilidadeSimulada(entrada: unknown, mocksDoEnsaio: unknown
 // (a Luna repetiu a consulta até esgotar as voltas) e a agenda sintética não tem noite (o Sonnet
 // procurou noite 6 vezes e ficou mudo — 8 silêncios que a produção não tem). Mantém HORÁRIOS e
 // vendedores reais, com a data e o dia da semana pedidos, recortados como a sdr-api (período ou
-// horário de início; sábado só manhã; hoje só o que ainda não passou). Domingo, data passada ou
+// horário de início; hoje só o que ainda não passou). Sábado, domingo, data passada ou
 // nada no recorte ⇒ null (o chamador cai na agenda sintética).
 export function agendaRealNoDia(real: string, entrada: unknown, agora: Date = new Date()): string | null {
   const input = (entrada ?? {}) as Record<string, unknown>;
@@ -385,7 +384,7 @@ export function agendaRealNoDia(real: string, entrada: unknown, agora: Date = ne
   if (data < hoje) return null;
   const dia = new Date(`${data}T12:00:00-03:00`);
   const curta = new Intl.DateTimeFormat('en-US', { timeZone: fuso, weekday: 'short' }).format(dia);
-  if (curta === 'Sun') return null;
+  if (curta === 'Sun' || curta === 'Sat') return null;
   const semana = new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, weekday: 'long' }).format(dia);
 
   let texto = real;
@@ -401,7 +400,6 @@ export function agendaRealNoDia(real: string, entrada: unknown, agora: Date = ne
     : periodo === 'tarde' ? ['12:00', '19:00']
     : periodo === 'noite' ? ['19:00', '23:59']
     : ['00:00', '23:59'];
-  if (curta === 'Sat' && ate > '12:00') ate = '12:00';
   const jaPassou = data === hoje
     ? new Intl.DateTimeFormat('en-GB', { timeZone: fuso, hour: '2-digit', minute: '2-digit', hour12: false }).format(agora)
     : '';
