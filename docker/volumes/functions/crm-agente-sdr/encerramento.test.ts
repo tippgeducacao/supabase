@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { respostaDoEncerramento, toolConcluida } from './encerramento';
+import { incompativelSemFato, respostaDoEncerramento, toolConcluida } from './encerramento';
 
 describe('resposta do encerramento confirmado', () => {
   it.each([
@@ -77,5 +77,30 @@ describe('pausa para remarcar a reunião (caso Antônio)', () => {
     const { motivoDoEncerramento } = await import('./encerramento');
     expect(motivoDoEncerramento({ tool: 'pausa_ia', input: { tipo: 'pausa', motivo: 'Lead pediu para mudar a reunião já agendada de 17h para 17h30' } })).toBe('cancelamento');
     expect(motivoDoEncerramento({ tool: 'pausa_ia', input: { tipo: 'pausa', motivo: 'quer trocar o horário' } })).toBe('cancelamento');
+  });
+});
+
+// 03/12/2026 (caso de 02/12): a lead tinha a formação APROVADA, a IA pausou com o motivo "informação não
+// disponível no atendimento" e saiu "sua graduação não está entre as aceitas": "informação" contém "formação".
+describe('despedida de formação incompatível só com o fato', () => {
+  const pausaPorInformacao = { tool: 'pausa_ia', input: { tipo: 'pausa', motivo: 'Lead aceitou confirmar com o time se o conteúdo da pós aborda panificação, informação não disponível no atendimento.' } };
+  const pausaIncompativel = { tool: 'pausa_ia', input: { tipo: 'pausa', motivo: 'Lead com formação incompatível' } };
+
+  it('formação aprovada ou não conferida: a frase de incompatível não sai, a fala fica com o modelo', () => {
+    expect(respostaDoEncerramento(pausaPorInformacao, { formacao: 'aprovada' })).toBeNull();
+    expect(respostaDoEncerramento(pausaPorInformacao, { formacao: 'pendente' })).toBeNull();
+    expect(respostaDoEncerramento(pausaIncompativel, { formacao: 'aprovada', posReprovada: 'Clínica' })).toBeNull();
+    expect(incompativelSemFato(pausaPorInformacao, 'aprovada')).toBe(true);
+  });
+
+  it('formação reprovada na conversa: a despedida de incompatível sai como sempre', () => {
+    expect(respostaDoEncerramento(pausaIncompativel, { formacao: 'reprovada' })).toContain('a sua graduação não está entre elas');
+    expect(incompativelSemFato(pausaIncompativel, 'reprovada')).toBe(false);
+  });
+
+  it('os outros motivos não mudam, e quem não informa a formação segue como antes', () => {
+    expect(respostaDoEncerramento({ tool: 'pausa_ia', input: { tipo: 'nao_perturbe' } }, { formacao: 'aprovada' })).toContain('agradeço sua preferência');
+    expect(respostaDoEncerramento({ tool: 'pausa_ia', input: { tipo: 'pausa', motivo: 'quer falar com um humano' } }, { formacao: 'pendente' })).toContain('alguém do time');
+    expect(respostaDoEncerramento(pausaIncompativel)).toContain('a sua graduação não está entre elas');
   });
 });

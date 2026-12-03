@@ -46,7 +46,7 @@ import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDo
 import { AULA_V2_ABERTURA, AULA_V2_REGRAS, varsAulaV2 } from './prompts-aula-v2.ts';
 import { aulaV2Ligada, contextoAulaV2, toolsDaAulaV2 } from './aulaV2.ts';
 import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente, LINK_ESCOLA_GRATUITA } from './escolaGratuita.ts';
-import { posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
+import { incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import { confirmacaoDoResultado, falaEntregaConfirmacao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento } from './confirmacaoAgendamento.ts';
 import { blocoPerguntasRecentes, falasDoLead } from './perguntasRecentes.ts';
 import { AVISO_CONSULTA_REPETIDA, MemoriaDeConsultas } from './consultaRepetida.ts';
@@ -101,7 +101,7 @@ import { rodarEsteiraFollowup } from './followup.ts';
 import { contextoEspecialidadeCannabis } from './especialidadeCannabis.ts';
 import { rodarEsteiraFollowupTemplate } from './followup-template.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
-import { lerEtapa } from './etapa.ts';
+import { formacaoNaConversa, lerEtapa } from './etapa.ts';
 import type { Msg } from './historico.ts';
 import { capturarEntradaAgente } from '../_shared/capturaEntradaSdr.ts';
 import { capturarEtapa, observadorDaRodada, observarSemInterromper, type ObservadorModelo } from './capturaModelo.ts';
@@ -1409,11 +1409,17 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         // filtro retirava só algumas frases. Texto de tool_use NUNCA é resposta.
         // Encerramentos conhecidos têm despedida determinística, preservando o
         // adeus mesmo se o modelo escreveu só bastidor ou nenhum texto.
-        const despedida = respostaDoEncerramento(encerramento, { posExclusiva: posExclusivaDaConversa(messages), posReprovada: posReprovadaDaConversa(messages), regrasV2: ctx.regrasV2 === true });
+        // O fato tem de concordar (encerramento.ts, incompativelSemFato): a frase de formação incompatível só sai
+        // com a verificação de formação reprovada nesta conversa.
+        const formacaoDaConversa = formacaoNaConversa(messages);
+        if (encerramento && incompativelSemFato(encerramento, formacaoDaConversa)) {
+          tel.registrar('despedida_barrada', { motivo: 'incompativel', formacao: formacaoDaConversa, tool: encerramento.tool });
+        }
+        const despedida = respostaDoEncerramento(encerramento, { posExclusiva: posExclusivaDaConversa(messages), posReprovada: posReprovadaDaConversa(messages), regrasV2: ctx.regrasV2 === true, formacao: formacaoDaConversa });
         if (despedida) {
           const comPresente = comPresenteNaDespedida(despedida, encerramento, conversaTexto(messages), estaNaEscola);
           if (comPresente.anexou) tel.registrar('presente_escola_anexado', { onde: 'despedida_com_tool' });
-          tel.registrar('despedida_deterministica', { tool: encerramento?.tool });
+          tel.registrar('despedida_deterministica', { tool: encerramento?.tool, motivo: encerramento ? motivoDoEncerramento(encerramento) : null, formacao: formacaoDaConversa });
           if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: comPresente.texto });
           const despedidaEnviada = await enviarComAberturaNumero({
             banco: supabase, telefone, interacaoId: tel.rodadaId, texto: humanizarTexto(comPresente.texto),

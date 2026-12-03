@@ -88,11 +88,24 @@ function ultimaReprovacao(historico: readonly { role?: string; content?: unknown
  * recebeu "pede graduação completa compatível", que soa como se ela não tivesse formação. Quando a
  * pós pedida é exclusiva de veterinário, a despedida diz isso.
  */
+/**
+ * O FATO tem de concordar (03/12/2026, caso de 02/12): a despedida de formação incompatível é escolhida pelo
+ * texto livre do motivo da pausa, e "informação" contém "formação". Uma lead com a formação APROVADA recebeu
+ * "sua graduação não está entre as aceitas" porque a IA pausou com o motivo "informação não disponível no
+ * atendimento". Em 14 dias, 86 pausas saíram como incompatível pelo texto.
+ * Quem chama informa o que a verificação de formação disse nesta conversa; sem reprovação registrada, a
+ * frase de incompatível NÃO sai e a fala fica com o modelo. Sem a informação (chamadores antigos), nada muda.
+ */
+export function incompativelSemFato(e: Encerramento, formacao: 'pendente' | 'aprovada' | 'reprovada' | undefined): boolean {
+  return formacao !== undefined && formacao !== 'reprovada' && motivoDoEncerramento(e) === 'incompativel';
+}
+
 // Regras v2 (P6): a despedida de desinteresse sem "fico à disposição" nem emoji.
 const DESPEDIDA_V2 = 'tranquilo, agradeço sua preferência pelo Grupo PPG.';
 
 export function respostaDoEncerramento(e: Encerramento | null,
-  opcoes: { posExclusiva?: string | null; posReprovada?: string | null; regrasV2?: boolean } = {}): string | null {
+  opcoes: { posExclusiva?: string | null; posReprovada?: string | null; regrasV2?: boolean; formacao?: 'pendente' | 'aprovada' | 'reprovada' } = {}): string | null {
+  if (e && incompativelSemFato(e, opcoes.formacao)) return null;
   const r = respostaV1DoEncerramento(e, opcoes);
   return opcoes.regrasV2 && r === DESPEDIDAS.desinteresse ? DESPEDIDA_V2 : r;
 }
