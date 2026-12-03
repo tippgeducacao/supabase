@@ -16,6 +16,58 @@ function fi(z: number): number {
   return z > 0 ? 1 - p : p;
 }
 
+const zDe = (p: number) => { let lo = -10, hi = 10; for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (fi(m) < p) lo = m; else hi = m; } return lo; };
+
+/** Visitantes por versão no teste de horizonte fixo (só referência: o sequencial pede mais). Igual ao `ab.mjs`. */
+export function visitantesPorVersao(base: number, efeitoRel: number, alfa = ALFA, poder = 0.8): number {
+  const p2 = base * (1 + efeitoRel);
+  const z = zDe(1 - alfa / 2) + zDe(poder);
+  return Math.ceil((z * z * (base * (1 - base) + p2 * (1 - p2))) / (p2 - base) ** 2);
+}
+
+const gerador = (semente: number) => () => ((semente = (Math.imul(semente ^ (semente >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0) >>> 0) / 2 ** 32;
+
+/**
+ * Pessoas por versão para o teste dar resposta em `poder` dos casos, pela conta sequencial: simula 400 testes com a
+ * taxa e o efeito dados, olhando a cada 1/100 do caminho. Igual ao `planoSequencial` do `ab.mjs` (mesma semente).
+ */
+export function planoSequencial(base: number, efeitoRel: number, poder = 0.8, alfa = ALFA): number {
+  const rnd = gerador(11), p2 = base * (1 + efeitoRel);
+  const teto = Math.ceil(visitantesPorVersao(base, efeitoRel, alfa, poder) * 4), passo = Math.max(10, Math.ceil(teto / 100));
+  const quando: number[] = [];
+  for (let t = 0; t < 400; t++) {
+    let ca = 0, cb = 0, achou = teto;
+    for (let i = 1; i <= teto; i++) {
+      ca += rnd() < base ? 1 : 0; cb += rnd() < p2 ? 1 : 0;
+      if (i % passo === 0 && ca >= 25 && cb >= 25 && sequencial({ n: i, conv: ca }, { n: i, conv: cb }, alfa).p < alfa) { achou = i; break; }
+    }
+    quando.push(achou);
+  }
+  quando.sort((x, y) => x - y);
+  return quando[Math.ceil(poder * quando.length) - 1];
+}
+
+/** Melhora que o plano procura quando ninguém disse outra (a do exemplo da skill teste-ab-site). */
+export const EFEITO_DO_PLANO = 0.3;
+
+/**
+ * O plano do teste (`mkt_testes_ab.plano`): pessoas por versão e semanas para ver `efeito`, com a taxa de hoje e as
+ * pessoas por semana das páginas. null quando o dado não basta (menos de 100 pessoas ou 5 leads) ou passaria de 1 ano.
+ */
+export function planoDoTeste(pessoas: number, leads: number, semanasDeDado: number, versoes = 2, efeito = EFEITO_DO_PLANO) {
+  if (!(pessoas >= 100 && leads >= 5 && semanasDeDado > 0)) return null;
+  const base = leads / pessoas;
+  if (base * (1 + efeito) >= 1) return null;
+  const porSemana = pessoas / semanasDeDado;
+  // Plano de mais de 1 ano não é plano: nem simula (o teto da simulação cresceria demais).
+  if (Math.ceil((versoes * visitantesPorVersao(base, efeito)) / porSemana) > 52) return null;
+  // Página de muito tráfego e conversão baixa: a simulação passaria de segundos de CPU. Acima de 20 mil por versão,
+  // usa a razão sequencial ÷ amostra fixa das contas de referência (~1,7; 3234/1922 e 8772/5082).
+  const fixo = visitantesPorVersao(base, efeito);
+  const porVersao = fixo > 20_000 ? Math.ceil(fixo * 1.7) : planoSequencial(base, efeito);
+  return { efeito, base: Math.round(base * 1e4) / 1e4, pessoas: porVersao, semanas: Math.max(1, Math.ceil((versoes * porVersao) / porSemana)) };
+}
+
 export interface Faltam {
   /** Pessoas que ainda faltam em CADA versão (estimativa). */
   pessoas: number;

@@ -9,7 +9,7 @@
  *   enquanto o teste roda, então buscar desde o início do teste mais antigo conta certo cada um.
  */
 import type { ComparacaoAb, ContagemCrm, LinhaGa4, RespostaCrm, RespostaGa4 } from './mktAnalytics.ts';
-import { testesPorSorteio } from './mktAnalytics.ts';
+import { slugDaPagina, testesPorSorteio, type LinhaPagina } from './mktAnalytics.ts';
 import { ALFA, acompanhar, srm, type Comparacao } from './testeAb.ts';
 
 /** Cadastro de um teste A/B (tabela `mkt_testes_ab`, migration 20261118201659). Só leitura aqui. */
@@ -297,4 +297,17 @@ export function montarDetalhe(
     situacao: situacao(comparacao, ch, encerrado, leitura, teste.plano ?? null),
     progresso: progresso(ch, certeza),
   };
+}
+
+/**
+ * Pessoas e leads (CRM) das páginas de um teste num período, pelas linhas da tabela de páginas do Analytics
+ * (`juntarPaginas`). Base do plano antes do teste começar. Endereço = host sem www + slug, como a tela.
+ */
+export function dadoDasPaginas(paginas: string[], linhas: LinhaPagina[]): { pessoas: number; leads: number } {
+  const alvo = new Set(paginas.map((p) => {
+    const host = (p.replace(/^https?:\/\//i, '').split('/')[0] ?? '').toLowerCase().replace(/^www\./, '');
+    return `${host}|${slugDaPagina(p) ?? ''}`;
+  }));
+  return linhas.filter((l) => alvo.has(`${l.host ?? ''}|${l.slug ?? ''}`))
+    .reduce((t, l) => ({ pessoas: t.pessoas + l.pessoas, leads: t.leads + l.leads }), { pessoas: 0, leads: 0 });
 }

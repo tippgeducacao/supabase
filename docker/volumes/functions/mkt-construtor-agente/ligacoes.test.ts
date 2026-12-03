@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { erroDaLigacao, erroDoTesteAb, etiquetasDa, metaDaTrilha, modeloServe, montarFicha, paraSlug, regerarIds } from "./ligacoes";
+import { erroDaLigacao, erroDoTesteAb, etiquetasDa, metaDaTrilha, modeloServe, montarFicha, paraSlug, pesosDoRegistro, regerarIds } from "./ligacoes";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 const U2 = "22222222-2222-4222-8222-222222222222";
@@ -79,6 +79,50 @@ it("paraSlug e teste A/B", () => {
   expect(paraSlug("Gestão & Carreira")).toBe("gestao-carreira");
   const t = { chave: "hero-curto", nome: "Herói curto", hipotese: "Título curto aumenta o envio do formulário", paginas: ["https://site.ppgvet.com.br/pos-sa"] };
   expect(erroDoTesteAb(t, "site.ppgvet.com.br")).toBeNull();
-  expect(erroDoTesteAb({ ...t, pesos: { a: 0.7, b: 0.7 } }, "site.ppgvet.com.br")).not.toBeNull();
+  expect(erroDoTesteAb({ ...t, hipotese: "x".repeat(1001) }, "site.ppgvet.com.br")).not.toBeNull();
   expect(erroDoTesteAb({ ...t, paginas: ["https://outro.com/x"] }, "site.ppgvet.com.br")).not.toBeNull();
+});
+
+it("curso: card, segmento, mensagem com o nome e a pergunta", () => {
+  const cfg = { acoes: { itens: [
+    { id: U1, tipo: "criar_oportunidade", params: { titulo: "NUTRIÇÃO DE BOVINOS" } },
+    { id: U2, tipo: "modificar_segmentos", params: { adicionar: ["seg-nb"] } },
+    { tipo: "enviar_mensagem_whatsapp", params: { template_id: "prova_07", variaveis: ["{webhook=Nome}", "velho", "velha"] } },
+  ] } };
+  const l = { tipo: "curso" as const, chave: "msc", nome: "Manejo de Suínos", pergunta: "Você já trabalha com suínos ou está começando?" };
+  expect(erroDaLigacao(l, "paginappgvet")).toBeNull();
+  expect(etiquetasDa(l)).toEqual([{ site: "ppgvet", formulario: "curso", pos: "msc", evento: "" }]);
+  expect(montarFicha(l, cfg, { curso: { segmento: "seg-msc" } })).toEqual({ nome: "Sites | Curso | Manejo de Suínos", base: "sites-curso-msc" });
+  const [card, seg, zap] = params(cfg);
+  expect([card.titulo, seg.adicionar]).toEqual(["MANEJO DE SUÍNOS", ["seg-msc"]]);
+  expect(zap.variaveis).toEqual(["{webhook=Nome}", "Já estou com seu cadastro no nosso Curso de Manejo de Suínos.", "Você já trabalha com suínos ou está começando?"]);
+});
+
+it("pós e podcast: etiqueta de cada site e onde valem", () => {
+  expect(etiquetasDa({ tipo: "pos", chave: "gia" }, "p-gina-ppg")).toEqual([{ site: "ppg", formulario: "pos", pos: "gia", evento: "" }]);
+  expect(etiquetasDa({ tipo: "pos", chave: "gia" }, "paginappgvet")[0].site).toBe("ppgvet");
+  expect(etiquetasDa({ tipo: "podcast", chave: "bovcast", nome: "BovCast" })).toEqual([{ site: "ppgvet", formulario: "newsletter", pos: "", evento: "" }]);
+  expect(erroDaLigacao({ tipo: "pos", chave: "gia" }, "p-gina-ppg")).toBeNull();
+  expect(erroDaLigacao({ tipo: "pos", chave: "gia" }, "trilhas-ppgvet")).toContain("paginappgvet ou p-gina-ppg");
+  expect(erroDaLigacao({ tipo: "podcast", chave: "bovcast" }, "paginappgvet")).toContain("sem nome");
+  expect(erroDaLigacao({ tipo: "curso", chave: "msc", nome: "Manejo de Suínos" }, "paginappgvet")).toContain("pergunta");
+});
+
+it("pesos do teste vêm do registro do site, não do agente", () => {
+  const registro = `export const EXPERIMENTOS: Experimento[] = [
+  {
+    chave: "hero-curto",
+    rota: "pos-sa",
+    pesos: { a: 0.5, b: 0.5 },
+    inicio: "2026-12-04",
+  },
+  // chave: "comentado", pesos: { a: 0.5, b: 0.5 }
+];`;
+  expect(pesosDoRegistro(registro, "hero-curto")).toEqual({ a: 0.5, b: 0.5 });
+  expect(pesosDoRegistro(registro, "comentado")).toBeNull();
+  expect(pesosDoRegistro(registro.replace("b: 0.5", "b: 0.7"), "hero-curto")).toBeNull();
+});
+
+it("evento fica com o time (a ficha modelo é de RH)", () => {
+  expect(erroDaLigacao({ tipo: "evento", chave: "simposio", nome: "Simpósio", siglas: ["sa"] }, "paginappgvet")).toContain("não é automática");
 });

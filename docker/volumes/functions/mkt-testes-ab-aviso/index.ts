@@ -5,20 +5,34 @@
 // MESMA conta da tela (`_shared/testeAbDetalhe.ts`) e manda para `mkt_testes_ab_avisar`, que grava
 // só o que ainda não avisou e entrega a quem está em `mkt_testes_ab_aviso_destinatarios`.
 // Corpo opcional `{ "resumo": true }`: manda o resumo fora da segunda (aviso de exemplo, conferência).
+// Teste sem `plano` (03/12/2026): grava o plano uma vez, com pessoas e leads das páginas do teste nos 28 dias antes
+// do início (mesma tabela de páginas do Analytics); página sem esse dado usa o próprio teste depois de 7 dias.
+// Só lê GA4 e CRM e grava `mkt_testes_ab.plano` onde está vazio; não muda nenhum número.
 // Ver docs/Marketing — Analytics.md → "Avisos no sino".
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { tokenDaContaDeServico } from "../_shared/googleContaServico.ts";
-import type { RespostaCrm, RespostaGa4 } from "../_shared/mktAnalytics.ts";
-import { montarDetalhe, type TesteAb } from "../_shared/testeAbDetalhe.ts";
+import { juntarPaginas, type RespostaCrm, type RespostaGa4 } from "../_shared/mktAnalytics.ts";
+import { planoDoTeste } from "../_shared/testeAb.ts";
+import { dadoDasPaginas, diasDoTeste, montarDetalhe, type DetalheAb, type TesteAb } from "../_shared/testeAbDetalhe.ts";
 import { consultarGa4, ESCOPO_GA4, validarPedido } from "../mkt-ga4-relatorio/ga4.ts";
 import { guardadoNoBanco } from "../mkt-ga4-relatorio/guardado.ts";
 import { avisosDoDia } from "./aviso.ts";
 
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
+const diaAntes = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
+
+/** Página nova (sem 28 dias de dado): o plano sai do próprio teste, com 7 dias ou mais. */
+function planoDoProprio(t: TesteAb, d: DetalheAb, hoje: string) {
+  const dias = diasDoTeste(t, hoje);
+  if (dias < 7) return null;
+  const pessoas = d.versoes.reduce((s, v) => s + v.pessoas, 0), leads = d.versoes.reduce((s, v) => s + v.leads, 0);
+  return planoDoTeste(pessoas, leads, dias / 7, t.versoes.length);
+}
 
 /** Hoje e o dia da semana no fuso de Brasília (a tela usa a data local de quem abre). */
 function hojeEmSp(): { hoje: string; segunda: boolean } {
@@ -63,10 +77,36 @@ Deno.serve(async (req) => {
     if (eCrm) throw eCrm;
 
     const detalhes = new Map(lista.map((t) => [t.chave, montarDetalhe(t, ga4, crm as RespostaCrm, hoje)]));
+
     const avisos = avisosDoDia(lista, detalhes, resumo, hoje);
     const { data: gravados, error: eAviso } = await supabase.rpc("mkt_testes_ab_avisar", { p_avisos: avisos });
     if (eAviso) throw eAviso;
-    return json({ testes: lista.length, avisos: avisos.length, novos: gravados });
+    // Plano de quem não tem (depois dos avisos, que não podem esperar): um teste por dia, porque a simulação pesa
+    // na CPU da edge. 28 dias antes do início; sem dado, o próprio teste (7 dias ou mais).
+    // Um por dia, revezando: um teste que ainda não tem dado não trava os outros.
+    const semPlanos = lista.filter((x) => !x.plano);
+    const semPlano = semPlanos.length ? semPlanos[Number(hoje.slice(8, 10)) % semPlanos.length] : undefined;
+    let plano: TesteAb["plano"] = null;
+    if (semPlano) {
+      try {
+        plano = await planoAntes(semPlano) ?? planoDoProprio(semPlano, detalhes.get(semPlano.chave)!, hoje);
+        if (plano) {
+          const { error } = await supabase.from("mkt_testes_ab").update({ plano }).eq("chave", semPlano.chave).is("plano", null);
+          if (error) throw error;
+        }
+      } catch (e) {
+        console.error(`mkt-testes-ab-aviso: plano de ${semPlano.chave}:`, (e as Error).message);
+      }
+    }
+    async function planoAntes(t: TesteAb) {
+      const fim = diaAntes(t.inicio, 1), inicioPre = diaAntes(t.inicio, 28);
+      const g = (await consultarGa4(token, validarPedido({ inicio: inicioPre, fim, site: null, detalhe: false }), guardadoNoBanco(supabase))) as unknown as RespostaGa4;
+      const { data: c, error } = await supabase.rpc("mkt_analytics_crm", { p_inicio: inicioPre, p_fim: fim, p_site: null });
+      if (error) throw error;
+      const d = dadoDasPaginas(t.paginas ?? [], juntarPaginas(g.por_pagina ?? [], (c as RespostaCrm)?.por_pagina ?? []));
+      return planoDoTeste(d.pessoas, d.leads, 4, t.versoes.length);
+    }
+    return json({ testes: lista.length, avisos: avisos.length, novos: gravados, plano: semPlano ? { chave: semPlano.chave, gravado: !!plano } : null });
   } catch (e) {
     // O detalhe fica só no log: erro de JSON.parse da chave pode trazer um pedaço dela.
     console.error("mkt-testes-ab-aviso:", (e as Error).message);

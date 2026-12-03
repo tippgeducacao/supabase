@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acompanhar, bh, faltam, sequencial, srm, veredito } from './testeAb.ts';
+import { acompanhar, bh, faltam, planoDoTeste, planoSequencial, sequencial, srm, veredito, visitantesPorVersao } from './testeAb.ts';
 
 // Números de referência tirados do ab.mjs da skill teste-ab-site (18/11/2026): a tela tem que dar a mesma conta.
 describe('testeAb (igual ao ab.mjs)', () => {
@@ -60,5 +60,29 @@ describe('testeAb (igual ao ab.mjs)', () => {
     expect(veredito({ n: 500, conv: 30 }, { n: 500, conv: 33 }, 0.5, 0.1)).toBe('sem-resposta');
     // Antes de 7 dias, nenhum vencedor, mesmo com certeza alta.
     expect(veredito({ n: 500, conv: 30 }, { n: 500, conv: 60 }, 0.01, 1, 3)).toBe('cedo');
+  });
+});
+
+// `node ab.mjs plano 0.075 1000 0.3` e `plano 0.03 2000 0.3` (03/12/2026): 3234 e 8772 por versão; fixo, 1922.
+describe('plano do teste (igual ao ab.mjs plano)', () => {
+  it('mesma conta sequencial e de amostra fixa', () => {
+    expect(planoSequencial(0.075, 0.3)).toBe(3234);
+    expect(planoSequencial(0.03, 0.3)).toBe(8772);
+    expect(visitantesPorVersao(0.075, 0.3)).toBe(1922);
+  });
+  it('plano pelas páginas: taxa e pessoas por semana', () => {
+    expect(planoDoTeste(4000, 300, 4)).toEqual({ efeito: 0.3, base: 0.075, pessoas: 3234, semanas: 7 });
+    expect(planoDoTeste(80, 10, 4)).toBeNull(); // pouca gente
+    expect(planoDoTeste(5000, 2, 4)).toBeNull(); // poucos leads
+    expect(planoDoTeste(400, 5, 4)).toBeNull(); // passaria de 1 ano
+  });
+});
+
+describe('plano sem estourar a CPU', () => {
+  it('muita gente e conversão baixa: conta rápida, sem simular', () => {
+    const t0 = performance.now();
+    const p = planoDoTeste(400_000, 200, 4); // 0,05%, 100 mil por semana
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(p?.pessoas).toBe(Math.ceil(visitantesPorVersao(0.0005, 0.3) * 1.7));
   });
 });

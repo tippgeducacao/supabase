@@ -77,7 +77,9 @@ export async function deployDoCommit(token: string, repo: string, sha: string) {
 
 /** Publica o rascunho: PR + squash na main; o branch volta a apontar para a main nova. */
 export async function publicar(token: string, repo: string, branch: string, cabeca: string, titulo: string, corpo: string) {
-  const pr = await gh(token, repo, "/pulls", { method: "POST", body: JSON.stringify({ title: titulo, head: branch, base: "main", body: corpo }) });
+  // PR que ficou aberto de uma tentativa que falhou no merge: reaproveita em vez de dar 422 para sempre.
+  const abertos = (await gh(token, repo, `/pulls?state=open&base=main&head=${repo.split("/")[0]}:${encodeURIComponent(branch)}`)) as unknown as Json[];
+  const pr = abertos[0] ?? await gh(token, repo, "/pulls", { method: "POST", body: JSON.stringify({ title: titulo, head: branch, base: "main", body: corpo }) });
   const junta = await gh(token, repo, `/pulls/${pr.number}/merge`, { method: "PUT", body: JSON.stringify({ merge_method: "squash", sha: cabeca }) });
   // Depois do squash o histórico do branch não serve mais: recomeça da main publicada.
   await gh(token, repo, `/git/refs/heads/${branch}`, { method: "PATCH", body: JSON.stringify({ sha: junta.sha, force: true }) });

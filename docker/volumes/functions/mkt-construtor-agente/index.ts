@@ -25,12 +25,12 @@ import { transcreverAudio } from "../crm-transcrever-audio/transcricao.ts";
 import { resolverGemini } from "../crm-transcrever-audio/configuracao.ts";
 import { branchNovo, custosPorResposta, estado, paraTela, pendentes, type Ev } from "./eventos.ts";
 import { lerOutroSite, verSiteDeReferencia } from "./leitura.ts";
-import { cadastrarTesteAb, erroDoTesteAb, ligarAoCrm, type Ligacao, type TesteAb } from "./ligacoes.ts";
+import { cadastrarTesteAb, conferirTesteAb, ligarAoCrm, type Ligacao, type Rascunho, type TesteAb } from "./ligacoes.ts";
 import { criarBranch, deployDoCommit, ErroGitHub, gh, lerTexto, publicar, shaDe, versoes, voltar, type Json } from "./github.ts";
 
 const SKILLS = "tippgeducacao/construtor-skills";
 // Mudou ferramenta ou instrução do agente: nome novo (o agente é criado uma vez e achado pelo nome).
-const NOME_AGENTE = "Construtor PPGVET v3";
+const NOME_AGENTE = "Construtor PPGVET v4";
 const NOME_AMBIENTE = "construtor-sites";
 const MODELO = Deno.env.get("MKT_CONSTRUTOR_MODEL") ?? "claude-opus-5-5";
 const INDEXNOW_CHAVE = "44968b3430c3bed25fb39ae7a6198103"; // a mesma em public/ dos 6 sites
@@ -102,18 +102,18 @@ const FERRAMENTAS = [
         urls: { type: "array", items: { type: "string" }, description: "Endereços completos das páginas mudadas." },
         ligacoes: {
           type: "array",
-          description: "Formulário NOVO que o sistema liga ao CRM antes de publicar (receita em RECEITAS.md). Falhou o teste, não publica.",
+          description: "Formulário NOVO que o sistema liga ao CRM antes de publicar (receitas em RECEITAS.md: aula, trilha, pós num site, curso, podcast). Falhou o teste, não publica.",
           items: {
             type: "object",
             properties: {
-              tipo: { type: "string", enum: ["aula", "trilha", "evento"] },
-              chave: { type: "string", description: "aula: o `evento` da aula; trilha: o slug; evento: a rota de /pos-<sigla>/<rota>." },
-              nome: { type: "string", description: "aula: nome da aula como na página; evento: nome do evento." },
+              tipo: { type: "string", enum: ["aula", "trilha", "pos", "curso", "podcast"] },
+              chave: { type: "string", description: "aula: o `evento` da aula; trilha: o slug; pós e curso: a sigla; podcast: o slug." },
+              nome: { type: "string", description: "aula: nome da aula como na página; curso e podcast: o nome; pós nova: o nome oficial." },
+              segmento: { type: "string", description: "aula e curso: o nome exato do segmento, só quando o sistema pedir (a pessoa escolhe da lista)." },
               tema: { type: "string", description: "aula: tema curto (ex. Piscicultura)." },
               data: { type: "string", description: "aula: DD/MM." },
               pos: { type: "string", description: "aula: sigla da pós ligada." },
-              siglas: { type: "array", items: { type: "string" }, description: "evento: siglas das pós com a página." },
-              pergunta: { type: "string", description: "trilha: a pergunta do WhatsApp que a pessoa aprovou." },
+              pergunta: { type: "string", description: "trilha e curso: a pergunta do WhatsApp que a pessoa aprovou." },
             },
             required: ["tipo", "chave"],
           },
@@ -194,7 +194,7 @@ async function comPasse(db: Db, repo: string, url: string): Promise<string> {
   return u.toString();
 }
 
-type Meta = { construtor?: string; site?: string; branch?: string; usuario?: string; titulo?: string; publicar?: string; publicado?: string };
+type Meta = { construtor?: string; site?: string; branch?: string; usuario?: string; titulo?: string; publicar?: string; publicado?: string; atendendo?: string };
 
 async function sessaoDo(ai: Anthropic, id: string) {
   const s = (await ai.beta.sessions.retrieve(id)) as unknown as Json;
@@ -280,26 +280,53 @@ async function atenderFerramenta(ai: Anthropic, admin: Db, token: string, sessao
       return responder("A prévia na Vercel não montou (o build falhou lá). Rode o build, ache o erro, corrija, dê push e chame pronto_para_publicar de novo.");
     if (dep.estado !== "success") return null; // ainda montando: responde na próxima pergunta da tela
 
+    // Duas abas perguntando ao mesmo tempo atenderiam a mesma ferramenta duas vezes: marca quem está atendendo.
+    const agora = (await sessaoDo(ai, sessao)).meta;
+    const [quem, desde] = String(agora.atendendo ?? "").split("|");
+    if (quem === ev.id && Date.now() - Date.parse(desde) < 10 * 60_000) return null;
+    await ai.beta.sessions.update(sessao, { metadata: { ...agora, atendendo: `${ev.id}|${new Date().toISOString()}` } });
+
     // Antes do merge: teste A/B conferido e formulário novo ligado ao CRM e testado. Falhou, não publica.
-    const lerDoRascunho = (caminho: string) => lerTexto(token, site.repo, caminho, cabeca).catch(() => null);
-    const ab = input.teste_ab && typeof input.teste_ab === "object" ? input.teste_ab as TesteAb : null;
-    const erroAb = ab ? erroDoTesteAb(ab, site.dominio) : null;
-    if (erroAb) return responder(`Não publiquei. Teste A/B: ${erroAb}. Corrija e chame pronto_para_publicar de novo.`);
+    const rascunho: Rascunho = {
+      ler: (caminho) => lerTexto(token, site.repo, caminho, cabeca).catch(() => null),
+      listar: (pasta) => gh(token, site.repo, `/contents/${pasta}?ref=${cabeca}`)
+        .then((r) => (Array.isArray(r) ? (r as Json[]).map((x) => String(x.name)) : []))
+        .catch(() => []),
+    };
+    const pedidoAb = input.teste_ab && typeof input.teste_ab === "object" ? input.teste_ab as TesteAb : null;
+    const ab = pedidoAb ? await conferirTesteAb(admin, pedidoAb, site.dominio, await rascunho.ler("src/lib/experimentosDoSite.ts")) : null;
+    if (ab && "erro" in ab) return responder(`Não publiquei. Teste A/B: ${ab.erro}. Corrija e chame pronto_para_publicar de novo.`);
     const ligacoes = Array.isArray(input.ligacoes) ? (input.ligacoes as Ligacao[]).slice(0, 5) : [];
-    const crm = ligacoes.length ? await ligarAoCrm(admin, site.id, ligacoes, lerDoRascunho) : { ok: true, linhas: [] };
+    const crm = ligacoes.length ? await ligarAoCrm(admin, site.id, ligacoes, rascunho) : { ok: true, linhas: [] as string[], desfazer: async () => {}, trilhas: [] };
     if (!crm.ok) {
       return responder(`Não publiquei: a ligação com o CRM falhou e eu desfiz o que tinha criado.\n${crm.linhas.join("\n")}\n` +
-        "Se for algo da página (chave, PDF, dados), corrija e chame pronto_para_publicar de novo. Se for do CRM, diga à pessoa em palavras simples e peça para avisar o Marketing.");
+        "Se for algo da página (chave, PDF, dados) ou o sistema pediu o segmento, corrija ou pergunte à pessoa e chame pronto_para_publicar de novo. " +
+        "Se for do CRM, diga à pessoa em palavras simples e peça para avisar o Marketing.");
     }
 
     const resumo = String(input.resumo ?? meta.titulo ?? "Construtor");
     const conferencias = [...((input.conferencias as string[]) ?? []), ...crm.linhas];
-    const sha = await publicar(token, site.repo, branch, cabeca, `feat(construtor): ${resumo.slice(0, 90)}`,
-      `Publicado pelo Construtor do sistema.\n\nConferências:\n${conferencias.map((c) => `- ${c}`).join("\n")}`);
+    let sha: string;
+    try {
+      sha = await publicar(token, site.repo, branch, cabeca, `feat(construtor): ${resumo.slice(0, 90)}`,
+        `Publicado pelo Construtor do sistema.\n\nConferências:\n${conferencias.map((c) => `- ${c}`).join("\n")}`);
+    } catch (e) {
+      // O CRM ficou ligado a uma página que não foi ao ar: desfaz o que esta publicação criou.
+      await crm.desfazer();
+      console.error("mkt-construtor-agente publicar", (e as Error).message);
+      return responder(`Não publiquei: o GitHub não juntou o rascunho no site (${(e as Error).message}). Desfiz o que tinha ligado no CRM. ` +
+        "Traga a main para o rascunho (git fetch origin && git rebase origin/main), rode as conferências de novo, dê push e chame pronto_para_publicar.");
+    }
     const urls = ((input.urls as string[]) ?? []).filter((u) => u.startsWith(`https://${site.dominio}/`)).slice(0, 20);
-    await ai.beta.sessions.update(sessao, { metadata: { ...meta, publicado: `${new Date().toISOString()}|${sha}|${urls.join(" ")}`.slice(0, 512) } });
-    const testeAb = ab ? await cadastrarTesteAb(admin, ab, site.dominio, await lerDoRascunho("src/lib/experimentosDoSite.ts")) : { ok: true, linhas: [] };
-    const feito = [...crm.linhas, ...testeAb.linhas];
+    await ai.beta.sessions.update(sessao, { metadata: { ...agora, atendendo: "", publicado: `${new Date().toISOString()}|${sha}|${urls.join(" ")}`.slice(0, 512) } });
+    // Depois do merge: a trilha entra na aba Grupos e o teste A/B na aba Testes A/B.
+    const depois: string[] = [];
+    for (const t of crm.trilhas) {
+      const { error } = await admin.from("mkt_trilhas").upsert(t, { onConflict: "slug" });
+      depois.push(error ? `Grupos: não pus a trilha ${t.slug} na aba (${error.message}); avise o Marketing` : `Grupos: trilha ${t.slug} na aba Grupos (sem grupo próprio, usa o da pós ${t.pos})`);
+    }
+    if (ab && "teste" in ab) depois.push(...(await cadastrarTesteAb(admin, ab.teste)).linhas);
+    const feito = [...crm.linhas, ...depois];
     return responder(`Publicado na main (${sha.slice(0, 7)}). A Vercel põe no ar em 2 a 3 minutos.${feito.length ? `\n${feito.join("\n")}` : ""}\nConte à pessoa, em palavras simples, o que foi ligado. Antes de mexer de novo: git fetch origin && git reset --hard origin/${branch}`);
   }
   return responder("Ferramenta desconhecida.");
@@ -364,6 +391,16 @@ Deno.serve(async (req) => {
       } finally {
         await pasta.remove([caminho]).catch(() => null);
       }
+    }
+
+    if (acao === "previaDaVersao" && !corpo.sessao) {
+      // Site sem conversa ainda: só as publicadas da lista do histórico.
+      const site = siteDe(corpo.site);
+      const cs = (await gh(token, site.repo, `/commits?sha=main&per_page=15`)) as unknown as Json[];
+      if (!cs.some((c) => c.sha === corpo.sha)) throw new Aviso("Essa versão não está no histórico deste site.", 400);
+      const d = await deployDoCommit(token, site.repo, String(corpo.sha));
+      if (d.estado !== "success" || !d.url) return json({ url: null, estado: d.estado });
+      return json({ url: await comPasse(admin, site.id, d.url), estado: d.estado });
     }
 
     if (acao === "historico") {
@@ -471,6 +508,8 @@ Deno.serve(async (req) => {
         return json({ ok: true, sessao: await novaSessao(site, branch, texto, anexos, antes) });
       }
       for (const r of anexos) await ai.beta.sessions.resources.add(sessao, r as never);
+      // Pedido novo depois de apertar Publicar cancela aquele aperto: publicar de novo só pelo botão.
+      if (meta.publicar) await ai.beta.sessions.update(sessao, { metadata: { ...meta, publicar: "" } });
       await ai.beta.sessions.events.send(sessao, { events: [mensagem(texto, anexos)] });
       return json({ ok: true });
     }
@@ -536,6 +575,7 @@ Deno.serve(async (req) => {
       const main = await shaDe(token, site.repo, "main");
       if (!main) throw new Aviso("Não achei a versão no ar do site.", 503);
       await gh(token, site.repo, `/git/refs/heads/${branch}`, { method: "PATCH", body: JSON.stringify({ sha: main, force: true }) });
+      if (meta.publicar) await ai.beta.sessions.update(sessao, { metadata: { ...meta, publicar: "" } });
       await ai.beta.sessions.events.send(sessao, {
         events: [mensagem(`(Aviso do sistema: a pessoa desfez o rascunho; ele voltou a ser igual ao site no ar. Antes de mexer: git fetch origin && git reset --hard origin/${branch}.)`, [])],
       });
@@ -543,10 +583,12 @@ Deno.serve(async (req) => {
     }
 
     if (acao === "previaDaVersao") {
+      // Versão do rascunho ou uma das 15 últimas publicadas (a lista do histórico), nada além.
       const lista = await versoes(token, site.repo, branch);
-      const alvo = lista.find((v) => v.sha === corpo.sha);
-      if (!alvo) throw new Aviso("Essa versão não é deste rascunho.", 400);
-      const d = await deployDoCommit(token, site.repo, alvo.sha);
+      const noRascunho = lista.some((v) => v.sha === corpo.sha);
+      const publicadas = noRascunho ? [] : (await gh(token, site.repo, `/commits?sha=main&per_page=15`)) as unknown as Json[];
+      if (!noRascunho && !publicadas.some((c) => c.sha === corpo.sha)) throw new Aviso("Essa versão não está no histórico deste site.", 400);
+      const d = await deployDoCommit(token, site.repo, String(corpo.sha));
       if (d.estado !== "success" || !d.url) return json({ url: null, estado: d.estado });
       return json({ url: await comPasse(admin, site.id, d.url), estado: d.estado });
     }

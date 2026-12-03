@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RespostaCrm, RespostaGa4 } from './mktAnalytics.ts';
-import { checagens, diasCompletos, montarDetalhe, progresso, situacao, versaoDoRotulo } from './testeAbDetalhe.ts';
+import { checagens, diasCompletos, montarDetalhe, progresso, situacao, versaoDoRotulo, dadoDasPaginas } from './testeAbDetalhe.ts';
 
 type Detalhe = NonNullable<RespostaGa4['experimentos_detalhe']>;
 const ga4 = (exp: Record<string, number>, detalhe?: Partial<Detalhe>) =>
@@ -110,5 +110,15 @@ describe('teste A/B: lista e detalhe', () => {
     const vazio = montarDetalhe(TESTE, ga4({}), crm({}), '2026-11-18');
     expect(vazio.versoes[0].comecou).toBeNull();
     expect(vazio.saude).toEqual({ semVersao: null, hoje: null, semNinguemHoje: [] });
+  });
+});
+
+describe('dadoDasPaginas (base do plano)', () => {
+  it('soma só as páginas do teste, com e sem www', () => {
+    const l = (host: string, slug: string, pessoas: number, leads: number) =>
+      ({ host, slug, caminho: `/${slug}`, pessoas, leads, leadsGa4: 0, qualificados: 0, reunioes: 0, matriculas: 0, sessoes: 0, rejeitadas: 0, comecou: 0 });
+    const linhas = [l('site.ppgvet.com.br', 'pos-sa', 1000, 40), l('site.ppgvet.com.br', 'pos-pc', 500, 20), l('site.ppgeducacao.com.br', 'pos-sa', 9, 9)];
+    expect(dadoDasPaginas(['https://www.site.ppgvet.com.br/pos-sa', 'https://site.ppgvet.com.br/pos-pc/'], linhas)).toEqual({ pessoas: 1500, leads: 60 });
+    expect(dadoDasPaginas(['https://site.ppgvet.com.br/pos-xyz'], linhas)).toEqual({ pessoas: 0, leads: 0 });
   });
 });
