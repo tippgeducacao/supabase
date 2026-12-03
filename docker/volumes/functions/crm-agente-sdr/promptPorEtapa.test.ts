@@ -56,6 +56,9 @@ describe('prompt por etapa', () => {
     // 03/12: "não vou poder participar" é objeção de tempo ou de canal, não cancelamento.
     expect(blocoDaEtapa('reuniao_marcada', 'x')).toContain('objeção de tempo ou de canal, não cancelamento');
     expect(blocoDaEtapa('agendamento', 'x')).toContain('resposta curta, sem ferramenta');
+    // 03/12: emoji de positivo é um "sim", não uma mensagem sem pedido.
+    expect(PROMPT_FIXO).toContain('Emoji de positivo (👍) é um "sim" à pergunta anterior');
+    expect(blocoDaEtapa('agendamento', 'x')).not.toContain('👍');
   });
 
   it('checkpoint: só fatos, com quem convidou e o que falta', () => {
