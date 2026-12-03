@@ -44,10 +44,28 @@ const TRECHO_C10 = 'que "dezembro está dentro do prazo" ou qualquer variação 
 const TRECHO_C10_V2 = 'que "dezembro está dentro do prazo" ou qualquer variação sem ele ter perguntado, inclusive logo\n'
   + 'depois de ele informar a graduação';
 
-/** O contexto temporal da v2: a régua de formatura sem a frase que proibia responder "dá sim" (C10). */
+// ── Agenda na v2 (02/12/2026): com APROVADO, o horário vai na fala ─────────────────────────────
+// Conflito K2 da auditoria de 02/12: o relógio de toda rodada e o retorno da agenda mandavam "só ofereça após
+// aceite específico", e o prompt da v2 manda oferecer 2 horários com a compatibilidade APROVADA. O retorno de
+// ferramenta vence o prompt, então a IA consultava a agenda e perguntava "quer conversar com o monitor?". Em
+// novembro, 159 de 660 leads aprovados com horário devolvido pela agenda ficaram sem horário na fala.
+// A ordem contrária sai da FONTE (os dois textos abaixo); a trava `agendaSemOferta` fica só de rede.
+const TRECHO_ACEITE = 'Para a conversa individual, primeiro obtenha o aceite específico do lead e consulte a agenda; '
+  + 'ao apresentar opções reais, diga que são para a conversa com o monitor.';
+const TRECHO_ACEITE_V2 = 'Para a conversa individual: com a compatibilidade APROVADA, consulte a agenda e ofereça 2 '
+  + 'horários reais numa pergunta de escolha, dizendo que são para a conversa com o monitor; sem APROVADO, resolva antes a formação.';
+/** O fim do retorno de consulta_disponibilidade quando há horário livre (tools.ts). */
+export const FRASE_AGENDA_V1 = 'Só ofereça após aceite específico para essa conversa.';
+export const FRASE_AGENDA_V2 = 'Com a compatibilidade APROVADA, ofereça agora, na mesma resposta, 2 destes horários numa '
+  + 'pergunta de escolha, sem pedir outro aceite. Sem APROVADO, resolva antes a formação.';
+
+/**
+ * O contexto temporal da v2: a régua de formatura sem a frase que proibia responder "dá sim" (C10) e a agenda
+ * sem o "primeiro obtenha o aceite específico" (K2).
+ */
 export function contextoTemporalV2(contexto: string, agora: Date = new Date()): string {
   const bloco = blocoElegibilidadeFormatura(agora);
-  return contexto.replace(bloco, bloco.replace(TRECHO_C10, TRECHO_C10_V2));
+  return contexto.replace(bloco, bloco.replace(TRECHO_C10, TRECHO_C10_V2)).replace(TRECHO_ACEITE, TRECHO_ACEITE_V2);
 }
 
 // ── P5b: a parcela que o lead disse caber, lida em código ───────────────────────────────────────
@@ -151,4 +169,45 @@ export function correcaoDoRebateSemHorario(texto: string): string {
     + 'consulta_disponibilidade (chame a ferramenta se ainda não chamou nesta conversa): "pra ver isso com o monitor, tenho '
     + '18h ou 19h. qual fica melhor?", com os horários que ela devolver. Repita a mensagem como estava só se ele pediu pra '
     + 'parar ou se é a 2ª recusa clara dele nesta conversa. Não mencione esta correção ao lead.';
+}
+
+// Rede da regra da agenda (02/12/2026): o lead está APROVADO, a agenda devolveu horário livre DESTA rodada e a
+// fala sai sem nenhum horário. Vale em qualquer situação (depois do cronograma, da abertura, de uma dúvida), não
+// só depois de objeção. Período do dia não conta: se a agenda já respondeu, o lead recebe o horário.
+const RE_HORARIO = /\b\d{1,2}\s*h(\d{2})?\b|\b\d{1,2}:\d{2}\b/i;
+
+const AGENDA_COM_HORARIO = 'Horários disponíveis para a conversa com o monitor';
+
+/** A agenda devolveu horário livre nestas mensagens? Lê o JSON do executor (slots_raw) e o texto do simulador. */
+function agendaDevolveuHorario(mensagens: readonly Msg[]): boolean {
+  for (const m of mensagens) {
+    if (m.role !== 'user' || !Array.isArray(m.content)) continue;
+    for (const b of m.content as Record<string, unknown>[]) {
+      if (b?.type !== 'tool_result') continue;
+      const c = typeof b.content === 'string' ? b.content
+        : Array.isArray(b.content) ? (b.content as Record<string, unknown>[]).map((x) => String(x?.text ?? '')).join('') : '';
+      try {
+        const o = JSON.parse(c);
+        if (Array.isArray(o?.slots_raw)) { if (o.slots_raw.length) return true; continue; }
+      } catch { /* texto livre: o retorno de agenda do simulador */ }
+      if (c.includes(AGENDA_COM_HORARIO)) return true;
+    }
+  }
+  return false;
+}
+
+export function agendaSemOferta(resposta: string, historico: readonly Msg[]): boolean {
+  if (RE_HORARIO.test(resposta) || resposta.includes(PERGUNTA_PARCELA)) return false;
+  return agendaDevolveuHorario(desdeAUltimaFalaDoLead(historico)) && aprovadoNaConversa(historico);
+}
+
+/** Correção interna (não vai ao lead). */
+export function correcaoDaAgendaSemOferta(texto: string): string {
+  return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ele já está APROVADO, a agenda '
+    + 'devolveu horários livres nesta rodada e a mensagem termina sem oferecer nenhum. O texto barrado foi:\n"""\n'
+    + texto.slice(0, 600) + '\n"""\n'
+    + 'Refaça PRESERVANDO o que você respondeu. Troque só o final pela escolha entre 2 dos horários que a agenda devolveu: '
+    + '"pra conversa com o monitor, tenho 18h ou 19h. qual fica melhor?", com os horários dela. Não pergunte se ele quer '
+    + 'conversar. Repita a mensagem como estava só se ele pediu pra parar, se recusou a conversa nesta mensagem ou se é a '
+    + '2ª recusa clara dele. Não mencione esta correção ao lead.';
 }

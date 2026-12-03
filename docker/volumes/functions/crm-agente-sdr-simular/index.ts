@@ -40,7 +40,7 @@ import { gerarFollowup } from '../crm-agente-sdr/followup.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA_V2, respostaAprovadaV2 } from '../crm-agente-sdr/objecoesAprovadas.ts';
 import { temDorFinanceira } from '../crm-agente-sdr/objecaoFinanceira.ts';
-import { contextoTemporalV2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
+import { contextoTemporalV2, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
 import { blocoCarreira, carregarCarreiraPorNome } from '../crm-agente-sdr/carreiraPos.ts';
 import { contextoEspecialidadeCannabis } from '../crm-agente-sdr/especialidadeCannabis.ts';
 import { comAberturaNumero, NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/aberturaTrocaNumero.ts';
@@ -275,8 +275,11 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
     // ⚠️ 5ª armadilha (24/09/2026): o mock ignorava data/período e devolvia a tarde para
     // "amanhã de manhã"; a Luna reconsultava com o mesmo input diante da contradição, que a
     // API real não cria. Hoje a janela segue a sdr-api — ver disponibilidadeSimulada.
-    case 'consulta_disponibilidade':
-      return disponibilidadeSimulada(input, mocks);
+    case 'consulta_disponibilidade': {
+      // Regras v2 (02/12/2026): o mesmo fim de retorno do executor real (tools.ts, textoDisponibilidade).
+      const agenda = disponibilidadeSimulada(input, mocks);
+      return regrasV2 ? agenda.replace(FRASE_AGENDA_V1, FRASE_AGENDA_V2) : agenda;
+    }
     case 'consulta_objecoes': {
       if (ficha) ficha.jornada = contarObjecaoNaJornada(ficha.jornada, String(input?.tipo_objecao ?? ''));
       // Com a ficha, a quebra de TEMPO é a mesma instrução do executor real (com gatilho, sem material).

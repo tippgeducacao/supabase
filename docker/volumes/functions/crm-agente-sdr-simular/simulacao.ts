@@ -6,7 +6,7 @@ import type { Telemetria } from '../crm-agente-sdr/eventos.ts';
 import type { ProvedorIA } from '../crm-agente-sdr/agente.ts';
 import { type ConfigRouterJev, LIMIAR_PADRAO } from '../crm-agente-sdr/routerJev.ts';
 import type { ConjuntoPrompt } from '../crm-agente-sdr/conjuntoPrompt.ts';
-import { correcaoDaEspera, correcaoDoRebateSemHorario, rebateSemHorario, soEsperaOLead } from '../crm-agente-sdr/regrasV2.ts';
+import { agendaSemOferta, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, rebateSemHorario, soEsperaOLead } from '../crm-agente-sdr/regrasV2.ts';
 import { modeloOpenaiEnsaioPermitido, modeloOpenaiPermitido } from '../crm-agente-sdr/modelosOpenai.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao } from '../crm-agente-sdr/evidenciaFormacao.ts';
@@ -515,6 +515,14 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
         messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
         messages.push({ role: 'user', content: correcaoDoRebateSemHorario(texto) });
         transcript.push({ quem: 'trava', motivo: 'sem_horario', texto, turno });
+        continue;
+      }
+      // 02/12/2026: APROVADO + agenda devolveu horário nesta rodada + fala sem horário (regrasV2.ts, agendaSemOferta).
+      if (!toolUses.length && texto && entrada.prompt === 'luna-v2' && !corrigiuSemHorario && agendaSemOferta(texto, messages)) {
+        corrigiuSemHorario = true;
+        messages.push({ role: 'assistant', content: [{ type: 'text', text: texto }] });
+        messages.push({ role: 'user', content: correcaoDaAgendaSemOferta(texto) });
+        transcript.push({ quem: 'trava', motivo: 'agenda_sem_oferta', texto, turno });
         continue;
       }
       // Thinking permanece só na memória necessária para a cadeia ativa de tools.

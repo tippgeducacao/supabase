@@ -16,7 +16,7 @@
 // Enquanto a produção roda no rodadaAgente, mudança de regra lá precisa vir para cá também — até a
 // produção passar a usar este motor (docs/Agente SDR — Mapa de execução.md).
 // deno-lint-ignore-file no-explicit-any
-import { correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, rebateSemHorario, soEsperaOLead } from './regrasV2.ts';
+import { agendaSemOferta, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, rebateSemHorario, soEsperaOLead } from './regrasV2.ts';
 import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import type { Telemetria } from './eventos.ts';
 import { resumir } from './eventos.ts';
@@ -557,6 +557,14 @@ async function processarResposta(
     tel.registrar('trava_fala', { motivo: 'sem_horario', acao: 'reinstruido', texto: resumir(texto, 600) });
     await gravarMensagem(supabase, e.remotejid, { role: 'user', content: correcaoDoRebateSemHorario(texto) });
     return await corrigir(deps, e, ctx, 'rebate_sem_horario', texto);
+  }
+  // 02/12/2026: APROVADO + agenda devolveu horário nesta rodada + fala sem horário (regrasV2.ts, agendaSemOferta).
+  if (e.conjuntoPrompt === 'luna-v2' && !e.corrigiuTrava.includes('sem_horario') && !e.leadAgendado && !e.reuniaoMarcadaNaAgenda
+    && !e.agendouNestaRodada && agendaSemOferta(texto, messages)) {
+    e.corrigiuTrava.push('sem_horario');
+    tel.registrar('trava_fala', { motivo: 'agenda_sem_oferta', acao: 'reinstruido', texto: resumir(texto, 600) });
+    await gravarMensagem(supabase, e.remotejid, { role: 'user', content: correcaoDaAgendaSemOferta(texto) });
+    return await corrigir(deps, e, ctx, 'agenda_sem_oferta', texto);
   }
   if (!humanizarTexto(texto) && !e.corrigiuVazio) {
     e.corrigiuVazio = true;

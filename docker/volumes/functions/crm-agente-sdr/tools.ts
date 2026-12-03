@@ -25,7 +25,7 @@ import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidad
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, respostaAprovada, respostaAprovadaV2 } from './objecoesAprovadas.ts';
-import { INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
+import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
@@ -380,7 +380,8 @@ export function textoDisponibilidadeSoFatos(d: DadosDisponibilidade): string {
   return `${avanco ? `${avanco}\n` : ''}Horários livres para a conversa com o monitor (Brasília; o dia da semana já está calculado):\n${linhas.join('\n')}${formacao}`;
 }
 
-export function textoDisponibilidade(d: DadosDisponibilidade): string {
+/** `v2` (regrasV2.ts, 02/12/2026): com horário livre, o retorno manda oferecer com APROVADO, sem pedir outro aceite. */
+export function textoDisponibilidade(d: DadosDisponibilidade, v2 = false): string {
   if (d.situacao === 'data_passada') {
     return `⚠️ A data consultada (${d.data_pedida}) JÁ PASSOU. HOJE é ${d.hoje.display} (${d.hoje.iso}). ` +
       `Refaça a consulta com a data de HOJE ou uma futura — e, se você afirmou outra data/dia da semana ao lead, ` +
@@ -405,7 +406,7 @@ export function textoDisponibilidade(d: DadosDisponibilidade): string {
     conteudo = (avanco ? `${avanco}\n` : '') +
       `Horários disponíveis para a conversa com o monitor (Brasília):\n${formatted.join('\n')}\n` +
       `(O dia da semana informado acima é o correto — use-o exatamente, não recalcule.)\n` +
-      `Ao apresentar as opções, diga que são para a conversa com o monitor. Não são horários de aula ou evento e não alteram a programação do convite. Só ofereça após aceite específico para essa conversa.`;
+      `Ao apresentar as opções, diga que são para a conversa com o monitor. Não são horários de aula ou evento e não alteram a programação do convite. ${v2 ? FRASE_AGENDA_V2 : FRASE_AGENDA_V1}`;
     if (avanco) {
       conteudo += d.avanco?.tipo === 'outro_dia'
         ? '\nOfereça estes horários AGORA, na mesma resposta: em uma frase curta diga que no dia pedido não tem horário' +
@@ -425,9 +426,9 @@ export function textoDisponibilidade(d: DadosDisponibilidade): string {
 }
 
 /** A saída da ferramenta (o texto + os horários em dados, que a trava de horário confere). */
-export function saidaDisponibilidade(d: DadosDisponibilidade, toolUseId: string, soInformar = false): Record<string, unknown> {
+export function saidaDisponibilidade(d: DadosDisponibilidade, toolUseId: string, soInformar = false, v2 = false): Record<string, unknown> {
   return {
-    resultado: soInformar ? textoDisponibilidadeSoFatos(d) : textoDisponibilidade(d),
+    resultado: soInformar ? textoDisponibilidadeSoFatos(d) : textoDisponibilidade(d, v2),
     ...(d.erro ? { erro: d.erro } : {}),
     slots_raw: d.horarios.map((h) => ({ data: h.data, dia_semana: h.dia_semana, horario: h.horario, vendedor_id: h.vendedor_id, vendedor_nome: h.vendedor_nome })),
     id: toolUseId,
@@ -436,7 +437,7 @@ export function saidaDisponibilidade(d: DadosDisponibilidade, toolUseId: string,
 
 async function consultaDisponibilidade(supabase: any, input: any, ctx: CtxConversa, toolUseId: string, comDados = false) {
   const dados = await dadosDisponibilidade(supabase, input, ctx);
-  return { ...saidaDisponibilidade(dados, toolUseId, ctx.soInformar === true), ...(comDados ? { dados } : {}) };
+  return { ...saidaDisponibilidade(dados, toolUseId, ctx.soInformar === true, ctx.regrasV2 === true), ...(comDados ? { dados } : {}) };
 }
 
 // ── confirmar_agendamento (POST → GCal+Meet → PATCH link) ───────────────────

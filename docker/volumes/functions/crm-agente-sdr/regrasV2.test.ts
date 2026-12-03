@@ -17,7 +17,7 @@ import { varsComMarcadores } from './prefixoFixo';
 import { AGENTE_AULA, montarVarsAula } from './prompts-aula';
 import { AGENTE_RECONTATO } from './prompts-recontato';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta';
-import { CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2';
+import { agendaSemOferta, CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2';
 import { PERGUNTA_PARCELA, RESPOSTA_ROTINA_ESTUDO, RESPOSTA_SEM_DINHEIRO, RESPOSTA_VIU_VALOR, RESPOSTA_VIU_VALOR_V2, respostaAprovadaV2 } from './objecoesAprovadas';
 import { resumoParaVendedor } from './resumoParaVendedor';
 import { instrucaoPosPausa } from './regrasDaRodada';
@@ -295,5 +295,52 @@ describe('regras v2: rebate sem horário (2ª rodada do ensaio, 01/12)', () => {
     const h = [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado, lead(correcaoDaEspera('aguardo seu contato'))];
     expect(rebateSemHorario(semHorario, h)).toBe(true);
     expect(correcaoDoRebateSemHorario(semHorario).startsWith('[CORRECAO_INTERNA_AUTO_IGNORE]')).toBe(true);
+  });
+});
+
+// 02/12/2026: em novembro, 159 de 660 leads APROVADOS com horário devolvido pela agenda ficaram sem horário na
+// fala (108 deles logo depois do cronograma). A regra vale pelo ESTADO da rodada, não pelo tipo de fala.
+describe('regras v2: agenda consultada, horário na fala (conflito K2)', () => {
+  const tool = (o: unknown) => ({ role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: 't', content: typeof o === 'string' ? o : JSON.stringify(o) }] });
+  const lead = (t: string) => ({ role: 'user' as const, content: t });
+  const usou = { role: 'assistant' as const, content: [{ type: 'tool_use', id: 't', name: 'x', input: {} }] };
+  const aprovado = tool({ compativel: true, pode_cursar: true });
+  const agenda = tool({ resultado: 'Horários disponíveis para a conversa com o monitor (Brasília):\n- 15h30 de terça-feira',
+    slots_raw: [{ data: '2030-01-08', horario: '15:30', vendedor_id: 'v1' }] });
+  const agendaSemVaga = tool({ resultado: 'Nenhum horário disponível para a conversa com o monitor no período solicitado.', slots_raw: [] });
+  const semHorario = 'te enviei o cronograma da pós por aqui. a condição é só com o monitor no meet. quer conversar com ele sobre essa condição?';
+  const h = [lead('qual o valor da pós?'), usou, aprovado, usou, agenda];
+
+  it('barra: APROVADO, agenda com horário nesta rodada e fala sem horário', () => {
+    expect(agendaSemOferta(semHorario, h)).toBe(true);
+    // Só "te enviei o cronograma", sem pergunta nenhuma, também deixa o lead sem horário.
+    expect(agendaSemOferta('te enviei o cronograma da pós por aqui.', h)).toBe(true);
+    // Período do dia não é horário: a agenda já respondeu.
+    expect(agendaSemOferta('fica melhor de manhã ou à tarde?', h)).toBe(true);
+  });
+  it('passa: com horário, sem APROVADO, agenda sem vaga, pergunta da parcela ou consulta de rodada anterior', () => {
+    expect(agendaSemOferta('pra conversa com o monitor, tenho 15h30 ou 16h. qual fica melhor?', h)).toBe(false);
+    expect(agendaSemOferta('tenho amanhã às 10:30. pode ser?', h)).toBe(false);
+    expect(agendaSemOferta(semHorario, [lead('qual o valor da pós?'), usou, agenda])).toBe(false);
+    expect(agendaSemOferta(semHorario, [lead('qual o valor da pós?'), usou, aprovado, usou, agendaSemVaga])).toBe(false);
+    expect(agendaSemOferta(`... ${PERGUNTA_PARCELA}`, h)).toBe(false);
+    expect(agendaSemOferta(semHorario, [...h, lead('e é online?')])).toBe(false);
+  });
+  it('vale para o retorno em texto do simulador, e a correção é interna e leva o texto barrado', () => {
+    const texto = tool('Horários disponíveis para a conversa com o monitor (Brasília):\n- 15h30 de terça-feira, dia 2030-01-08 (vendedor_id: 7, nome: Ana)');
+    expect(agendaSemOferta(semHorario, [lead('qual o valor?'), usou, aprovado, usou, texto])).toBe(true);
+    const c = correcaoDaAgendaSemOferta(semHorario);
+    expect(c.startsWith('[CORRECAO_INTERNA_AUTO_IGNORE]')).toBe(true);
+    expect(c).toContain(semHorario);
+    // A correção interna não conta como fala do lead (a consulta continua sendo "desta rodada").
+    expect(agendaSemOferta(semHorario, [...h, lead(correcaoDaEspera('aguardo seu contato'))])).toBe(true);
+  });
+  // Trava: a ordem contrária saiu da FONTE (relógio de toda rodada). Se a frase voltar, este teste reprova.
+  it('relógio: a v1 não muda; a v2 não manda mais obter o aceite antes de consultar a agenda', () => {
+    const original = montarContextoTemporal();
+    expect(original).toContain('primeiro obtenha o aceite específico do lead e consulte a agenda');
+    const ajustado = contextoTemporalV2(original);
+    expect(ajustado).not.toMatch(/aceite específico/);
+    expect(ajustado).toContain('com a compatibilidade APROVADA, consulte a agenda e ofereça 2 horários reais');
   });
 });

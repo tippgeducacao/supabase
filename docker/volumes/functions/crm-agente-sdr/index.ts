@@ -37,7 +37,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
-import { conjuntoDaRodada, contextoTemporalV2, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2.ts';
+import { agendaSemOferta, conjuntoDaRodada, contextoTemporalV2, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -1473,6 +1473,15 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         corrigiuTrava.add('sem_horario');
         tel.registrar('trava_fala', { motivo: 'sem_horario', acao: 'reinstruido', texto: resumir(texto, 600) });
         await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDoRebateSemHorario(texto) });
+        continue;
+      }
+      // Regras v2 (02/12/2026): APROVADO + agenda devolveu horário nesta rodada + fala sem horário volta 1x
+      // (regrasV2.ts, agendaSemOferta). Mesma cota do rebate sem horário: uma correção de horário por rodada.
+      if (conjuntoPrompt === 'luna-v2' && !corrigiuTrava.has('sem_horario') && lead?.agendado !== true && !marcadaNaAgenda
+        && !agendouNestaRodada && agendaSemOferta(texto, messages)) {
+        corrigiuTrava.add('sem_horario');
+        tel.registrar('trava_fala', { motivo: 'agenda_sem_oferta', acao: 'reinstruido', texto: resumir(texto, 600) });
+        await gravarMensagem(supabase, remotejid, { role: 'user', content: correcaoDaAgendaSemOferta(texto) });
         continue;
       }
       // Resposta que só existia como bastidor: pede de novo em vez de calar.
