@@ -6,7 +6,7 @@
 // no rascunho e chama as ferramentas próprias `entregar` e `pronto_para_publicar`, que este sistema atende.
 // A Vercel faz a prévia do rascunho; "Publicar" (botão) → o agente roda a publicar-site → PR + squash.
 //
-// Ações (POST { acao, ... }): contexto · conversaDoSite · iniciar · enviar (troca a sessão por trás depois de 2 h
+// Ações (POST { acao, ... }): contexto · conversaDoSite · iniciar · enviar (troca a sessão por trás depois de 30 min
 // parado) · eventos · publicar · parar · situacao · versoes · previaDaVersao · voltar · desfazer · indexar ·
 // transcrever · historico · caminhos. Ninguém apaga conversa (dono, 03/12/2026). A tela chama `eventos` a cada poucos segundos: é ali que as
 // ferramentas pendentes são atendidas e os pedidos de permissão arriscados são recusados.
@@ -457,11 +457,12 @@ Deno.serve(async (req) => {
     if (acao === "enviar") {
       const texto = String(corpo.texto ?? "").trim() || "Mandei arquivos.";
       const anexos = await subirAnexos(chave, usuarioId, (corpo.anexos as Anexo[]) ?? []);
-      // Conversa parada há mais de 2 h e sem rascunho pela metade: o agente começa outra por trás (sem inchar nem
-      // perder qualidade), levando só o texto das últimas 3 trocas. Na tela o histórico continua um só (dono, 03/12).
+      // Conversa parada há mais de 30 min e sem rascunho pela metade: o agente começa outra por trás, levando só o texto
+      // das últimas 3 trocas. Na tela o histórico continua um só (dono, 03/12). 30 min porque o cache do Managed Agents
+      // dura 5 min e não se configura: voltar à sessão velha relê a conversa inteira a 1,25x; a nova relê só as regras.
       const evs = await todosOsEventos(ai, sessao);
       const ultimo = Date.parse(String([...evs].reverse().find((e) => typeof e.processed_at === "string")?.processed_at ?? ""));
-      const parada = estado(evs) !== "trabalhando" && Number.isFinite(ultimo) && Date.now() - ultimo > 2 * 3600_000;
+      const parada = estado(evs) !== "trabalhando" && Number.isFinite(ultimo) && Date.now() - ultimo > 30 * 60_000;
       if (parada && (await shaDe(token, site.repo, branch)) === (await shaDe(token, site.repo, "main"))) {
         const falas = evs.map(paraTela).filter((n): n is NonNullable<ReturnType<typeof paraTela>> => !!n && (n.papel === "pessoa" || n.papel === "ia")).slice(-6);
         const antes = falas.length

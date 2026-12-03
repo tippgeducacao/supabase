@@ -340,8 +340,14 @@ export async function cadastrarTesteAb(admin: Db, t: TesteAb, dominio: string, r
   const erro = erroDoTesteAb(t, dominio);
   if (erro) return { ok: false, linhas: [`Teste A/B: ${erro}`] };
   if (!registro || !new RegExp(`chave:\\s*["']${t.chave}["']`).test(registro)) return { ok: false, linhas: [`Teste A/B: "${t.chave}" não está em src/lib/experimentosDoSite.ts`] };
-  const { data: ja } = await admin.from("mkt_testes_ab").select("chave").eq("chave", t.chave).maybeSingle();
-  if (ja) return { ok: true, linhas: [`Teste A/B: "${t.chave}" já estava cadastrado`] };
+  const { data: ja } = await admin.from("mkt_testes_ab").select("chave, paginas").eq("chave", t.chave).maybeSingle();
+  if (ja) {
+    // O mesmo teste no outro site (outra conversa): junta as páginas, o resto fica como foi cadastrado.
+    const paginas = [...new Set([...((ja.paginas as string[] | null) ?? []), ...t.paginas])];
+    const { error } = await admin.from("mkt_testes_ab").update({ paginas }).eq("chave", t.chave);
+    if (error) return { ok: false, linhas: [`Teste A/B: ${error.message}`] };
+    return { ok: true, linhas: [`Teste A/B: "${t.chave}" já estava cadastrado; páginas deste site juntadas`] };
+  }
   const versoes = t.versoes ?? ["a", "b"];
   const { error } = await admin.from("mkt_testes_ab").insert({
     chave: t.chave, nome: t.nome.trim(), hipotese: t.hipotese.trim(), situacao: "rodando", versoes,
