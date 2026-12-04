@@ -231,7 +231,7 @@ function horariosMaisProximos(slots: any[], janela: [number, number], n = 6): an
     .map((x) => x.s);
 }
 
-async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxConversa): Promise<DadosDisponibilidade> {
+export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxConversa): Promise<DadosDisponibilidade> {
   const hoje = hojeBrasilia();
   const base = { hoje: { iso: hoje.iso, display: hoje.display }, data_pedida: String(input.data_desejada ?? '').trim(), horarios: [], formacao_checada: true };
 

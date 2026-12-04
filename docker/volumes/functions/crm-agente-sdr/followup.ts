@@ -42,7 +42,12 @@ import { followupDosHorarios, ultimaFalaOfereceuHorario } from './agendaEscolhid
 import { conviteFeito, followupDaPendencia } from './followupPendencia.ts';
 import { cursoDaConversa } from './ganchoLote.ts';
 import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfolio.ts';
-import { registrarNaJornada } from './fichaAtendimento.ts';
+import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
+import {
+  cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo,
+  ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario, type TipoDeToque, ultimoTipoDoCiclo,
+} from './followupToques.ts';
+import { lerEtapa } from './etapa.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
@@ -62,7 +67,8 @@ import {
   type Msg,
 } from './historico.ts';
 import { enviarResposta } from './saida.ts';
-import type { CtxConversa } from './tools.ts';
+// Só os tipos: a consulta de agenda entra por import dinâmico (tools.ts lê o ambiente ao carregar).
+import type { CtxConversa, DadosDisponibilidade } from './tools.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
 import { contaDoLead, dadosDaConta } from './conta.ts';
 import { chaveJanelaAberta, enfileirarAteTeto } from './fila.ts';
@@ -354,6 +360,48 @@ function parseResposta(resp: any): { message: string; final_answer: string; perg
   };
 }
 
+/** O portão dos toques preparados em código (followupToques.ts): o modelo só decide se a mensagem sai. */
+async function portaoDoToque(
+  supabase: any, lead: any, tel: Telemetria, history: Msg[],
+  o: { tipo: TipoDeToque; fala: string; tentativa: number; stage: number; nomeCtx: string; cursoCtx: string; provedor: ProvedorIA },
+): Promise<{ enviar: boolean; motivo: string }> {
+  const inicio = Date.now();
+  let provedor = o.provedor;
+  if (provedor?.formato === 'openai' && !provedor.cacheDeveloper
+    && await chaveDeEnsaioLigada(supabase, 'cache_followup_developer', lead.numero_formatado ?? lead.remotejid)) {
+    provedor = { ...provedor, cacheDeveloper: true };
+  }
+  const resp = await chamarAnthropic({
+    model: MODELO_AGENTE,
+    max_tokens: 1024,
+    thinking: { type: 'disabled' },
+    system: [
+      { type: 'text', text: FOLLOWUP_TOQUE_SYSTEM, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: montarContextoTemporal(await carregarDiasSemAtendimento(supabase)) },
+    ],
+    messages: montarMensagensFollowup(history, o.tentativa, o.nomeCtx, o.cursoCtx, true, dadosDoPortao(o.tipo, o.fala)),
+  }, {}, provedor);
+  const bloco = Array.isArray(resp?.content) ? resp.content.find((b: any) => b.type === 'text') : null;
+  const decisao = ['max_tokens', 'refusal'].includes(resp?.stop_reason)
+    ? { enviar: false, motivo: 'resposta_incompleta' } : lerPortao(String(bloco?.text ?? ''));
+  tel.registrar('llm_chamada', {
+    volta: 1,
+    agente: 'followup',
+    provedor: provedor?.nome ?? 'anthropic',
+    stage: o.stage,
+    tentativa: o.tentativa,
+    modelo: resp?.model ?? null,
+    stop_reason: resp?.stop_reason ?? null,
+    final_answer: `toque_${o.tipo}:${decisao.enviar ? 'sai' : decisao.motivo}`,
+    tokens_entrada: resp?.usage?.input_tokens ?? null,
+    tokens_saida: resp?.usage?.output_tokens ?? null,
+    tokens_pensamento: resp?.usage?.output_tokens_details?.thinking_tokens ?? null,
+    cache_lido: resp?.usage?.cache_read_input_tokens ?? null,
+    cache_escrito: resp?.usage?.cache_creation_input_tokens ?? null,
+  }, Date.now() - inicio);
+  return decisao;
+}
+
 // ── geração pelo provedor selecionado: OpenAI no piloto, Anthropic nos demais ──
 export async function gerarFollowup(
   supabase: any,
@@ -362,8 +410,8 @@ export async function gerarFollowup(
   tel: Telemetria,
   history: Msg[],
   contextoMateriais = '',
-  opcoes?: { provedor: ProvedorIA; contexto: string; mapa?: boolean; semGenericas?: boolean; semRepeticao?: boolean; semCatalogo?: boolean; roboSequencia?: boolean; materialLote?: boolean; idsValidos?: boolean },
-): Promise<{ message: string; final_answer: string; provedorResposta: 'openai' | 'anthropic'; perguntaCarreira?: { escopo: string; pergunta_id: string } }> {
+  opcoes?: { provedor: ProvedorIA; contexto: string; mapa?: boolean; semGenericas?: boolean; semRepeticao?: boolean; semCatalogo?: boolean; roboSequencia?: boolean; materialLote?: boolean; idsValidos?: boolean; toques?: boolean },
+): Promise<{ message: string; final_answer: string; provedorResposta: 'openai' | 'anthropic'; perguntaCarreira?: { escopo: string; pergunta_id: string }; consultaAgenda?: Msg[] }> {
   const remotejid = lead.remotejid;
   const tentativaAtual = (opcoes ? contarTentativasDoCiclo(history) : contarTentativas(history)) + 1;
 
@@ -377,9 +425,13 @@ export async function gerarFollowup(
     return { message: fala, final_answer: fala ? 'sequencia_do_robo' : 'sequencia_do_robo_fim',
       provedorResposta: opcoes.provedor?.nome === 'openai' ? 'openai' : 'anthropic' };
   }
+  // Três tipos de toque (followupToques.ts, 04/12/2026; chave `followup_toques`): com a chave, o toque que repete
+  // os horários oferecidos e o que repete a pergunta pendente (abaixo) dão lugar ao toque de horário da agenda.
+  const comToques = Boolean(opcoes) && lead.contexto_campanha?.persona !== 'aula'
+    && (opcoes!.toques ?? await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_TOQUES, lead.numero_formatado ?? remotejid));
   // Horários oferecidos que ainda valem (agendaEscolhida.ts, 17/10/2026, caso Manu): o 1º toque oferece os
   // mesmos horários de novo, em vez de "ainda faz sentido procurar um horário…?".
-  if (opcoes && tentativaAtual === 1 && ultimaFalaOfereceuHorario(history)
+  if (opcoes && !comToques && tentativaAtual === 1 && ultimaFalaOfereceuHorario(history)
     && await chaveDeEnsaioLigada(supabase, 'followup_horarios_ofertados', lead.numero_formatado ?? remotejid)) {
     const fala = followupDosHorarios(history, nome, Date.now());
     if (fala) {
@@ -391,7 +443,7 @@ export async function gerarFollowup(
   // pergunta de novo com o gancho do lote; as retomadas de agenda só valem depois do convite (abaixo).
   const antesDoConvite = opcoes && lead.contexto_campanha?.persona !== 'aula'
     && await chaveDeEnsaioLigada(supabase, 'followup_antes_do_convite', lead.numero_formatado ?? remotejid);
-  if (antesDoConvite && tentativaAtual === 1) {
+  if (antesDoConvite && !comToques && tentativaAtual === 1) {
     const fala = followupDaPendencia(history, nome, cursoDoCadastroParaFala(lead.curso_interesse_original),
       { semLote: origemNoLugarDaPos(lead.curso_interesse_original) });
     if (fala) {
@@ -414,11 +466,79 @@ export async function gerarFollowup(
   if (planoCarreira && (opcoes?.semGenericas ?? await semGenericasLigado(supabase, lead.numero_formatado ?? remotejid))) {
     planoCarreira = semRetomadasGenericas(planoCarreira);
   }
+  // ▸ Três tipos de toque (followupToques.ts): o código escolhe o tipo da vez e prepara o conteúdo; horário e
+  //   genérica saem daqui mesmo, depois do portão. O mapa segue pelo caminho de sempre (abaixo), com o passo dele.
+  let mapaDoToque: Awaited<ReturnType<typeof mapaDoLead>> = null;
+  let passoMapa: { passo: 2 | 3; primeiro: boolean } | null = null;
+  let usadosDoToque: Set<string> | null = null;
+  if (comToques) {
+    const provedorResposta = opcoes!.provedor?.nome === 'openai' ? 'openai' as const : 'anthropic' as const;
+    const leitura = lerEtapa(history, { reuniaoMarcada: lead.agendado === true });
+    if (leitura.formacao === 'reprovada') {
+      tel.registrar('followup_toque', { tipo: 'silencio', motivo: 'formacao_reprovada', tentativa: tentativaAtual });
+      return { message: '', final_answer: 'formacao_reprovada', provedorResposta };
+    }
+    const ciclo = lead.timestamp_mensagem;
+    const mapaDaPos = planoCarreira && lead.jornada?.coleta?.atua_na_area !== 'nao' ? await mapaDoLead(supabase, curso) : null;
+    for (const tipo of candidatosDoToque(tentativaAtual, ultimoTipoDoCiclo(lead.jornada, ciclo))) {
+      if (tipo === 'mapa') {
+        if (!mapaDaPos) continue;
+        const passo = passoDoMapaNoCiclo(lead.jornada, ciclo, mapaDaPos.mapa.grupo);
+        const usados = new Set([...usadosDoMapa(lead.jornada, mapaDaPos.mapa.grupo), ...perguntasJaFeitas(mapaDaPos.mapa, history)]);
+        if (!escolhaDoToque(mapaDaPos.mapa, lead, passo.passo, usados) && !toqueDoMapa(mapaDaPos.mapa, lead, passo.passo, usados)) continue;
+        mapaDoToque = mapaDaPos; passoMapa = passo; usadosDoToque = usados;
+        break;
+      }
+      let preparado: { fala: string; id: string; consulta?: Msg[]; horarios?: string[] } | null = null;
+      if (tipo === 'horario') {
+        let agenda: DadosDisponibilidade | null = null;
+        const ctxAgenda: CtxConversa = { remotejid, telefone: String(remotejid).split('@')[0], waAccountId: null, leadId: null, oportunidadeId: null };
+        const toque = await prepararToqueDeHorario({
+          historico: history, agora: Date.now(), temPos: Boolean(curso), nome,
+          pos: curso ? cursoDaConversa(curso).replace(/^d/, '') : '',
+          conviteFeito: leitura.convite || leitura.lead_quer_horario || horarioJaOfertadoNoCiclo(lead.jornada, ciclo),
+          pedirFormacao: leitura.formacao === 'pendente' && !String(lead.formacao_academica ?? '').trim()
+            && !String(lead.jornada?.coleta?.graduacao ?? '').trim(),
+          consultar: async () => {
+            // Agenda fora do ar não derruba o toque: o tipo seguinte assume.
+            // A mesma consulta do agente principal (tools.ts), sem data pedida: de agora até os próximos dias.
+            try { agenda = await (await import('./tools.ts')).dadosDisponibilidade(supabase, { curso_escolhido: curso }, ctxAgenda); return agenda; }
+            catch (e) { tel.registrar('followup_toque_agenda_falhou', { tentativa: tentativaAtual }, undefined, (e as Error).message); return null; }
+          },
+        });
+        if (toque) {
+          const idConsulta = `toolu_followup_${Date.now()}`;
+          const consultada = agenda as DadosDisponibilidade | null;
+          preparado = { fala: toque.fala, id: ID_TOQUE_HORARIO, horarios: toque.horarios.map((h) => `${h.data} ${h.horario}`),
+            ...(toque.daAgenda && consultada
+              ? { consulta: parDaConsulta(curso, (await import('./tools.ts')).saidaDisponibilidade({ ...consultada, horarios: toque.horarios, avanco: undefined }, idConsulta, true), idConsulta) } : {}) };
+        }
+      } else if (cabePerguntaDaPos(lead, history)) {
+        preparado = { fala: falaDaPos(nome), id: ID_TOQUE_TEM_POS };
+      }
+      if (!preparado) continue;
+      const portao = await portaoDoToque(supabase, lead, tel, history,
+        { tipo, fala: preparado.fala, tentativa: tentativaAtual, stage, nomeCtx, cursoCtx, provedor: opcoes!.provedor });
+      tel.registrar('followup_toque', { tipo, tentativa: tentativaAtual, enviar: portao.enviar, motivo: portao.motivo,
+        ...(preparado.horarios ? { horarios: preparado.horarios, da_agenda: Boolean(preparado.consulta) } : {}) });
+      if (!portao.enviar) return { message: '', final_answer: `toque_${tipo}_retido:${portao.motivo}`, provedorResposta };
+      return { message: preparado.fala, final_answer: `toque_${tipo}`, provedorResposta,
+        perguntaCarreira: { escopo: ESCOPO_TOQUE, pergunta_id: preparado.id },
+        ...(preparado.consulta ? { consultaAgenda: preparado.consulta } : {}) };
+    }
+    // Nenhum tipo coube (ou é a vez do mapa, abaixo): do gerador de sempre sobra só a retomada do cronograma.
+    // As perguntas de agenda sem horário e o catálogo antigo não voltam por aqui.
+    if (planoCarreira) {
+      planoCarreira = { ...planoCarreira, perguntas: [], retomadas: planoCarreira.retomadas.filter((r) => r.id === 'retomada:geral_material') };
+    }
+    if (!mapaDoToque) tel.registrar('followup_toque', { tipo: 'livre', tentativa: tentativaAtual });
+  }
   // ▸ Follow-up pelo mapa de carreira do Wellinton (followupMapa.ts, 13/10/2026). Só no piloto OpenAI,
   //   fora da persona aula, e com a chave ligada (ou forçada pelo ensaio). O código escolhe a pergunta
   //   do toque; o modelo só escreve a frase de contexto antes dela.
   //   As perguntas do mapa são para quem trabalha na área: quem já disse que não atua fica fora.
-  const comMapa = opcoes && planoCarreira && lead.contexto_campanha?.persona !== 'aula' && lead.jornada?.coleta?.atua_na_area !== 'nao'
+  const comMapa = comToques ? mapaDoToque
+    : opcoes && planoCarreira && lead.contexto_campanha?.persona !== 'aula' && lead.jornada?.coleta?.atua_na_area !== 'nao'
     && (opcoes.mapa ?? await followupMapaLigado(supabase, lead.numero_formatado ?? remotejid))
     ? await mapaDoLead(supabase, curso) : null;
   // "conseguiu abrir o cronograma?" sem cronograma enviado (16/10/2026, caso Luiza): só com envio registrado
@@ -433,10 +553,12 @@ export async function gerarFollowup(
   if (planoCarreira && !comMapa && (opcoes?.semCatalogo ?? await chaveDeEnsaioLigada(supabase, 'followup_sem_catalogo', lead.numero_formatado ?? remotejid))) {
     planoCarreira = { ...planoCarreira, perguntas: [] };
   }
-  const usados = comMapa ? usadosDoMapa(lead.jornada, comMapa.mapa.grupo) : new Set<string>();
+  const usados = usadosDoToque ?? (comMapa ? usadosDoMapa(lead.jornada, comMapa.mapa.grupo) : new Set<string>());
+  // Nos três tipos de toque o passo do mapa é o do ciclo (carreira, ganho, carreira), não o número da tentativa.
+  const passoDoMapa = passoMapa?.passo ?? tentativaAtual;
   // Sem perfil registrado, o toque 2 leva a pergunta de cada perfil e o modelo escolhe pela conversa.
-  const escolha = comMapa ? escolhaDoToque(comMapa.mapa, lead, tentativaAtual, usados) : null;
-  const toqueFixo = comMapa && !escolha ? toqueDoMapa(comMapa.mapa, lead, tentativaAtual, usados) : null;
+  const escolha = comMapa ? escolhaDoToque(comMapa.mapa, lead, passoDoMapa, usados) : null;
+  const toqueFixo = comMapa && !escolha ? toqueDoMapa(comMapa.mapa, lead, passoDoMapa, usados) : null;
   const noMapa = Boolean(escolha || toqueFixo);
   // Toque 1 fica como é hoje (é o que mais traz resposta). Do 2 em diante, sem pergunta do mapa, sobra só
   // o que retoma algo concreto; a preferência vai como "agenda" para o modelo não pedir um tema que saiu.
@@ -488,7 +610,7 @@ export async function gerarFollowup(
     // A pergunta sai como o Wellinton escreveu: se o modelo a mudou, vai a literal. Pergunta já feita
     // na conversa não se repete (silêncio), e o silêncio do modelo é respeitado.
     // A lembrança do que ele contou só abre o toque 2; nos seguintes sai a pergunta, com o nome.
-    const bruta = falaDoToque(out.message, toque, nome, posFalada, tentativaAtual === 2);
+    const bruta = falaDoToque(out.message, toque, nome, posFalada, passoMapa ? passoMapa.primeiro : tentativaAtual === 2);
     const literalReposto = bruta.literalReposto;
     const fala = semContextoRepetido(bruta.fala, history.filter((m) => m.role === 'assistant').map((m) => blocosParaTexto(m.content)).slice(-6));
     const repetida = Boolean(fala) && perguntaRepetida(fala, history);
@@ -643,7 +765,7 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
         }
       }
     }
-    const { message, final_answer, provedorResposta, perguntaCarreira } = await gerarFollowup(supabase, leadGeracao, stage, tel, history, contextoMateriais,
+    const { message, final_answer, provedorResposta, perguntaCarreira, consultaAgenda } = await gerarFollowup(supabase, leadGeracao, stage, tel, history, contextoMateriais,
       provedor ? { provedor, contexto: contextoPiloto } : undefined);
     // Gerar leva tempo: uma resposta, pausa ou reunião no intervalo
     // cancela esta retomada. Não consumir o toque da conversa que acabou de reabrir.
@@ -698,15 +820,23 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
       tel.registrar('followup_pulado', { motivo: 'nenhuma_parte_aceita', stage });
       return false;
     }
+    // Horários do toque (followupToques.ts): a consulta de agenda entra no histórico antes da fala, como numa
+    // rodada do agente principal. É dela que a trava de horário e a criação da reunião leem o que foi oferecido.
+    for (const registro of consultaAgenda ?? []) await gravarMensagem(supabase, remotejid, registro);
     // Fala do follow no histórico (pro próximo toque detectar o estilo usado).
     await gravarMensagem(supabase, remotejid, { role: 'assistant', content: [{ type: 'text', text: textoEnviado }] });
     if (perguntaCarreira) {
       try {
-        const registrada = await registrarNaJornada(supabase, telefone, j => ({ ...j, followup_carreira: [
-          ...(Array.isArray(j.followup_carreira) ? j.followup_carreira : [])
-            .filter(p => !(p.escopo === perguntaCarreira.escopo && p.pergunta_id === perguntaCarreira.pergunta_id)),
-          { ...perguntaCarreira, enviado_em: new Date().toISOString() },
-        ] }));
+        const registrada = await registrarNaJornada(supabase, telefone, j => {
+          const comToque = { ...j, followup_carreira: [
+            ...(Array.isArray(j.followup_carreira) ? j.followup_carreira : [])
+              .filter(p => !(p.escopo === perguntaCarreira.escopo && p.pergunta_id === perguntaCarreira.pergunta_id)),
+            { ...perguntaCarreira, enviado_em: new Date().toISOString() },
+          ] };
+          // A pergunta da pós feita pelo toque conta para a ficha: o agente principal não pergunta de novo.
+          return perguntaCarreira.escopo === ESCOPO_TOQUE && perguntaCarreira.pergunta_id === ID_TOQUE_TEM_POS
+            ? registrarPosPerguntadaNaJornada(comToque) : comToque;
+        });
         if (!registrada) throw new Error('jornada_ausente');
       } catch {
         // A fala aceita continua no histórico; nunca reenviar por falha posterior de memória.

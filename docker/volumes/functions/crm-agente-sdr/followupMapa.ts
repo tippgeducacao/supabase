@@ -28,7 +28,7 @@ export type ToqueDoMapa = {
   quemE: string | null;
 };
 
-const idDaPergunta = (p: PerguntaMapa) => `${p.ramo}:${p.etapa}:${p.ordem ?? 0}`;
+export const idDaPergunta = (p: PerguntaMapa) => `${p.ramo}:${p.etapa}:${p.ordem ?? 0}`;
 
 /** O perfil do lead no mapa: o ramo já decidido numa conversa, ou o do vínculo de trabalho registrado. */
 export function ramoDoLead(mapa: MapaCarreira, lead: { vinculo_trabalho?: unknown; jornada?: any } | null | undefined): RamoMapa | null {

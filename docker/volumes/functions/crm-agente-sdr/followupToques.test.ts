@@ -1,0 +1,279 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Trava dos três tipos de toque do follow-up (04/12/2026, chave `followup_toques`).
+vi.mock('./agente.ts', () => ({ chamarAnthropic: vi.fn(), MODELO_AGENTE: 'modelo-teste' }));
+vi.mock('./saida.ts', () => ({ enviarResposta: vi.fn() }));
+vi.mock('./eventos.ts', () => ({ criarTelemetria: () => ({ rodadaId: 'rodada', registrar: vi.fn() }), resumir: (s: string) => s }));
+vi.mock('./tools.ts', () => ({
+  dadosDisponibilidade: vi.fn(),
+  saidaDisponibilidade: (d: any, id: string) => ({
+    resultado: 'Horários livres para a conversa com o monitor',
+    slots_raw: d.horarios.map((h: any) => ({ data: h.data, dia_semana: h.dia_semana, horario: h.horario, vendedor_id: h.vendedor_id, vendedor_nome: h.vendedor_nome })),
+    id,
+  }),
+}));
+
+import { chamarAnthropic } from './agente';
+import { dadosDisponibilidade } from './tools';
+import { gerarFollowup } from './followup';
+import { escolheuHorarioOfertado } from './agendaEscolhida';
+import { MARCADOR_FOLLOWUP, type Msg } from './historico';
+import { horarioDeSlot } from './horarioNoEnvio';
+import { opcoesDeAgenda } from './travasDeterministicas';
+import {
+  cabePerguntaDaPos, candidatosDoToque, escolherHorarios, ESCOPO_TOQUE, falaDoHorario, horarioJaOfertadoNoCiclo, ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS,
+  lerPortao, listaDeHorarios, parDaConsulta, passoDoMapaNoCiclo, PERGUNTA_TEM_POS, perguntasJaFeitas, prepararToqueDeHorario, ultimoTipoDoCiclo,
+} from './followupToques';
+
+// Sexta, 04/12/2026, 14h em Brasília.
+const AGORA = Date.parse('2026-12-04T14:00:00-03:00');
+const HOJE = '2026-12-04';
+const slot = (data: string, horario: string) => horarioDeSlot({ data, horario, vendedor_id: 'v1', vendedor_nome: 'Monitor' });
+
+describe('a ordem dos toques', () => {
+  it('abre com o horário, depois a pergunta genérica, depois a da área', () => {
+    expect(candidatosDoToque(1, null)[0]).toBe('horario');
+    expect(candidatosDoToque(2, 'horario')[0]).toBe('generica');
+    expect(candidatosDoToque(3, 'generica')[0]).toBe('mapa');
+    expect(candidatosDoToque(4, 'mapa')[0]).toBe('horario');
+  });
+
+  it('nunca repete o tipo do toque anterior, em nenhuma tentativa', () => {
+    for (let tentativa = 1; tentativa <= 7; tentativa++) {
+      for (const ultimo of ['horario', 'generica', 'mapa'] as const) {
+        expect(candidatosDoToque(tentativa, ultimo)).not.toContain(ultimo);
+      }
+    }
+  });
+
+  it('lê o tipo do último toque só do ciclo atual (depois da última mensagem do lead)', () => {
+    const desde = '2026-12-04T15:00:00.000Z';
+    const jornada = { followup_carreira: [
+      { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_HORARIO, enviado_em: '2026-12-04T14:00:00.000Z' },   // ciclo anterior
+      { escopo: 'mapa:bovinos', pergunta_id: 'contratado:carreira:1', enviado_em: '2026-12-04T16:00:00.000Z' },
+    ] };
+    expect(ultimoTipoDoCiclo(jornada, desde)).toBe('mapa');
+    expect(horarioJaOfertadoNoCiclo(jornada, desde)).toBe(false);
+    expect(ultimoTipoDoCiclo({ followup_carreira: [jornada.followup_carreira[0]] }, desde)).toBeNull();
+    expect(ultimoTipoDoCiclo({}, desde)).toBeNull();
+  });
+
+  it('no mapa alterna carreira e ganho, e só o primeiro leva a lembrança', () => {
+    const desde = '2026-12-04T15:00:00.000Z';
+    const mapa = (n: number) => ({ followup_carreira: Array.from({ length: n }, (_, i) => (
+      { escopo: 'mapa:bovinos', pergunta_id: `p${i}`, enviado_em: `2026-12-04T1${6 + i}:00:00.000Z` })) });
+    expect(passoDoMapaNoCiclo(mapa(0), desde, 'bovinos')).toEqual({ passo: 2, primeiro: true });
+    expect(passoDoMapaNoCiclo(mapa(1), desde, 'bovinos')).toEqual({ passo: 3, primeiro: false });
+    expect(passoDoMapaNoCiclo(mapa(2), desde, 'bovinos')).toEqual({ passo: 2, primeiro: false });
+  });
+});
+
+describe('a pergunta genérica', () => {
+  const perguntou = (texto: string): Msg[] => [{ role: 'user', content: 'oi' }, { role: 'assistant', content: texto }];
+
+  it('cabe quando a ficha não sabe e ninguém perguntou', () => {
+    expect(cabePerguntaDaPos({ jornada: { coleta: {} } }, perguntou('me conta, vc já se formou?'))).toBe(true);
+  });
+
+  it('não cabe quando a ficha já sabe ou a pergunta já foi feita, em qualquer das formas', () => {
+    expect(cabePerguntaDaPos({ jornada: { coleta: { possui_pos: 'nao' } } }, [])).toBe(false);
+    expect(cabePerguntaDaPos({ jornada: { cronograma: { pos_perguntada_em: '2026-12-01T10:00:00Z' } } }, [])).toBe(false);
+    expect(cabePerguntaDaPos({}, perguntou('chegou o arquivo pra vc? e me diz, vc já possui alguma pós-graduação?'))).toBe(false);
+    expect(cabePerguntaDaPos({}, perguntou('você já fez alguma pós ou está pensando na primeira?'))).toBe(false);
+    expect(cabePerguntaDaPos({}, perguntou(`Ana, ${PERGUNTA_TEM_POS}`))).toBe(false);
+  });
+});
+
+describe('o toque de horário', () => {
+  it('oferece o mais próximo e um segundo de outro dia', () => {
+    const escolhidos = escolherHorarios([slot(HOJE, '16:00'), slot(HOJE, '16:30'), slot('2026-12-05', '09:30')], AGORA);
+    expect(escolhidos.map((h) => `${h.data} ${h.horario}`)).toEqual([`${HOJE} 16:00`, '2026-12-05 09:30']);
+  });
+
+  it('no mesmo dia prefere duas horas de distância; horário em cima da hora fica de fora', () => {
+    const escolhidos = escolherHorarios([slot(HOJE, '14:30'), slot(HOJE, '15:30'), slot(HOJE, '16:00'), slot(HOJE, '18:00')], AGORA);
+    expect(escolhidos.map((h) => h.horario)).toEqual(['15:30', '18:00']);
+    expect(escolherHorarios([slot(HOJE, '14:40')], AGORA)).toEqual([]);
+  });
+
+  it('fala os horários como gente fala', () => {
+    expect(listaDeHorarios([slot(HOJE, '16:00'), slot('2026-12-05', '09:30')], HOJE)).toBe('hoje às 16h ou amanhã às 9h30');
+    expect(listaDeHorarios([slot(HOJE, '16:00'), slot(HOJE, '18:30')], HOJE)).toBe('hoje às 16h ou 18h30');
+    expect(listaDeHorarios([slot('2026-12-07', '09:00')], HOJE)).toBe('segunda-feira, dia 07/12, às 9h');
+  });
+
+  it('retoma o convite com horário quando a conversa já teve o convite', () => {
+    const fala = falaDoHorario({ horarios: [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')], hojeIso: HOJE, nome: 'Ana',
+      pos: 'a pós em sanidade avícola', conviteFeito: true, pedirFormacao: false });
+    expect(fala).toBe('Ana, pra sua conversa com o monitor tenho hoje às 16h ou amanhã às 9h30. qual fica melhor pra vc?');
+  });
+
+  it('faz o convite já com horário quando ainda não houve convite, e pede a formação na mesma mensagem', () => {
+    const fala = falaDoHorario({ horarios: [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')], hojeIso: HOJE, nome: 'Ana',
+      pos: 'a pós em sanidade avícola', conviteFeito: false, pedirFormacao: true });
+    expect(fala).toBe('Ana, consigo te apresentar a pós em sanidade avícola numa conversa rápida no meet com o monitor. '
+      + 'tenho hoje às 16h ou amanhã às 9h30, qual fica melhor pra vc? só me confirma a sua formação também.');
+  });
+
+  it('nunca pergunta período: toda mensagem de horário leva hora', () => {
+    for (const conviteFeito of [true, false]) {
+      for (const horarios of [[slot(HOJE, '16:00')], [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')]]) {
+        const fala = falaDoHorario({ horarios, hojeIso: HOJE, nome: '', pos: '', conviteFeito, pedirFormacao: false });
+        expect(fala).toMatch(/\d{1,2}h/);
+        // "amanhã" contém "manhã": só conta a palavra inteira.
+        expect(fala).not.toMatch(/per[ií]odo|(?<![a-zà-ú])manh[ãa]|tarde|noite/i);
+      }
+    }
+    expect(falaDoHorario({ horarios: [], hojeIso: HOJE, nome: 'Ana', pos: '', conviteFeito: true, pedirFormacao: false })).toBe('');
+  });
+
+  it('usa os horários já oferecidos que ainda valem, sem consultar a agenda de novo', async () => {
+    const consultar = vi.fn();
+    const historico = parDaConsulta('Sanidade Avícola', { slots_raw: [slot(HOJE, '17:00'), slot('2026-12-05', '10:00')] }, 'toolu_1');
+    const toque = await prepararToqueDeHorario({ historico, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar });
+    expect(consultar).not.toHaveBeenCalled();
+    expect(toque?.daAgenda).toBe(false);
+    expect(toque?.fala).toContain('hoje às 17h ou amanhã às 10h');
+  });
+
+  it('sem horário oferecido, consulta a agenda; agenda sem horário, fora do ar ou lead sem pós não vira toque', async () => {
+    const agenda = { situacao: 'ok', horarios: [slot(HOJE, '16:00')] };
+    const base = { historico: [] as Msg[], agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false };
+    const toque = await prepararToqueDeHorario({ ...base, consultar: async () => agenda });
+    expect(toque).toMatchObject({ daAgenda: true, fala: 'Ana, pra sua conversa com o monitor tenho hoje às 16h. esse horário fica bom pra vc?' });
+    expect(await prepararToqueDeHorario({ ...base, consultar: async () => ({ situacao: 'sem_horario', horarios: [] }) })).toBeNull();
+    expect(await prepararToqueDeHorario({ ...base, consultar: async () => ({ situacao: 'erro_tecnico', horarios: [slot(HOJE, '16:00')] }) })).toBeNull();
+    expect(await prepararToqueDeHorario({ ...base, consultar: async () => null })).toBeNull();
+    const consultar = vi.fn();
+    expect(await prepararToqueDeHorario({ ...base, temPos: false, consultar })).toBeNull();
+    expect(consultar).not.toHaveBeenCalled();
+  });
+
+  it('o que o toque oferece, o agente principal aceita: o registro é lido pela trava de horário', () => {
+    const oferecidos = [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')];
+    const historico: Msg[] = [
+      { role: 'user', content: 'quero saber mais' },
+      { role: 'user', content: MARCADOR_FOLLOWUP },
+      ...parDaConsulta('Sanidade Avícola', { resultado: 'Horários livres', slots_raw: oferecidos }, 'toolu_followup_1'),
+      { role: 'assistant', content: [{ type: 'text', text: 'Ana, pra sua conversa com o monitor tenho hoje às 16h ou amanhã às 9h30. qual fica melhor pra vc?' }] },
+    ];
+    expect(opcoesDeAgenda(historico)?.map((o) => `${o.data} ${o.horario} ${o.vendedor_id}`)).toEqual([`${HOJE} 16:00 v1`, '2026-12-05 09:30 v1']);
+    expect(escolheuHorarioOfertado(historico, 'pode ser às 16h', AGORA)).toBe(true);
+    expect(escolheuHorarioOfertado(historico, 'pode ser às 11h', AGORA)).toBe(false);
+  });
+});
+
+describe('perguntas do mapa já feitas na conversa', () => {
+  it('a pergunta que a IA já fez não volta no toque', () => {
+    const mapa = { grupo: 'bovinos', ramos: [], perguntas: [
+      { ramo: '*', etapa: 'divide' as const, ordem: 1, texto: 'Hoje você trabalha de forma autônoma, com a sua consultoria, ou é contratado de uma cooperativa ou empresa?' },
+      { ramo: 'contratado', etapa: 'carreira' as const, ordem: 1, texto: 'A empresa valoriza quem estuda? Quem busca conhecimento cresce mais rápido aí dentro?' },
+    ] };
+    const historico: Msg[] = [
+      { role: 'user', content: 'Nunca aconteceu' },
+      { role: 'assistant', content: 'beleza, bom saber. e hoje vc trabalha de forma autônoma, com a sua consultoria, ou é contratada de uma cooperativa ou empresa?' },
+    ];
+    expect(perguntasJaFeitas(mapa, historico)).toEqual(['*:divide:1']);
+  });
+});
+
+describe('o portão', () => {
+  it('lê a decisão do modelo; resposta ilegível não envia', () => {
+    expect(lerPortao('{"enviar": true, "motivo": "ok"}')).toEqual({ enviar: true, motivo: 'ok' });
+    expect(lerPortao('```json\n{"enviar": false, "motivo": "recusou_a_reuniao"}\n```')).toEqual({ enviar: false, motivo: 'recusou_a_reuniao' });
+    expect(lerPortao('pode enviar')).toEqual({ enviar: false, motivo: 'resposta_ilegivel' });
+    expect(lerPortao('{"enviar": "sim"}')).toEqual({ enviar: false, motivo: 'resposta_ilegivel' });
+  });
+});
+
+describe('os toques dentro do gerador do follow-up', () => {
+  const provedor = { nome: 'openai', formato: 'openai' as const, modelo: 'gpt-5.6-luna', esforco: 'high', base: 'https://api.openai.com', chave: 'simulada' };
+  const tel = { rodadaId: 'rodada', registrar: vi.fn() };
+  // Banco de mentira: toda consulta devolve vazio (chaves desligadas, pós sem mapa).
+  const banco: any = { rpc: vi.fn(async () => ({ data: null, error: null })), from: () => {
+    const q: any = new Proxy({}, { get: (_alvo, nome) => nome === 'then'
+      ? (ok: any) => Promise.resolve({ data: [], error: null }).then(ok) : () => q });
+    return q;
+  } };
+  const portao = (enviar: boolean, motivo = 'ok') => ({ content: [{ type: 'text', text: JSON.stringify({ enviar, motivo }) }], stop_reason: 'end_turn' });
+  const emDuasHoras = () => {
+    const quando = new Date(Date.now() + 2 * 3_600_000 - 3 * 3_600_000);
+    return horarioDeSlot({ data: quando.toISOString().slice(0, 10), horario: `${String(quando.getUTCHours()).padStart(2, '0')}:00`, vendedor_id: 'v1', vendedor_nome: 'Monitor' });
+  };
+  // O caso de 04/12: a IA perguntou, o lead não respondeu, e o toque de 15 min repetiu a pergunta.
+  const conversa: Msg[] = [
+    { role: 'user', content: 'Nunca aconteceu' },
+    { role: 'assistant', content: 'beleza, bom saber. e hoje vc trabalha de forma autônoma, com a sua consultoria, ou é contratada de uma cooperativa ou empresa?' },
+  ];
+  let lead: any;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lead = { remotejid: '5546988166051@s.whatsapp.net', nome: 'Karina', curso_interesse_original: 'Pós | Clínica Médica e Cirúrgica de Bovinos',
+      timestamp_mensagem: new Date(Date.now() - 20 * 60_000).toISOString(), jornada: { coleta: {} } };
+    vi.mocked(dadosDisponibilidade).mockResolvedValue({ situacao: 'ok', hoje: { iso: '', display: '' }, data_pedida: '', horarios: [emDuasHoras()], formacao_checada: false } as any);
+    vi.mocked(chamarAnthropic).mockResolvedValue(portao(true) as any);
+  });
+  const gerar = (historico: Msg[] = conversa) => gerarFollowup(banco, lead, 1, tel as any, historico, '', { provedor, contexto: '', toques: true } as any);
+
+  it('o 1º toque é o convite com horário da agenda, e não a pergunta repetida', async () => {
+    const gerada = await gerar();
+    expect(gerada.final_answer).toBe('toque_horario');
+    expect(gerada.message).toMatch(/^Karina, consigo te apresentar a pós em clínica médica e cirúrgica de bovinos numa conversa rápida no meet com o monitor\. tenho .+ às \d{1,2}h/);
+    expect(gerada.message).not.toContain('autônoma');
+    expect(gerada.message).not.toContain('primeiro lote');
+    expect(gerada.perguntaCarreira).toEqual({ escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_HORARIO });
+    // O horário oferecido vai registrado como consulta de agenda, para o agente principal aceitar a escolha.
+    expect(opcoesDeAgenda(gerada.consultaAgenda ?? [])).toHaveLength(1);
+    // O modelo recebe a mensagem pronta e só decide se sai.
+    const pedido = JSON.stringify(vi.mocked(chamarAnthropic).mock.calls[0][0]);
+    expect(pedido).toContain('MENSAGEM PREPARADA PARA ESTE TOQUE');
+    expect(pedido).toContain('Só decide se ela sai');
+  });
+
+  it('pede a formação junto só quando ela ainda não foi dita', async () => {
+    expect((await gerar()).message).toMatch(/só me confirma a sua formação também\.$/);
+    lead.jornada.coleta = { graduacao: 'Medicina Veterinária' };
+    expect((await gerar()).message).toMatch(/fica (?:bom|melhor) pra vc\?$/);
+  });
+
+  it('quando o modelo lê uma recusa, nada sai e nenhum outro tipo é tentado', async () => {
+    vi.mocked(chamarAnthropic).mockResolvedValue(portao(false, 'recusou_a_reuniao') as any);
+    const gerada = await gerar();
+    expect(gerada).toMatchObject({ message: '', final_answer: 'toque_horario_retido:recusou_a_reuniao' });
+    expect(gerada.consultaAgenda).toBeUndefined();
+    expect(vi.mocked(chamarAnthropic)).toHaveBeenCalledTimes(1);
+  });
+
+  it('formação reprovada não recebe toque nem consulta a agenda', async () => {
+    const reprovada: Msg[] = [...conversa,
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'verifica_compatibilidade', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: JSON.stringify({ compativel: false }) }] },
+      { role: 'assistant', content: 'essa pós é para quem já concluiu a graduação.' }];
+    const gerada = await gerar(reprovada);
+    expect(gerada).toMatchObject({ message: '', final_answer: 'formacao_reprovada' });
+    expect(vi.mocked(dadosDisponibilidade)).not.toHaveBeenCalled();
+    expect(vi.mocked(chamarAnthropic)).not.toHaveBeenCalled();
+  });
+
+  it('sem horário na agenda, o toque vira a pergunta genérica', async () => {
+    vi.mocked(dadosDisponibilidade).mockResolvedValue({ situacao: 'sem_horario', hoje: { iso: '', display: '' }, data_pedida: '', horarios: [], formacao_checada: false } as any);
+    const gerada = await gerar();
+    expect(gerada.message).toBe(`Karina, ${PERGUNTA_TEM_POS}`);
+    expect(gerada.perguntaCarreira).toEqual({ escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_TEM_POS });
+  });
+
+  it('depois de um toque de horário, o seguinte é a pergunta genérica, sem consultar a agenda', async () => {
+    lead.jornada.followup_carreira = [{ escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_HORARIO, enviado_em: new Date().toISOString() }];
+    const historico: Msg[] = [...conversa, { role: 'user', content: MARCADOR_FOLLOWUP }, { role: 'assistant', content: 'Karina, consigo te apresentar a pós…' }];
+    const gerada = await gerar(historico);
+    expect(gerada.message).toBe(`Karina, ${PERGUNTA_TEM_POS}`);
+    expect(vi.mocked(dadosDisponibilidade)).not.toHaveBeenCalled();
+  });
+
+  it('sem a chave, o follow-up segue como era: nenhuma consulta de agenda', async () => {
+    vi.mocked(chamarAnthropic).mockResolvedValue({ content: [{ type: 'text', text: '{"message":"","final_answer":"silencio","pergunta_id":""}' }], stop_reason: 'end_turn' } as any);
+    const gerada = await gerarFollowup(banco, lead, 1, tel as any, conversa, '', { provedor, contexto: '' } as any);
+    expect(vi.mocked(dadosDisponibilidade)).not.toHaveBeenCalled();
+    expect(gerada.consultaAgenda).toBeUndefined();
+  });
+});
