@@ -72,7 +72,7 @@ import type { CtxConversa, DadosDisponibilidade } from './tools.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
 import { contaDoLead, dadosDaConta } from './conta.ts';
 import { chaveJanelaAberta, enfileirarAteTeto } from './fila.ts';
-import { equipeEmConversa, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
+import { conferirVezDaEquipe, equipeEmConversa, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 
 // Cadência da JANELA ABERTA — 7 toques, em minutos desde a última msg do lead.
 const CADENCIA_MIN = [15, 60, 120, 240, 420, 720, 1380];
@@ -708,10 +708,20 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
 
     // Duas vozes (vendedorNaConversa.ts, 01/12/2026): a equipe respondeu depois da última mensagem do lead (últimas
     // 2 h) → a vez é dela; o toque fica para a próxima passada do relógio.
-    const mensagensDaEquipe = await ultimasMensagens(supabase, lead.numero_formatado ?? remotejid);
-    if (vendedorRespondeuOLead(mensagensDaEquipe) || equipeEmConversa(mensagensDaEquipe, Date.now())) {
-      tel.registrar('followup_pulado', { motivo: 'vendedor_respondeu_o_lead', stage });
-      return false;
+    // Com a chave vez_da_equipe (04/12/2026) a vez tem prazo: só segura o toque enquanto a equipe respondeu há
+    // 10 min ou menos. A marca na conversa é da rodada do agente; aqui só se lê.
+    const vezNoFollowup = await conferirVezDaEquipe(supabase, lead.numero_formatado ?? remotejid, Date.now(), false);
+    if (vezNoFollowup.regra === 'nova') {
+      if (vezNoFollowup.vez) {
+        tel.registrar('followup_pulado', { motivo: MOTIVO_VEZ_DA_EQUIPE, stage });
+        return false;
+      }
+    } else {
+      const mensagensDaEquipe = await ultimasMensagens(supabase, lead.numero_formatado ?? remotejid);
+      if (vendedorRespondeuOLead(mensagensDaEquipe) || equipeEmConversa(mensagensDaEquipe, Date.now())) {
+        tel.registrar('followup_pulado', { motivo: 'vendedor_respondeu_o_lead', stage });
+        return false;
+      }
     }
 
     tel.registrar('followup_avaliacao', { stage, elapsed_min: Math.round(elapsedMin), ja_enviado: stageDoFollowUp(lead.follow_up) });

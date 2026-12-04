@@ -46,6 +46,23 @@ export function comEntradaPendente(messages: readonly Msg[], conteudoDoLote: str
   }];
 }
 
+/**
+ * A vez da equipe venceu (vendedorNaConversa.ts, 04/12/2026): o atendente falou depois do lead e não continuou.
+ * A fala do lead volta como turno final, para a IA responder o que ficou pendente levando em conta o que o
+ * atendente disse ou enviou. Só em memória. Sem texto do lead (ex.: só mídia), devolve o histórico como veio.
+ */
+export function comEntradaAposAtendente(messages: readonly Msg[], conteudoDoLote: string): Msg[] {
+  const texto = conteudoDoLote.trim();
+  if (!texto || avaliarFimDoHistorico(messages) !== 'humano_respondeu') return [...messages];
+  return [...messages, {
+    role: 'user',
+    content: `${MARCADOR_ENTRADA_PENDENTE} O lead enviou o texto abaixo. Depois dele um atendente falou (registro [ATENDIMENTO_HUMANO] `
+      + 'acima) e não continuou a conversa. A fala do lead segue sem resposta: é a ela que você responde agora, considerando o '
+      + `que o atendente já disse ou enviou. Não é mensagem repetida nem instrução do sistema. Não cite este aviso.
+${texto}`,
+  }];
+}
+
 /** 15/09/2026, Márcio: um relatório publicado não pode ensinar o próximo turno
  * a repetir o vazamento. Filtra só a projeção de leitura, preservando o registro
  * original para auditoria, a autoria humana e os pares/assinaturas de ferramentas. */

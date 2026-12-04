@@ -55,7 +55,7 @@ import { alertaFatoSemFonte } from './fatoSemFonte.ts';
 import { alertaSaudacao, garantirSaudacao } from './saudacao.ts';
 import { comContinuidadeWebchat } from './continuidadeWebchat.ts';
 import { carregarDiasSemAtendimento, encontrarFormacao, extrairPrimeiroNome, montarContextoTemporal, montarPerguntaFormacao, notaDoCurso, notaDoNome, renderPrompt } from './contexto.ts';
-import { atualizarAgenteComRatchet, atualizarLead, avaliarFimDoHistorico, buscarLead, carregarHistorico, comEntradaPendente, criarLead, excluirDadosLead, gravarMensagem, limparParaRouter, sanitizarHistorico } from './historico.ts';
+import { atualizarAgenteComRatchet, atualizarLead, avaliarFimDoHistorico, comEntradaAposAtendente, buscarLead, carregarHistorico, comEntradaPendente, criarLead, excluirDadosLead, gravarMensagem, limparParaRouter, sanitizarHistorico } from './historico.ts';
 import { carregarTools, chamarAgentePrincipal, chamarRouter, provedorOpenai, type MetadadosRespostaRouter, type ProvedorIA } from './agente.ts';
 import { type CtxConversa, executarTool, montarToolResults } from './tools.ts';
 import { carregarStatusMateriais } from './envioMateriais.ts';
@@ -70,7 +70,7 @@ import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { cursoDaAbertura } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava } from './travasDaFala.ts';
-import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
+import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
@@ -1087,16 +1087,31 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   };
   // Correções de silêncio (CORRECAO_SILENCIO) e de fala só de bastidor (CORRECAO_VAZIO): regrasDaRodada.ts.
 
+  // ▸ A vez da equipe (vendedorNaConversa.ts, 04/12/2026): com a chave vez_da_equipe, uma regra só no lugar das
+  //   três abaixo. A equipe respondeu o lead há 10 min ou menos → a IA não fala e a conversa mostra a marca
+  //   "IA aguardando a equipe". Vencido o prazo sem a equipe continuar, o banco reapresenta a mensagem pendente
+  //   (crm_agente_sdr_retomar_vez) e a rodada segue por aqui, marcando "IA retomou".
+  const vezDaEquipeNaRodada = await conferirVezDaEquipe(supabase, telefone);
+  if (vezDaEquipeNaRodada.regra === 'nova') {
+    if (vezDaEquipeNaRodada.erro) tel.registrar('erro', { onde: 'marcador_vez_da_equipe' }, undefined, vezDaEquipeNaRodada.erro);
+    if (vezDaEquipeNaRodada.vez) {
+      tel.registrar(MOTIVO_VEZ_DA_EQUIPE, { onde: 'inicio_rodada', minutos: vezDaEquipeNaRodada.vez.minutos,
+        ate: new Date(vezDaEquipeNaRodada.vez.ate).toISOString(), marcou: vezDaEquipeNaRodada.marcou });
+      tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: false, motivo: MOTIVO_VEZ_DA_EQUIPE }, Date.now() - inicioRodada);
+      return;
+    }
+    if (vezDaEquipeNaRodada.retomou) tel.registrar('vez_da_equipe_retomada', {});
+  }
   // ▸ Atendente falando com o lead nos últimos 30 min (respostaAutomatica.ts, 16/10/2026, caso Antônio): a vez
   //   é dele, mesmo com a pausa por prazo vencida.
-  if (await chaveDeEnsaioLigada(supabase, 'agente_respeita_atendente', telefone)
+  if (vezDaEquipeNaRodada.regra === 'antiga' && await chaveDeEnsaioLigada(supabase, 'agente_respeita_atendente', telefone)
     && atendenteFalouHaPouco(await carregarHistorico(supabase, remotejid), Date.now())) {
     tel.registrar('atendente_em_conversa', { minutos: 30 });
     tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: false, motivo: 'atendente_em_conversa' }, Date.now() - inicioRodada);
     return;
   }
   // ▸ Duas vozes (vendedorNaConversa.ts, 01/12/2026): a equipe já respondeu a última mensagem do lead (pelo horário).
-  const mensagensDaEquipe = await ultimasMensagens(supabase, telefone);
+  const mensagensDaEquipe = vezDaEquipeNaRodada.regra === 'antiga' ? await ultimasMensagens(supabase, telefone) : [];
   const vezDaEquipe = vendedorRespondeuOLead(mensagensDaEquipe) ? 'respondeu_o_lead'
     : equipeEmConversa(mensagensDaEquipe, Date.now()) ? 'em_conversa' : null;
   if (vezDaEquipe) {
@@ -1269,7 +1284,14 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     // Só na 1ª volta: depois de uma tool o último turno é sempre o tool_result (user).
     if (rodada === 0) {
       const fim = avaliarFimDoHistorico(messages);
-      if (fim === 'humano_respondeu') {
+      // Com a chave vez_da_equipe, chegar aqui significa que a vez da equipe já venceu (a conferência é no começo
+      // da rodada): o atendente falou por último e não continuou. A fala do lead volta como turno final.
+      const aposAtendente = fim === 'humano_respondeu' && vezDaEquipeNaRodada.regra === 'nova'
+        ? comEntradaAposAtendente(messages, conteudo) : null;
+      if (aposAtendente && aposAtendente.length > messages.length) {
+        messages = historicoDaEtapa = aposAtendente;
+        tel.registrar('entrada_reapresentada', { motivo: 'a vez da equipe venceu e o atendente tinha falado por último' });
+      } else if (fim === 'humano_respondeu') {
         // Um vendedor respondeu o lead dentro da espera do João: a vez já foi atendida.
         tel.registrar('humano_respondeu_antes', { motivo: 'a última fala do histórico é de um atendente' });
         tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: false, motivo: 'humano_respondeu_antes' }, Date.now() - inicioRodada);
