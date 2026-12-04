@@ -35,7 +35,9 @@ export async function ensaiarFollowupSemEnvio(supabase: any, body: unknown) {
   const lead = await buscarLead(supabase, remotejid);
   if (!lead) throw new Error('lead_indisponivel_para_teste');
   const provedor = await selecionarProvedorDoLead(supabase, telefone);
-  if (provedor?.nome !== 'openai') throw new Error('piloto_openai_indisponivel');
+  // O ensaio roda com o provedor que a produção escolheria para este lead (Luna ou, pela nota, o Claude).
+  // Até 04/12/2026 ele exigia a Luna e recusava o telefone de teste quando a nota dele caía no Claude.
+  if (!provedor) throw new Error('provedor_indisponivel');
   const history = await historicoDoFollowup(supabase, remotejid, null, respostaAutomatica);
   const local = { ...lead, jornada: { ...(lead.jornada ?? {}) } };
   const resultados: Record<string, unknown>[] = [];
