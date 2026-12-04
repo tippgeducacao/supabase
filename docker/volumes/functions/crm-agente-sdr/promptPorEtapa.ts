@@ -182,17 +182,59 @@ const ELEGIBILIDADE = semTitulo(V2_ELEGIBILIDADE)
   .replace(' Espere o resultado antes da agenda.', '')
   .replace('responda "dá sim" e siga para os horários.', 'responda "dá sim" e siga.');
 
+// Objeção antes de horário distante (04/12/2026, regra do comercial): quanto mais longe o horário oferecido, menos o
+// lead marca e menos comparece. "Sem tempo pra conversa" e "vou pensar" passam pela resposta aprovada da objeção
+// (sdr_objecoes: objecao_tempo e objecao_adiamento) em vez de a IA oferecer a semana seguinte ou perguntar por conta.
+// A fala do "vou pensar" morava na tabela de saídas; aqui a linha aponta para a ferramenta, que é a dona da fala.
+export const LINHA_VOU_PENSAR_V2 = /\| "vou pensar\/ler\/ver com alguém" sem outro motivo \|[^\n]*/;
+const LINHA_VOU_PENSAR = '| "vou pensar", "depois te falo", "vou ver com alguém" | Sem prazo dito: consulta_objecoes com a fala dele '
+  + '(objecao_adiamento; "ver com alguém" é objecao_terceiro); a resposta aprovada traz a pergunta. Não invente data nem prazo para a '
+  + 'condição. Com prazo de 1 a 7 dias, agendar_retorno tipo=analise. Acima de 7: proponha dentro da semana; não aceitou, ofereça '
+  + 'próxima turma e aguarde. |';
+const SAIDAS = semTitulo(V2_SAIDAS).replace(LINHA_VOU_PENSAR_V2, () => LINHA_VOU_PENSAR);
+
+/** Trechos da descrição da v2 que diziam o contrário da regra acima. Valem na descrição e nos parâmetros. */
+export const TROCAS: Record<string, ReadonlyArray<readonly [string, string]>> = {
+  consulta_objecoes: [
+    ['adiamento com motivo', 'adiamento ("vou pensar", "depois te falo")'],
+    ['"vou pensar" sem motivo, ', ''],
+    ["'objecao_adiamento' (com motivo)", "'objecao_adiamento' (\"vou pensar\", \"depois te falo\", com ou sem motivo)"],
+    ["'objecao_tempo' (sem tempo pra fazer a pós; sem tempo pra conversa agora também, o retorno diferencia)",
+      "'objecao_tempo' (sem tempo pra fazer a pós ou pra conversa: \"sem tempo\", \"semana corrida\", \"agenda cheia\"; o retorno diferencia)"],
+  ],
+  agendar_retorno: [
+    ['Sem prazo dito, pergunte;', 'Sem prazo dito, a pergunta do prazo vem de consulta_objecoes (objecao_adiamento);'],
+  ],
+};
+const trocar = (texto: string, pares: ReadonlyArray<readonly [string, string]>) => pares.reduce((t, [de, para]) => t.split(de).join(para), texto);
+function comTrocas<T extends { name: string; description?: string }>(tool: T, pares: ReadonlyArray<readonly [string, string]>): T {
+  const copia = structuredClone(tool) as any;
+  if (typeof copia.description === 'string') copia.description = trocar(copia.description, pares);
+  for (const esquema of [copia.parameters, copia.input_schema]) {
+    for (const prop of Object.values(esquema?.properties ?? {}) as any[]) {
+      if (typeof prop?.description === 'string') prop.description = trocar(prop.description, pares);
+    }
+  }
+  return copia;
+}
+
 const ACRESCIMO: Record<string, string> = {
   verificar_compatibilidade_curso: ELEGIBILIDADE,
   envia_informacoes: 'Só quando ele pedir: não ofereça material por conta própria. O cronograma é uma entrega e só sai com a formação conferida. '
     + '"Pode mandar" depois de uma oferta de material aceita o material, não a reunião.\n' + semTitulo(V2_ENVIO_MATERIAIS),
-  consulta_objecoes: 'Quando usar: dinheiro, "achei caro", outra pós, medo de não dar conta, falta de tempo para fazer a pós, prefere WhatsApp ou não quer reunião; '
-    + 'chame com a fala literal dele. "Não vou poder participar" ou "não posso ir" de quem já tem reunião marcada é objeção de tempo ou de canal '
+  consulta_objecoes: 'Quando usar: dinheiro, "achei caro", outra pós, medo de não dar conta, prefere WhatsApp ou não quer reunião, '
+    + 'falta de tempo (para fazer a pós ou para a conversa: "sem tempo", "essa semana tá corrida", "agenda cheia") '
+    + 'e adiamento ("vou pensar", "depois te falo", "vou ver com calma", com ou sem motivo); chame com a fala literal dele. '
+    + 'Lead sem tempo para a conversa: chame esta ferramenta ANTES de oferecer horário. Quanto mais longe o horário, menos o lead '
+    + 'marca e menos comparece: o argumento vem primeiro, e dia mais distante só quando ele mesmo pedir a data. '
+    + '"Não vou poder participar" ou "não posso ir" de quem já tem reunião marcada é objeção de tempo ou de canal '
     + '(decisão de 03/12): use esta ferramenta antes de qualquer pausa ou cancelamento. '
-    + 'Falta de tempo AGORA, sem reunião marcada, não é objeção à pós: ofereça outro período, sem esta ferramenta. '
+    + 'Fica fora só a ausência momentânea ("agora não posso falar", "estou atendendo"). '
     + 'A resposta aprovada é o argumento: use inteira; pode abrir com uma reação curta. Depois do argumento, volte ao objetivo da etapa.',
+  consulta_disponibilidade: 'Lead sem tempo para a conversa ("essa semana tá corrida", "agenda cheia") não está pedindo data: '
+    + 'passe antes por consulta_objecoes, em vez de oferecer um dia mais distante.',
   pausa_ia: 'Uma objeção não é recusa: por desinteresse, só use depois de uma segunda recusa clara; antes disso, uma pergunta curta sobre o que pesa. '
-    + '"Não vou poder participar" da reunião marcada não é pedido de cancelamento: é objeção de tempo ou de canal e passa antes por consulta_objecoes.\n' + semTitulo(V2_SAIDAS),
+    + '"Não vou poder participar" da reunião marcada não é pedido de cancelamento: é objeção de tempo ou de canal e passa antes por consulta_objecoes.\n' + SAIDAS,
   agendar_retorno: 'Uma objeção não é recusa: só use com pedido de prazo do próprio lead ou depois de uma segunda recusa clara.',
   temporizador_proxima_turma: 'Uma objeção não é recusa: só use com pedido ou aceite explícito de próxima turma. Tempo ou dinheiro sozinhos não são aceite.',
 };
@@ -201,7 +243,9 @@ const TROCA_NA_AGENDA = ['Com compatibilidade APROVADA, para oferecer opções o
 
 /** As mesmas ferramentas, com a parte do prompt que era função de cada uma acrescentada à descrição. */
 export function descricoesPorEtapa<T extends { name: string; description?: string }>(tools: readonly T[]): T[] {
-  return tools.map((t) => {
+  return tools.map((original) => {
+    const pares = TROCAS[original.name];
+    const t = pares ? comTrocas(original, pares) : original;
     let description = t.description ?? '';
     if (t.name === 'consulta_disponibilidade') {
       description = description.includes(TROCA_NA_AGENDA[0]) ? description.replace(TROCA_NA_AGENDA[0], TROCA_NA_AGENDA[1])

@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('Deno', { env: { get: () => '' } });
 
 import type { Msg } from './historico';
-import { agenteDaEtapa, blocoDaEtapa, checkpoint, descricoesPorEtapa, PROMPT_FIXO, voltaPorEtapa } from './promptPorEtapa';
+import { agenteDaEtapa, blocoDaEtapa, checkpoint, descricoesPorEtapa, LINHA_VOU_PENSAR_V2, PROMPT_FIXO, TROCAS, voltaPorEtapa } from './promptPorEtapa';
+import { V2_SAIDAS } from './prompts-luna-v2';
+import { FERRAMENTAS, FERRAMENTAS_POR_AGENTE } from './tools-luna';
+import { comDescricaoV2 } from './tools-luna-v2';
 import { contextoSemExigirAprovacao, contextoTemporalV2, FRASE_AGENDA_ETAPA } from './regrasV2';
 
 describe('fase 2: a etapa indica o agente no lugar do roteador', () => {
@@ -104,7 +107,7 @@ describe('o que é função de ferramenta vai na descrição dela', () => {
     expect(novas.verificar_compatibilidade_curso).toContain('Horário pode ser mostrado antes');
     expect(novas.verificar_compatibilidade_curso).not.toContain('a elegibilidade vem antes de horário');
     expect(novas.envia_informacoes).toContain('só sai com a formação conferida');
-    expect(novas.consulta_objecoes).toContain('Falta de tempo AGORA');
+    expect(novas.consulta_objecoes).toContain('ANTES de oferecer horário');
     expect(novas.consulta_objecoes).toContain('é objeção de tempo ou de canal');
     expect(novas.pausa_ia).toContain('passa antes por consulta_objecoes');
     expect(novas.pausa_ia).toContain('Uma objeção não é recusa');
@@ -148,5 +151,54 @@ describe('o pedido ao modelo no prompt por etapa', () => {
     expect(comAssunto.pedido.system).toHaveLength(6);
     expect(comAssunto.origens.system).toHaveLength(6);
     expect(comAssunto.pedido.system.at(-1).text).toBe(v.bloco);
+  });
+});
+
+// Regra do comercial (04/12/2026): quanto mais longe o horário oferecido, menos o lead marca e menos comparece.
+// "Sem tempo pra conversa" e "vou pensar" passam pela resposta aprovada da objeção antes de qualquer horário.
+// A descrição da etapa dizia o contrário ("ofereça outro período, sem esta ferramenta") e o modelo que segue o
+// texto ao pé da letra oferecia a semana seguinte.
+describe('objeção antes de horário distante, com as descrições reais da v2', () => {
+  const reais = FERRAMENTAS_POR_AGENTE.agente_qualificador.map((a) => comDescricaoV2(FERRAMENTAS[a], 'agente_qualificador'));
+  const tudo = (t: any) => [t.description, ...Object.values(t.parameters?.properties ?? {}).map((p: any) => p.description ?? '')].join('\n');
+  const antes = Object.fromEntries(reais.map((t) => [t.name, tudo(t)]));
+  const depois = Object.fromEntries(descricoesPorEtapa(reais).map((t) => [t.name, tudo(t)]));
+
+  it('cada trecho trocado existe na descrição da v2 (troca que não acha o texto não passa em silêncio)', () => {
+    for (const [nome, pares] of Object.entries(TROCAS)) for (const [de] of pares) expect(antes[nome], nome + ': ' + de).toContain(de);
+    expect(V2_SAIDAS).toMatch(LINHA_VOU_PENSAR_V2);
+  });
+
+  it('sem tempo pra conversa e "vou pensar" entram no "quando usar" e nada mais manda pular a ferramenta', () => {
+    expect(depois.consulta_objecoes).toContain('essa semana tá corrida');
+    expect(depois.consulta_objecoes).toContain('"vou pensar"');
+    expect(depois.consulta_objecoes).toContain('menos o lead marca e menos comparece');
+    expect(depois.consulta_objecoes).not.toContain('sem esta ferramenta');
+    expect(depois.consulta_objecoes).not.toContain('"vou pensar" sem motivo');
+    expect(depois.consulta_objecoes).not.toContain('com motivo)');
+    expect(depois.consulta_objecoes).not.toContain('adiamento com motivo');
+    // A ausência momentânea segue fora.
+    expect(depois.consulta_objecoes).toContain('ausência momentânea');
+  });
+
+  it('a agenda manda passar pela objeção em vez de oferecer dia mais distante', () => {
+    expect(depois.consulta_disponibilidade).toContain('passe antes por consulta_objecoes');
+  });
+
+  it('a fala do "vou pensar" sai da tabela de saídas: a dona é a ferramenta', () => {
+    const saidas = descricoesPorEtapa([{ name: 'pausa_ia', description: '' }])[0].description!;
+    expect(saidas).toContain('consulta_objecoes com a fala dele');
+    expect(saidas).not.toContain('com esta fala');
+    expect(saidas).not.toContain('eu não garanto que essa condição dure');
+    expect(depois.agendar_retorno).toContain('a pergunta do prazo vem de consulta_objecoes');
+    expect(depois.agendar_retorno).not.toContain('Sem prazo dito, pergunte');
+  });
+
+  it('não muda a ferramenta original nem a forma dela', () => {
+    const original = reais.find((t) => t.name === 'consulta_objecoes')!;
+    expect(tudo(original)).toBe(antes.consulta_objecoes);
+    const nova = descricoesPorEtapa(reais).find((t) => t.name === 'consulta_objecoes')!;
+    expect(Object.keys(nova.parameters.properties)).toEqual(Object.keys(original.parameters.properties));
+    expect(nova.parameters.required).toEqual(original.parameters.required);
   });
 });
