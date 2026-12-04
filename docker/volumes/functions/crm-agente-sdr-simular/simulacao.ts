@@ -493,7 +493,9 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       chamadas.push({ turno, volta: volta + 1, agente, modelo: resp.model ?? null, usage: extrairUso(resp.usage), stop_reason: resp.stop_reason ?? null,
         raciocinio_encadeado: resp.raciocinio_encadeado === true, raciocinios_reenviados: resp.raciocinios_reenviados ?? 0,
         // Só os tipos (sem conteúdo): diagnostica a vez que termina sem texto nem ferramenta.
-        blocos: (resp.content ?? []).map((b) => b.type) });
+        blocos: (resp.content ?? []).map((b) => b.type),
+        // Por que a fala saiu ou não pelo canal (canalResposta.ts): resposta validada, silêncio escolhido pelo modelo, bloqueio.
+        canal: (resp as { canal_resposta?: unknown }).canal_resposta ?? null });
       const blocos = resp.content ?? [];
       const textoCru = blocos.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       let texto = deps.humanizar(textoCru);
