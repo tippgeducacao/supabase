@@ -1,4 +1,4 @@
-// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto e trocar_foto exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na foto dela.
+// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto, trocar_foto e pedir_troca_senha exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na própria conta; a última só manda o link ao e-mail dela.
 //
 // Edge Function: emb-cadastro-publico — Programa de Embaixadores (23/11/2026).
 // 24/11/2026: o cadastro aberto é um LINK ÚNICO, /embaixador/cadastro (sem código), que a gestão pausa e
@@ -23,7 +23,7 @@ const corsHeaders = {
 };
 
 interface Corpo {
-  acao?: "conferir" | "cadastrar" | "confirmar_email" | "criar_senha" | "esqueci" | "minha_foto" | "trocar_foto";
+  acao?: "conferir" | "cadastrar" | "confirmar_email" | "criar_senha" | "esqueci" | "minha_foto" | "trocar_foto" | "pedir_troca_senha";
   token?: string;
   dados?: CadastroEmbaixador;
   senha?: string;
@@ -142,17 +142,24 @@ Deno.serve(async (req) => {
     };
 
     // ---------------------------------------------------------------------------------------------
-    // Foto do perfil do embaixador logado (26/11/2026). O Storage é privado e o papel 'embaixador' não o
-    // alcança: a conta é conferida aqui pelo token e só mexe na própria linha.
-    if (corpo.acao === "minha_foto" || corpo.acao === "trocar_foto") {
+    // Ações do embaixador logado: foto (26/11/2026) e pedido de nova senha (04/12/2026). O Storage é privado
+    // e o papel 'embaixador' não o alcança: a conta é conferida aqui pelo token e só mexe na própria linha.
+    if (corpo.acao === "minha_foto" || corpo.acao === "trocar_foto" || corpo.acao === "pedir_troca_senha") {
       const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const { data: quem } = token ? await admin.auth.getUser(token) : { data: { user: null } };
       const conta = quem?.user as { id: string; role?: string } | null | undefined;
       if (!conta || conta.role !== "embaixador") return json({ error: "Entre na sua conta de embaixador." }, 401);
       const { data: linhaEmb } = await admin.from("emb_embaixadores")
-        .select("id, status, foto_path").eq("user_id", conta.id).maybeSingle();
-      const emb = linhaEmb as { id: string; status: string; foto_path: string | null } | null;
+        .select("id, status, foto_path, nome, email").eq("user_id", conta.id).maybeSingle();
+      const emb = linhaEmb as { id: string; status: string; foto_path: string | null; nome: string; email: string } | null;
       if (!emb || !["onboarding", "ativo", "encerrado"].includes(emb.status)) return json({ error: "Seu acesso ao painel não está ativo." }, 403);
+
+      // O link vai só para o e-mail do cadastro; o corpo do pedido não escolhe destinatário.
+      if (corpo.acao === "pedir_troca_senha") {
+        const situacao = await enviarLinkDeNovaSenha(emb);
+        if (situacao === "falhou") return json({ error: "Não foi possível enviar o e-mail agora. Tente de novo em instantes." }, 502);
+        return json({ ok: true, situacao });
+      }
 
       let caminho = emb.foto_path;
       if (corpo.acao === "trocar_foto") {
@@ -408,21 +415,30 @@ Deno.serve(async (req) => {
         .ilike("email", literalIlike(email)).not("user_id", "is", null).limit(1);
       const conta = (contas ?? [])[0] as undefined | { id: string; nome: string; email: string; status: string };
       if (!conta || !["onboarding", "ativo", "encerrado"].includes(conta.status)) return;
+      await enviarLinkDeNovaSenha(conta);
+    }
+
+    /** Cria o link de uso único (1 h) e manda ao e-mail da conta; no máximo um pendente a cada 10 min. */
+    async function enviarLinkDeNovaSenha(conta: { id: string; nome: string; email: string }): Promise<"enviado" | "recente" | "falhou"> {
       const { data: recente } = await admin.from("emb_convites").select("id").eq("embaixador_id", conta.id)
-        .eq("motivo", "nova_senha").gt("criado_em", new Date(Date.now() - 10 * 60 * 1000).toISOString()).limit(1);
-      if (recente?.length) return;
+        .eq("motivo", "nova_senha").eq("ativo", true).eq("usos", 0)
+        .gt("criado_em", new Date(Date.now() - 10 * 60 * 1000).toISOString()).limit(1);
+      if (recente?.length) return "recente";
       await admin.from("emb_convites").update({ ativo: false }).eq("embaixador_id", conta.id).eq("motivo", "nova_senha").eq("usos", 0);
       const token = novoToken();
       const { data: conv } = await admin.from("emb_convites").insert({
         token_hash: await hashToken(token), motivo: "nova_senha", embaixador_id: conta.id, usos_max: 1,
         expira_em: new Date(Date.now() + VALIDADE_NOVA_SENHA_MS).toISOString(),
       }).select("id").single();
-      if (!conv) return;
+      if (!conv) return "falhou";
       const enviado = await enviarEmailDoEmbaixador(admin, {
         para: conta.email, nome: conta.nome, link: linkDoToken(origemDoPortal(req.headers.get("origin")), "nova_senha", token),
         motivo: "nova_senha", chave: conv.id,
       });
       await registrar(conta.id, "embaixador", "pediu_nova_senha", { email_enviado: enviado });
+      // E-mail que não saiu não pode segurar o próximo pedido por 10 minutos.
+      if (!enviado) await admin.from("emb_convites").update({ ativo: false }).eq("id", conv.id);
+      return enviado ? "enviado" : "falhou";
     }
   } catch (e) {
     console.error("[emb-cadastro-publico]", e);
