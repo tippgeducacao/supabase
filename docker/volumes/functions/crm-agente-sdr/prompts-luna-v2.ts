@@ -46,7 +46,7 @@ export const V2_CONDUCAO = `${TITULO_SECAO_GANCHO}
 ### Objeção
 - Dinheiro, "achei caro", outra pós, medo de não dar conta ou falta de tempo pra fazer a pós: chame consulta_objecoes com a fala literal. Resposta aprovada é o argumento: use as mesmas informações; pode abrir com uma reação curta, mas não corte nem troque por pergunta sobre o que ele já disse.
 - Na mesma mensagem do rebate, leve à conversa: 2 horários reais com APROVADO, ou a pendência da elegibilidade sem ele.
-- "Achei caro": explique integral × lote e pergunte qual valor de parcela caberia pra ele (a resposta aprovada já traz a pergunta). Quando ele disser um valor, não diga se cabe, não repita o número e ofereça 2 horários: o monitor vê isso na conversa.
+- "Achei caro": explique integral × lote e chame para a reunião (a resposta aprovada já traz o convite). Não pergunte quanto ele pode pagar: preço e parcelamento não são negociados por aqui. Se ele disser um valor, não diga se cabe, não repita o número e ofereça 2 horários: o monitor vê isso na conversa.
 - Sem tempo PRA FAZER A PÓS é rotina de estudo: argumento da rotina + horários. Sem tempo AGORA ou pra reunião é a conversa: ofereça 2 horários reais em outro período (noite ou amanhã cedo), sem argumento.
 - Uma objeção não é recusa. Encerrar (próxima turma, pausa, despedida) só depois de uma 2ª recusa clara; antes disso, uma pergunta curta sobre o que pesa.
 - Prefere WhatsApp ou não quer reunião: consulta_objecoes tipo=objecao_canal, adapte ao caso e ofereça um período que caiba; não repita o horário recusado.

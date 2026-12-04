@@ -37,7 +37,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
-import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, parcelaDesejada, contextoSemExigirAprovacao, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
+import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, contextoSemExigirAprovacao, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
@@ -452,21 +452,6 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
       } catch (e) {
         tel.registrar('erro', { onde: 'jornada_cronograma_pedido' }, undefined, String((e as Error)?.message ?? e));
       }
-    }
-  }
-  // ▸ Regras v2 (P5b): depois da pergunta da parcela, o valor em reais que o lead disse vai para a jornada
-  //   (Resumo da IA do vendedor, resumoParaVendedor.ts). Lido em código; nunca volta ao lead. Falha não para a rodada.
-  if (ctx.regrasV2 && /\d{2}/.test(conteudo)) {
-    try {
-      const historicoParcela = await carregarHistorico(supabase, remotejid);
-      const ultimaDaIA = [...historicoParcela].reverse().find((m) => m.role === 'assistant');
-      const valor = parcelaDesejada(conteudo, textoDaMensagem(ultimaDaIA));
-      if (valor) {
-        await registrarNaJornada(supabase, telefone, (j) => ({ ...j, parcela_desejada: { valor, em: new Date().toISOString() } }));
-        tel.registrar('parcela_desejada', { valor });
-      }
-    } catch (e) {
-      tel.registrar('erro', { onde: 'jornada_parcela_desejada' }, undefined, String((e as Error)?.message ?? e));
     }
   }
   // ▸ O lead respondeu: zera a contagem do follow-up (se ele esfriar de novo, a régua recomeça).

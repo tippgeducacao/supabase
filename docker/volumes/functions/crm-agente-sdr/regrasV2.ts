@@ -7,7 +7,6 @@
 import type { ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';
-import { PERGUNTA_PARCELA } from './objecoesAprovadas.ts';
 import type { Msg } from './historico.ts';
 import { resultadosDeFerramenta } from './travasDeterministicas.ts';
 import { aprovadoNaConversa } from './agendaEscolhida.ts';
@@ -90,30 +89,6 @@ export function semReguaDeFormatura(contexto: string, agora: Date = new Date()):
   return contexto;
 }
 
-// ── P5b: a parcela que o lead disse caber, lida em código ───────────────────────────────────────
-// Só depois da pergunta da parcela (âncora na última fala da IA) ou com "parcela/por mês" e moeda explícita
-// na fala do lead: um número solto em outra conversa (ano, período, horário) não vira parcela.
-const RE_VALOR = /(r\$\s*)?(?<![\d.,:/h])(\d{1,3}(?:\.\d{3})+|\d{2,5})(?!\d)(?:,(\d{2}))?(?![\d.,]\d)(?!\s*(?:x\b|vezes|%|mes|meses|ano|anos|h\b|hs\b|horas|:|\/|º|°|o\s+periodo|periodo|semestre))(\s*(?:reais|real|conto|pila)\b)?/gi;
-const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
-/** "R$ 300" (ou "R$ 1.200,50") quando a fala do lead traz a parcela em reais; senão null. */
-export function parcelaDesejada(falaDoLead: string, ultimaFalaDaIA: string): string | null {
-  const t = sem(falaDoLead);
-  const perguntou = sem(ultimaFalaDaIA).includes('valor de parcela') || sem(ultimaFalaDaIA).includes(sem(PERGUNTA_PARCELA));
-  const falaDeParcela = /\b(parcela|por mes|mensal|mensalidade)\b/.test(t);
-  // Revisão de 01/12: sem R$/"reais", fala de horário, dia ou duração não é valor ("amanhã às 10", "dia 15", "uns 30 minutos").
-  const falaDeTempo = /\b(as|hora|horas|hs|h|min|minuto|minutos|dia|dias|hoje|amanha|semana|manha|tarde|noite|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b|\d\s*h\b|\d:\d/.test(t);
-  for (const m of t.matchAll(RE_VALOR)) {
-    const moeda = Boolean(m[1] || m[4]);
-    const reais = Number(m[2].replace(/\./g, ''));
-    if (moeda ? !(perguntou || falaDeParcela) : !perguntou || falaDeTempo || reais < 50) continue;
-    if (!(reais >= 10 && reais <= 100000)) continue;
-    if (!moeda && reais >= 1900 && reais <= 2100) continue; // ano solto ("2027") não é valor
-    return `R$ ${m[2]}${m[3] ? `,${m[3]}` : ''}`;
-  }
-  return null;
-}
-
 /** Texto de uma mensagem do histórico (string, blocos de texto ou a fala de responder_ao_cliente). */
 export function textoDaMensagem(m: { content?: unknown } | null | undefined): string {
   const c = m?.content;
@@ -123,7 +98,7 @@ export function textoDaMensagem(m: { content?: unknown } | null | undefined): st
     : b?.type === 'tool_use' && b?.name === 'responder_ao_cliente' ? String(b.input?.mensagem ?? '') : '').join(' ');
 }
 
-/** Os DADOS COLETADOS da aula piloto vão à IA em JSON: tira a parcela que o lead disse (é só do vendedor; revisão de 01/12). */
+/** Os DADOS COLETADOS da aula piloto vão à IA em JSON: tira a parcela gravada em jornadas antigas (a pergunta saiu em 04/12/2026; o dado antigo não vai à IA). */
 export function entradaSemParcela<T extends { jornada?: unknown }>(entrada: T): T {
   const j = entrada?.jornada as Record<string, unknown> | null | undefined;
   if (!j || typeof j !== 'object' || !('parcela_desejada' in j)) return entrada;
@@ -178,7 +153,7 @@ function desdeAUltimaFalaDoLead(historico: readonly Msg[]): Msg[] {
 }
 
 export function rebateSemHorario(resposta: string, historico: readonly Msg[]): boolean {
-  if (RE_HORARIO_OU_PERIODO.test(resposta) || resposta.includes(PERGUNTA_PARCELA)) return false;
+  if (RE_HORARIO_OU_PERIODO.test(resposta)) return false;
   const rebateu = resultadosDeFerramenta(desdeAUltimaFalaDoLead(historico)).some((r) => typeof r?.resposta_objecao === 'string');
   return rebateu && aprovadoNaConversa(historico);
 }
@@ -219,7 +194,7 @@ function agendaDevolveuHorario(mensagens: readonly Msg[]): boolean {
 }
 
 export function agendaSemOferta(resposta: string, historico: readonly Msg[]): boolean {
-  if (RE_HORARIO.test(resposta) || resposta.includes(PERGUNTA_PARCELA)) return false;
+  if (RE_HORARIO.test(resposta)) return false;
   return agendaDevolveuHorario(desdeAUltimaFalaDoLead(historico)) && aprovadoNaConversa(historico);
 }
 

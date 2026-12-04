@@ -17,8 +17,8 @@ import { varsComMarcadores } from './prefixoFixo';
 import { AGENTE_AULA, montarVarsAula } from './prompts-aula';
 import { AGENTE_RECONTATO } from './prompts-recontato';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta';
-import { agendaSemOferta, CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, parcelaDesejada, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2';
-import { PERGUNTA_PARCELA, RESPOSTA_ROTINA_ESTUDO, RESPOSTA_SEM_DINHEIRO, RESPOSTA_VIU_VALOR, RESPOSTA_VIU_VALOR_V2, respostaAprovadaV2 } from './objecoesAprovadas';
+import { agendaSemOferta, CHAVE_REGRAS_V2, conjuntoDaRodada, contextoTemporalV2, correcaoDaAgendaSemOferta, correcaoDaEspera, correcaoDoRebateSemHorario, entradaSemParcela, rebateSemHorario, soEsperaOLead, textoDaMensagem } from './regrasV2';
+import { CTA_VIU_VALOR, RESPOSTA_ROTINA_ESTUDO, RESPOSTA_SEM_DINHEIRO, RESPOSTA_VIU_VALOR, RESPOSTA_VIU_VALOR_V2, respostaAprovadaV2 } from './objecoesAprovadas';
 import { resumoParaVendedor } from './resumoParaVendedor';
 import { instrucaoPosPausa } from './regrasDaRodada';
 import { respostaDoEncerramento } from './encerramento';
@@ -174,10 +174,13 @@ describe('regras v2: chave', () => {
 });
 
 describe('regras v2: objeções aprovadas (P3, P5b)', () => {
-  it('as três respostas valem; "achou caro" troca a pergunta final pela da parcela, sem número', () => {
+  it('as três respostas valem; "achou caro" fecha chamando para a reunião, sem número e sem perguntar a parcela', () => {
     expect(respostaAprovadaV2('achei o valor salgado', 'objecao_financeira', false)).toBe(RESPOSTA_VIU_VALOR_V2);
     expect(RESPOSTA_VIU_VALOR_V2.startsWith(RESPOSTA_VIU_VALOR.replace(' quer ver se ela cabe pra vc?', ''))).toBe(true);
-    expect(RESPOSTA_VIU_VALOR_V2.endsWith(PERGUNTA_PARCELA)).toBe(true);
+    expect(RESPOSTA_VIU_VALOR_V2.endsWith(CTA_VIU_VALOR)).toBe(true);
+    // 04/12/2026: o SDR não negocia preço. Nenhuma resposta pergunta quanto o lead pode pagar.
+    expect(RESPOSTA_VIU_VALOR_V2).not.toMatch(/valor de parcela|quanto (?:vc|você) (?:pode|consegue) pagar/i);
+    expect(CTA_VIU_VALOR).toMatch(/reunião/);
     expect(respostaAprovadaV2('tô sem condições agora', 'objecao_financeira', true)).toBe(RESPOSTA_SEM_DINHEIRO);
     expect(respostaAprovadaV2('já faço outra pós', 'objecao_duvida', false)).toBe(RESPOSTA_ROTINA_ESTUDO);
     expect(respostaAprovadaV2('tô na correria', 'objecao_tempo', false)).toBeNull();
@@ -185,30 +188,16 @@ describe('regras v2: objeções aprovadas (P3, P5b)', () => {
   });
 });
 
-describe('regras v2: parcela desejada (P5b)', () => {
-  const perguntaDaIA = `gustavo, esse valor que vc viu é o integral. ${PERGUNTA_PARCELA}`;
-  it('lê o número em reais depois da pergunta da parcela', () => {
-    expect(parcelaDesejada('uns 300', perguntaDaIA)).toBe('R$ 300');
-    expect(parcelaDesejada('R$ 250,00 por mês', perguntaDaIA)).toBe('R$ 250,00');
-    expect(parcelaDesejada('até 1.200 reais', perguntaDaIA)).toBe('R$ 1.200');
-    expect(parcelaDesejada('acho que 400 reais dá', 'tenho 18h ou 19h, qual fica melhor?')).toBeNull();
-    expect(parcelaDesejada('uma parcela de R$ 350 eu consigo', 'tenho 18h ou 19h?')).toBe('R$ 350');
-  });
-  it('número que não é valor não vira parcela', () => {
-    for (const fala of ['em 12x', '2027', 'termino no 10º período', 'às 19h', '19:30', 'não sei', 'dia 15/12', '30%', 'uns 3 meses',
-      'pode ser amanhã às 10', 'dia 15 fica bom', 'tenho uns 30 minutos', 'as 20 pode', 'uns 40']) {
-      expect(parcelaDesejada(fala, perguntaDaIA), fala).toBeNull();
-    }
-  });
-  it('vai ao Resumo da IA do vendedor e não aparece no bloco da ficha que a IA lê', () => {
+describe('regras v2: a parcela não é perguntada nem lida (04/12/2026)', () => {
+  it('o Resumo da IA do vendedor não traz parcela, mesmo com dado antigo na jornada', () => {
     const jornada = { parcela_desejada: { valor: 'R$ 300', em: '2026-12-01T12:00:00Z' } };
-    expect(resumoParaVendedor({ jornada }).observacoes).toContain('Parcela que o lead disse caber: R$ 300');
+    expect(resumoParaVendedor({ jornada } as any).observacoes ?? '').not.toContain('300');
     const entrada = { cadastro: null, jornada, inicioRodada: '2026-12-01T12:00:00Z' };
     expect(montarBlocoFicha(entrada, avaliarFicha(entrada))).not.toContain('300');
   });
   it('texto da última fala da IA: string, blocos ou responder_ao_cliente', () => {
     expect(textoDaMensagem({ content: 'oi' })).toBe('oi');
-    expect(textoDaMensagem({ content: [{ type: 'tool_use', name: 'responder_ao_cliente', input: { mensagem: PERGUNTA_PARCELA } }] })).toContain('parcela');
+    expect(textoDaMensagem({ content: [{ type: 'tool_use', name: 'responder_ao_cliente', input: { mensagem: CTA_VIU_VALOR } }] })).toContain('reunião');
   });
 });
 
@@ -283,11 +272,12 @@ describe('regras v2: rebate sem horário (2ª rodada do ensaio, 01/12)', () => {
   it('barra rebate desta rodada, com APROVADO e sem horário', () => {
     expect(rebateSemHorario(semHorario, [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado])).toBe(true);
   });
-  it('passa com horário, período, pergunta da parcela, sem APROVADO ou sem rebate nesta rodada', () => {
+  it('passa com horário, período, sem APROVADO ou sem rebate nesta rodada', () => {
     const h = [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado];
     expect(rebateSemHorario('... tenho 18h ou 19h. qual fica melhor?', h)).toBe(false);
     expect(rebateSemHorario('... fica melhor de manhã ou à tarde?', h)).toBe(false);
-    expect(rebateSemHorario(`... ${PERGUNTA_PARCELA}`, h)).toBe(false);
+    // O convite de "achou caro" sem horário, com APROVADO, é barrado como qualquer rebate: a rodada leva os horários.
+    expect(rebateSemHorario(`... ${CTA_VIU_VALOR}`, h)).toBe(true);
     expect(rebateSemHorario(semHorario, [lead('agora não tenho dinheiro'), usou, objecao])).toBe(false);
     expect(rebateSemHorario(semHorario, [lead('sem dinheiro'), usou, objecao, usou, aprovado, lead('e é online?')])).toBe(false);
   });
@@ -318,12 +308,11 @@ describe('regras v2: agenda consultada, horário na fala (conflito K2)', () => {
     // Período do dia não é horário: a agenda já respondeu.
     expect(agendaSemOferta('fica melhor de manhã ou à tarde?', h)).toBe(true);
   });
-  it('passa: com horário, sem APROVADO, agenda sem vaga, pergunta da parcela ou consulta de rodada anterior', () => {
+  it('passa: com horário, sem APROVADO, agenda sem vaga ou consulta de rodada anterior', () => {
     expect(agendaSemOferta('pra conversa com o monitor, tenho 15h30 ou 16h. qual fica melhor?', h)).toBe(false);
     expect(agendaSemOferta('tenho amanhã às 10:30. pode ser?', h)).toBe(false);
     expect(agendaSemOferta(semHorario, [lead('qual o valor da pós?'), usou, agenda])).toBe(false);
     expect(agendaSemOferta(semHorario, [lead('qual o valor da pós?'), usou, aprovado, usou, agendaSemVaga])).toBe(false);
-    expect(agendaSemOferta(`... ${PERGUNTA_PARCELA}`, h)).toBe(false);
     expect(agendaSemOferta(semHorario, [...h, lead('e é online?')])).toBe(false);
   });
   it('vale para o retorno em texto do simulador, e a correção é interna e leva o texto barrado', () => {

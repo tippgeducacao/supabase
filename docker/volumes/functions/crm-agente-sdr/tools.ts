@@ -923,7 +923,7 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     // Respostas aprovadas em 01/12/2026 para o que a base não cobre (objecoesAprovadas.ts, chave
     // objecoes_novas): dor de dinheiro e "já faço outra pós / medo de não dar conta". Sem a chave, nada muda.
     // A chave só é lida quando há resposta aprovada para o caso: nos demais, nem uma consulta a mais.
-    // Regras v2 (P3): as três respostas valem sem chave, e a de "achou caro" pergunta a parcela (objecoesAprovadas.ts).
+    // Regras v2 (P3): as três respostas valem sem chave, e a de "achou caro" chama para a reunião (objecoesAprovadas.ts).
     if (!ctx?.soInformar && ctx?.regrasV2) {
       const mensagem = String(input?.mensagem_lead ?? '');
       const dor = ctx?.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem);

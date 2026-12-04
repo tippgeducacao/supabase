@@ -17,8 +17,6 @@ export type LeadSdrParaResumo = {
       atua_na_area?: string; possui_pos?: string; qual_pos?: string };
     objecoes?: Record<string, number>;
     cronograma?: { enviado_em?: string };
-    /** Regras v2 (regrasV2.ts): parcela em reais que o lead disse caber, depois da pergunta da IA. */
-    parcela_desejada?: { valor?: string };
   } | null;
 };
 
@@ -52,8 +50,6 @@ export function resumoParaVendedor(l: LeadSdrParaResumo | null | undefined): Res
   const objecoes = Object.entries(l.jornada?.objecoes ?? {}).filter(([, n]) => Number(n) > 0)
     .map(([tipo, n]) => `${tipo.replace(/_/g, ' ')}${Number(n) > 1 ? ` (${n}x)` : ''}`);
   if (objecoes.length) linhas.push(`Objeções que a IA tratou: ${objecoes.join(', ')}`);
-  const parcela = limpo(l.jornada?.parcela_desejada?.valor, 30);
-  if (parcela) linhas.push(`Parcela que o lead disse caber: ${parcela} (a IA não confirmou se cabe)`);
   const cronograma = l.jornada?.cronograma?.enviado_em ? dataBr(l.jornada.cronograma.enviado_em) : '';
   if (cronograma) linhas.push(`Cronograma enviado em ${cronograma}`);
   return {
