@@ -79,7 +79,12 @@ export interface RespostaMetricas {
 export interface Dependencias {
   fetch: typeof fetch;
   agora?: () => Date;
+  /** Hora-limite (ms) da resposta inteira: passou, a leitura para com erro claro (o Safari desiste em 60 s). */
+  prazo?: number;
 }
+
+/** Orçamento da resposta inteira, abaixo dos 60 s em que o Safari desiste de esperar. */
+export const PRAZO_TOTAL_MS = 50_000;
 
 type Acao = { action_type?: string; value?: string | number };
 type LinhaInsight = Record<string, unknown> & { actions?: Acao[]; video_thruplay_watched_actions?: Acao[] };
@@ -194,12 +199,38 @@ export function mensagemDaMeta(erro: { message?: string; code?: number; error_su
 // Chamadas à Meta
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Tempo máximo de UMA chamada à Meta. O Safari desiste de esperar a resposta da edge em 60 s e o
+ * proxy da Cloudflare em 100 s: chamada presa vira erro claro aqui, não "não carregou" genérico lá.
+ */
+export const LIMITE_CHAMADA_MS = 40_000;
+/** Páginas de 500 por lista. Medido em 04/12/2026 na CA 01: cada página leva ~11 s. */
+const MAX_PAGINAS = 6;
+
+async function buscar(deps: Dependencias, url: string, init: RequestInit, conta: string): Promise<Response> {
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(), LIMITE_CHAMADA_MS);
+  try {
+    return await deps.fetch(url, { ...init, signal: controle.signal });
+  } catch (e) {
+    if (controle.signal.aborted) {
+      throw new ErroGerenciador(504, `A Meta demorou mais de ${LIMITE_CHAMADA_MS / 1000} s para responder na conta ${conta}. Tente um período menor ou uma conta por vez.`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
 async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string, conta: string): Promise<T[]> {
   const saida: T[] = [];
   let url: string | null = primeira;
   let voltas = 0;
-  while (url && voltas++ < 60) {
-    const r = await deps.fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  while (url && voltas++ < MAX_PAGINAS) {
+    if (deps.prazo && Date.now() > deps.prazo) {
+      throw new ErroGerenciador(504, `A Meta está demorando para mandar os números da conta ${conta}. Tente um período menor ou uma conta por vez.`);
+    }
+    const r = await buscar(deps, url, { headers: { Authorization: `Bearer ${token}` } }, conta);
     const pagina = (await r.json().catch(() => ({}))) as { data?: T[]; paging?: { next?: string }; error?: { message?: string; code?: number } };
     if (pagina.error) throw new ErroGerenciador(502, mensagemDaMeta(pagina.error, conta));
     if (!r.ok) throw new ErroGerenciador(502, `A Meta respondeu ${r.status}.`);
@@ -218,11 +249,17 @@ const CAMPOS_OBJETO: Record<Nivel, string> = {
 };
 const NIVEL_API: Record<Nivel, string> = { campanha: "campaign", conjunto: "adset", anuncio: "ad" };
 const EDGE_LISTA: Record<Nivel, string> = { campanha: "campaigns", conjunto: "adsets", anuncio: "ads" };
-/** O que aparece mesmo sem veiculação no período: o que está ligado (e o anúncio esperando a Meta). */
+/**
+ * O que aparece mesmo sem veiculação no período: o que está ligado e o anúncio esperando a Meta.
+ * ⚠️ Reprovado NÃO entra nesta lista: a Meta guarda todo reprovado da história da conta e, na CA 01
+ * (04/12/2026), a lista com eles passava de 500 anúncios por página (~430 KB, ~11 s cada): a resposta
+ * passava de 1 min e o Safari desistia ("não carregou"). Reprovado que veiculou no período entra pelos
+ * insights; o recém-reprovado sem veiculação aparece na Esteira.
+ */
 const ATIVOS: Record<Nivel, string[]> = {
   campanha: ["ACTIVE", "IN_PROCESS", "WITH_ISSUES"],
   conjunto: ["ACTIVE", "IN_PROCESS", "WITH_ISSUES"],
-  anuncio: ["ACTIVE", "IN_PROCESS", "WITH_ISSUES", "PENDING_REVIEW", "PREAPPROVED", "DISAPPROVED"],
+  anuncio: ["ACTIVE", "IN_PROCESS", "WITH_ISSUES", "PENDING_REVIEW", "PREAPPROVED"],
 };
 
 const urlInsights = (conta: string, nivel: Nivel, inicio: string, fim: string, campos: string) =>
@@ -233,18 +270,19 @@ const urlLista = (conta: string, nivel: Nivel) =>
   `${API}/act_${conta}/${EDGE_LISTA[nivel]}?fields=${CAMPOS_OBJETO[nivel]}` +
   `&effective_status=${encodeURIComponent(JSON.stringify(ATIVOS[nivel]))}&limit=500`;
 
+/** Os lotes de ids vão em paralelo (em série, os 233 anúncios da CA 01 em dezembro eram 5 chamadas seguidas). */
 async function lerPorIds(deps: Dependencias, ids: string[], nivel: Nivel, token: string, conta: string): Promise<ObjetoMeta[]> {
-  const saida: ObjetoMeta[] = [];
-  for (let i = 0; i < ids.length; i += LOTE_IDS) {
-    const lote = ids.slice(i, i + LOTE_IDS);
-    const r = await deps.fetch(`${API}/?ids=${lote.join(",")}&fields=${CAMPOS_OBJETO[nivel]}`, {
+  const lotes: string[][] = [];
+  for (let i = 0; i < ids.length; i += LOTE_IDS) lotes.push(ids.slice(i, i + LOTE_IDS));
+  const partes = await Promise.all(lotes.map(async (lote) => {
+    const r = await buscar(deps, `${API}/?ids=${lote.join(",")}&fields=${CAMPOS_OBJETO[nivel]}`, {
       headers: { Authorization: `Bearer ${token}` },
-    });
+    }, conta);
     const corpo = (await r.json().catch(() => ({}))) as Record<string, ObjetoMeta> & { error?: { message?: string; code?: number } };
     if (corpo.error) throw new ErroGerenciador(502, mensagemDaMeta(corpo.error, conta));
-    for (const id of lote) if (corpo[id]) saida.push(corpo[id]);
-  }
-  return saida;
+    return lote.map((id) => corpo[id]).filter(Boolean) as ObjetoMeta[];
+  }));
+  return partes.flat();
 }
 
 function linhaDoObjeto(conta: string, nivel: Nivel, o: ObjetoMeta | undefined, ins: LinhaInsight | undefined, nomes: Map<string, string>): LinhaMeta {
@@ -294,12 +332,8 @@ async function lerConta(deps: Dependencias, conta: ContaMeta, inicio: string, fi
     lerPorIds(deps, faltando(insA, "ad_id", listaA), "anuncio", conta.token, c),
   ]);
   const objC = [...listaC, ...extraC], objS = [...listaS, ...extraS];
-  const conjuntosAtivos = new Set(listaS.filter((o) => o.effective_status === "ACTIVE").map((o) => String(o.id)));
-  // Anúncio reprovado antigo fica na Meta para sempre: só entra se o conjunto dele está no ar (ou se veiculou).
-  const objA = [
-    ...listaA.filter((o) => o.effective_status !== "DISAPPROVED" || conjuntosAtivos.has(String(o.adset_id ?? ""))),
-    ...extraA,
-  ];
+  // reprovado que não veiculou fica de fora mesmo se a Meta mandar (ver ATIVOS)
+  const objA = [...listaA.filter((o) => o.effective_status !== "DISAPPROVED"), ...extraA];
 
   const nomes = new Map<string, string>();
   for (const o of [...objC, ...objS]) nomes.set(String(o.id), String(o.name ?? ""));
@@ -345,14 +379,19 @@ export async function lerMetricas(
     : null;
   const escolhidas = contas.filter((c) => !filtro || filtro.has(contaSemPrefixo(c.id)));
   const ant = periodoAnterior(inicio, fim);
+  deps = { ...deps, prazo: deps.prazo ?? Date.now() + PRAZO_TOTAL_MS };
   const saida: RespostaMetricas = {
     inicio, fim, anterior: ant, lido_em: (deps.agora?.() ?? new Date()).toISOString(),
     contas: [], campanhas: [], conjuntos: [], anuncios: [],
   };
   const partes = await Promise.all(escolhidas.map(async (conta) => {
+    const t0 = Date.now();
     try {
-      return { conta, dados: await lerConta(deps, conta, inicio, fim, ant) };
+      const dados = await lerConta(deps, conta, inicio, fim, ant);
+      console.log(`[trafego-gerenciador] conta ${contaSemPrefixo(conta.id)} ${inicio}..${fim}: ${Date.now() - t0} ms, ${dados.anuncios.length} anúncios`);
+      return { conta, dados };
     } catch (e) {
+      console.log(`[trafego-gerenciador] conta ${contaSemPrefixo(conta.id)} ${inicio}..${fim}: erro em ${Date.now() - t0} ms`);
       return { conta, erro: e instanceof Error ? e.message : String(e) };
     }
   }));
@@ -399,20 +438,20 @@ export async function mudarStatus(
 ): Promise<{ nome: string; status: string | null; status_efetivo: string | null }> {
   if (!conta) throw new ErroGerenciador(404, "Essa conta de anúncios não está cadastrada no sistema.");
   const auth = { Authorization: `Bearer ${conta.token}` };
-  const r1 = await deps.fetch(`${API}/${pedido.id}?fields=account_id,name,status,effective_status`, { headers: auth });
+  const r1 = await buscar(deps, `${API}/${pedido.id}?fields=account_id,name,status,effective_status`, { headers: auth }, pedido.conta);
   const obj = (await r1.json().catch(() => ({}))) as { account_id?: string; name?: string; error?: { message?: string; code?: number } };
   if (obj.error) throw new ErroGerenciador(obj.error.code === 100 ? 404 : 502, obj.error.code === 100 ? "A Meta não achou esse item nessa conta." : mensagemDaMeta(obj.error, pedido.conta));
   if (contaSemPrefixo(String(obj.account_id ?? "")) !== pedido.conta) {
     throw new ErroGerenciador(403, "Esse item não é da conta informada.");
   }
-  const r2 = await deps.fetch(`${API}/${pedido.id}`, {
+  const r2 = await buscar(deps, `${API}/${pedido.id}`, {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ status: pedido.ativo ? "ACTIVE" : "PAUSED" }).toString(),
-  });
+  }, pedido.conta);
   const res = (await r2.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } };
   if (res.error || res.success === false) throw new ErroGerenciador(502, mensagemDaMeta(res.error, pedido.conta));
-  const r3 = await deps.fetch(`${API}/${pedido.id}?fields=status,effective_status`, { headers: auth });
+  const r3 = await buscar(deps, `${API}/${pedido.id}?fields=status,effective_status`, { headers: auth }, pedido.conta);
   const depois = (await r3.json().catch(() => ({}))) as { status?: string; effective_status?: string };
   return { nome: String(obj.name ?? pedido.id), status: depois.status ?? null, status_efetivo: depois.effective_status ?? null };
 }

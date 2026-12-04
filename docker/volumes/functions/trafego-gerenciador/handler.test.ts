@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  ErroGerenciador, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, validarPedidoStatus, validarPeriodo,
+  ErroGerenciador, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, validarPedidoStatus, validarPeriodo,
   type ContaMeta,
 } from "./handler";
 
@@ -121,8 +121,11 @@ describe("lerMetricas", () => {
     expect(r.conjuntos.find((s) => s.id === "s2")?.atual.impressoes).toBe(0);
 
     const ids = r.anuncios.map((a) => a.id).sort();
-    // a3 é reprovado antigo de conjunto parado: fica de fora. a9 veiculou e foi apagado: vem do insight.
-    expect(ids).toEqual(["a1", "a2", "a9"]);
+    // reprovado que não veiculou fica de fora (a2, a3); a9 veiculou e foi apagado: vem do insight.
+    expect(ids).toEqual(["a1", "a9"]);
+    // a lista de anúncios não pede os reprovados à Meta (com eles, a CA 01 passava de 1 min)
+    const lista = chamadas.find((c) => c.url.includes("/ads?"))!;
+    expect(decodeURIComponent(lista.url)).not.toContain("DISAPPROVED");
     const a1 = r.anuncios.find((a) => a.id === "a1")!;
     expect(a1).toMatchObject({ miniatura: "https://x/a1.jpg", conjunto_nome: "AVES", campanha_nome: "✅ FORM_LEAD_POS-SA" });
     expect(a1.anterior).toMatchObject({ gasto: 100, cliques_link: 200 });
@@ -147,6 +150,21 @@ describe("lerMetricas", () => {
     expect(r.campanhas.length).toBeGreaterThan(0);
 
     await expect(lerMetricas({ fetch: f }, [outra], { inicio: "2026-11-27", fim: "2026-12-03" })).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("chamada presa vira erro claro em vez de deixar o navegador desistir", async () => {
+    vi.useFakeTimers();
+    try {
+      const presa = (async (_u: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_, rejeitar) => {
+        init?.signal?.addEventListener("abort", () => rejeitar(new DOMException("aborted", "AbortError")));
+      })) as typeof fetch;
+      const p = lerMetricas({ fetch: presa }, [CONTA], { inicio: "2026-11-27", fim: "2026-12-03" });
+      const verificado = expect(p).rejects.toThrow(/demorou mais de 40 s/);
+      await vi.advanceTimersByTimeAsync(LIMITE_CHAMADA_MS + 10);
+      await verificado;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("filtra as contas pedidas (com ou sem act_)", async () => {
