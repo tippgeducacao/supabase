@@ -884,7 +884,7 @@ export function comNomeDoLead(texto: string, nome: string | null | undefined): s
  * `sdr_objecoes` e fecha sempre com um CTA. null = sem linha para a chave, ou falha na leitura: a consulta
  * segue pelo caminho antigo (falha aqui não deixa o lead sem resposta).
  */
-async function objecaoPorTipo(supabase: any, input: any, tipo: string, ctx: CtxConversa): Promise<Record<string, unknown> | null> {
+export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ctx: CtxConversa): Promise<Record<string, unknown> | null> {
   try {
     const mensagem = String(input?.mensagem_lead ?? '');
     const chave = chaveDaObjecao(tipo, {

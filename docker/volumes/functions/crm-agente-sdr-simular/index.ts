@@ -60,7 +60,7 @@ import { leadConfirmouConclusao } from '../crm-agente-sdr/confirmacaoPelaConvers
 import { comGanchoDoLote, cursoDaConversa } from '../crm-agente-sdr/ganchoLote.ts';
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from '../crm-agente-sdr/prefixoFixo.ts';
 import { notaDasAnotacoes } from '../crm-agente-sdr/anotacoesVendedor.ts';
-import { bloqueioProximaTurmaDeEstudante, comNomeDoLead, type CtxConversa, executarTool } from '../crm-agente-sdr/tools.ts';
+import { bloqueioProximaTurmaDeEstudante, comNomeDoLead, type CtxConversa, executarTool, objecaoPorTipo } from '../crm-agente-sdr/tools.ts';
 import { consultarAprovacao, recusaElegibilidade } from '../crm-agente-sdr/elegibilidadeAgendamento.ts';
 import { TOOLS_REAIS_NO_TESTE } from '../crm-webchat/modoTeste.ts';
 import { blocoConviteAgenda } from '../crm-agente-sdr/contexto.ts';
@@ -450,6 +450,7 @@ Deno.serve(async (req) => {
   const aulaPiloto = Boolean(fichaSim && entrada.persona === 'aula' && provedorAlternativo?.nome === 'openai');
   // Slots de cada consulta de agenda simulada deste ensaio (a trava de confirmar/remarcar lê daqui).
   const consultasDoEnsaio: OpcaoAgenda[][] = [];
+  let historicoDaVolta: readonly unknown[] = [];
   // Ferramentas reais (29/09/2026): as de CONSULTA (TOOLS_REAIS_NO_TESTE, a mesma lista do modo teste
   // do webchat) vão ao executor real em modoTeste — agenda, catálogo, objeções e matriz de verdade,
   // sem gravar nada (elegibilidade fica só em memória, troca de curso não é salva). O telefone é
@@ -655,6 +656,7 @@ Deno.serve(async (req) => {
       },
       // Mesma composição da produção: ficha + perguntas já feitas, derivadas do histórico da volta.
       fichaDaVolta: (messages) => {
+        historicoDaVolta = messages; // a conversa até esta volta, para as objeções por tipo
         // Espelho da produção (index.ts): declaração explícita de conclusão no histórico vale como coleta.
         // 13/10/2026: o "sim" à pergunta de conclusão também vale, quando o ensaio liga a regra.
         if (fichaSim && !fichaSim.jornada.coleta?.graduacao_concluida && (declaracaoDeConclusao(falasDoLead(messages))
@@ -675,6 +677,18 @@ Deno.serve(async (req) => {
       },
       mockTool: async (nome, input) => {
         const dados = input as Record<string, unknown>;
+        // Ensaio das objeções por tipo (`mocks.objecoes_por_tipo`): a mesma função do executor real, lendo a tabela
+        // sdr_objecoes de verdade (só leitura) com a conversa deste ensaio. Sem linha para a objeção, segue o mock.
+        if (entrada.mocks?.objecoes_por_tipo === true && nome === 'consulta_objecoes' && entrada.prompt === 'luna-v2' && !entrada.v2) {
+          const porTipo = await objecaoPorTipo(supabase, dados, String(dados?.tipo_objecao ?? ''), {
+            telefone: '5500000000000', remotejid: '5500000000000@s.whatsapp.net', waAccountId: null, leadId: null, oportunidadeId: null,
+            nome: estado.nome || null, regrasV2: true, historicoConversa: historicoDaVolta as any,
+          } as CtxConversa);
+          if (porTipo) {
+            if (fichaSim) fichaSim.jornada = contarObjecaoNaJornada(fichaSim.jornada, String(dados?.tipo_objecao ?? ''));
+            return JSON.stringify(porTipo);
+          }
+        }
         // Canário (29/09/2026): a mesma trava da produção (travasDeterministicas.ts) — agenda/remarca
         // só com um slot que as consultas simuladas deste ensaio ofereceram.
         if (fichaSim && (nome === 'confirmar_agendamento' || nome === 'remarcar_agendamento')) {
