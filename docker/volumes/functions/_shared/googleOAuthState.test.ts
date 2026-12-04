@@ -40,6 +40,12 @@ describe("state assinado do OAuth do Google (12/11/2026)", () => {
     expect(await conferirStateGoogle(SEGREDO, s, AGORA + 16 * 60_000)).toEqual({ ok: false, motivo: "vencido" });
   });
 
+  it("modo 'drive' (Tráfego Pago, 04/12/2026) passa como drive, não cai em 'full'", async () => {
+    const s = await criarStateGoogle(SEGREDO, { integrationId: "trafego-drive", usuarioId: UID, modo: "drive" }, 15 * 60_000, AGORA);
+    const r = await conferirStateGoogle(SEGREDO, s, AGORA);
+    expect(r.ok && r.state.m).toBe("drive");
+  });
+
   it("modo desconhecido vira 'full' (igual ao comportamento anterior)", async () => {
     const s = await criarStateGoogle(SEGREDO, { integrationId: INTEG, usuarioId: UID, modo: "qualquer" as never }, 15 * 60_000, AGORA);
     const r = await conferirStateGoogle(SEGREDO, s, AGORA);

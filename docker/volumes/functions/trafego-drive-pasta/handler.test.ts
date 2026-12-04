@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import { ErroDrive, lerLinkDoDrive, listarDoDrive, type Dependencias } from "./handler";
+
+const PASTA = "application/vnd.google-apps.folder";
+const RAIZ = "1AbCdEfGhIjKlMnOpQrStUv";
+const STORIES = "1StoriesPastaIdXXXXXXXX";
+
+function resposta(corpo: unknown, status = 200, tipo = "application/json") {
+  return new Response(typeof corpo === "string" ? corpo : JSON.stringify(corpo), { status, headers: { "content-type": tipo } });
+}
+
+/** Drive de mentira: token, metadado da pasta, filhos da pasta e da subpasta, miniaturas. */
+function driveFalso(rotas: Record<string, () => Response>) {
+  return vi.fn(async (entrada: RequestInfo | URL) => {
+    const url = String(entrada);
+    if (url.startsWith("https://oauth2.googleapis.com/token")) return rotas.token?.() ?? resposta({ access_token: "tok" });
+    for (const [chave, fn] of Object.entries(rotas)) if (chave !== "token" && url.includes(chave)) return fn();
+    return resposta({ error: { message: "nao mapeado " + url } }, 500);
+  }) as unknown as typeof fetch;
+}
+
+function deps(f: typeof fetch, conexao: { conta_email: string; refresh_token: string } | null = { conta_email: "programappgvet@gmail.com", refresh_token: "rt" }) {
+  const registrarUso = vi.fn(async () => {});
+  const d: Dependencias = { fetch: f, clientId: "cid", clientSecret: "sec", lerConexao: async () => conexao, registrarUso };
+  return { d, registrarUso };
+}
+
+describe("lerLinkDoDrive", () => {
+  it("lê pasta, arquivo, open?id e a chave de recurso; recusa o que não é do Drive", () => {
+    expect(lerLinkDoDrive(`https://drive.google.com/drive/folders/${RAIZ}?usp=sharing`)).toEqual({ id: RAIZ, chaveRecurso: null });
+    expect(lerLinkDoDrive(`https://drive.google.com/drive/u/1/folders/${RAIZ}`)?.id).toBe(RAIZ);
+    expect(lerLinkDoDrive(`https://drive.google.com/file/d/${RAIZ}/view?usp=drive_link`)?.id).toBe(RAIZ);
+    expect(lerLinkDoDrive(`https://drive.google.com/open?id=${RAIZ}`)?.id).toBe(RAIZ);
+    expect(lerLinkDoDrive(`https://drive.google.com/drive/folders/${RAIZ}?resourcekey=0-abc`)).toEqual({ id: RAIZ, chaveRecurso: "0-abc" });
+    expect(lerLinkDoDrive("https://dropbox.com/s/abc")).toBeNull();
+    expect(lerLinkDoDrive("não é link")).toBeNull();
+  });
+});
+
+describe("listarDoDrive", () => {
+  it("pasta com PSD e PDF: só imagem e vídeo viram criativo, o resto volta contado; desce um nível de subpasta", async () => {
+    const f = driveFalso({
+      [`/files/${RAIZ}?`]: () => resposta({ id: RAIZ, name: "Criativos QUALI dez", mimeType: PASTA }),
+      [`'${RAIZ}'`]: () => resposta({ files: [
+        { id: STORIES, name: "Stories", mimeType: PASTA },
+        { id: "f1", name: "feed-01.png", mimeType: "image/png", size: "1000", thumbnailLink: "https://lh3.googleusercontent.com/t1=s220", imageMediaMetadata: { width: 1080, height: 1350 } },
+        { id: "f2", name: "video-01.mp4", mimeType: "video/mp4", videoMediaMetadata: { width: 1080, height: 1920, durationMillis: "32500" } },
+        { id: "f3", name: "arte-aberta.psd", mimeType: "image/vnd.adobe.photoshop" },
+        { id: "f4", name: "briefing.pdf", mimeType: "application/pdf" },
+      ] }),
+      [`'${STORIES}'`]: () => resposta({ files: [
+        { id: "s1", name: "story-01.jpg", mimeType: "image/jpeg", imageMediaMetadata: { width: 1080, height: 1920 } },
+        { id: "s2", name: "Mais fundo", mimeType: PASTA },
+      ] }),
+      "lh3.googleusercontent.com/t1=s240": () => resposta("PNG", 200, "image/png"),
+    });
+    const { d, registrarUso } = deps(f);
+    const r = await listarDoDrive(`https://drive.google.com/drive/folders/${RAIZ}`, d);
+    expect(r.pasta).toBe("Criativos QUALI dez");
+    expect(r.arquivos.map((a) => a.nome)).toEqual(["feed-01.png", "video-01.mp4", "story-01.jpg"]);
+    expect(r.arquivos[1]).toMatchObject({ tipo: "video", largura: 1080, altura: 1920, duracao_s: 32.5 });
+    expect(r.arquivos[2].subpasta).toBe("Stories");
+    expect(r.arquivos[0].url).toBe("https://drive.google.com/file/d/f1/view");
+    expect(r.arquivos[0].miniatura).toBe(`data:image/png;base64,${btoa("PNG")}`);
+    expect(r.ignorados).toEqual([{ nome: "arte-aberta.psd", tipo: "PSD" }, { nome: "briefing.pdf", tipo: "PDF" }]);
+    expect(registrarUso).toHaveBeenCalledWith(null);
+  });
+
+  it("link de um arquivo só devolve aquele arquivo", async () => {
+    const f = driveFalso({
+      [`/files/${RAIZ}?`]: () => resposta({ id: RAIZ, name: "peca.jpg", mimeType: "image/jpeg", imageMediaMetadata: { width: 1080, height: 1080 } }),
+    });
+    const r = await listarDoDrive(`https://drive.google.com/file/d/${RAIZ}/view`, deps(f).d);
+    expect(r.pasta).toBeNull();
+    expect(r.arquivos).toHaveLength(1);
+    expect(r.arquivos[0]).toMatchObject({ nome: "peca.jpg", largura: 1080, altura: 1080, tipo: "imagem" });
+  });
+
+  it("sem conexão: avisa que a diretoria precisa conectar (412)", async () => {
+    const f = driveFalso({});
+    await expect(listarDoDrive(`https://drive.google.com/drive/folders/${RAIZ}`, deps(f, null).d))
+      .rejects.toMatchObject({ status: 412, message: expect.stringContaining("ainda não está conectado") });
+  });
+
+  it("autorização revogada (invalid_grant): 412, pede para conectar de novo e marca o erro", async () => {
+    const f = driveFalso({ token: () => resposta({ error: "invalid_grant" }, 400) });
+    const { d, registrarUso } = deps(f);
+    await expect(listarDoDrive(`https://drive.google.com/drive/folders/${RAIZ}`, d))
+      .rejects.toMatchObject({ status: 412, message: expect.stringContaining("conecta de novo") });
+    expect(registrarUso).toHaveBeenCalledWith("autorizacao_revogada");
+  });
+
+  it("pasta que a conta não enxerga (404) diz qual conta precisa do compartilhamento", async () => {
+    const f = driveFalso({ [`/files/${RAIZ}?`]: () => resposta({ error: { message: "File not found" } }, 404) });
+    await expect(listarDoDrive(`https://drive.google.com/drive/folders/${RAIZ}`, deps(f).d))
+      .rejects.toMatchObject({ status: 404, message: expect.stringContaining("programappgvet@gmail.com") });
+  });
+
+  it("API do Drive desligada no Google Cloud vira instrução, não erro genérico", async () => {
+    const f = driveFalso({
+      [`/files/${RAIZ}?`]: () => resposta({ error: { message: "Google Drive API has not been used in project 948 before or it is disabled.", errors: [{ reason: "accessNotConfigured" }] } }, 403),
+    });
+    await expect(listarDoDrive(`https://drive.google.com/drive/folders/${RAIZ}`, deps(f).d))
+      .rejects.toMatchObject({ status: 503, message: expect.stringContaining("Google Drive API") });
+  });
+
+  it("link que não é do Drive: 400 antes de qualquer chamada", async () => {
+    const f = driveFalso({});
+    await expect(listarDoDrive("https://exemplo.com/pasta", deps(f).d)).rejects.toBeInstanceOf(ErroDrive);
+    expect(f).not.toHaveBeenCalled();
+  });
+});

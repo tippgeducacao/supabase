@@ -48,21 +48,28 @@ const SCOPE_GROUPS = {
     'https://www.googleapis.com/auth/calendar',
     'https://www.googleapis.com/auth/calendar.events',
   ],
+  // Tráfego Pago (04/12/2026): ler a pasta dos criativos e, na fase 2, gravar na pasta da pós.
+  drive: ['https://www.googleapis.com/auth/drive'],
 };
 
-type OAuthMode = 'email' | 'calendar' | 'full';
+// 'drive' → Drive da conta da casa para o Tráfego Pago: só a diretoria inicia, não usa linha de
+// `calendar_integrations` e o token vai para `trafego_drive_conexao` (migration 20261204160000).
+type OAuthMode = 'email' | 'calendar' | 'full' | 'drive';
 
 function buildScopes(mode: OAuthMode): string {
   const list = [...SCOPE_GROUPS.base];
+  if (mode === 'drive') return [...list, ...SCOPE_GROUPS.drive].join(' ');
   if (mode === 'email' || mode === 'full') list.push(...SCOPE_GROUPS.email);
   if (mode === 'calendar' || mode === 'full') list.push(...SCOPE_GROUPS.calendar);
   return list.join(' ');
 }
 
 function parseMode(raw: string | null): OAuthMode {
-  if (raw === 'email' || raw === 'calendar') return raw;
+  if (raw === 'email' || raw === 'calendar' || raw === 'drive') return raw;
   return 'full';
 }
+
+const ESCOPO_DRIVE = 'https://www.googleapis.com/auth/drive';
 
 async function upsertCalendarIntegrations(
   admin: ReturnType<typeof createClient>,
@@ -161,10 +168,20 @@ Deno.serve(async (req) => {
       }
       const userId = userData.user.id;
 
-      const integrationId = url.searchParams.get('integration_id');
+      const mode = parseMode(url.searchParams.get('mode'));
+      let integrationId = url.searchParams.get('integration_id');
+      if (mode === 'drive') {
+        // Só a diretoria liga o Drive da casa (pergunta ao banco COM O TOKEN do usuário).
+        const pode = await fetch(`${SUPABASE_URL}/rest/v1/rpc/trafego_pode_conectar_drive`, {
+          method: 'POST',
+          headers: { apikey: SERVICE_ROLE, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: '{}',
+        }).then((r) => (r.ok ? r.json() : false)).catch(() => false);
+        if (pode !== true) return jsonResponse({ error: 'Só a diretoria conecta o Google Drive.' }, 403);
+        integrationId = 'trafego-drive';
+      }
       if (!integrationId) return jsonResponse({ error: 'missing integration_id' }, 400);
 
-      const mode = parseMode(url.searchParams.get('mode'));
       const scopes = buildScopes(mode);
 
       // state ASSINADO (HMAC com o client secret, prazo de 15 min): o callback recusa qualquer
@@ -178,7 +195,8 @@ Deno.serve(async (req) => {
       authUrl.searchParams.set('scope', scopes);
       authUrl.searchParams.set('access_type', 'offline');
       authUrl.searchParams.set('prompt', 'consent');
-      authUrl.searchParams.set('include_granted_scopes', 'true');
+      // No Drive, o token fica só com o Drive: sem somar escopos que a conta já deu (Gmail, agenda).
+      if (mode !== 'drive') authUrl.searchParams.set('include_granted_scopes', 'true');
       authUrl.searchParams.set('state', state);
 
       console.log('[oauth-start]', {
@@ -242,6 +260,34 @@ Deno.serve(async (req) => {
     const expiresAt = new Date(Date.now() + (expires_in ?? 3600) * 1000).toISOString();
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
+
+    // === MODE = drive: Drive da conta da casa (Tráfego Pago), fora de calendar_integrations ===
+    if (mode === 'drive') {
+      const concedidos = String(grantedScope ?? '');
+      if (!concedidos.split(' ').includes(ESCOPO_DRIVE)) {
+        return htmlResponse(closePopupHtml(false, 'A permissão do Google Drive não foi marcada. Conecte de novo e marque o Drive.'), 400);
+      }
+      if (!refresh_token) {
+        return htmlResponse(closePopupHtml(false, 'O Google não devolveu a autorização permanente. Conecte de novo.'), 400);
+      }
+      if (!accountEmail) {
+        return htmlResponse(closePopupHtml(false, 'Não deu para saber qual conta do Google foi usada. Conecte de novo.'), 400);
+      }
+      const { error: driveErr } = await admin.from('trafego_drive_conexao').upsert({
+        id: 1,
+        conta_email: accountEmail,
+        refresh_token,
+        escopos: concedidos,
+        conectado_por: state.u,
+        conectado_em: new Date().toISOString(),
+        ultimo_erro: null,
+      });
+      if (driveErr) {
+        console.error('[oauth-callback] drive', driveErr.message);
+        return htmlResponse(closePopupHtml(false, driveErr.message), 500);
+      }
+      return htmlResponse(closePopupHtml(true, undefined, '✅ Google Drive conectado!'));
+    }
 
     // Carrega a integration original (para owner_user_id, scope, etc)
     const { data: baseInteg } = await admin
@@ -405,7 +451,7 @@ Deno.serve(async (req) => {
 // O texto de erro pode vir da URL (?error=...): escapar SEMPRE antes de pôr no HTML, e o JSON
 // do <script> sem "<" cru (senão "</script>" fecha a tag). Injeção achada em 12/11/2026.
 
-function closePopupHtml(success: boolean, error?: string) {
+function closePopupHtml(success: boolean, error?: string, tituloSucesso?: string) {
   const erro = typeof error === 'string' ? error.slice(0, 200) : undefined;
   const payload = JSON.stringify({ source: 'google-calendar-oauth', success, error: erro })
     .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
@@ -414,7 +460,7 @@ function closePopupHtml(success: boolean, error?: string) {
 <style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0b0b0c;color:#fff;text-align:center;padding:20px}</style>
 </head><body>
 <div>
-<h2>${success ? '✅ Agenda conectada!' : '❌ Falha na conexão'}</h2>
+<h2>${success ? escaparHtml(tituloSucesso ?? '✅ Agenda conectada!') : '❌ Falha na conexão'}</h2>
 <p>${success ? 'Pode fechar esta janela...' : escaparHtml(erro || 'Tente novamente.')}</p>
 </div>
 <script>

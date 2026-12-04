@@ -1,0 +1,418 @@
+// Tráfego Pago › Campanhas (o Gerenciador dentro do sistema, pedido do diretor de 04/12/2026).
+//
+// Duas ações:
+//   - "metricas": campanhas, conjuntos e anúncios de cada conta com os números do período, AO VIVO
+//     da Insights API. Ao vivo, e não de uma tabela somada dia a dia, porque alcance e frequência
+//     não somam: só o pedido do período inteiro bate com o Gerenciador de Anúncios. Vem junto o
+//     período anterior (mesmo tamanho, logo antes) por anúncio, para a tela comparar.
+//   - "status": pausa ou ativa uma campanha, um conjunto ou um anúncio. Antes confere, na própria
+//     Meta, que o objeto é da conta informada (o token de uma conta não mexe em outra).
+//
+// Leads do sistema, reuniões e vendas NÃO passam por aqui: vêm da RPC trafego_funil_meta.
+// Este arquivo não importa nada de URL (os testes rodam no vitest); quem liga ao Supabase é o index.
+
+export const API = "https://graph.facebook.com/v26.0";
+export const LIMITE_DIAS = 400;
+const LOTE_IDS = 50;
+
+export type Nivel = "campanha" | "conjunto" | "anuncio";
+
+export class ErroGerenciador extends Error {
+  constructor(public status: number, mensagem: string) {
+    super(mensagem);
+  }
+}
+
+export interface Numeros {
+  gasto: number;
+  impressoes: number;
+  /** Só existe para o período inteiro de um objeto (não soma); `null` no período anterior. */
+  alcance: number | null;
+  frequencia: number | null;
+  cliques_link: number;
+  /** Visualizações da página de destino (a "abertura de página"). */
+  abertura_pagina: number;
+  leads_meta: number;
+  /** Conversas iniciadas por mensagem (anúncio que leva ao WhatsApp). */
+  conversas: number;
+  video_3s: number;
+  thruplays: number;
+}
+
+export interface LinhaMeta {
+  conta: string;
+  nivel: Nivel;
+  id: string;
+  nome: string;
+  campanha_id: string | null;
+  campanha_nome: string | null;
+  conjunto_id: string | null;
+  conjunto_nome: string | null;
+  status: string | null;
+  status_efetivo: string | null;
+  /** Em reais (a Meta manda em centavos). */
+  orcamento_dia: number | null;
+  orcamento_total: number | null;
+  objetivo: string | null;
+  miniatura: string | null;
+  atual: Numeros;
+  anterior: Numeros | null;
+}
+
+export interface ContaMeta {
+  id: string;
+  nome: string | null;
+  token: string;
+}
+
+export interface RespostaMetricas {
+  inicio: string;
+  fim: string;
+  anterior: { inicio: string; fim: string };
+  lido_em: string;
+  contas: { id: string; nome: string | null; erro?: string }[];
+  campanhas: LinhaMeta[];
+  conjuntos: LinhaMeta[];
+  anuncios: LinhaMeta[];
+}
+
+export interface Dependencias {
+  fetch: typeof fetch;
+  agora?: () => Date;
+}
+
+type Acao = { action_type?: string; value?: string | number };
+type LinhaInsight = Record<string, unknown> & { actions?: Acao[]; video_thruplay_watched_actions?: Acao[] };
+type ObjetoMeta = Record<string, unknown> & { id: string; creative?: { thumbnail_url?: string } };
+
+// ---------------------------------------------------------------------------------------------
+// Regras puras
+// ---------------------------------------------------------------------------------------------
+
+export const contaSemPrefixo = (c: string) => String(c ?? "").trim().replace(/^act_/i, "");
+
+const RE_DIA = /^\d{4}-\d{2}-\d{2}$/;
+const diaUtc = (ymd: string) => new Date(`${ymd}T00:00:00Z`);
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+export function validarPeriodo(inicio: unknown, fim: unknown): { inicio: string; fim: string } {
+  if (typeof inicio !== "string" || typeof fim !== "string" || !RE_DIA.test(inicio) || !RE_DIA.test(fim)) {
+    throw new ErroGerenciador(400, "Período inválido: mande inicio e fim como AAAA-MM-DD.");
+  }
+  const a = diaUtc(inicio), b = diaUtc(fim);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b < a) {
+    throw new ErroGerenciador(400, "Período inválido: o fim vem antes do início.");
+  }
+  if ((b.getTime() - a.getTime()) / 86_400_000 > LIMITE_DIAS) {
+    throw new ErroGerenciador(400, `Período grande demais: escolha até ${LIMITE_DIAS} dias.`);
+  }
+  return { inicio, fim };
+}
+
+/** O período de mesmo tamanho logo antes (7 dias → os 7 dias anteriores). */
+export function periodoAnterior(inicio: string, fim: string): { inicio: string; fim: string } {
+  const a = diaUtc(inicio), b = diaUtc(fim);
+  const dias = Math.round((b.getTime() - a.getTime()) / 86_400_000) + 1;
+  const fimAnt = new Date(a.getTime() - 86_400_000);
+  const iniAnt = new Date(fimAnt.getTime() - (dias - 1) * 86_400_000);
+  return { inicio: ymd(iniAnt), fim: ymd(fimAnt) };
+}
+
+const num = (v: unknown): number => {
+  const x = Number(v ?? 0);
+  return Number.isFinite(x) ? x : 0;
+};
+const numOuNull = (v: unknown): number | null => (v === undefined || v === null || v === "" ? null : num(v));
+
+const valorDaAcao = (acoes: Acao[] | undefined, tipo: string): number | null => {
+  const a = acoes?.find((x) => x.action_type === tipo);
+  return a ? num(a.value) : null;
+};
+
+/**
+ * Lead da Meta: `lead` é o total que o Gerenciador mostra em "Leads" (formulário + pixel). Conta
+ * antiga sem ele soma os dois tipos à parte. Abertura de página = `landing_page_view`.
+ */
+export function numerosDaLinha(l: LinhaInsight, comAlcance = true): Numeros {
+  const acoes = l.actions;
+  const lead = valorDaAcao(acoes, "lead") ??
+    num(valorDaAcao(acoes, "onsite_conversion.lead_grouped")) + num(valorDaAcao(acoes, "offsite_conversion.fb_pixel_lead"));
+  return {
+    gasto: num(l.spend),
+    impressoes: num(l.impressions),
+    alcance: comAlcance ? numOuNull(l.reach) : null,
+    frequencia: comAlcance ? numOuNull(l.frequency) : null,
+    cliques_link: num(l.inline_link_clicks ?? valorDaAcao(acoes, "link_click")),
+    abertura_pagina: num(valorDaAcao(acoes, "landing_page_view")),
+    leads_meta: lead,
+    conversas: num(valorDaAcao(acoes, "onsite_conversion.messaging_conversation_started_7d")),
+    video_3s: num(valorDaAcao(acoes, "video_view")),
+    thruplays: num(valorDaAcao(l.video_thruplay_watched_actions, "video_view")),
+  };
+}
+
+export const ZERO: Numeros = {
+  gasto: 0, impressoes: 0, alcance: 0, frequencia: null, cliques_link: 0, abertura_pagina: 0,
+  leads_meta: 0, conversas: 0, video_3s: 0, thruplays: 0,
+};
+
+/** Soma o que soma (alcance e frequência ficam `null`: a mesma pessoa vê mais de um anúncio). */
+export function somar(a: Numeros, b: Numeros): Numeros {
+  return {
+    gasto: a.gasto + b.gasto,
+    impressoes: a.impressoes + b.impressoes,
+    alcance: null,
+    frequencia: null,
+    cliques_link: a.cliques_link + b.cliques_link,
+    abertura_pagina: a.abertura_pagina + b.abertura_pagina,
+    leads_meta: a.leads_meta + b.leads_meta,
+    conversas: a.conversas + b.conversas,
+    video_3s: a.video_3s + b.video_3s,
+    thruplays: a.thruplays + b.thruplays,
+  };
+}
+
+const centavos = (v: unknown): number | null => {
+  const x = numOuNull(v);
+  return x === null || x <= 0 ? null : Math.round(x) / 100;
+};
+
+/** Mensagem da Meta em português, para quem está na tela. */
+export function mensagemDaMeta(erro: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string } | undefined, conta: string): string {
+  const codigo = erro?.code;
+  if (codigo === 190) return `O acesso da conta ${conta} à Meta venceu. Gere um token novo na conta de anúncios.`;
+  if (codigo === 10 || codigo === 200 || codigo === 294 || (codigo !== undefined && codigo >= 200 && codigo < 300)) {
+    return `A conta ${conta} não deu permissão para essa ação na Meta (falta "ads_management" no token).`;
+  }
+  if (codigo === 17 || codigo === 4 || codigo === 32 || codigo === 613 || codigo === 80004) {
+    return "A Meta pediu uma pausa nas consultas (limite de chamadas). Tente de novo em alguns minutos.";
+  }
+  return erro?.error_user_msg || erro?.message || "A Meta não respondeu.";
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chamadas à Meta
+// ---------------------------------------------------------------------------------------------
+
+async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string, conta: string): Promise<T[]> {
+  const saida: T[] = [];
+  let url: string | null = primeira;
+  let voltas = 0;
+  while (url && voltas++ < 60) {
+    const r = await deps.fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const pagina = (await r.json().catch(() => ({}))) as { data?: T[]; paging?: { next?: string }; error?: { message?: string; code?: number } };
+    if (pagina.error) throw new ErroGerenciador(502, mensagemDaMeta(pagina.error, conta));
+    if (!r.ok) throw new ErroGerenciador(502, `A Meta respondeu ${r.status}.`);
+    if (pagina.data) saida.push(...pagina.data);
+    url = pagina.paging?.next ?? null;
+  }
+  return saida;
+}
+
+const CAMPOS_BASE = "spend,impressions,reach,frequency,inline_link_clicks,actions";
+const CAMPOS_ANUNCIO = "creative.thumbnail_width(160).thumbnail_height(160){thumbnail_url}";
+const CAMPOS_OBJETO: Record<Nivel, string> = {
+  campanha: "id,name,status,effective_status,daily_budget,lifetime_budget,objective",
+  conjunto: "id,name,status,effective_status,daily_budget,lifetime_budget,campaign_id",
+  anuncio: `id,name,status,effective_status,adset_id,campaign_id,${CAMPOS_ANUNCIO}`,
+};
+const NIVEL_API: Record<Nivel, string> = { campanha: "campaign", conjunto: "adset", anuncio: "ad" };
+const EDGE_LISTA: Record<Nivel, string> = { campanha: "campaigns", conjunto: "adsets", anuncio: "ads" };
+/** O que aparece mesmo sem veiculação no período: o que está ligado (e o anúncio esperando a Meta). */
+const ATIVOS: Record<Nivel, string[]> = {
+  campanha: ["ACTIVE", "IN_PROCESS", "WITH_ISSUES"],
+  conjunto: ["ACTIVE", "IN_PROCESS", "WITH_ISSUES"],
+  anuncio: ["ACTIVE", "IN_PROCESS", "WITH_ISSUES", "PENDING_REVIEW", "PREAPPROVED", "DISAPPROVED"],
+};
+
+const urlInsights = (conta: string, nivel: Nivel, inicio: string, fim: string, campos: string) =>
+  `${API}/act_${conta}/insights?level=${NIVEL_API[nivel]}&use_unified_attribution_setting=true` +
+  `&fields=${campos}&time_range=${encodeURIComponent(JSON.stringify({ since: inicio, until: fim }))}&limit=500`;
+
+const urlLista = (conta: string, nivel: Nivel) =>
+  `${API}/act_${conta}/${EDGE_LISTA[nivel]}?fields=${CAMPOS_OBJETO[nivel]}` +
+  `&effective_status=${encodeURIComponent(JSON.stringify(ATIVOS[nivel]))}&limit=500`;
+
+async function lerPorIds(deps: Dependencias, ids: string[], nivel: Nivel, token: string, conta: string): Promise<ObjetoMeta[]> {
+  const saida: ObjetoMeta[] = [];
+  for (let i = 0; i < ids.length; i += LOTE_IDS) {
+    const lote = ids.slice(i, i + LOTE_IDS);
+    const r = await deps.fetch(`${API}/?ids=${lote.join(",")}&fields=${CAMPOS_OBJETO[nivel]}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const corpo = (await r.json().catch(() => ({}))) as Record<string, ObjetoMeta> & { error?: { message?: string; code?: number } };
+    if (corpo.error) throw new ErroGerenciador(502, mensagemDaMeta(corpo.error, conta));
+    for (const id of lote) if (corpo[id]) saida.push(corpo[id]);
+  }
+  return saida;
+}
+
+function linhaDoObjeto(conta: string, nivel: Nivel, o: ObjetoMeta | undefined, ins: LinhaInsight | undefined, nomes: Map<string, string>): LinhaMeta {
+  const id = String(o?.id ?? ins?.[`${NIVEL_API[nivel]}_id`] ?? "");
+  const campanhaId = nivel === "campanha" ? id : String(o?.campaign_id ?? ins?.campaign_id ?? "") || null;
+  const conjuntoId = nivel === "anuncio" ? String(o?.adset_id ?? ins?.adset_id ?? "") || null : nivel === "conjunto" ? id : null;
+  return {
+    conta,
+    nivel,
+    id,
+    nome: String(o?.name ?? ins?.[`${NIVEL_API[nivel]}_name`] ?? id),
+    campanha_id: nivel === "campanha" ? null : campanhaId,
+    campanha_nome: nivel === "campanha" ? null : (campanhaId ? nomes.get(campanhaId) ?? String(ins?.campaign_name ?? "") : "") || null,
+    conjunto_id: nivel === "anuncio" ? conjuntoId : null,
+    conjunto_nome: nivel === "anuncio" ? (conjuntoId ? nomes.get(conjuntoId) ?? String(ins?.adset_name ?? "") : "") || null : null,
+    status: (o?.status as string) ?? null,
+    status_efetivo: (o?.effective_status as string) ?? null,
+    orcamento_dia: nivel === "anuncio" ? null : centavos(o?.daily_budget),
+    orcamento_total: nivel === "anuncio" ? null : centavos(o?.lifetime_budget),
+    objetivo: nivel === "campanha" ? ((o?.objective as string) ?? null) : null,
+    miniatura: nivel === "anuncio" ? (o?.creative?.thumbnail_url ?? null) : null,
+    atual: ins ? numerosDaLinha(ins) : { ...ZERO },
+    anterior: null,
+  };
+}
+
+async function lerConta(deps: Dependencias, conta: ContaMeta, inicio: string, fim: string, ant: { inicio: string; fim: string }) {
+  const c = contaSemPrefixo(conta.id);
+  const [insC, insS, insA, insAnt, listaC, listaS, listaA] = await Promise.all([
+    lerPaginas<LinhaInsight>(deps, urlInsights(c, "campanha", inicio, fim, `campaign_id,campaign_name,${CAMPOS_BASE}`), conta.token, c),
+    lerPaginas<LinhaInsight>(deps, urlInsights(c, "conjunto", inicio, fim, `campaign_id,campaign_name,adset_id,adset_name,${CAMPOS_BASE}`), conta.token, c),
+    lerPaginas<LinhaInsight>(deps, urlInsights(c, "anuncio", inicio, fim, `campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,${CAMPOS_BASE},video_thruplay_watched_actions`), conta.token, c),
+    lerPaginas<LinhaInsight>(deps, urlInsights(c, "anuncio", ant.inicio, ant.fim, "ad_id,spend,impressions,inline_link_clicks,actions"), conta.token, c),
+    lerPaginas<ObjetoMeta>(deps, urlLista(c, "campanha"), conta.token, c),
+    lerPaginas<ObjetoMeta>(deps, urlLista(c, "conjunto"), conta.token, c),
+    lerPaginas<ObjetoMeta>(deps, urlLista(c, "anuncio"), conta.token, c),
+  ]);
+
+  // Quem veiculou no período e hoje está pausado não vem na lista de ativos: busca pelos ids.
+  const faltando = (ins: LinhaInsight[], chave: string, lista: ObjetoMeta[]) => {
+    const tem = new Set(lista.map((o) => String(o.id)));
+    return [...new Set(ins.map((l) => String(l[chave] ?? "")).filter((id) => id && !tem.has(id)))];
+  };
+  const [extraC, extraS, extraA] = await Promise.all([
+    lerPorIds(deps, faltando(insC, "campaign_id", listaC), "campanha", conta.token, c),
+    lerPorIds(deps, faltando(insS, "adset_id", listaS), "conjunto", conta.token, c),
+    lerPorIds(deps, faltando(insA, "ad_id", listaA), "anuncio", conta.token, c),
+  ]);
+  const objC = [...listaC, ...extraC], objS = [...listaS, ...extraS];
+  const conjuntosAtivos = new Set(listaS.filter((o) => o.effective_status === "ACTIVE").map((o) => String(o.id)));
+  // Anúncio reprovado antigo fica na Meta para sempre: só entra se o conjunto dele está no ar (ou se veiculou).
+  const objA = [
+    ...listaA.filter((o) => o.effective_status !== "DISAPPROVED" || conjuntosAtivos.has(String(o.adset_id ?? ""))),
+    ...extraA,
+  ];
+
+  const nomes = new Map<string, string>();
+  for (const o of [...objC, ...objS]) nomes.set(String(o.id), String(o.name ?? ""));
+  for (const l of insS) if (l.campaign_id && !nomes.has(String(l.campaign_id))) nomes.set(String(l.campaign_id), String(l.campaign_name ?? ""));
+  for (const l of insA) if (l.adset_id && !nomes.has(String(l.adset_id))) nomes.set(String(l.adset_id), String(l.adset_name ?? ""));
+
+  const montar = (nivel: Nivel, objetos: ObjetoMeta[], ins: LinhaInsight[], chave: string) => {
+    const porId = new Map(ins.map((l) => [String(l[chave]), l]));
+    const vistos = new Set<string>();
+    const linhas: LinhaMeta[] = [];
+    for (const o of objetos) {
+      const id = String(o.id);
+      if (vistos.has(id)) continue;
+      vistos.add(id);
+      linhas.push(linhaDoObjeto(c, nivel, o, porId.get(id), nomes));
+    }
+    // Veiculou, mas a Meta não devolveu o objeto (apagado depois): fica com o nome do insight.
+    for (const [id, l] of porId) if (!vistos.has(id)) linhas.push(linhaDoObjeto(c, nivel, undefined, l, nomes));
+    return linhas;
+  };
+
+  const anuncios = montar("anuncio", objA, insA, "ad_id");
+  const antPorAnuncio = new Map(insAnt.map((l) => [String(l.ad_id), numerosDaLinha(l, false)]));
+  for (const a of anuncios) a.anterior = antPorAnuncio.get(a.id) ?? { ...ZERO, alcance: null };
+  const campanhas = montar("campanha", objC, insC, "campaign_id");
+  const conjuntos = montar("conjunto", objS, insS, "adset_id");
+  // O anterior de conjunto e campanha é a soma dos anúncios (só o que soma).
+  const somaAnt = (filtro: (a: LinhaMeta) => boolean) =>
+    anuncios.filter(filtro).reduce((s, a) => somar(s, a.anterior ?? ZERO), { ...ZERO, alcance: null });
+  for (const s of conjuntos) s.anterior = somaAnt((a) => a.conjunto_id === s.id);
+  for (const k of campanhas) k.anterior = somaAnt((a) => a.campanha_id === k.id);
+  return { campanhas, conjuntos, anuncios };
+}
+
+export async function lerMetricas(
+  deps: Dependencias,
+  contas: ContaMeta[],
+  corpo: { inicio?: unknown; fim?: unknown; contas?: unknown },
+): Promise<RespostaMetricas> {
+  const { inicio, fim } = validarPeriodo(corpo.inicio, corpo.fim);
+  const filtro = Array.isArray(corpo.contas)
+    ? new Set(corpo.contas.filter((c): c is string => typeof c === "string").map(contaSemPrefixo))
+    : null;
+  const escolhidas = contas.filter((c) => !filtro || filtro.has(contaSemPrefixo(c.id)));
+  const ant = periodoAnterior(inicio, fim);
+  const saida: RespostaMetricas = {
+    inicio, fim, anterior: ant, lido_em: (deps.agora?.() ?? new Date()).toISOString(),
+    contas: [], campanhas: [], conjuntos: [], anuncios: [],
+  };
+  const partes = await Promise.all(escolhidas.map(async (conta) => {
+    try {
+      return { conta, dados: await lerConta(deps, conta, inicio, fim, ant) };
+    } catch (e) {
+      return { conta, erro: e instanceof Error ? e.message : String(e) };
+    }
+  }));
+  for (const p of partes) {
+    saida.contas.push({ id: contaSemPrefixo(p.conta.id), nome: p.conta.nome, ...(p.erro ? { erro: p.erro } : {}) });
+    if (p.dados) {
+      saida.campanhas.push(...p.dados.campanhas);
+      saida.conjuntos.push(...p.dados.conjuntos);
+      saida.anuncios.push(...p.dados.anuncios);
+    }
+  }
+  if (escolhidas.length && partes.every((p) => p.erro)) {
+    throw new ErroGerenciador(502, partes[0].erro ?? "A Meta não respondeu.");
+  }
+  return saida;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pausar e ativar
+// ---------------------------------------------------------------------------------------------
+
+export interface PedidoStatus {
+  conta: string;
+  nivel: Nivel;
+  id: string;
+  ativo: boolean;
+}
+
+export function validarPedidoStatus(corpo: Record<string, unknown>): PedidoStatus {
+  const nivel = corpo.nivel;
+  if (nivel !== "campanha" && nivel !== "conjunto" && nivel !== "anuncio") throw new ErroGerenciador(400, "Nível inválido.");
+  const id = String(corpo.id ?? "");
+  if (!/^\d{5,25}$/.test(id)) throw new ErroGerenciador(400, "Id inválido.");
+  const conta = contaSemPrefixo(String(corpo.conta ?? ""));
+  if (!/^\d{5,25}$/.test(conta)) throw new ErroGerenciador(400, "Conta inválida.");
+  if (typeof corpo.ativo !== "boolean") throw new ErroGerenciador(400, "Diga se é para ativar ou pausar.");
+  return { conta, nivel, id, ativo: corpo.ativo };
+}
+
+export async function mudarStatus(
+  deps: Dependencias,
+  conta: ContaMeta | undefined,
+  pedido: PedidoStatus,
+): Promise<{ nome: string; status: string | null; status_efetivo: string | null }> {
+  if (!conta) throw new ErroGerenciador(404, "Essa conta de anúncios não está cadastrada no sistema.");
+  const auth = { Authorization: `Bearer ${conta.token}` };
+  const r1 = await deps.fetch(`${API}/${pedido.id}?fields=account_id,name,status,effective_status`, { headers: auth });
+  const obj = (await r1.json().catch(() => ({}))) as { account_id?: string; name?: string; error?: { message?: string; code?: number } };
+  if (obj.error) throw new ErroGerenciador(obj.error.code === 100 ? 404 : 502, obj.error.code === 100 ? "A Meta não achou esse item nessa conta." : mensagemDaMeta(obj.error, pedido.conta));
+  if (contaSemPrefixo(String(obj.account_id ?? "")) !== pedido.conta) {
+    throw new ErroGerenciador(403, "Esse item não é da conta informada.");
+  }
+  const r2 = await deps.fetch(`${API}/${pedido.id}`, {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ status: pedido.ativo ? "ACTIVE" : "PAUSED" }).toString(),
+  });
+  const res = (await r2.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } };
+  if (res.error || res.success === false) throw new ErroGerenciador(502, mensagemDaMeta(res.error, pedido.conta));
+  const r3 = await deps.fetch(`${API}/${pedido.id}?fields=status,effective_status`, { headers: auth });
+  const depois = (await r3.json().catch(() => ({}))) as { status?: string; effective_status?: string };
+  return { nome: String(obj.name ?? pedido.id), status: depois.status ?? null, status_efetivo: depois.effective_status ?? null };
+}

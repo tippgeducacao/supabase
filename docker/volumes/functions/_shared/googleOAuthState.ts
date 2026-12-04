@@ -15,7 +15,9 @@
 // Formato: <payload base64url>.<assinatura base64url>, payload = JSON { i, u, m, n, e }.
 // Sem import por URL: carrega no vitest (crypto.subtle existe no Deno e no Node).
 
-export type ModoOAuthGoogle = "email" | "calendar" | "full";
+/** `drive` (04/12/2026): Drive da conta da casa para o Tráfego Pago; o token vai para
+ *  `trafego_drive_conexao`, não para `calendar_integrations`. */
+export type ModoOAuthGoogle = "email" | "calendar" | "full" | "drive";
 
 export interface StateGoogle {
   /** id da linha em calendar_integrations */
@@ -104,6 +106,6 @@ export async function conferirStateGoogle(
   }
   // O prazo só é lido DEPOIS da assinatura: antes disso o número é de quem montou o link.
   if (!(st.e > agoraMs)) return { ok: false, motivo: "vencido" };
-  const m: ModoOAuthGoogle = st.m === "email" || st.m === "calendar" ? st.m : "full";
+  const m: ModoOAuthGoogle = st.m === "email" || st.m === "calendar" || st.m === "drive" ? st.m : "full";
   return { ok: true, state: { ...st, m } };
 }
