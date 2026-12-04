@@ -28,7 +28,19 @@ export interface TesteAb {
   pesos: Record<string, number>;
   /** Plano do `ab.mjs plano` ao ligar: pessoas POR VERSÃO para ver `efeito`; null = sem plano. */
   plano: { efeito: number; base: number; pessoas: number; semanas: number } | null;
+  /** Números do teste encerrado (migration 20261204220000); null = ainda ao vivo. */
+  foto?: FotoAb | null;
+  foto_em?: string | null;
 }
+
+/** O que `montarDetalhe` lê do GA4 e do CRM. */
+export type Ga4DoTeste = Pick<RespostaGa4, 'experimentos' | 'experimentos_detalhe'>;
+export type CrmDoTeste = Pick<RespostaCrm, 'experimentos' | 'experimentos_dia' | 'experimentos_pagina' | 'experimentos_aparelho' | 'experimentos_sem_versao'>;
+/** Foto do teste encerrado: só as linhas do rótulo dele, no mesmo formato. */
+export interface FotoAb { ga4: Ga4DoTeste; crm: CrmDoTeste }
+
+/** Dias que reunião e matrícula seguem mudando na foto depois do fim (a matrícula se lê 30 dias depois). */
+export const DIAS_DEPOIS_DO_FIM = 30;
 
 export const MIN_DIAS = 7;
 export const MIN_PESSOAS = 100;
@@ -201,8 +213,8 @@ function porVersao<T>(chave: string, linhas: T[] | undefined, valor: (l: T) => n
 
 export function montarDetalhe(
   teste: Pick<TesteAb, 'chave' | 'versoes' | 'inicio' | 'fim' | 'situacao'> & Partial<Pick<TesteAb, 'pesos' | 'plano'>>,
-  ga4: RespostaGa4 | undefined,
-  crm: RespostaCrm | undefined,
+  ga4: Ga4DoTeste | undefined,
+  crm: CrmDoTeste | undefined,
   hoje: string,
 ): DetalheAb {
   const { chave, versoes: vs } = teste;
@@ -309,6 +321,54 @@ export function montarDetalhe(
     situacao: situacao(comparacao, ch, encerrado, leitura, teste.plano ?? null),
     progresso: progresso(ch, certeza),
   };
+}
+
+/**
+ * Foto do teste no encerramento: só as linhas do rótulo dele. null = falta dado (GA4 falhou ou sem ninguém no teste);
+ * aí não grava, para não congelar um teste vazio.
+ */
+export function fotoDoTeste(chave: string, ga4: Ga4DoTeste | undefined, crm: CrmDoTeste | undefined): FotoAb | null {
+  const det = ga4?.experimentos_detalhe;
+  if (!ga4?.experimentos || !det || !crm) return null;
+  const doTeste = <T extends { exp?: unknown }>(ls: T[] | undefined) => (ls ?? []).filter((l) => versaoDoRotulo(chave, l.exp) !== null);
+  const foto: FotoAb = {
+    ga4: {
+      experimentos: doTeste(ga4.experimentos),
+      experimentos_detalhe: { acumulado: doTeste(det.acumulado), por_pagina: doTeste(det.por_pagina), por_aparelho: doTeste(det.por_aparelho), form_start: doTeste(det.form_start), hoje: [] },
+    },
+    crm: {
+      experimentos: doTeste(crm.experimentos),
+      experimentos_dia: doTeste(crm.experimentos_dia),
+      experimentos_pagina: doTeste(crm.experimentos_pagina),
+      experimentos_aparelho: doTeste(crm.experimentos_aparelho),
+      experimentos_sem_versao: (crm.experimentos_sem_versao ?? []).filter((x) => x.chave === chave),
+    },
+  };
+  return foto.ga4.experimentos!.length && foto.ga4.experimentos_detalhe!.acumulado.length ? foto : null;
+}
+
+/** Até 30 dias depois do fim: reunião e matrícula vêm do CRM de agora; o resto fica como na foto. */
+export function renovarFoto(foto: FotoAb, crm: CrmDoTeste): FotoAb {
+  const novo = new Map(crm.experimentos.map((l) => [l.exp, l]));
+  const novoPag = new Map((crm.experimentos_pagina ?? []).map((l) => [`${l.exp}|${l.slug}`, l]));
+  const pegar = <T extends { reunioes: number; matriculas: number }>(l: T, n: { reunioes: number; matriculas: number } | undefined): T =>
+    n ? { ...l, reunioes: n.reunioes, matriculas: n.matriculas } : l;
+  return {
+    ...foto,
+    crm: {
+      ...foto.crm,
+      experimentos: foto.crm.experimentos.map((l) => pegar(l, novo.get(l.exp))),
+      experimentos_pagina: foto.crm.experimentos_pagina?.map((l) => pegar(l, novoPag.get(`${l.exp}|${l.slug}`))),
+    },
+  };
+}
+
+/** O que a edge das 8h faz com o teste: tirar a foto, renovar reunião e matrícula, ou nada (congelado). */
+export function oQueFazerComAFoto(t: Pick<TesteAb, 'situacao' | 'fim' | 'foto' | 'foto_em'>, hoje: string): 'tirar' | 'renovar' | null {
+  if (t.situacao !== 'encerrado') return null;
+  if (!t.foto) return 'tirar';
+  const ate = t.fim ? new Date(Date.parse(`${t.fim}T12:00:00Z`) + DIAS_DEPOIS_DO_FIM * DIA_MS).toISOString().slice(0, 10) : null;
+  return ate && hoje <= ate && (t.foto_em ?? '') < hoje ? 'renovar' : null;
 }
 
 /**

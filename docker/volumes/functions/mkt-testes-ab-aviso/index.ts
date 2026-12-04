@@ -7,7 +7,9 @@
 // Corpo opcional `{ "resumo": true }`: manda o resumo fora da segunda (aviso de exemplo, conferência).
 // Teste sem `plano` (03/12/2026): grava o plano uma vez, com pessoas e leads das páginas do teste nos 28 dias antes
 // do início (mesma tabela de páginas do Analytics); página sem esse dado usa o próprio teste depois de 7 dias.
-// Só lê GA4 e CRM e grava `mkt_testes_ab.plano` onde está vazio; não muda nenhum número.
+// Foto do teste encerrado (04/12/2026): no 1º dia depois do encerramento grava `mkt_testes_ab.foto` (as linhas do teste
+// no GA4 e no CRM); até 30 dias depois do fim renova só reunião e matrícula; depois ninguém mexe. A aba lê a foto.
+// Só lê GA4 e CRM e grava `plano` onde está vazio e a `foto`; não muda nenhum número ao vivo.
 // Ver docs/Marketing — Analytics.md → "Avisos no sino".
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
@@ -16,7 +18,7 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { tokenDaContaDeServico } from "../_shared/googleContaServico.ts";
 import { juntarPaginas, type RespostaCrm, type RespostaGa4 } from "../_shared/mktAnalytics.ts";
 import { planoDoTeste } from "../_shared/testeAb.ts";
-import { dadoDasPaginas, diasDoTeste, montarDetalhe, type DetalheAb, type TesteAb } from "../_shared/testeAbDetalhe.ts";
+import { dadoDasPaginas, diasDoTeste, fotoDoTeste, montarDetalhe, oQueFazerComAFoto, renovarFoto, type DetalheAb, type TesteAb } from "../_shared/testeAbDetalhe.ts";
 import { consultarGa4, ESCOPO_GA4, validarPedido } from "../mkt-ga4-relatorio/ga4.ts";
 import { guardadoNoBanco } from "../mkt-ga4-relatorio/guardado.ts";
 import { avisosDoDia } from "./aviso.ts";
@@ -60,14 +62,15 @@ Deno.serve(async (req) => {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: testes, error: eTestes } = await supabase
       .from("mkt_testes_ab")
-      .select("chave, nome, hipotese, situacao, versoes, paginas, inicio, fim, resultado, pesos, plano")
-      .eq("situacao", "rodando");
+      .select("chave, nome, hipotese, situacao, versoes, paginas, inicio, fim, resultado, pesos, plano, foto, foto_em");
     if (eTestes) throw eTestes;
-    const lista = (testes ?? []) as TesteAb[];
-    if (!lista.length) return json({ testes: 0, avisos: 0 });
+    const todos = (testes ?? []) as TesteAb[];
+    const lista = todos.filter((t) => t.situacao === "rodando");
+    const fotos = todos.filter((t) => oQueFazerComAFoto(t, hoje));
+    if (!lista.length && !fotos.length) return json({ testes: 0, avisos: 0 });
 
-    // Mesmo período da tela: do início do teste mais antigo até hoje.
-    const inicio = lista.reduce((m, t) => (t.inicio < m ? t.inicio : m), hoje);
+    // Mesmo período da tela: do início do teste mais antigo (dos que rodam ou ainda mexem na foto) até hoje.
+    const inicio = [...lista, ...fotos].reduce((m, t) => (t.inicio < m ? t.inicio : m), hoje);
     const { data: saTexto, error: eSa } = await supabase.rpc("_get_google_datamanager_sa");
     if (eSa) throw eSa;
     if (typeof saTexto !== "string" || !saTexto) return json({ erro: "Sem a chave do Google no vault" }, 503);
@@ -81,6 +84,19 @@ Deno.serve(async (req) => {
     const avisos = avisosDoDia(lista, detalhes, resumo, hoje);
     const { data: gravados, error: eAviso } = await supabase.rpc("mkt_testes_ab_avisar", { p_avisos: avisos });
     if (eAviso) throw eAviso;
+    // Foto dos encerrados (depois dos avisos, que não podem esperar).
+    const fotosGravadas: string[] = [];
+    for (const t of fotos) {
+      try {
+        const foto = oQueFazerComAFoto(t, hoje) === "renovar" ? renovarFoto(t.foto!, crm as RespostaCrm) : fotoDoTeste(t.chave, ga4, crm as RespostaCrm);
+        if (!foto) continue; // GA4 falhou ou teste sem ninguém: tenta amanhã, não congela vazio.
+        const { error } = await supabase.from("mkt_testes_ab").update({ foto, foto_em: hoje }).eq("chave", t.chave).eq("situacao", "encerrado");
+        if (error) throw error;
+        fotosGravadas.push(t.chave);
+      } catch (e) {
+        console.error(`mkt-testes-ab-aviso: foto de ${t.chave}:`, (e as Error).message);
+      }
+    }
     // Plano de quem não tem (depois dos avisos, que não podem esperar): um teste por dia, porque a simulação pesa
     // na CPU da edge. 28 dias antes do início; sem dado, o próprio teste (7 dias ou mais).
     // Um por dia, revezando: um teste que ainda não tem dado não trava os outros.
@@ -106,7 +122,7 @@ Deno.serve(async (req) => {
       const d = dadoDasPaginas(t.paginas ?? [], juntarPaginas(g.por_pagina ?? [], (c as RespostaCrm)?.por_pagina ?? []));
       return planoDoTeste(d.pessoas, d.leads, 4, t.versoes.length);
     }
-    return json({ testes: lista.length, avisos: avisos.length, novos: gravados, plano: semPlano ? { chave: semPlano.chave, gravado: !!plano } : null });
+    return json({ testes: lista.length, avisos: avisos.length, novos: gravados, fotos: fotosGravadas, plano: semPlano ? { chave: semPlano.chave, gravado: !!plano } : null });
   } catch (e) {
     // O detalhe fica só no log: erro de JSON.parse da chave pode trazer um pedaço dela.
     console.error("mkt-testes-ab-aviso:", (e as Error).message);
