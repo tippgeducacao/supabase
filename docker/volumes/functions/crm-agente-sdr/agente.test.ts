@@ -418,10 +418,11 @@ describe('Sonnet 5.5 pela chamada real: o pedido sai no formato dele e a respost
     const pedido = ultimoPedido() as Enviado;
     expect(agente).toBe('agente_qualificador');
     expect(pedido.model).toBe('claude-sonnet-5-5');
-    expect(pedido.thinking).toEqual({ type: 'between_tools' });
+    expect(pedido.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
     expect(pedido.tool_choice).toEqual({ type: 'none' });
     expect(pedido.output_config?.format?.type).toBe('json_schema');
-    expect(cabecalhos()['anthropic-beta']).toBe('structured-outputs-2025-11-13');
+    expect((pedido.output_config as any)?.effort).toBe('low');
+    expect(cabecalhos()['anthropic-beta']).toBe('structured-outputs-2025-11-13,thinking-binding-controls-2026-08-01');
   });
 
   it('correção do canal: o rascunho fora do canal é consertado em vez de deixar o lead sem resposta', async () => {
@@ -443,10 +444,11 @@ describe('Sonnet 5.5 pela chamada real: o pedido sai no formato dele e a respost
     // Rodada normal: com raciocínio, dizendo o que fazer se o histórico mudou.
     expect(primeira.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
     expect(JSON.stringify(primeira.messages)).toContain('assinatura');
-    // Correção: sem raciocínio no formato do modelo, sem os blocos antigos, e a fala como JSON.
-    expect(correcao.thinking).toEqual({ type: 'between_tools' });
+    // Correção: o mínimo de raciocínio do modelo (adaptativo em esforço baixo, nunca between_tools: sem lugar para
+    // pensar, o raciocínio saiu dentro da mensagem ao lead), e a fala como JSON.
+    expect(correcao.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+    expect((correcao.output_config as any)?.effort).toBe('low');
     expect(correcao.tool_choice).toEqual({ type: 'none' });
-    expect(JSON.stringify(correcao.messages)).not.toContain('assinatura');
     expect(correcao.tools?.map((tool) => tool.name)).toEqual(primeira.tools?.map((tool) => tool.name));
     expect(resposta.content).toEqual([{ type: 'text', text: 'O valor integral é R$ 4.200,00.' }]);
   });

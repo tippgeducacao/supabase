@@ -18,34 +18,40 @@ describe('pedido no formato de cada modelo da Anthropic', () => {
     }
   });
 
-  it('Sonnet 5.5: "sem raciocínio" vira between_tools e a ferramenta forçada vira saída em JSON no mesmo formato', () => {
+  it('Sonnet 5.5: "sem raciocínio" vira adaptativo em esforço baixo e a ferramenta forçada vira saída em JSON no mesmo formato', () => {
     const t = paraPedidoAnthropic(pedidoForcado(), 'claude-sonnet-5-5');
-    expect(t.corpo.thinking).toEqual({ type: 'between_tools' });
+    expect(t.corpo.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+    expect((t.corpo.output_config as any).effort).toBe('low');
+    expect(t.cabecalhos['anthropic-beta']).toContain(BETA_CONTROLE_DO_RACIOCINIO);
     expect(t.corpo.tool_choice).toEqual({ type: 'none' });
-    expect(t.corpo.output_config).toEqual({ format: { type: 'json_schema', schema: TOOL.input_schema } });
+    expect(t.corpo.output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema: TOOL.input_schema } });
     expect(t.toolComoJson).toBe('router_output');
     // As ferramentas seguem no pedido: são a posição 0 do prefixo em cache.
     expect(t.corpo.tools).toEqual([TOOL]);
   });
 
-  it('Sonnet 5.5: between_tools só vale até o esforço high, e o formato soma ao esforço', () => {
-    const t = paraPedidoAnthropic({ ...pedidoForcado(), output_config: { effort: 'max' } }, 'claude-sonnet-5-5');
-    expect(t.corpo.output_config).toEqual({ effort: 'high', format: { type: 'json_schema', schema: TOOL.input_schema } });
-    expect(paraPedidoAnthropic({ ...pedidoForcado(), output_config: { effort: 'low' } }, 'claude-sonnet-5-5').corpo.output_config)
-      .toMatchObject({ effort: 'low' });
+  // between_tools (o modelo não pensa antes de responder) fez o raciocínio sair dentro da mensagem ao lead numa
+  // correção do canal. O pedido "sem raciocínio" do 5.5 não usa mais esse modo, em nenhum esforço.
+  it('Sonnet 5.5: o pedido sem raciocínio nunca vai como between_tools, e o esforço é sempre o baixo', () => {
+    for (const effort of ['low', 'high', 'max']) {
+      const t = paraPedidoAnthropic({ ...pedidoForcado(), output_config: { effort } }, 'claude-sonnet-5-5');
+      expect((t.corpo.thinking as any).type).toBe('adaptive');
+      expect(t.corpo.output_config).toEqual({ effort: 'low', format: { type: 'json_schema', schema: TOOL.input_schema } });
+    }
   });
 
-  it('sem raciocínio, o histórico vai sem os blocos de raciocínio (o modelo confere o histórico)', () => {
+  it('sem raciocínio: o Haiku 5.5 recebe o histórico sem os blocos; o Sonnet 5.5 recebe inteiro e a API descarta o que não confere', () => {
     const messages = [
       { role: 'user', content: 'oi' },
       { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'tool_use', id: 't1', name: 'a', input: {} }] },
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] },
       { role: 'assistant', content: [{ type: 'redacted_thinking', data: 'y' }] },
     ];
-    for (const modelo of ['claude-sonnet-5-5', 'claude-haiku-5-5']) {
-      const t = paraPedidoAnthropic({ ...pedidoForcado(), messages }, modelo);
-      expect(t.corpo.messages).toEqual([messages[0], { role: 'assistant', content: [messages[1].content[1]] }, messages[2]]);
-    }
+    const haiku = paraPedidoAnthropic({ ...pedidoForcado(), messages }, 'claude-haiku-5-5');
+    expect(haiku.corpo.messages).toEqual([messages[0], { role: 'assistant', content: [messages[1].content[1]] }, messages[2]]);
+    const sonnet = paraPedidoAnthropic({ ...pedidoForcado(), messages }, 'claude-sonnet-5-5');
+    expect(sonnet.corpo.messages).toBe(messages);
+    expect((sonnet.corpo.thinking as any).block_binding).toEqual({ prefix_mismatch_behavior: 'drop_block' });
     expect(messages[1].content).toHaveLength(2);
   });
 

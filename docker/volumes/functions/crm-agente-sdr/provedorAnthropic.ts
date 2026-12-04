@@ -14,10 +14,17 @@
 // comportamento do modelo. Medido em 04/12/2026 na mesma conversa: Sonnet 5, roteador 3 de 3; Sonnet 5.5, 0 de 3.
 //
 // Fonte: guia de migração da Anthropic, "Migrating to Claude Sonnet 5.5" e "Migrating to Claude Haiku 5.5".
+//
+// "Sem raciocínio" no Sonnet 5.5 (04/12/2026, à tarde). A 1ª versão mandava `between_tools`, o mais perto de desligado:
+// o modelo não pensa antes de responder. Na correção do canal isso tirava do modelo o lugar de pensar justo quando ele
+// tinha de escrever a fala num campo de JSON, e numa de 22 correções medidas o raciocínio saiu DENTRO da mensagem ao
+// lead ("Ela declarou que não tem faculdade, mas a pergunta anterior era sobre pós. A resposta"). O guia manda tentar
+// antes o raciocínio adaptativo em esforço baixo: o modelo pensa pouco, e pensa no bloco próprio. É o que vale agora
+// para todo pedido "sem raciocínio" do 5.5 (roteador, fatos da etapa, correção do canal e follow-up).
 
 export type FormatoAnthropic = {
-  /** Como o modelo recebe "sem raciocínio". No Sonnet 5.5, `disabled` é 400: o equivalente é `between_tools`. */
-  semRaciocinio: 'disabled' | 'between_tools';
+  /** Como o modelo recebe "sem raciocínio". No Sonnet 5.5, `disabled` é 400: vai o adaptativo em esforço baixo. */
+  semRaciocinio: 'disabled' | 'adaptativo_baixo';
   /** Aceita `tool_choice` forçado (`tool` / `any`). Onde não aceita, o equivalente é a saída em JSON no mesmo formato. */
   toolForcada: boolean;
   /**
@@ -34,7 +41,7 @@ const SONNET_5: FormatoAnthropic = { semRaciocinio: 'disabled', toolForcada: tru
 export const FORMATOS: Record<string, FormatoAnthropic> = {
   'claude-sonnet-5': SONNET_5,
   'claude-haiku-5-5': { semRaciocinio: 'disabled', toolForcada: true, confereHistorico: true },
-  'claude-sonnet-5-5': { semRaciocinio: 'between_tools', toolForcada: false, confereHistorico: true },
+  'claude-sonnet-5-5': { semRaciocinio: 'adaptativo_baixo', toolForcada: false, confereHistorico: true },
 };
 
 export const formatoDoModelo = (modelo: string): FormatoAnthropic => FORMATOS[modelo] ?? SONNET_5;
@@ -75,13 +82,13 @@ export function paraPedidoAnthropic(body: Record<string, any>, modelo: string, c
   let toolComoJson: string | null = null;
   const semRaciocinio = body.thinking?.type === 'disabled';
 
-  if (semRaciocinio) {
-    if (formato.semRaciocinio === 'between_tools') {
-      corpo.thinking = { type: 'between_tools' };
-      // `between_tools` só vale até o esforço high.
-      const esforco = body.output_config?.effort;
-      if (esforco === 'xhigh' || esforco === 'max') corpo.output_config = { ...body.output_config, effort: 'high' };
-    }
+  if (semRaciocinio && formato.semRaciocinio === 'adaptativo_baixo') {
+    // O mínimo de raciocínio do modelo, com lugar próprio para ele. O esforço pode mudar de um pedido para o outro
+    // no adaptativo; os blocos antigos seguem no histórico e a API descarta os que não conferem.
+    corpo.thinking = { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } };
+    corpo.output_config = { ...(body.output_config ?? {}), effort: 'low' };
+    saida = comBeta(saida, BETA_CONTROLE_DO_RACIOCINIO);
+  } else if (semRaciocinio) {
     // Sem raciocínio não há `block_binding`: os blocos antigos saem do pedido.
     if (formato.confereHistorico) corpo.messages = semBlocosDeRaciocinio(body.messages);
   } else if (formato.confereHistorico) {
