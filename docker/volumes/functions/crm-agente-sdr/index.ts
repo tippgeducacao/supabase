@@ -65,9 +65,8 @@ import {
 import { comGanchoDoLote, cursoDaConversa, TITULO_SECAO_GANCHO } from './ganchoLote.ts';
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from './prefixoFixo.ts';
 import { notaDasAnotacoes, reuniaoComAnotacao } from './anotacoesVendedor.ts';
-import { aberturaMapaLigada, blocoDaAbertura, comPassoDoMapa, faseDaAbertura } from './aberturaMapa.ts';
+import { aberturaDaRodada, aberturaMapaLigada } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
-import { mapaDoLead } from './followupMapa.ts';
 import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { cursoDaAbertura } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava } from './travasDaFala.ts';
@@ -857,19 +856,18 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   if (agenteEfetivo === 'agente_validacao' && persona === 'qualificador' && !ehCampanha && !aulaPiloto && !regrasSubstitutas
     && promptAgente.includes(TITULO_SECAO_GANCHO) && await aberturaMapaLigada(supabase, String(remotejid).split('@')[0])) {
     try {
-      const comMapa = await mapaDoLead(supabase, lead?.curso_interesse_original);
-      const historico = comMapa ? await carregarHistorico(supabase, remotejid) : [];
-      const fase = comMapa ? faseDaAbertura(comMapa.mapa, historico, lead) : null;
-      const passo = comMapa && fase ? comPassoDoMapa(promptAgente) : null;
-      if (comMapa && fase && passo?.trocou) {
-        promptAgente = passo.prompt;
-        contextoEfetivo += blocoDaAbertura(comMapa.mapa, fase, historico);
+      const abertura = await aberturaDaRodada(supabase, { prompt: promptAgente, curso: lead?.curso_interesse_original, lead,
+        historico: () => carregarHistorico(supabase, remotejid) });
+      const fase = abertura.fase;
+      if (abertura.aplicado) {
+        promptAgente = abertura.prompt;
+        contextoEfetivo += abertura.bloco;
         // Antes do convite, a coleta devolve o fato, não "pergunte a data" (proximoPassoColeta.ts, 26/10/2026).
         if (await coletaFatoAntesDoConviteLigada(supabase, String(remotejid).split('@')[0])) ctx.coletaAntesDoConvite = true;
       }
-      tel.registrar('abertura_mapa', { grupo: comMapa?.mapa.grupo ?? null, fase: fase?.fase ?? null, feitas: fase?.feitas ?? null,
+      tel.registrar('abertura_mapa', { grupo: abertura.grupo, fase: fase?.fase ?? null, feitas: fase?.feitas ?? null,
         perfil: fase?.perfil?.ramo ?? null, estudante: fase?.estudante ?? null, coleta_fato: ctx.coletaAntesDoConvite === true,
-        aplicado: Boolean(passo?.trocou) });
+        aplicado: abertura.aplicado });
     } catch (e) {
       tel.registrar('erro', { onde: 'abertura_mapa' }, undefined, String((e as Error)?.message ?? e));
     }

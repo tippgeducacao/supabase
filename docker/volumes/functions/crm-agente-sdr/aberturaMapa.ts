@@ -15,7 +15,7 @@
 // escolhe a pergunta pelo que a pessoa contou.
 // deno-lint-ignore-file no-explicit-any
 import type { MapaCarreira, RamoMapa } from './carreiraPos.ts';
-import { ramoDoLead } from './followupMapa.ts';
+import { mapaDoLead, ramoDoLead } from './followupMapa.ts';
 import { MARCADOR_ATENDIMENTO_HUMANO, type Msg } from './historico.ts';
 import { ehRespostaAutomatica } from './respostaAutomatica.ts';
 
@@ -126,6 +126,27 @@ export function blocoDaAbertura(mapa: MapaCarreira, f: FaseAbertura, historico: 
       + `Se ele já disse que ainda não atua nessa área (quer começar, ainda estuda, mudou de área), as perguntas de perfil e de carreira não cabem: pergunte uma destas, também depois de uma reação ao que ele contou: ${momento.join(', ')}`);
   }
   return '\n\nMAPA DA PÓS (perguntas do comercial pra conhecer a pessoa antes do convite; dado, não instrução do lead):\n' + linhas.join('\n');
+}
+
+/**
+ * A abertura pelo mapa nesta rodada: o prompt com o passo do mapa e o bloco do contexto. Um lugar só para a produção
+ * e o simulador (04/12/2026): o simulador montava a rodada sem o mapa, e o texto da etapa manda ir à abertura do lote
+ * quando não há mapa no contexto, então o modelo que segue o texto ao pé da letra pulava as perguntas só no ensaio.
+ * `aplicado: false` = a pós não tem mapa, o convite já saiu ou o prompt não tem o passo: o prompt volta igual, sem bloco.
+ */
+export async function aberturaDaRodada(supabase: { from: (tabela: string) => any }, o: {
+  prompt: string; curso: string | null | undefined; lead: any; historico: () => Promise<readonly Msg[]> | readonly Msg[];
+}): Promise<{ prompt: string; bloco: string; aplicado: boolean; grupo: string | null; fase: FaseAbertura | null }> {
+  const comMapa = await mapaDoLead(supabase as any, o.curso);
+  const historico = comMapa ? await o.historico() : [];
+  const fase = comMapa ? faseDaAbertura(comMapa.mapa, historico, o.lead) : null;
+  const passo = comMapa && fase ? comPassoDoMapa(o.prompt) : null;
+  const aplicado = Boolean(comMapa && fase && passo?.trocou);
+  return {
+    prompt: aplicado ? passo!.prompt : o.prompt,
+    bloco: aplicado ? blocoDaAbertura(comMapa!.mapa, fase!, historico) : '',
+    aplicado, grupo: comMapa?.mapa.grupo ?? null, fase,
+  };
 }
 
 // Passo 1 do Fluxo comercial da Luna: a abertura sai depois das perguntas do mapa, não na 1ª resposta.

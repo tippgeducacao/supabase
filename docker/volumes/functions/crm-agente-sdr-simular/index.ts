@@ -57,7 +57,8 @@ import {
   INSTRUCAO_TEMPO_FICHA, montarBlocoFicha, ORIENTACAO_NAO_E_FALA, perguntasFeitas, registrarBloqueioNaJornada, registrarEnvioNaJornada, type Jornada,
 } from '../crm-agente-sdr/fichaAtendimento.ts';
 import { leadConfirmouConclusao } from '../crm-agente-sdr/confirmacaoPelaConversa.ts';
-import { comGanchoDoLote, cursoDaConversa } from '../crm-agente-sdr/ganchoLote.ts';
+import { comGanchoDoLote, cursoDaConversa, TITULO_SECAO_GANCHO } from '../crm-agente-sdr/ganchoLote.ts';
+import { aberturaDaRodada, aberturaMapaLigada } from '../crm-agente-sdr/aberturaMapa.ts';
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from '../crm-agente-sdr/prefixoFixo.ts';
 import { notaDasAnotacoes } from '../crm-agente-sdr/anotacoesVendedor.ts';
 import { bloqueioProximaTurmaDeEstudante, comNomeDoLead, type CtxConversa, executarTool, objecaoPorTipo } from '../crm-agente-sdr/tools.ts';
@@ -611,6 +612,17 @@ Deno.serve(async (req) => {
           : await toolsDaVez(toolsDe, agenteTools, fechamentoCampanha);
         // Canário: gancho do primeiro lote + CONVITE DE AGENDA, como em crm-agente-sdr/index.ts.
         const promptFinal = fichaSim && !aulaPiloto ? comGanchoDoLote(promptAgente, marcadores ? { nome: MARCADOR_NOME, curso: MARCADOR_CURSO } : { nome: vars.nome, curso: vars.curso_interesse_original }).prompt : promptAgente;
+        // Mapa da pós: a MESMA função e a mesma condição da produção (index.ts, "Conhecer a pessoa antes do convite").
+        // Sem telefone no ensaio, vale a chave geral `abertura_mapa`.
+        let promptDaRodada = promptFinal;
+        let blocoDoMapa = '';
+        if (agente === 'agente_validacao' && fichaSim && !aulaPiloto && !entrada.v2 && promptFinal.includes(TITULO_SECAO_GANCHO)
+          && await aberturaMapaLigada(supabase, null)) {
+          const abertura = await aberturaDaRodada(supabase, { prompt: promptFinal, curso: vars.curso_interesse_original,
+            lead: { jornada: fichaSim.jornada }, historico: () => messages });
+          promptDaRodada = abertura.prompt;
+          blocoDoMapa = abertura.bloco;
+        }
         // Dias fechados só com as ferramentas REAIS: a agenda simulada (simulacao.ts) não os conhece e
         // ofereceria horário num dia que o contexto diz estar sem atendimento.
         const diasFechados = ctxReal ? await carregarDiasSemAtendimento(supabase) : [];
@@ -625,8 +637,8 @@ Deno.serve(async (req) => {
         const carreira = entrada.v2 && entrada.aula?.curso_nome
           ? blocoCarreira(await carregarCarreiraPorNome(supabase, entrada.aula.curso_nome), entrada.aula.curso_nome) : '';
         const contextoFinal = aulaPiloto ? contextoBase + contextoAulaPiloto(entrada.aula, new Date(), { semFichaAntiga: Boolean(entrada.v2) }) + carreira
-          : fichaSim ? `${contextoBase}\n\n${blocoConviteAgenda(undefined, diasFechados, entrada.prompt === 'luna-v2')}` : contextoBase;
-        return { agente: agenteTools, promptAgente: promptFinal, contextoTemporal: contextoFinal, tools, comFicha: Boolean(fichaSim),
+          : fichaSim ? `${contextoBase}\n\n${blocoConviteAgenda(undefined, diasFechados, entrada.prompt === 'luna-v2')}${blocoDoMapa}` : contextoBase;
+        return { agente: agenteTools, promptAgente: promptDaRodada, contextoTemporal: contextoFinal, tools, comFicha: Boolean(fichaSim),
           ...(aulaPiloto ? { instrucaoFicha: textos.instrucaoAula ?? INSTRUCAO_AULA_PILOTO } : {}) };
       },
       chamarPrincipal: (opts: Parameters<typeof chamarAgentePrincipal>[0]) => {

@@ -192,6 +192,15 @@ const HORARIOS: Record<number, Janela[] | null> = {
 
 const fmt = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
+/**
+ * A grade da semana em texto, da MESMA tabela que decide a disponibilidade. Até 04/12/2026 o texto era escrito à
+ * mão e ficou com "Sábado: 08:30-11:30" depois que o sábado saiu da tabela: a IA lia que havia expediente.
+ */
+export function gradeDaSemana(): string {
+  return [1, 2, 3, 4, 5, 6, 0].map((d) => `• ${DIAS_SEMANA[d]}: `
+    + (HORARIOS[d]?.map((j) => `${fmt(j.inicio.h, j.inicio.m)}-${fmt(j.fim.h, j.fim.m)}`).join(' e ') ?? 'Não atendemos')).join('\n');
+}
+
 const NOME_DIA: Record<number, string> = {
   0: 'domingo', 1: 'segunda-feira', 2: 'terça-feira', 3: 'quarta-feira',
   4: 'quinta-feira', 5: 'sexta-feira', 6: 'sábado',
@@ -406,13 +415,7 @@ ${status.mensagem}
 ${calendarioProximosDias(fechados)}
 
 **HORÁRIOS DE ATENDIMENTO PARA CONVERSA COM O MONITOR (NÃO SÃO HORÁRIOS DE AULAS):**
-• Segunda-feira: 09:30-11:30 e 14:30-20:00
-• Terça-feira: 09:30-11:30 e 14:30-20:00
-• Quarta-feira: 09:30-11:30 e 14:30-20:00
-• Quinta-feira: 09:30-11:30 e 14:30-18:30
-• Sexta-feira: 09:30-11:30 e 13:30-17:30
-• Sábado: 08:30-11:30
-• Domingo: Não atendemos${blocoDiasSemAtendimento(fechados, dia, iso)}${blocoLimiteDeAgenda(fechados, dia, iso)}
+${gradeDaSemana()}${blocoDiasSemAtendimento(fechados, dia, iso)}${blocoLimiteDeAgenda(fechados, dia, iso)}
 
 **PERÍODOS DE ATENDIMENTO HOJE, SOMENTE PARA A CONVERSA COM O MONITOR: ${periodos.frase || 'nenhum — consulte o próximo dia útil após o aceite da conversa'}**
 Essas janelas não são disponibilidade confirmada nem programação de aula ou evento. Confirmação de participação em aula não autoriza consultar ou oferecer reunião. Para a conversa individual, primeiro obtenha o aceite específico do lead e consulte a agenda; ao apresentar opções reais, diga que são para a conversa com o monitor.

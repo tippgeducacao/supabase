@@ -85,3 +85,16 @@ describe('quando falar com o lead (follow-up do cronograma, 17/10/2026)', () => 
     expect(quandoFalarComVoce({ dia: 6, hora: 15, minuto: 0, iso: '2026-10-17' } as any)).toBe('na segunda-feira');
   });
 });
+
+// 04/12/2026: o sábado saiu da tabela de horários em 03/12, mas a grade em texto era escrita à mão e seguiu
+// dizendo "Sábado: 08:30-11:30". Agora o texto sai da mesma tabela que decide a disponibilidade.
+describe('grade da semana no contexto', () => {
+  it('não anuncia expediente no sábado nem no domingo, e mantém os dias úteis', () => {
+    const contexto = montarContextoTemporal();
+    expect(contexto).toContain('• Sábado: Não atendemos');
+    expect(contexto).toContain('• Domingo: Não atendemos');
+    expect(contexto).not.toMatch(/Sábado: \d/);
+    expect(contexto).toContain('• Segunda-feira: 09:30-11:30 e 14:30-20:00');
+    expect(contexto).toContain('• Sexta-feira: 09:30-11:30 e 13:30-17:30');
+  });
+});

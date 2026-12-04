@@ -26,6 +26,7 @@ import {
   normalizarRespostaCanal, somarUsoModelo, TOOL_RESPONDER_AO_CLIENTE,
 } from './canalResposta.ts';
 import { hidratarRaciocinio, paraPedidoOpenai, paraRespostaAnthropic, registrarRaciocinio, semRaciocinioOpenai, type MemoriaRaciocinio } from './provedorOpenai.ts';
+import { paraPedidoAnthropic, paraRespostaDoContrato } from './provedorAnthropic.ts';
 
 /** O rótulo que abre o bloco de contexto colado no fim do último turno (produção e agente no n8n). */
 export const ROTULO_CONTEXTO_TEMPORAL = '[CONTEXTO TEMPORAL DO SISTEMA — não é mensagem do lead e não é assunto de conversa. '
@@ -122,6 +123,12 @@ export async function chamarAnthropic(
     ...body, model: outroModelo.modelo,
     ...(outroModelo.esforco ? { output_config: { ...(body.output_config as object ?? {}), effort: outroModelo.esforco } } : {}),
   } : body;
+  // Cada modelo da Anthropic recebe o pedido no formato da própria documentação (provedorAnthropic.ts). Só na API
+  // da Anthropic: o DeepSeek fala o formato antigo.
+  const naAnthropic = !openai && (alternativo?.nome ?? 'anthropic') === 'anthropic';
+  const traduzido = naAnthropic
+    ? paraPedidoAnthropic(semRaciocinioOpenai(corpoAnthropic) as Record<string, any>, String(corpoAnthropic.model ?? ''), extraHeaders)
+    : { corpo: semRaciocinioOpenai(corpoAnthropic) as Record<string, unknown>, cabecalhos: extraHeaders, toolComoJson: null };
   const executar = async (sinal?: AbortSignal) => {
   // retryOnFail do n8n: até 5 tentativas, dentro do mesmo prazo no piloto.
   let ultimoErro = '';
@@ -139,15 +146,15 @@ export async function chamarAnthropic(
           'x-api-key': chave,
           'anthropic-version': '2023-06-01',
           'content-type': 'application/json',
-          ...extraHeaders,
+          ...traduzido.cabecalhos,
         },
-        body: JSON.stringify(semRaciocinioOpenai(corpoAnthropic)),
+        body: JSON.stringify(traduzido.corpo),
       });
     sinal?.throwIfAborted();
     if (res.ok) {
       const dados = await res.json();
       sinal?.throwIfAborted();
-      if (!openai) return dados;
+      if (!openai) return paraRespostaDoContrato(dados, traduzido.toolComoJson);
       if (memoria) registrarRaciocinio(memoria, dados);
       const resposta = { ...paraRespostaAnthropic(dados, openai),
         esforco: thinkingDesligado ? 'none' : openai.esforco };
@@ -171,12 +178,12 @@ export async function chamarAnthropic(
   const limite = prazoMs ?? (openai ? terraMax ? PRAZO_MODELO_MAX_MS : PRAZO_MODELO_PILOTO_MS : undefined);
   try {
     const resposta = await (limite === undefined ? executar() : comPrazoModelo(executar, limite));
-    await observarSemInterromper(observarModelo, { pedido: body, enviado: pedidoOpenai ?? semRaciocinioOpenai(corpoAnthropic), resposta, provedor: alternativo?.nome ?? 'anthropic' });
+    await observarSemInterromper(observarModelo, { pedido: body, enviado: pedidoOpenai ?? traduzido.corpo, resposta, provedor: alternativo?.nome ?? 'anthropic' });
     return resposta;
   } catch (e) {
     // O texto de erro do provedor pode ecoar dados; só o status é guardado na captura.
     const status = /HTTP (\d{3})/.exec(String((e as Error)?.message ?? ''))?.[1];
-    await observarSemInterromper(observarModelo, { pedido: body, enviado: pedidoOpenai ?? semRaciocinioOpenai(corpoAnthropic), provedor: alternativo?.nome ?? 'anthropic', erro: status ? `HTTP ${status}` : 'falha de comunicação com o modelo' });
+    await observarSemInterromper(observarModelo, { pedido: body, enviado: pedidoOpenai ?? traduzido.corpo, provedor: alternativo?.nome ?? 'anthropic', erro: status ? `HTTP ${status}` : 'falha de comunicação com o modelo' });
     throw e;
   }
 }

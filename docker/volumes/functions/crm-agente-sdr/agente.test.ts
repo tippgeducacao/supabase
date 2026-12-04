@@ -403,3 +403,51 @@ describe('outro modelo da Anthropic no simulador (duelo 09/10/2026)', () => {
     expect(producao.output_config).toBeUndefined();
   });
 });
+
+// 04/12/2026: com o lead no Sonnet 5.5, o roteador e a correção do canal eram recusados (HTTP 400) porque iam
+// com `thinking: disabled` e ferramenta forçada, que só o Sonnet 5 aceita. O lead ficava sem resposta.
+describe('Sonnet 5.5 pela chamada real: o pedido sai no formato dele e a resposta volta ao contrato', () => {
+  type Enviado = Pedido & { model: string; output_config?: { format?: { type: string; schema: unknown } }; tool_choice?: { type: string } };
+  const cabecalhos = () => (transporte.mock.calls.at(-1) as [string, RequestInit])[1].headers as Record<string, string>;
+
+  it('roteador: sem disabled, sem ferramenta forçada, e o agente vem do JSON', async () => {
+    const { provedorAnthropicModelo } = await import('./agente');
+    transporte.mockResolvedValueOnce(Response.json({ id: 'msg_r', model: 'claude-sonnet-5-5', usage: { input_tokens: 1, output_tokens: 1 },
+      content: [{ type: 'text', text: '{"agent":"agente_qualificador"}' }], stop_reason: 'end_turn' }));
+    const agente = await chamarRouter([{ role: 'user', content: 'pode ser às 15h' }], undefined, provedorAnthropicModelo('claude-sonnet-5-5'));
+    const pedido = ultimoPedido() as Enviado;
+    expect(agente).toBe('agente_qualificador');
+    expect(pedido.model).toBe('claude-sonnet-5-5');
+    expect(pedido.thinking).toEqual({ type: 'between_tools' });
+    expect(pedido.tool_choice).toEqual({ type: 'none' });
+    expect(pedido.output_config?.format?.type).toBe('json_schema');
+    expect(cabecalhos()['anthropic-beta']).toBe('structured-outputs-2025-11-13');
+  });
+
+  it('correção do canal: o rascunho fora do canal é consertado em vez de deixar o lead sem resposta', async () => {
+    const { provedorAnthropicModelo } = await import('./agente');
+    const messages: Msg[] = [
+      { role: 'user', content: 'Qual é o valor integral da pós?' },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 'assinatura' } as any,
+        { type: 'tool_use', id: 'consulta-preco', name: 'envia_informacoes', input: { conteudo: 'valor' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'consulta-preco', content: 'Valor integral: R$ 4.200,00.' }] },
+    ];
+    transporte.mockResolvedValueOnce(Response.json({
+      content: [{ type: 'text', text: 'RASCUNHO NÃO PUBLICADO' }], stop_reason: 'end_turn',
+    })).mockResolvedValueOnce(Response.json({ id: 'msg_c',
+      content: [{ type: 'text', text: '{"mensagem":"O valor integral é R$ 4.200,00."}' }], stop_reason: 'end_turn',
+    }));
+    const resposta = await chamarAgentePrincipal({ promptAgente: AGENTE_QUALIFICADOR, contextoTemporal: '', tools: [], messages,
+      provedor: provedorAnthropicModelo('claude-sonnet-5-5') });
+    const [primeira, correcao] = transporte.mock.calls.map(([, opts]) => JSON.parse(String((opts as RequestInit).body)) as Enviado);
+    // Rodada normal: com raciocínio, dizendo o que fazer se o histórico mudou.
+    expect(primeira.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+    expect(JSON.stringify(primeira.messages)).toContain('assinatura');
+    // Correção: sem raciocínio no formato do modelo, sem os blocos antigos, e a fala como JSON.
+    expect(correcao.thinking).toEqual({ type: 'between_tools' });
+    expect(correcao.tool_choice).toEqual({ type: 'none' });
+    expect(JSON.stringify(correcao.messages)).not.toContain('assinatura');
+    expect(correcao.tools?.map((tool) => tool.name)).toEqual(primeira.tools?.map((tool) => tool.name));
+    expect(resposta.content).toEqual([{ type: 'text', text: 'O valor integral é R$ 4.200,00.' }]);
+  });
+});
