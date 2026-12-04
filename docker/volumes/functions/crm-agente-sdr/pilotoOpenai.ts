@@ -5,6 +5,30 @@ import { ESFORCOS_OPENAI_CONVERSA, MODELOS_OPENAI_CONVERSA, modeloOpenaiEnsaioPe
 /** Modelos da Anthropic que o piloto por telefone (`claude_modelo_piloto`) aceita. */
 export const MODELOS_CLAUDE_PILOTO = ['claude-haiku-5-5', 'claude-sonnet-5', 'claude-sonnet-5-5'] as const;
 const ESFORCOS_CLAUDE = ['low', 'medium', 'high'];
+/** Notas do lead (perfil A/B/C + interesse 1/2/3, docs/CRM — Nota do Lead.md) que a lista `claude_notas` aceita. */
+export const NOTAS_DO_LEAD = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'] as const;
+
+/**
+ * Modelo por nota do lead (04/12/2026, decisão do usuário): o lead cuja nota está em `claude_notas` é atendido
+ * pelo `claude_notas_modelo` (Sonnet 5.5 por padrão), com o esforço padrão do modelo quando `claude_notas_esforco`
+ * é nulo. A nota é lida em UM lugar, a função `sdr_nota_do_lead` do banco. Lista vazia = ninguém, e nenhuma
+ * leitura a mais. Erro na leitura = segue a seleção de sempre (a Luna): a nota nunca deixa o lead sem resposta.
+ */
+export async function provedorPelaNota(supabase: any, telefone: string, config: Record<string, unknown>): Promise<ProvedorIA | null> {
+  const notas = (Array.isArray(config.claude_notas) ? config.claude_notas : []).map((n) => String(n).toUpperCase())
+    .filter((n) => (NOTAS_DO_LEAD as readonly string[]).includes(n));
+  if (!notas.length) return null;
+  try {
+    const { data, error } = await supabase.rpc('sdr_nota_do_lead', { p_telefone: telefone });
+    if (error) return null;
+    const nota = String(data ?? '').toUpperCase();
+    if (!notas.includes(nota)) return null;
+    const modelo = (MODELOS_CLAUDE_PILOTO as readonly string[]).includes(String(config.claude_notas_modelo))
+      ? String(config.claude_notas_modelo) : 'claude-sonnet-5-5';
+    const esforco = ESFORCOS_CLAUDE.includes(String(config.claude_notas_esforco)) ? String(config.claude_notas_esforco) : null;
+    return { ...provedorAnthropicModelo(modelo, esforco), origem: 'nota', nota } as ProvedorIA;
+  } catch { return null; }
+}
 
 /**
  * Balde estável 0–99 do lead, para ligar a Luna numa fatia (`luna_percentual`, 26/09/2026).
@@ -41,6 +65,9 @@ export async function selecionarProvedorDoLead(supabase: any, telefone: string):
       const esforco = ESFORCOS_CLAUDE.includes(data.claude_esforco) ? data.claude_esforco : 'high';
       return { ...provedorAnthropicModelo(modelo, esforco), origem: 'lista' } as ProvedorIA;
     }
+    // Modelo por nota do lead: vem depois do piloto por telefone e antes da Luna.
+    const pelaNota = await provedorPelaNota(supabase, telefone, data);
+    if (pelaNota) return pelaNota;
     const naLista = casa(data.luna_telefones);
     const percentual = Number(data.luna_percentual);
     const noPercentual = !naLista && Number.isInteger(percentual) && percentual > 0 && percentual <= 100
