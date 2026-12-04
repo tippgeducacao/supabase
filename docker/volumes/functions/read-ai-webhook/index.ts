@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { tratarWebhookReadAi } from "./handler.ts";
 import { processarReuniao } from "./processar.ts";
 import { repoDoBanco } from "./repo.ts";
+import { gerarDescoberta } from "./ia.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -20,7 +21,23 @@ Deno.serve((req) =>
       if (error) throw new Error(error.message);
       return data?.valor ?? null;
     },
-    processar: (payload) => processarReuniao(payload, repoDoBanco(admin)),
+    processar: (payload) =>
+      processarReuniao(payload, repoDoBanco(admin), (p) =>
+        gerarDescoberta(p, {
+          modelo: Deno.env.get("READ_AI_RECAP_MODEL") ?? "claude-opus-5-5",
+          lerChave: async () => {
+            const { data, error } = await admin
+              .from("ai_api_keys")
+              .select("api_key")
+              .eq("provider", "anthropic")
+              .eq("is_active", true)
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            if (error) throw new Error(error.message);
+            return data?.api_key ?? null;
+          },
+        })),
     gravar: async (registro) => {
       const { error } = await admin.from("crm_readai_webhook_recebidos").insert(registro);
       return { error };

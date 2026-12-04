@@ -1,6 +1,7 @@
 // Descobre a empresa da reunião e cria (ou atualiza) a "reunião registrada". Nunca chuta: com zero
 // ou mais de uma empresa possível, não grava nada na ficha e a entrega fica na caixa de chegada.
 import { codigoDoMeet, dataDe, emailPessoal, emailsExternos, montarRegistro, type DadosRegistro, type Payload } from "./registro.ts";
+import { aplicarDescoberta, FORMATO_DESCOBERTA, type Descoberta } from "./descoberta.ts";
 
 export interface Agendamento {
   id: string;
@@ -69,7 +70,14 @@ async function acharEmpresa(
   return { empresa: [...empresas][0], agendamento: null, por: "email" };
 }
 
-export async function processarReuniao(payload: Payload, repo: Repo): Promise<ResultadoProcesso> {
+/** Monta o "Vendas - Descoberta" (ia.ts). `null` = não deu, fica a recapitulação padrão do Read. */
+export type Recapitular = (payload: Payload) => Promise<Descoberta | null>;
+
+export async function processarReuniao(
+  payload: Payload,
+  repo: Repo,
+  recapitular: Recapitular = async () => null,
+): Promise<ResultadoProcesso> {
   const nada = (situacao: ResultadoProcesso["situacao"]): ResultadoProcesso => ({
     situacao,
     empresa_id: null,
@@ -86,7 +94,11 @@ export async function processarReuniao(payload: Payload, repo: Repo): Promise<Re
     const resultado = { empresa_id: existente.empresa_id, atividade_id: existente.id };
     // Alguém corrigiu na tela: o que a pessoa escreveu vale mais que o reenvio.
     if (existente.metadata.editado_por_nome) return { situacao: "mantida_editada", ...resultado };
-    await repo.atualizar(existente.id, { ...registro, metadata: { ...existente.metadata, ...registro.metadata } });
+    const descoberta = await recapitular(payload);
+    // IA fora do ar no reenvio não pode devolver a ficha ao formato antigo.
+    if (!descoberta && existente.metadata.formato_recap === FORMATO_DESCOBERTA) return { situacao: "atualizada", ...resultado };
+    const novo = descoberta ? aplicarDescoberta(registro, descoberta) : registro;
+    await repo.atualizar(existente.id, { ...novo, metadata: { ...existente.metadata, ...novo.metadata } });
     return { situacao: "atualizada", ...resultado };
   }
 
@@ -98,5 +110,27 @@ export async function processarReuniao(payload: Payload, repo: Repo): Promise<Re
     empresa_id: achada.empresa,
     metadata: { ...registro.metadata, agendamento_id: achada.agendamento, empresa_achada_por: achada.por },
   });
+  // Primeiro grava, depois chama a IA: se ela demorar ou cair, a reunião já está na ficha.
+  await trocarPelaDescoberta(payload, sessao, registro, repo, recapitular);
   return { situacao: "criada", empresa_id: achada.empresa, atividade_id: id };
+}
+
+async function trocarPelaDescoberta(
+  payload: Payload,
+  sessao: string,
+  registro: DadosRegistro,
+  repo: Repo,
+  recapitular: Recapitular,
+): Promise<void> {
+  try {
+    const descoberta = await recapitular(payload);
+    if (!descoberta) return;
+    // Relê: enquanto a IA pensava, alguém pode ter editado na tela.
+    const atual = await repo.registroDaSessao(sessao);
+    if (!atual || atual.metadata.editado_por_nome) return;
+    const novo = aplicarDescoberta(registro, descoberta);
+    await repo.atualizar(atual.id, { ...novo, metadata: { ...atual.metadata, ...novo.metadata } });
+  } catch (e) {
+    console.warn("[read-ai-webhook] ficou a recapitulação padrão:", e instanceof Error ? e.message : e);
+  }
 }
