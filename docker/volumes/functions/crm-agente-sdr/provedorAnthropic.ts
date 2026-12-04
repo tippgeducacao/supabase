@@ -21,6 +21,18 @@
 // lead ("Ela declarou que não tem faculdade, mas a pergunta anterior era sobre pós. A resposta"). O guia manda tentar
 // antes o raciocínio adaptativo em esforço baixo: o modelo pensa pouco, e pensa no bloco próprio. É o que vale agora
 // para todo pedido "sem raciocínio" do 5.5 (roteador, fatos da etapa, correção do canal e follow-up).
+//
+// A fala final no Sonnet 5.5 (04/12/2026, à noite). O contrato manda a fala ao lead sair por responder_ao_cliente, e
+// o 5.5 não aceita ferramenta forçada: com a escolha livre (auto), em perto de 1 a cada 4 respostas finais ele devolvia a fala como
+// texto solto (o jeito nativo de o Claude falar com o usuário). Medido em 24 rodadas da mesma situação: 6 vieram em
+// texto solto, e nas 6 o texto JÁ era a fala certa. Texto solto não é publicado, então cada uma virava uma 2ª chamada
+// (a correção do canal), e foi nessa 2ª chamada que o raciocínio saiu dentro da mensagem. A documentação da Anthropic
+// dá a troca para a ferramenta forçada: saída estruturada (output_config.format). Então o pedido principal do 5.5
+// leva o formato de responder_ao_cliente: toda resposta final é o JSON dela, que volta ao contrato como o tool_use
+// de sempre. As ferramentas de negócio seguem livres (a gramática vale só para o texto) e o raciocínio fica no bloco
+// próprio. A correção do canal continua existindo como rede, para o que a conferência do canal recusar.
+
+import { NOME_TOOL_RESPOSTA } from './canalResposta.ts';
 
 export type FormatoAnthropic = {
   /** Como o modelo recebe "sem raciocínio". No Sonnet 5.5, `disabled` é 400: vai o adaptativo em esforço baixo. */
@@ -33,15 +45,21 @@ export type FormatoAnthropic = {
    * sem dizer o que fazer, a API pode devolver 400. Aqui o pedido diz, em toda chamada: descarte o bloco e siga.
    */
   confereHistorico: boolean;
+  /**
+   * Como o pedido principal garante que a fala final vem pelo canal. 'ferramenta' = só a ferramenta de resposta
+   * (o modelo aceita ser forçado, ou obedece ao prompt). 'json' = o pedido leva o formato da ferramenta de resposta,
+   * e a resposta final em JSON volta ao contrato como o tool_use dela.
+   */
+  falaFinal: 'ferramenta' | 'json';
 };
 
-const SONNET_5: FormatoAnthropic = { semRaciocinio: 'disabled', toolForcada: true, confereHistorico: false };
+const SONNET_5: FormatoAnthropic = { semRaciocinio: 'disabled', toolForcada: true, confereHistorico: false, falaFinal: 'ferramenta' };
 
 /** Um modelo por linha. Fora da lista vale o formato do Sonnet 5 (o corpo segue como veio). */
 export const FORMATOS: Record<string, FormatoAnthropic> = {
   'claude-sonnet-5': SONNET_5,
-  'claude-haiku-5-5': { semRaciocinio: 'disabled', toolForcada: true, confereHistorico: true },
-  'claude-sonnet-5-5': { semRaciocinio: 'adaptativo_baixo', toolForcada: false, confereHistorico: true },
+  'claude-haiku-5-5': { semRaciocinio: 'disabled', toolForcada: true, confereHistorico: true, falaFinal: 'ferramenta' },
+  'claude-sonnet-5-5': { semRaciocinio: 'adaptativo_baixo', toolForcada: false, confereHistorico: true, falaFinal: 'json' },
 };
 
 export const formatoDoModelo = (modelo: string): FormatoAnthropic => FORMATOS[modelo] ?? SONNET_5;
@@ -106,6 +124,16 @@ export function paraPedidoAnthropic(body: Record<string, any>, modelo: string, c
     } else {
       // Sem um formato para pedir, o que a documentação deixa é `auto`: quem chama confere se a ferramenta veio.
       corpo.tool_choice = { type: 'auto', ...(escolha.disable_parallel_tool_use === true ? { disable_parallel_tool_use: true } : {}) };
+    }
+  }
+
+  // Pedido livre (sem ferramenta forçada) que oferece a ferramenta de resposta = pedido que termina em fala ao lead.
+  const livre = !escolha || escolha.type === 'auto';
+  if (formato.falaFinal === 'json' && livre && !corpo.output_config?.format) {
+    const resposta = (body.tools ?? []).find((t: any) => t?.name === NOME_TOOL_RESPOSTA);
+    if (resposta?.input_schema) {
+      corpo.output_config = { ...(corpo.output_config ?? {}), format: { type: 'json_schema', schema: resposta.input_schema } };
+      toolComoJson = resposta.name;
     }
   }
   return { corpo, cabecalhos: saida, toolComoJson };

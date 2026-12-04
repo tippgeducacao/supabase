@@ -104,7 +104,7 @@ describe('resposta de volta ao contrato interno', () => {
 // Trava: os pedidos reais do agente que desligam o raciocínio ou forçam ferramenta, em todo modelo que a produção
 // pode escolher, saem num formato que o modelo aceita, e a resposta volta ao que quem chamou sabe ler.
 describe('os pedidos do agente em cada modelo que a produção pode escolher', async () => {
-  const { pedidoRouter, pedidoCorrecaoDoCanal, agenteDaRespostaRouter } = await import('./agente');
+  const { pedidoRouter, pedidoCorrecaoDoCanal, agenteDaRespostaRouter, decisaoDoCanal } = await import('./agente');
   const { pedidoFatosDaEtapa, fatosDaResposta } = await import('./roteadorDeEtapa');
   const { MODELOS_CLAUDE_PILOTO } = await import('./pilotoOpenai');
   const { NOME_TOOL_RESPOSTA, TOOL_RESPONDER_AO_CLIENTE } = await import('./canalResposta');
@@ -114,6 +114,64 @@ describe('os pedidos do agente em cada modelo que a produção pode escolher', a
   const pedidos: Array<[string, Record<string, any>]> = [
     ['roteador', pedidoRouter(historico)], ['fatos da etapa', pedidoFatosDaEtapa(historico)], ['correção do canal', pedidoCorrecaoDoCanal(principal)],
   ];
+
+  // 04/12/2026: com `auto`, 6 de 24 respostas finais do 5.5 vieram como texto solto (já com a fala certa) e viravam
+  // uma 2ª chamada, a correção do canal, onde o raciocínio saiu dentro da mensagem. O pedido principal leva o formato.
+  describe('fala final do Sonnet 5.5 pelo formato da ferramenta de resposta', () => {
+    const responder = (principal.tools as any[]).find((t) => t.name === NOME_TOOL_RESPOSTA);
+
+    it('o pedido principal leva o formato de responder_ao_cliente e mantém as ferramentas e a escolha livre', () => {
+      const t = paraPedidoAnthropic(principal, 'claude-sonnet-5-5');
+      expect((t.corpo.output_config as any).format).toEqual({ type: 'json_schema', schema: responder.input_schema });
+      expect(t.toolComoJson).toBe(NOME_TOOL_RESPOSTA);
+      expect(t.corpo.tools).toBe(principal.tools);
+      expect(['tool', 'any', 'none']).not.toContain((t.corpo.tool_choice as any)?.type);
+      expect((t.corpo.thinking as any).type).toBe('adaptive');
+    });
+
+    it('Sonnet 5 e Haiku 5.5 seguem só com a ferramenta', () => {
+      for (const modelo of ['claude-sonnet-5', 'claude-haiku-5-5']) {
+        const t = paraPedidoAnthropic(principal, modelo);
+        expect((t.corpo.output_config as any)?.format, modelo).toBeUndefined();
+        expect(t.toolComoJson, modelo).toBeNull();
+      }
+    });
+
+    it('pedido sem a ferramenta de resposta não ganha formato', () => {
+      const t = paraPedidoAnthropic({ ...principal, tools: (principal.tools as any[]).filter((x) => x.name !== NOME_TOOL_RESPOSTA) }, 'claude-sonnet-5-5');
+      expect((t.corpo.output_config as any)?.format).toBeUndefined();
+      expect(t.toolComoJson).toBeNull();
+    });
+
+    const volta = (content: unknown[], stop_reason: string) => {
+      const t = paraPedidoAnthropic(principal, 'claude-sonnet-5-5');
+      const resposta = paraRespostaDoContrato({ id: 'msg_b', model: 'claude-sonnet-5-5', stop_reason, content }, t.toolComoJson);
+      return decisaoDoCanal(resposta, new Set((principal.tools as any[]).map((x) => x.name)));
+    };
+
+    it('a fala em JSON é publicada sem correção, com o raciocínio fora dela', () => {
+      const d = volta([{ type: 'thinking', thinking: 'ela não tem graduação', signature: 's' }, { type: 'text', text: '{"mensagem":"certo, e vc tá cursando agora?"}' }], 'end_turn');
+      expect(d).toMatchObject({ tipo: 'resposta', mensagem: 'certo, e vc tá cursando agora?', motivo: 'resposta_validada' });
+    });
+
+    it('a fala pela ferramenta segue valendo, e o silêncio em JSON é silêncio', () => {
+      expect(volta([{ type: 'tool_use', id: 'toolu_1', name: NOME_TOOL_RESPOSTA, input: { mensagem: 'oi' } }], 'tool_use'))
+        .toMatchObject({ tipo: 'resposta', mensagem: 'oi' });
+      expect(volta([{ type: 'text', text: '{"mensagem":""}' }], 'end_turn')).toMatchObject({ tipo: 'resposta', motivo: 'silencio_explicito' });
+    });
+
+    it('ferramenta de negócio na mesma resposta: a ferramenta roda e a fala concorrente é descartada', () => {
+      const negocio = (principal.tools as any[]).find((x) => x.name !== NOME_TOOL_RESPOSTA).name;
+      const d = volta([{ type: 'text', text: '{"mensagem":"vou ver a agenda"}' }, { type: 'tool_use', id: 'toolu_2', name: negocio, input: {} }], 'tool_use');
+      expect(d).toMatchObject({ tipo: 'tools', motivo: 'resposta_concorrente_descartada' });
+      expect(JSON.stringify((d as any).content)).not.toContain('vou ver a agenda');
+    });
+
+    it('resposta cortada ou recusada não vira fala', () => {
+      expect(volta([{ type: 'text', text: '{"mensagem":"certo, e vc' }], 'max_tokens')).toMatchObject({ tipo: 'bloquear' });
+      expect(volta([{ type: 'text', text: 'não posso ajudar com isso' }], 'refusal')).toMatchObject({ tipo: 'bloquear' });
+    });
+  });
 
   it('todo modelo da lista da produção tem o formato declarado', () => {
     for (const modelo of MODELOS_CLAUDE_PILOTO) expect(FORMATOS[modelo], modelo).toBeDefined();
