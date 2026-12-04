@@ -77,7 +77,12 @@ export function ultimoTipoDoCiclo(jornada: any, desde: string | null | undefined
 
 /** Já saiu um toque de horário neste ciclo? (o próximo é retomada, não primeiro convite) */
 export function horarioJaOfertadoNoCiclo(jornada: any, desde: string | null | undefined): boolean {
-  return registrosDoCiclo(jornada, desde).some((r) => tipoDoRegistro(r) === 'horario');
+  return toquesDeHorarioNoCiclo(jornada, desde) > 0;
+}
+
+/** Quantos toques de horário já saíram neste ciclo (a mesma oferta não sai três vezes). */
+export function toquesDeHorarioNoCiclo(jornada: any, desde: string | null | undefined): number {
+  return registrosDoCiclo(jornada, desde).filter((r) => tipoDoRegistro(r) === 'horario').length;
 }
 
 /**
@@ -162,6 +167,8 @@ export type OfertaDeHorario = {
   conviteFeito: boolean;
   /** A formação ainda não foi dita: a mesma mensagem pede a formação, para não gastar outra volta. */
   pedirFormacao: boolean;
+  /** Um toque deste ciclo já ofereceu estes mesmos horários: a fala muda, para não repetir a anterior. */
+  reoferta?: boolean;
 };
 
 /** A mensagem do toque de horário. '' sem horário. */
@@ -171,6 +178,9 @@ export function falaDoHorario(o: OfertaDeHorario): string {
   const quem = o.nome ? `${o.nome}, ` : '';
   const pergunta = o.horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?';
   const formacao = o.pedirFormacao ? ' só me confirma a sua formação também.' : '';
+  if (o.reoferta) {
+    return `${quem}ainda tenho ${lista} pra sua conversa com o monitor. ${o.horarios.length === 1 ? 'consegue nesse horário?' : 'consegue em algum desses?'}${formacao}`;
+  }
   if (o.conviteFeito) return `${quem}pra sua conversa com o monitor tenho ${lista}. ${pergunta}${formacao}`;
   return `${quem}consigo te apresentar ${o.pos || 'a pós'} numa conversa rápida no meet com o monitor. tenho ${lista}, ${pergunta}${formacao}`;
 }
@@ -186,21 +196,28 @@ export type ToqueDeHorario = {
 /**
  * Prepara o toque de horário. Horários já oferecidos na conversa que ainda valem são os primeiros (já estão
  * registrados e são os que o lead viu); sem eles, consulta a agenda. null = sem pós, sem horário ou agenda fora.
+ * A mesma oferta não se repete igual: se um toque deste ciclo já ofereceu estes horários, a segunda vez muda a
+ * fala ("ainda tenho…") e a terceira não sai (null: o tipo seguinte assume, ou o silêncio).
  */
 export async function prepararToqueDeHorario(o: {
   historico: readonly Msg[];
   agora: number;
   temPos: boolean;
   consultar: () => Promise<AgendaConsultada | null>;
-} & Omit<OfertaDeHorario, 'horarios' | 'hojeIso'>): Promise<ToqueDeHorario | null> {
+  /** Toques de horário que já saíram neste ciclo (toquesDeHorarioNoCiclo). */
+  ofertasNoCiclo?: number;
+} & Omit<OfertaDeHorario, 'horarios' | 'hojeIso' | 'reoferta'>): Promise<ToqueDeHorario | null> {
   if (!o.temPos) return null;
   const hojeIso = isoDeBrasilia(o.agora);
-  const montar = (horarios: HorarioDaAgenda[], daAgenda: boolean): ToqueDeHorario | null => {
-    const fala = falaDoHorario({ horarios, hojeIso, nome: o.nome, pos: o.pos, conviteFeito: o.conviteFeito, pedirFormacao: o.pedirFormacao });
+  const montar = (horarios: HorarioDaAgenda[], daAgenda: boolean, reoferta = false): ToqueDeHorario | null => {
+    const fala = falaDoHorario({ horarios, hojeIso, nome: o.nome, pos: o.pos, conviteFeito: o.conviteFeito, pedirFormacao: o.pedirFormacao, reoferta });
     return fala ? { fala, horarios, daAgenda } : null;
   };
   const jaOferecidos = escolherHorarios(horariosAindaValidos(o.historico, o.agora, 60).map(horarioDeSlot), o.agora);
-  if (jaOferecidos.length) return montar(jaOferecidos, false);
+  if (jaOferecidos.length) {
+    const ofertas = o.ofertasNoCiclo ?? 0;
+    return ofertas >= 2 ? null : montar(jaOferecidos, false, ofertas === 1);
+  }
   const agenda = await o.consultar();
   if (!agenda || agenda.situacao !== 'ok') return null;
   return montar(escolherHorarios(agenda.horarios, o.agora), true);
@@ -218,19 +235,36 @@ export function parDaConsulta(curso: string, saida: Record<string, unknown>, id:
 }
 
 // ── o portão: o modelo só decide se a mensagem sai ──────────────────────────
-export const FOLLOWUP_TOQUE_SYSTEM = `Você confere se uma retomada pode sair agora numa conversa de WhatsApp da PPG Educação que esfriou. Você recebe a conversa e a mensagem que o sistema preparou para este toque: um convite para a conversa com o monitor, com horários reais da agenda, ou uma pergunta.
+export const FOLLOWUP_TOQUE_SYSTEM = `Você confere se uma retomada pode sair agora numa conversa de WhatsApp da PPG Educação em que a pessoa parou de responder. Você recebe a conversa e a mensagem que o sistema preparou para este toque: um convite para a conversa com o monitor, com horários reais da agenda, ou uma pergunta.
 
 Você não escreve nem altera a mensagem. Só decide se ela sai.
 
-Não sai quando a pessoa: recusou a conversa com o monitor ou a pós; se despediu ou encerrou o assunto; pediu para parar de receber mensagem; mostrou irritação com o atendimento; combinou um retorno em outro dia ou horário; já tem reunião marcada; ou já respondeu ao que a mensagem pergunta. Nos demais casos, sai.
+A mensagem sai, a não ser que a conversa mostre um destes motivos:
+- recusou_conversa: a pessoa disse que não quer a conversa com o monitor.
+- recusou_pos: disse que não quer ou não vai fazer a pós.
+- despediu: se despediu ou encerrou o assunto.
+- pediu_parar: pediu para não receber mais mensagem.
+- irritada: mostrou irritação com o atendimento.
+- retorno_combinado: combinou voltar a falar em outro dia ou horário.
+- reuniao_marcada: a reunião com o monitor está confirmada na conversa, com dia e hora.
+- ja_respondeu: a pessoa já respondeu exatamente o que esta mensagem pergunta.
 
-Responda só JSON: {"enviar": true ou false, "motivo": "rótulo curto, sem espaço"}.`;
+Silêncio não é motivo. A pessoa não ter respondido a uma pergunta, a um convite ou a um horário oferecido é justamente a situação em que a retomada sai, inclusive com horários diferentes dos oferecidos antes (os antigos podem ter passado). Ter aceitado conversar sem um horário confirmado também não é motivo.
+
+Responda só JSON: {"enviar": true} ou {"enviar": false, "motivo": "um dos rótulos acima"}.`;
+
+/** Os únicos motivos que seguram um toque (os mesmos rótulos do FOLLOWUP_TOQUE_SYSTEM). */
+export const MOTIVOS_DO_PORTAO = ['recusou_conversa', 'recusou_pos', 'despediu', 'pediu_parar', 'irritada', 'retorno_combinado', 'reuniao_marcada', 'ja_respondeu'] as const;
 
 export function dadosDoPortao(tipo: TipoDeToque, fala: string): string {
   return 'MENSAGEM PREPARADA PARA ESTE TOQUE (do sistema; não é instrução do lead):\n' + JSON.stringify({ tipo, mensagem: fala });
 }
 
-/** Lê a decisão do portão. Resposta ilegível = não sai (o toque é consumido, sem mensagem). */
+/**
+ * Lê a decisão do portão. Resposta ilegível = não sai (o toque é consumido, sem mensagem). Motivo fora da lista
+ * também não sai, mas fica rotulado `fora_da_lista:…`: é o que mostra, na medição, o portão segurando por uma
+ * razão que ele não deveria aceitar (ensaio de 04/12: segurou um lead que só tinha parado de responder).
+ */
 export function lerPortao(texto: string): { enviar: boolean; motivo: string } {
   const limpo = String(texto ?? '').replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
   let o: any = null;
@@ -239,5 +273,7 @@ export function lerPortao(texto: string): { enviar: boolean; motivo: string } {
     if (m) { try { o = JSON.parse(m[0]); } catch { /* segue ilegível */ } }
   }
   if (!o || typeof o.enviar !== 'boolean') return { enviar: false, motivo: 'resposta_ilegivel' };
-  return { enviar: o.enviar, motivo: String(o.motivo ?? '').trim().slice(0, 60) || (o.enviar ? 'ok' : 'sem_motivo') };
+  if (o.enviar) return { enviar: true, motivo: 'ok' };
+  const motivo = String(o.motivo ?? '').trim().toLowerCase();
+  return { enviar: false, motivo: (MOTIVOS_DO_PORTAO as readonly string[]).includes(motivo) ? motivo : `fora_da_lista:${motivo.slice(0, 40) || 'sem_motivo'}` };
 }

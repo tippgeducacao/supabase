@@ -22,7 +22,7 @@ import { horarioDeSlot } from './horarioNoEnvio';
 import { opcoesDeAgenda } from './travasDeterministicas';
 import {
   cabePerguntaDaPos, candidatosDoToque, escolherHorarios, ESCOPO_TOQUE, falaDoHorario, horarioJaOfertadoNoCiclo, ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS,
-  lerPortao, listaDeHorarios, parDaConsulta, passoDoMapaNoCiclo, PERGUNTA_TEM_POS, perguntasJaFeitas, prepararToqueDeHorario, ultimoTipoDoCiclo,
+  FOLLOWUP_TOQUE_SYSTEM, lerPortao, listaDeHorarios, MOTIVOS_DO_PORTAO, toquesDeHorarioNoCiclo, parDaConsulta, passoDoMapaNoCiclo, PERGUNTA_TEM_POS, perguntasJaFeitas, prepararToqueDeHorario, ultimoTipoDoCiclo,
 } from './followupToques';
 
 // Sexta, 04/12/2026, 14h em Brasília.
@@ -116,9 +116,9 @@ describe('o toque de horário', () => {
   });
 
   it('nunca pergunta período: toda mensagem de horário leva hora', () => {
-    for (const conviteFeito of [true, false]) {
+    for (const [conviteFeito, reoferta] of [[true, false], [false, false], [true, true]]) {
       for (const horarios of [[slot(HOJE, '16:00')], [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')]]) {
-        const fala = falaDoHorario({ horarios, hojeIso: HOJE, nome: '', pos: '', conviteFeito, pedirFormacao: false });
+        const fala = falaDoHorario({ horarios, hojeIso: HOJE, nome: '', pos: '', conviteFeito, pedirFormacao: false, reoferta });
         expect(fala).toMatch(/\d{1,2}h/);
         // "amanhã" contém "manhã": só conta a palavra inteira.
         expect(fala).not.toMatch(/per[ií]odo|(?<![a-zà-ú])manh[ãa]|tarde|noite/i);
@@ -134,6 +134,46 @@ describe('o toque de horário', () => {
     expect(consultar).not.toHaveBeenCalled();
     expect(toque?.daAgenda).toBe(false);
     expect(toque?.fala).toContain('hoje às 17h ou amanhã às 10h');
+  });
+
+  it('a mesma oferta não sai igual: a segunda vez muda a fala e a terceira não sai', async () => {
+    const consultar = vi.fn();
+    const historico = parDaConsulta('Sanidade Avícola', { slots_raw: [slot('2026-12-07', '10:00'), slot('2026-12-07', '14:30')] }, 'toolu_1');
+    const base = { historico, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar };
+    const primeira = await prepararToqueDeHorario({ ...base, ofertasNoCiclo: 0 });
+    const segunda = await prepararToqueDeHorario({ ...base, ofertasNoCiclo: 1 });
+    expect(primeira?.fala).toBe('Ana, pra sua conversa com o monitor tenho segunda-feira, dia 07/12, às 10h ou 14h30. qual fica melhor pra vc?');
+    expect(segunda?.fala).toBe('Ana, ainda tenho segunda-feira, dia 07/12, às 10h ou 14h30 pra sua conversa com o monitor. consegue em algum desses?');
+    expect(await prepararToqueDeHorario({ ...base, ofertasNoCiclo: 2 })).toBeNull();
+    expect(consultar).not.toHaveBeenCalled();
+    // Horário novo da agenda (os antigos passaram) é oferta nova: sai com a fala normal, mesmo depois de dois toques.
+    const novo = await prepararToqueDeHorario({ ...base, historico: [], ofertasNoCiclo: 2, consultar: async () => ({ situacao: 'ok', horarios: [slot(HOJE, '16:00')] }) });
+    expect(novo?.fala).toBe('Ana, pra sua conversa com o monitor tenho hoje às 16h. esse horário fica bom pra vc?');
+    expect(falaDoHorario({ horarios: [slot(HOJE, '16:00')], hojeIso: HOJE, nome: 'Ana', pos: '', conviteFeito: true, pedirFormacao: false, reoferta: true }))
+      .toBe('Ana, ainda tenho hoje às 16h pra sua conversa com o monitor. consegue nesse horário?');
+  });
+
+  it('conta os toques de horário do ciclo', () => {
+    const desde = '2026-12-04T15:00:00.000Z';
+    const jornada = { followup_carreira: [
+      { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_HORARIO, enviado_em: '2026-12-04T14:00:00.000Z' },   // ciclo anterior
+      { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_HORARIO, enviado_em: '2026-12-04T15:20:00.000Z' },
+      { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_TEM_POS, enviado_em: '2026-12-04T16:00:00.000Z' },
+      { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_HORARIO, enviado_em: '2026-12-04T17:00:00.000Z' },
+    ] };
+    expect(toquesDeHorarioNoCiclo(jornada, desde)).toBe(2);
+    expect(toquesDeHorarioNoCiclo({}, desde)).toBe(0);
+  });
+
+  it('o portão só segura pelos motivos da lista: silêncio do lead não é motivo', () => {
+    for (const motivo of MOTIVOS_DO_PORTAO) {
+      expect(FOLLOWUP_TOQUE_SYSTEM).toContain(`- ${motivo}:`);
+      expect(lerPortao(JSON.stringify({ enviar: false, motivo }))).toEqual({ enviar: false, motivo });
+    }
+    expect(FOLLOWUP_TOQUE_SYSTEM).toContain('Silêncio não é motivo');
+    // O caso do ensaio de 04/12: o modelo segurou um lead que só tinha parado de responder, com um motivo dele.
+    expect(lerPortao('{"enviar": false, "motivo": "horario_de_hoje_ja_ofertado"}')).toEqual({ enviar: false, motivo: 'fora_da_lista:horario_de_hoje_ja_ofertado' });
+    expect(lerPortao('{"enviar": false}')).toEqual({ enviar: false, motivo: 'fora_da_lista:sem_motivo' });
   });
 
   it('sem horário oferecido, consulta a agenda; agenda sem horário, fora do ar ou lead sem pós não vira toque', async () => {
@@ -180,7 +220,7 @@ describe('perguntas do mapa já feitas na conversa', () => {
 describe('o portão', () => {
   it('lê a decisão do modelo; resposta ilegível não envia', () => {
     expect(lerPortao('{"enviar": true, "motivo": "ok"}')).toEqual({ enviar: true, motivo: 'ok' });
-    expect(lerPortao('```json\n{"enviar": false, "motivo": "recusou_a_reuniao"}\n```')).toEqual({ enviar: false, motivo: 'recusou_a_reuniao' });
+    expect(lerPortao('```json\n{"enviar": false, "motivo": "recusou_conversa"}\n```')).toEqual({ enviar: false, motivo: 'recusou_conversa' });
     expect(lerPortao('pode enviar')).toEqual({ enviar: false, motivo: 'resposta_ilegivel' });
     expect(lerPortao('{"enviar": "sim"}')).toEqual({ enviar: false, motivo: 'resposta_ilegivel' });
   });
@@ -237,9 +277,9 @@ describe('os toques dentro do gerador do follow-up', () => {
   });
 
   it('quando o modelo lê uma recusa, nada sai e nenhum outro tipo é tentado', async () => {
-    vi.mocked(chamarAnthropic).mockResolvedValue(portao(false, 'recusou_a_reuniao') as any);
+    vi.mocked(chamarAnthropic).mockResolvedValue(portao(false, 'recusou_conversa') as any);
     const gerada = await gerar();
-    expect(gerada).toMatchObject({ message: '', final_answer: 'toque_horario_retido:recusou_a_reuniao' });
+    expect(gerada).toMatchObject({ message: '', final_answer: 'toque_horario_retido:recusou_conversa' });
     expect(gerada.consultaAgenda).toBeUndefined();
     expect(vi.mocked(chamarAnthropic)).toHaveBeenCalledTimes(1);
   });

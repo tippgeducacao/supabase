@@ -44,7 +44,7 @@ import { cursoDaConversa } from './ganchoLote.ts';
 import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfolio.ts';
 import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
 import {
-  cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo,
+  cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
   ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario, type TipoDeToque, ultimoTipoDoCiclo,
 } from './followupToques.ts';
 import { lerEtapa } from './etapa.ts';
@@ -497,6 +497,7 @@ export async function gerarFollowup(
           historico: history, agora: Date.now(), temPos: Boolean(curso), nome,
           pos: curso ? cursoDaConversa(curso).replace(/^d/, '') : '',
           conviteFeito: leitura.convite || leitura.lead_quer_horario || horarioJaOfertadoNoCiclo(lead.jornada, ciclo),
+          ofertasNoCiclo: toquesDeHorarioNoCiclo(lead.jornada, ciclo),
           pedirFormacao: leitura.formacao === 'pendente' && !String(lead.formacao_academica ?? '').trim()
             && !String(lead.jornada?.coleta?.graduacao ?? '').trim(),
           consultar: async () => {
