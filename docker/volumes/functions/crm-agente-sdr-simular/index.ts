@@ -682,7 +682,8 @@ Deno.serve(async (req) => {
         if (entrada.mocks?.objecoes_por_tipo === true && nome === 'consulta_objecoes' && entrada.prompt === 'luna-v2' && !entrada.v2) {
           const porTipo = await objecaoPorTipo(supabase, dados, String(dados?.tipo_objecao ?? ''), {
             telefone: '5500000000000', remotejid: '5500000000000@s.whatsapp.net', waAccountId: null, leadId: null, oportunidadeId: null,
-            nome: estado.nome || null, regrasV2: true, historicoConversa: historicoDaVolta as any,
+            nome: estado.nome || null, regrasV2: true, // As consultas de agenda deste ensaio entram como no histórico real (slots_raw): é delas que sai o horário oferecido.
+            historicoConversa: [...historicoDaVolta, ...historicoDeConsultas(consultasDoEnsaio.slice(-3))] as any,
           } as CtxConversa);
           if (porTipo) {
             if (fichaSim) fichaSim.jornada = contarObjecaoNaJornada(fichaSim.jornada, String(dados?.tipo_objecao ?? ''));
