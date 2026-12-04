@@ -122,6 +122,9 @@ describe('teste A/B: lista e detalhe', () => {
     const vazio = montarDetalhe(TESTE, ga4({}), crm({}), '2026-11-18');
     expect(vazio.versoes[0].comecou).toBeNull();
     expect(vazio.saude).toEqual({ semVersao: null, hoje: null, semNinguemHoje: [] });
+    // Encerrado: sem a etiqueta "Hoje" (o número do teste fica parado).
+    const fechado = montarDetalhe({ ...TESTE, situacao: 'encerrado', fim: '2026-11-19' }, ga4({ [A]: 50, [B]: 60 }, det), crm({ [A]: 2, [B]: 6 }), '2026-12-04');
+    expect(fechado.saude.hoje).toBeNull();
   });
 });
 

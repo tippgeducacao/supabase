@@ -299,7 +299,8 @@ export function montarDetalhe(
   const maxHoje = deHoje ? Math.max(0, ...vs.map((v) => deHoje[v] ?? 0)) : 0;
   const saude: Saude = {
     semVersao: crm?.experimentos_sem_versao ? { leads: sv?.leads ?? 0, sem: sv?.sem_versao ?? 0 } : null,
-    hoje: deHoje && Object.fromEntries(vs.map((v) => [v, deHoje[v] ?? 0])),
+    // Encerrado: "hoje" não diz nada (o sorteio já saiu do site).
+    hoje: deHoje && !encerrado ? Object.fromEntries(vs.map((v) => [v, deHoje[v] ?? 0])) : null,
     semNinguemHoje: deHoje && !encerrado && maxHoje >= MIN_HOJE ? vs.filter((v) => (deHoje[v] ?? 0) === 0) : [],
   };
 
