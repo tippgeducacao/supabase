@@ -24,7 +24,9 @@ import { bloquearPausaSemVinculoPpg } from './evidenciaAlunoPpg.ts';
 import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidadeCurso.ts';
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
-import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, respostaAprovada, respostaAprovadaV2 } from './objecoesAprovadas.ts';
+import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, falaDoValorVisto, respostaAprovada, respostaAprovadaV2, temRotinaDeEstudo } from './objecoesAprovadas.ts';
+import { carregarObjecao, CHAVE_OBJECOES_POR_TIPO, chaveDaObjecao, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
+import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
@@ -877,6 +879,32 @@ export function comNomeDoLead(texto: string, nome: string | null | undefined): s
   return texto.replace(/\{\{\s*(?:\$json\.)?nome\s*\}\}\s*,?\s*/g, '').replace(/^\s+/, '');
 }
 
+/**
+ * Objeções por tipo (objecoesPorTipo.ts, chave objecoes_por_tipo): a resposta vem da linha da objeção em
+ * `sdr_objecoes` e fecha sempre com um CTA. null = sem linha para a chave, ou falha na leitura: a consulta
+ * segue pelo caminho antigo (falha aqui não deixa o lead sem resposta).
+ */
+async function objecaoPorTipo(supabase: any, input: any, tipo: string, ctx: CtxConversa): Promise<Record<string, unknown> | null> {
+  try {
+    const mensagem = String(input?.mensagem_lead ?? '');
+    const chave = chaveDaObjecao(tipo, {
+      dorFinanceira: ctx.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem),
+      valorVisto: falaDoValorVisto(mensagem), rotinaDeEstudo: temRotinaDeEstudo(mensagem),
+    });
+    if (!chave) return null;
+    const linha = await carregarObjecao(supabase, chave);
+    if (!linha) return null;
+    const historico = ctx.historicoConversa ?? [];
+    const reuniaoMarcada = (await carregarFicha(supabase, ctx))?.entrada.agendado === true;
+    const r = respostaDaObjecao(linha, { conviteFeito: lerEtapa(historico, { reuniaoMarcada }).convite, reuniaoMarcada, historico, agora: Date.now() });
+    return { resposta_objecao: comNomeDoLead(r.texto, ctx.nome), instrucao: instrucaoDaObjecao(r.origem_cta),
+      objecao: chave, origem_cta: r.origem_cta, explicou_reuniao: r.explicou_reuniao };
+  } catch (e) {
+    console.error('[crm-agente-sdr] objeções por tipo:', (e as Error)?.message ?? e);
+    return null;
+  }
+}
+
 async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ctx?: CtxConversa) {
   try {
     const filtro = filtroDaObjecao(input, ctx);
@@ -885,6 +913,12 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     if (ctx?.ficha && filtro.tipo_objecao) {
       try { await registrarNaJornada(supabase, ctx.telefone, (j) => contarObjecaoNaJornada(j, filtro.tipo_objecao)); }
       catch (e) { console.error('[crm-agente-sdr] jornada (objeção):', (e as Error)?.message ?? e); }
+    }
+    // Objeções por tipo (04/12/2026): uma linha por objeção, sem Voyage, sempre com CTA no fim. Só nas regras v2.
+    if (ctx && !ctx.soInformar && ctx.regrasV2 && await chaveDeEnsaioLigada(supabase, CHAVE_OBJECOES_POR_TIPO, ctx.telefone)) {
+      const bruto = String(input?.tipo_objecao ?? '');
+      const porTipo = await objecaoPorTipo(supabase, input, bruto === 'objecao_financeira' ? bruto : (filtro.tipo_objecao || bruto), ctx);
+      if (porTipo) return { ...porTipo, id: toolUseId };
     }
     // Respostas aprovadas em 01/12/2026 para o que a base não cobre (objecoesAprovadas.ts, chave
     // objecoes_novas): dor de dinheiro e "já faço outra pós / medo de não dar conta". Sem a chave, nada muda.
