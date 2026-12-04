@@ -129,11 +129,26 @@ describe('o toque de horário', () => {
 
   it('usa os horários já oferecidos que ainda valem, sem consultar a agenda de novo', async () => {
     const consultar = vi.fn();
-    const historico = parDaConsulta('Sanidade Avícola', { slots_raw: [slot(HOJE, '17:00'), slot('2026-12-05', '10:00')] }, 'toolu_1');
+    const historico = parDaConsulta('Sanidade Avícola', { slots_raw: [slot(HOJE, '17:00'), slot('2026-12-07', '10:00')] }, 'toolu_1');
     const toque = await prepararToqueDeHorario({ historico, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar });
     expect(consultar).not.toHaveBeenCalled();
     expect(toque?.daAgenda).toBe(false);
-    expect(toque?.fala).toContain('hoje às 17h ou amanhã às 10h');
+    expect(toque?.fala).toContain('hoje às 17h ou segunda-feira, dia 07/12, às 10h');
+  });
+
+  // 04/12/2026: a grade mudou e o toque reofereceu "segunda às 7h30", tirado da conversa. Horário já oferecido
+  // que saiu da grade não vale mais: fica o que está na grade ou, sem nenhum, a agenda é consultada de novo.
+  it('horário já oferecido que saiu da grade não é reoferecido', async () => {
+    const consultar = vi.fn(async () => null);
+    const comUmBom = parDaConsulta('Sanidade Avícola', { slots_raw: [slot('2026-12-07', '07:30'), slot('2026-12-07', '10:00')] }, 'toolu_1');
+    const toque = await prepararToqueDeHorario({ historico: comUmBom, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar });
+    expect(toque?.fala).toContain('às 10h');
+    expect(toque?.fala).not.toContain('7h30');
+    expect(consultar).not.toHaveBeenCalled();
+
+    const soForaDaGrade = parDaConsulta('Sanidade Avícola', { slots_raw: [slot('2026-12-07', '07:30'), slot('2026-12-07', '13:00'), slot('2026-12-05', '10:00')] }, 'toolu_1');
+    expect(await prepararToqueDeHorario({ historico: soForaDaGrade, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar })).toBeNull();
+    expect(consultar).toHaveBeenCalledTimes(1);
   });
 
   it('a mesma oferta não sai igual: a segunda vez muda a fala e a terceira não sai', async () => {

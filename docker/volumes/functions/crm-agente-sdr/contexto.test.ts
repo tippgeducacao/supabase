@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { extrairPrimeiroNome, gradeDaSemana, INSTRUCAO_MEMORIA_HUMANA, montarContextoTemporal, notaDoCurso, notaDoNome } from './contexto';
+import { readFileSync } from 'node:fs';
+import { carregarDiasSemAtendimento, extrairPrimeiroNome, gradeDaSemana, horarioNaGrade, INSTRUCAO_MEMORIA_HUMANA, lerGradeDeReuniao, limparCacheDiasSemAtendimento, montarContextoTemporal, notaDoCurso, notaDoNome } from './contexto';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura';
 
 describe('o nome repetido a cada turno', () => {
@@ -117,5 +118,73 @@ describe('grade da semana no contexto', () => {
     expect(grade).toContain('• Quinta-feira: 09:00-11:30 e 14:30-18:30 (a última conversa do dia começa às 18:30)');
     expect(grade).toContain('• Sexta-feira: 09:00-11:30 e 13:30-17:30 (a última conversa do dia começa às 17:30)');
     expect(montarContextoTemporal()).toContain('do primeiro ao último horário em que a conversa pode COMEÇAR');
+  });
+});
+
+// 04/12/2026: a agenda devolvia 7h30, 8h e 13h (expediente de um vendedor) e o follow-up ofereceu "segunda às
+// 7h30". A grade virou dado no banco (crm_agente_sdr_config.grade_reuniao), lido pela agenda e por este arquivo.
+describe('grade da conversa com o monitor: uma fonte, no banco', () => {
+  const daMigration = () => {
+    const sql = readFileSync(new URL('../../migrations/20261204234500_sdr_api_grade_de_reuniao.sql', import.meta.url), 'utf8');
+    const m = /add column if not exists grade_reuniao jsonb not null default\s+'([^']+)'::jsonb/.exec(sql);
+    return JSON.parse(m![1]);
+  };
+  const banco = (grade: unknown, falha = false) => ({
+    rpc: (nome: string) => Promise.resolve(nome !== 'fn_sdr_api_grade_de_reuniao' ? { data: [], error: null }
+      : falha ? { data: null, error: { message: 'caiu' } } : { data: grade, error: null }),
+  });
+
+  it('a reserva do código é igual à grade gravada pela migration', async () => {
+    limparCacheDiasSemAtendimento();
+    const reserva = gradeDaSemana();
+    await carregarDiasSemAtendimento(banco(daMigration()) as any);
+    expect(gradeDaSemana()).toBe(reserva);
+    limparCacheDiasSemAtendimento();
+  });
+
+  it('só vale horário da grade', () => {
+    limparCacheDiasSemAtendimento();
+    // segunda 07/12
+    expect(horarioNaGrade('2026-12-07', '07:30')).toBe(false);
+    expect(horarioNaGrade('2026-12-07', '09:00')).toBe(false);
+    expect(horarioNaGrade('2026-12-07', '09:30')).toBe(false);
+    expect(horarioNaGrade('2026-12-07', '10:00')).toBe(true);
+    expect(horarioNaGrade('2026-12-07', '13:00')).toBe(false);
+    expect(horarioNaGrade('2026-12-07', '20:00')).toBe(true);
+    expect(horarioNaGrade('2026-12-07', '20:30')).toBe(false);
+    // terça a sexta
+    expect(horarioNaGrade('2026-12-08', '08:00')).toBe(false);
+    expect(horarioNaGrade('2026-12-08', '09:00')).toBe(true);
+    expect(horarioNaGrade('2026-12-09', '20:00')).toBe(true);
+    expect(horarioNaGrade('2026-12-10', '18:30')).toBe(true);
+    expect(horarioNaGrade('2026-12-10', '19:00')).toBe(false);
+    expect(horarioNaGrade('2026-12-11', '13:00')).toBe(false);
+    expect(horarioNaGrade('2026-12-11', '13:30')).toBe(true);
+    expect(horarioNaGrade('2026-12-11', '18:00')).toBe(false);
+    // sábado, domingo e entrada torta
+    expect(horarioNaGrade('2026-12-05', '10:00')).toBe(false);
+    expect(horarioNaGrade('2026-12-06', '10:00')).toBe(false);
+    expect(horarioNaGrade('amanhã', '10:00')).toBe(false);
+    expect(horarioNaGrade('2026-12-08', '')).toBe(false);
+  });
+
+  it('mudou no banco, muda no contexto e na conferência; formato torto ou leitura caída mantêm a anterior', async () => {
+    limparCacheDiasSemAtendimento();
+    await carregarDiasSemAtendimento(banco({ '2': [['08:00', '11:30']] }) as any);
+    expect(gradeDaSemana()).toContain('• Terça-feira: 08:00-11:30 (a última conversa do dia começa às 11:30)');
+    expect(gradeDaSemana()).toContain('• Segunda-feira: Não atendemos');
+    expect(horarioNaGrade('2026-12-08', '08:00')).toBe(true);
+    expect(horarioNaGrade('2026-12-08', '14:30')).toBe(false);
+
+    for (const torto of [null, [], 'x', { '9': [['09:00', '10:00']] }, { '2': [['12:00', '09:00']] }, { '2': [['9h', '10h']] }, { '2': 'x' }, {}]) {
+      expect(lerGradeDeReuniao(torto)).toBeNull();
+    }
+    limparCacheDiasSemAtendimento();
+    await carregarDiasSemAtendimento(banco({ '2': 'x' }) as any);
+    expect(gradeDaSemana()).toContain('• Terça-feira: 09:00-11:30 e 14:30-20:00');
+    limparCacheDiasSemAtendimento();
+    await carregarDiasSemAtendimento(banco(null, true) as any);
+    expect(gradeDaSemana()).toContain('• Segunda-feira: 10:00-11:30 e 14:30-20:00');
+    limparCacheDiasSemAtendimento();
   });
 });

@@ -8,13 +8,19 @@
 //  2. o follow-up de quem recebeu horários que ainda valem oferece os mesmos horários de novo, em vez de
 //     perguntar se faz sentido procurar (`followupDosHorarios`).
 import type { Msg } from './historico.ts';
+import { horarioNaGrade } from './contexto.ts';
 import { horariosDoLead, opcoesDeAgenda, resultadosDeFerramenta, type OpcaoAgenda } from './travasDeterministicas.ts';
 
 const inicioDe = (o: OpcaoAgenda) => Date.parse(`${o.data}T${o.horario}:00-03:00`);
 
-/** Horários oferecidos que ainda não passaram (com folga de `folgaMin`). */
+/**
+ * Horários oferecidos que ainda valem: não passaram (com folga de `folgaMin`) e seguem na grade da conversa com
+ * o monitor. Quando a grade muda, o que foi oferecido antes e saiu dela deixa de valer: nem o toque do follow-up
+ * reoferece, nem a escolha do lead vira reunião (04/12/2026, "segunda às 7h30").
+ */
 export function horariosAindaValidos(historico: readonly Msg[], agora: number, folgaMin = 30): OpcaoAgenda[] {
-  return (opcoesDeAgenda(historico) ?? []).filter((o) => Number.isFinite(inicioDe(o)) && inicioDe(o) - agora > folgaMin * 60_000);
+  return (opcoesDeAgenda(historico) ?? []).filter((o) => Number.isFinite(inicioDe(o)) && inicioDe(o) - agora > folgaMin * 60_000
+    && horarioNaGrade(o.data, o.horario));
 }
 
 /** A compatibilidade da formação foi APROVADA nesta conversa? */

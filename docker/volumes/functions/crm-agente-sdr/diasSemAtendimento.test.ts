@@ -94,10 +94,13 @@ describe('leitura dos dias sem atendimento', () => {
     expect(dias).toEqual([{ data: '2026-10-12', motivo: 'feriado' }, { data: '2026-10-15', motivo: null }]);
     // 14 dias: o mesmo alcance da busca do próximo atendimento (com 10, o 11º ao 14º dia pareciam abertos).
     expect(rpc).toHaveBeenCalledWith('fn_sdr_api_dias_sem_atendimento', { p_dias: 14 });
+    // A grade da conversa com o monitor é lida na mesma renovação (fn_sdr_api_grade_de_reuniao): conta só a dos dias.
+    const leituras = () => (rpc.mock.calls as unknown as [string][]).filter((c) => c[0] === 'fn_sdr_api_dias_sem_atendimento').length;
     await carregarDiasSemAtendimento({ rpc }, 1_000 + 4 * 60_000);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(leituras()).toBe(1);
     await carregarDiasSemAtendimento({ rpc }, 1_000 + 6 * 60_000);
-    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(leituras()).toBe(2);
+    expect(rpc).toHaveBeenCalledWith('fn_sdr_api_grade_de_reuniao', {});
   });
 
   it('falha de leitura não derruba a conversa: sem cache devolve lista vazia; com cache, a última boa', async () => {

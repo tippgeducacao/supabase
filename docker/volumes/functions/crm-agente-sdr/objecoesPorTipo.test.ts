@@ -30,8 +30,8 @@ describe('resposta da objeção: argumento, explicação só antes do convite e 
   });
 
   it('com horário oferecido que ainda vale, o CTA é o horário, e é o único', () => {
-    const r = respostaDaObjecao(CANAL, situacao({ conviteFeito: true, historico: [consulta(['18:30'])] as any }));
-    expect(r.texto.endsWith('quer garantir o horário das 18h30 de hoje com o monitor?')).toBe(true);
+    const r = respostaDaObjecao(CANAL, situacao({ conviteFeito: true, historico: [consulta(['17:00'])] as any }));
+    expect(r.texto.endsWith('quer garantir o horário das 17h de hoje com o monitor?')).toBe(true);
     expect(r.texto).not.toContain('quer acessar essa condição');
     expect(r.origem_cta).toBe('horario_oferecido');
     expect(r.texto.match(/\?/g)).toHaveLength(1);
@@ -43,7 +43,7 @@ describe('resposta da objeção: argumento, explicação só antes do convite e 
   });
 
   it('com reunião marcada não convida de novo', () => {
-    const r = respostaDaObjecao(CANAL, situacao({ reuniaoMarcada: true, historico: [consulta(['18:30'])] as any }));
+    const r = respostaDaObjecao(CANAL, situacao({ reuniaoMarcada: true, historico: [consulta(['17:00'])] as any }));
     expect(r.texto).toBe('{{nome}}, a condição promocional eu não consigo te mandar pelo whatsapp.');
     expect(r.origem_cta).toBe('sem_cta_reuniao_marcada');
     expect(instrucaoDaObjecao(r.origem_cta)).toContain('não ofereça horário');

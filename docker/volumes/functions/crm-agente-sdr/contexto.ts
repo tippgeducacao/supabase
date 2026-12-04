@@ -179,14 +179,16 @@ type Janela = { inicio: { h: number; m: number }; fim: { h: number; m: number } 
 
 // A grade que a IA lê: em cada faixa, do PRIMEIRO ao ÚLTIMO horário em que a conversa de 30 min pode COMEÇAR
 // (o expediente fecha 30 min depois do fim da faixa). Quem decide o horário de verdade é a agenda do banco
-// (fn_sdr_api_disponibilidade: expediente do cadastro de cada vendedor + Eventos Especiais); esta tabela só diz
-// à IA o que esperar e tem de acompanhar o cadastro.
+// (fn_sdr_api_disponibilidade: expediente do cadastro de cada vendedor + Eventos Especiais + a grade).
+// A grade tem UMA fonte, crm_agente_sdr_config.grade_reuniao: a agenda lê por fn_sdr_api_horario_da_grade e este
+// arquivo lê por fn_sdr_api_grade_de_reuniao, junto com os dias sem atendimento (atualizarGrade). A tabela abaixo é só a reserva para quando a
+// leitura falha; um teste confere que ela é igual ao valor da migration.
 // 04/12/2026 (decisão do usuário, horário do comercial mudou):
 //  · terça a sexta a conversa pode começar às 9h (a tabela dizia 9h30 e a agenda já oferecia 9h);
 //  · segunda a manhã começa às 10h: das 9h às 10h é o Alinhamento Coletivo do comercial (Eventos Especiais) e a
 //    agenda não devolve 9h nem 9h30;
 //  · segunda a quarta o expediente vai até 20h30: o último horário é o das 20h.
-const HORARIOS: Record<number, Janela[] | null> = {
+const GRADE_PADRAO: Record<number, Janela[] | null> = {
   0: null,
   1: [{ inicio: { h: 10, m: 0 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
   2: [{ inicio: { h: 9, m: 0 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
@@ -197,6 +199,70 @@ const HORARIOS: Record<number, Janela[] | null> = {
   // sexta; a agenda do banco segue a mesma regra (fn_sdr_api_dia_de_reuniao).
   6: null,
 };
+/** A grade em uso: a do banco depois da primeira leitura boa; até lá (ou se a leitura falhar), a reserva. */
+let HORARIOS: Record<number, Janela[] | null> = GRADE_PADRAO;
+
+const minutosDe = (p: { h: number; m: number }) => p.h * 60 + p.m;
+
+/**
+ * A grade do banco (crm_agente_sdr_config.grade_reuniao): chave = dia ISO (1 segunda … 7 domingo), valor = faixas
+ * [primeiro início, último início] em HH:MM de Brasília. Dia sem chave = sem atendimento. null = formato inválido
+ * (fica valendo a grade anterior).
+ */
+export function lerGradeDeReuniao(bruto: unknown): Record<number, Janela[] | null> | null {
+  if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return null;
+  const grade: Record<number, Janela[] | null> = { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
+  let algumDia = false;
+  for (const [chave, valor] of Object.entries(bruto as Record<string, unknown>)) {
+    const iso = Number(chave);
+    if (!Number.isInteger(iso) || iso < 1 || iso > 7 || !Array.isArray(valor)) return null;
+    const janelas: Janela[] = [];
+    for (const faixa of valor) {
+      if (!Array.isArray(faixa)) return null;
+      const ini = /^(\d{1,2}):(\d{2})$/.exec(String(faixa[0] ?? ''));
+      const fim = /^(\d{1,2}):(\d{2})$/.exec(String(faixa[1] ?? ''));
+      if (!ini || !fim) return null;
+      const j: Janela = { inicio: { h: Number(ini[1]), m: Number(ini[2]) }, fim: { h: Number(fim[1]), m: Number(fim[2]) } };
+      if (j.inicio.h > 23 || j.fim.h > 23 || j.inicio.m > 59 || j.fim.m > 59 || minutosDe(j.inicio) > minutosDe(j.fim)) return null;
+      janelas.push(j);
+    }
+    if (janelas.length) {
+      grade[iso % 7] = janelas.sort((a, b) => minutosDe(a.inicio) - minutosDe(b.inicio));
+      algumDia = true;
+    }
+  }
+  return algumDia ? grade : null;
+}
+
+/** Lê a grade do banco (fn_sdr_api_grade_de_reuniao). Cliente sem rpc ou falha de leitura: fica a anterior. */
+async function atualizarGrade(supabase: unknown): Promise<void> {
+  try {
+    const banco = supabase as { rpc?: (nome: string, params: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }> };
+    if (typeof banco?.rpc !== 'function') return;
+    const { data, error } = await banco.rpc('fn_sdr_api_grade_de_reuniao', {});
+    if (error) throw new Error(error.message ?? 'erro');
+    const grade = lerGradeDeReuniao(data);
+    if (grade) HORARIOS = grade;
+    // Objeto que não passa na leitura é configuração torta e tem de aparecer; lista ou vazio não é a grade.
+    else if (data && typeof data === 'object' && !Array.isArray(data)) console.error('[crm-agente-sdr] grade_reuniao em formato inválido (segue a grade anterior)');
+  } catch (e) {
+    console.error('[crm-agente-sdr] grade de reunião (segue a anterior):', (e as Error)?.message ?? e);
+  }
+}
+
+/**
+ * O horário (data ISO + HH:MM de Brasília) está na grade da conversa com o monitor? É a pergunta que a agenda
+ * faz no banco; aqui serve para horário JÁ oferecido na conversa, que deixa de valer quando a grade muda
+ * (04/12/2026: o toque do follow-up reofereceu "segunda às 7h30", tirado da conversa, depois da mudança).
+ */
+export function horarioNaGrade(dataIso: string, hhmm: string): boolean {
+  const hora = /^(\d{1,2}):(\d{2})/.exec(String(hhmm ?? ''));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dataIso ?? '')) || !hora) return false;
+  const [a, m, d] = dataIso.split('-').map(Number);
+  const min = Number(hora[1]) * 60 + Number(hora[2]);
+  return (HORARIOS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()] ?? [])
+    .some((j) => min >= minutosDe(j.inicio) && min <= minutosDe(j.fim));
+}
 
 const fmt = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
@@ -254,6 +320,8 @@ export async function carregarDiasSemAtendimento(
   agoraMs: number = Date.now(),
 ): Promise<DiaSemAtendimento[]> {
   if (cacheDiasSemAtendimento && agoraMs - cacheDiasSemAtendimento.em < VALIDADE_CACHE_DIAS_MS) return cacheDiasSemAtendimento.dias;
+  // A grade anda junto: mesma validade, mesma tolerância a falha.
+  await atualizarGrade(supabase);
   try {
     const { data, error } = await supabase.rpc('fn_sdr_api_dias_sem_atendimento', { p_dias: DIAS_DE_ALCANCE });
     if (error) throw new Error(error.message ?? 'erro');
@@ -269,7 +337,7 @@ export async function carregarDiasSemAtendimento(
 }
 
 /** Só para teste: esvazia o cache dos dias sem atendimento. */
-export function limparCacheDiasSemAtendimento(): void { cacheDiasSemAtendimento = null; }
+export function limparCacheDiasSemAtendimento(): void { cacheDiasSemAtendimento = null; HORARIOS = GRADE_PADRAO; }
 
 // Próximo dia COM atendimento a partir de amanhã: pula domingo, qualquer dia sem janela em HORARIOS
 // e os dias fechados da lista (feriado). Evita o "amanhã" fixo apontar pra um dia fechado.
