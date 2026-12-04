@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extrairPrimeiroNome, INSTRUCAO_MEMORIA_HUMANA, montarContextoTemporal, notaDoCurso, notaDoNome } from './contexto';
+import { extrairPrimeiroNome, gradeDaSemana, INSTRUCAO_MEMORIA_HUMANA, montarContextoTemporal, notaDoCurso, notaDoNome } from './contexto';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura';
 
 describe('o nome repetido a cada turno', () => {
@@ -94,7 +94,28 @@ describe('grade da semana no contexto', () => {
     expect(contexto).toContain('• Sábado: Não atendemos');
     expect(contexto).toContain('• Domingo: Não atendemos');
     expect(contexto).not.toMatch(/Sábado: \d/);
-    expect(contexto).toContain('• Segunda-feira: 09:30-11:30 e 14:30-20:00');
-    expect(contexto).toContain('• Sexta-feira: 09:30-11:30 e 13:30-17:30');
+    expect(contexto).toContain('• Segunda-feira: 10:00-11:30 e 14:30-20:00');
+    expect(contexto).toContain('• Sexta-feira: 09:00-11:30 e 13:30-17:30');
+  });
+
+  // 04/12/2026: o horário do comercial mudou e a tabela ficou para trás (dizia 9h30 em todo dia). A agenda do
+  // banco já oferecia 9h de terça a sexta e 20h de segunda a quarta; a IA lia outra coisa.
+  it('terça a sexta começa às 9h; segunda às 10h (alinhamento coletivo das 9h às 10h)', () => {
+    const grade = gradeDaSemana();
+    expect(grade).toContain('• Segunda-feira: 10:00-11:30');
+    for (const dia of ['Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira']) {
+      expect(grade).toContain(`• ${dia}: 09:00-11:30`);
+    }
+    expect(grade).not.toContain('09:30-');
+  });
+
+  it('segunda a quarta a última conversa começa às 20h; quinta 18h30 e sexta 17h30, ditos por extenso', () => {
+    const grade = gradeDaSemana();
+    for (const dia of ['Segunda-feira', 'Terça-feira', 'Quarta-feira']) {
+      expect(grade).toMatch(new RegExp(`• ${dia}: [^\\n]*14:30-20:00 \\(a última conversa do dia começa às 20:00\\)`));
+    }
+    expect(grade).toContain('• Quinta-feira: 09:00-11:30 e 14:30-18:30 (a última conversa do dia começa às 18:30)');
+    expect(grade).toContain('• Sexta-feira: 09:00-11:30 e 13:30-17:30 (a última conversa do dia começa às 17:30)');
+    expect(montarContextoTemporal()).toContain('do primeiro ao último horário em que a conversa pode COMEÇAR');
   });
 });

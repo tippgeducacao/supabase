@@ -177,14 +177,22 @@ const DIAS_SEMANA: Record<number, string> = {
 
 type Janela = { inicio: { h: number; m: number }; fim: { h: number; m: number } };
 
-// Horários de funcionamento JÁ com buffer de 30 minutos (idem n8n).
+// A grade que a IA lê: em cada faixa, do PRIMEIRO ao ÚLTIMO horário em que a conversa de 30 min pode COMEÇAR
+// (o expediente fecha 30 min depois do fim da faixa). Quem decide o horário de verdade é a agenda do banco
+// (fn_sdr_api_disponibilidade: expediente do cadastro de cada vendedor + Eventos Especiais); esta tabela só diz
+// à IA o que esperar e tem de acompanhar o cadastro.
+// 04/12/2026 (decisão do usuário, horário do comercial mudou):
+//  · terça a sexta a conversa pode começar às 9h (a tabela dizia 9h30 e a agenda já oferecia 9h);
+//  · segunda a manhã começa às 10h: das 9h às 10h é o Alinhamento Coletivo do comercial (Eventos Especiais) e a
+//    agenda não devolve 9h nem 9h30;
+//  · segunda a quarta o expediente vai até 20h30: o último horário é o das 20h.
 const HORARIOS: Record<number, Janela[] | null> = {
   0: null,
-  1: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
-  2: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
-  3: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
-  4: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 18, m: 30 } }],
-  5: [{ inicio: { h: 9, m: 30 }, fim: { h: 11, m: 30 } }, { inicio: { h: 13, m: 30 }, fim: { h: 17, m: 30 } }],
+  1: [{ inicio: { h: 10, m: 0 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
+  2: [{ inicio: { h: 9, m: 0 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
+  3: [{ inicio: { h: 9, m: 0 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 20, m: 0 } }],
+  4: [{ inicio: { h: 9, m: 0 }, fim: { h: 11, m: 30 } }, { inicio: { h: 14, m: 30 }, fim: { h: 18, m: 30 } }],
+  5: [{ inicio: { h: 9, m: 0 }, fim: { h: 11, m: 30 } }, { inicio: { h: 13, m: 30 }, fim: { h: 17, m: 30 } }],
   // 03/12/2026 (decisão do usuário): não há mais expediente no sábado. A reunião com o monitor é de segunda a
   // sexta; a agenda do banco segue a mesma regra (fn_sdr_api_dia_de_reuniao).
   6: null,
@@ -195,10 +203,17 @@ const fmt = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m)
 /**
  * A grade da semana em texto, da MESMA tabela que decide a disponibilidade. Até 04/12/2026 o texto era escrito à
  * mão e ficou com "Sábado: 08:30-11:30" depois que o sábado saiu da tabela: a IA lia que havia expediente.
+ * Cada linha diz também a que horas começa a última conversa do dia: o fim da faixa é o último INÍCIO, e a IA lia
+ * "14:30-20:00" como "fecha às 20h" (04/12/2026: disse ao lead que o atendimento "só vai até 17:30" numa sexta).
  */
 export function gradeDaSemana(): string {
-  return [1, 2, 3, 4, 5, 6, 0].map((d) => `• ${DIAS_SEMANA[d]}: `
-    + (HORARIOS[d]?.map((j) => `${fmt(j.inicio.h, j.inicio.m)}-${fmt(j.fim.h, j.fim.m)}`).join(' e ') ?? 'Não atendemos')).join('\n');
+  return [1, 2, 3, 4, 5, 6, 0].map((d) => {
+    const janelas = HORARIOS[d];
+    if (!janelas?.length) return `• ${DIAS_SEMANA[d]}: Não atendemos`;
+    const ultima = janelas[janelas.length - 1].fim;
+    return `• ${DIAS_SEMANA[d]}: ` + janelas.map((j) => `${fmt(j.inicio.h, j.inicio.m)}-${fmt(j.fim.h, j.fim.m)}`).join(' e ')
+      + ` (a última conversa do dia começa às ${fmt(ultima.h, ultima.m)})`;
+  }).join('\n');
 }
 
 const NOME_DIA: Record<number, string> = {
@@ -376,7 +391,7 @@ function calendarioProximosDias(fechados: DiaSemAtendimento[] = []): string {
   return linhas.join('\n');
 }
 
-/** O aviso dos dias fechados desta semana, logo depois da grade (a grade diz "segunda: 09:30…"). '' sem nenhum. */
+/** O aviso dos dias fechados desta semana, logo depois da grade (a grade diz "segunda: 10:00…"). '' sem nenhum. */
 function blocoDiasSemAtendimento(fechados: DiaSemAtendimento[], diaSemana: number, hojeIso: string): string {
   const proximos = fechados.filter((f) => f.data >= hojeIso && f.data <= isoMaisDias(hojeIso, 7));
   if (!proximos.length) return '';
@@ -414,7 +429,7 @@ ${status.mensagem}
 **PRÓXIMOS DIAS (data = dia da semana — use ESTA tabela, NUNCA calcule de cabeça):**
 ${calendarioProximosDias(fechados)}
 
-**HORÁRIOS DE ATENDIMENTO PARA CONVERSA COM O MONITOR (NÃO SÃO HORÁRIOS DE AULAS):**
+**HORÁRIOS DE ATENDIMENTO PARA CONVERSA COM O MONITOR (cada faixa vai do primeiro ao último horário em que a conversa pode COMEÇAR; NÃO SÃO HORÁRIOS DE AULAS):**
 ${gradeDaSemana()}${blocoDiasSemAtendimento(fechados, dia, iso)}${blocoLimiteDeAgenda(fechados, dia, iso)}
 
 **PERÍODOS DE ATENDIMENTO HOJE, SOMENTE PARA A CONVERSA COM O MONITOR: ${periodos.frase || 'nenhum — consulte o próximo dia útil após o aceite da conversa'}**

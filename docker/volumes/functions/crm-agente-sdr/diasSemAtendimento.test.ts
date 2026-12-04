@@ -40,11 +40,11 @@ describe('dias sem atendimento no contexto da IA', () => {
     expect(comFeriado).toContain('DIAS SEM ATENDIMENTO (exceção à grade acima): segunda-feira, 12/10/2026 (feriado).');
     expect(comFeriado).toContain('O próximo dia com atendimento depois de hoje é terça-feira, 13/10/2026.');
     // 03/12/2026: sábado não tem mais expediente; o aviso de hoje é o de dia sem atendimento.
-    expect(comFeriado).toContain('HOJE É SÁBADO - Não atendemos aos sábados e domingos (o atendimento é de segunda a sexta). Próximo atendimento: terça-feira a partir das 09:30.');
+    expect(comFeriado).toContain('HOJE É SÁBADO - Não atendemos aos sábados e domingos (o atendimento é de segunda a sexta). Próximo atendimento: terça-feira a partir das 09:00.');
     // Sem a lista, o dia fechado não aparece e o próximo atendimento segue sendo a segunda.
     const semLista = montarContextoTemporal();
     expect(semLista).not.toContain('SEM ATENDIMENTO');
-    expect(semLista).toContain('Próximo atendimento: segunda-feira a partir das 09:30.');
+    expect(semLista).toContain('Próximo atendimento: segunda-feira a partir das 10:00.');
     expect(montarContextoTemporal([])).toBe(semLista);
   });
 
@@ -66,7 +66,7 @@ describe('dias sem atendimento no contexto da IA', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-12T13:00:00Z')); // segunda, 10:00 em Brasília
     const texto = montarContextoTemporal(FERIADO);
-    expect(texto).toContain('⚠️ HOJE NÃO TEM ATENDIMENTO (feriado). Próximo atendimento: amanhã (terça-feira) a partir das 09:30.');
+    expect(texto).toContain('⚠️ HOJE NÃO TEM ATENDIMENTO (feriado). Próximo atendimento: amanhã (terça-feira) a partir das 09:00.');
     expect(texto).toContain('SOMENTE PARA A CONVERSA COM O MONITOR: nenhum');
   });
 
