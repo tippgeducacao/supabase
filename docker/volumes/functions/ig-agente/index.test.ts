@@ -344,16 +344,17 @@ describe('ig-agente: quando NÃO fala', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it('modo ligado, conversa que o TIME começou: a IA fica de fora (26/09/2026)', async () => {
+  it.each([
+    ['prospecção à mão', 'Sou a Flávia aqui da PPGVET! 💜 Vi seu perfil e notei que é da área da veterinária'],
+    ['"Oii tudo bem?" sem vírgula, mandado pelo time', 'Oii tudo bem?'],
+  ])('modo ligado, conversa que o TIME começou (%s): a IA entra mesmo assim (04/12/2026)', async (_caso, conteudo) => {
     mocks.estado.config = { modo: 'ligado', usernames_teste: [], debounce_segundos: 0 };
     mocks.estado.perfil = { username: 'lead.qualquer', nome: 'Ana' };
     mocks.estado.conversa = null;
     mocks.estado.mensagens.unshift({ mid: 'm0', direcao: 'outbound', tipo: 'text', metadata: { origem: 'humano' },
-      conteudo: 'Sou a Flávia aqui da PPGVET! 💜 Vi seu perfil e notei que é da área da veterinária', created_at: '2026-09-24T11:00:00.000Z' });
+      conteudo, created_at: '2026-09-24T11:00:00.000Z' });
     await inbound();
-    expect(mocks.classificar).not.toHaveBeenCalled();
-    expect(mocks.fetch).not.toHaveBeenCalled();
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.classificar).toHaveBeenCalledTimes(1);
   });
 
   it('modo ligado, conversa aberta pelo ManyChat ("Oii, tudo bem?"): a IA responde qualquer @', async () => {
@@ -563,13 +564,12 @@ describe('ig-agente: comentário de live — a IA abre a conversa (12/11/2026)',
     expect(textosEnviados()).toEqual(['Oi, Gustavo! Sou a Flávia, da PPGVET 😊 Você já se formou e tá trabalhando, ou ainda tá na graduação?']);
   });
 
-  it('quem já conversa com um SDR (conversa começada pelo time): a IA não manda nada', async () => {
+  it('conversa que o time começou: a IA responde o comentário mesmo assim (04/12/2026)', async () => {
     mocks.estado.conversa = null;
     mocks.estado.mensagens.unshift({ mid: 'm0', direcao: 'outbound', tipo: 'text', metadata: { origem: 'humano' },
       conteudo: 'Sou a Flávia aqui da PPGVET! 💜 Vi seu perfil e notei que é da área da veterinária', created_at: '2026-09-24T11:00:00.000Z' });
     await comentou();
-    expect(mocks.fetch).not.toHaveBeenCalled();
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(chamadasInstagram()).toHaveLength(1);
   });
 
   it('conversa pausada (alguém do time respondeu): a IA não manda nada', async () => {

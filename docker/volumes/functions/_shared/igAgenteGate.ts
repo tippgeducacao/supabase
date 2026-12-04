@@ -3,9 +3,10 @@
 // falar). Pura, sem banco: quem chama lê ig_agente_config, ig_contas e ig_perfis.
 //
 // Modos: 'desligado', 'teste' (só os @ de usernames_teste) e, desde 26/09/2026, 'ligado'
-// (qualquer pessoa — o fim de semana de teste com leads reais, pedido do Gustavo). O que
-// impede a IA de falar por cima do TIME no modo ligado é `conversaComecadaPeloTime` abaixo,
-// conferida pelo ig-agente antes de entrar numa conversa nova.
+// (qualquer pessoa — o fim de semana de teste com leads reais, pedido do Gustavo).
+// Desde 04/12/2026 a IA entra em TODA conversa, inclusive as que o time abriu (decisão do
+// Gustavo). O que impede a IA de falar por cima do time é só a pausa pelo eco: alguém do
+// time escreve depois que ela entrou → `ig-agente/tratarEco` pausa a conversa.
 
 export type ModoIaInstagram = "desligado" | "teste" | "ligado";
 
@@ -38,27 +39,4 @@ export function avaliarGateIg(e: EntradaGateIg): ResultadoGateIg {
   const lista = (e.usernamesTeste ?? []).map(normalizarUsername).filter(Boolean);
   if (!lista.includes(username)) return { liberado: false, motivo: "fora_do_teste" };
   return { liberado: true, motivo: "teste" };
-}
-
-// ── Conversa do TIME: a IA não entra (26/09/2026) ──────────────────────────────
-// O time prospecta pela mesma conta ("Sou a Flávia aqui da PPGVET! 💜 Vi seu perfil…", o
-// Wellyngton…). Se a pessoa responde uma mensagem DELES, a IA não pode chegar com "Tudo
-// ótimo por aqui! Sou a Flávia" por cima. Decisão do Gustavo: a IA só entra onde o
-// ManyChat abriu (o "Oii, tudo bem?" ou um card com botões dele) ou onde a pessoa
-// escreveu primeiro. O eco do ManyChat é idêntico ao de um humano (sem app_id) — por isso
-// a régua é o TEXTO.
-export const JANELA_CONVERSA_DO_TIME_DIAS = 7;
-
-export type SaidaRecente = { tipo?: string | null; conteudo?: string | null; origem?: string | null };
-
-/** Mensagem nossa que veio do ManyChat (não conta como conversa do time). */
-export function ehMensagemDoManychat(m: SaidaRecente): boolean {
-  if (m.tipo === "template") return true;
-  const t = String(m.conteudo ?? "").trim().toLowerCase().replace(/\s+/g, " ");
-  return t.startsWith("oii, tudo bem") || t.startsWith("oi, tudo bem");
-}
-
-/** Mensagens NOSSAS dos últimos dias → alguém do time já está falando com a pessoa? */
-export function conversaComecadaPeloTime(saidas: SaidaRecente[]): boolean {
-  return saidas.some((m) => m.origem !== "ia" && m.origem !== "sistema" && !ehMensagemDoManychat(m));
 }

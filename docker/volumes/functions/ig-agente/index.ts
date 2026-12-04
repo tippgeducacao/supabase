@@ -22,7 +22,7 @@
 // crm-agente-sdr. Deploy por git push (deploy-edges.yml). Mapa: docs/Instagram (IA + Chat).md
 // ----------------------------------------------------------------------------
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { avaliarGateIg, conversaComecadaPeloTime, JANELA_CONVERSA_DO_TIME_DIAS } from "../_shared/igAgenteGate.ts";
+import { avaliarGateIg } from "../_shared/igAgenteGate.ts";
 import { FILTRO_NAO_SAO_DM, TIPO_COMENTARIO_DE_LIVE } from "../_shared/igComentarioDeLive.ts";
 import { ehTokenInvalido, enviarRespostaPrivadaIg, type ResultadoEnvioIg } from "../_shared/igMensageria.ts";
 import { enviarComDonoDaConversa, ESPERAS_BUSCA_MANYCHAT_IA_MS, humanoAssumiuDuranteBusca } from "../_shared/igManychat.ts";
@@ -451,25 +451,12 @@ async function responderPendentes(c: Conversa) {
   }
 }
 
-// ── Conversa do time (26/09/2026) ─────────────────────────────────────────────
-// Só para conversa em que a IA ainda NÃO entrou: dali em diante, humano que fala pausa a
-// IA pelo eco (tratarEco). Régua em _shared/igAgenteGate.ts. Sem conseguir ler as
-// mensagens = fica de fora (falar por cima do time é o erro caro; deixar de responder,
-// não). Sem conseguir ler o estado, confere as mensagens do mesmo jeito.
-async function ehConversaDoTime(c: Conversa): Promise<boolean> {
-  const { data: ja } = await supabase.from("ig_conversa_ia").select("igsid")
-    .eq("conta_id", c.contaId).eq("igsid", c.igsid).maybeSingle();
-  if (ja) return false;
-  const desde = new Date(Date.now() - JANELA_CONVERSA_DO_TIME_DIAS * 86_400_000).toISOString();
-  const { data, error } = await supabase.from("ig_mensagens").select("tipo, conteudo, metadata, direcao")
-    .eq("conta_id", c.contaId).eq("contato_igsid", c.igsid).eq("direcao", "outbound")
-    .gte("created_at", desde).limit(50);
-  if (error) return true;
-  // deno-lint-ignore no-explicit-any
-  const saidas = ((data ?? []) as any[]).filter((m) => m.direcao === "outbound")
-    .map((m) => ({ tipo: m.tipo, conteudo: m.conteudo, origem: m.metadata?.origem ?? null }));
-  return conversaComecadaPeloTime(saidas);
-}
+// ── Conversa do time: a IA entra mesmo assim (04/12/2026) ────────────────────
+// Até 03/12 a IA ficava de fora de conversa em que o time tinha escrito nos últimos 7 dias
+// (só o "Oii, tudo bem" do ManyChat passava, e pela vírgula: o "Oii tudo bem?" mandado em
+// massa pelo time desde 26/11 barrava a IA em 100% das respostas, e o time ficava esperando
+// por ela). Decisão do Gustavo: a IA entra em todos os atendimentos. Se alguém do time
+// escrever DEPOIS que ela entrou, tratarEco pausa a conversa, como antes.
 
 // ── Eventos ──────────────────────────────────────────────────────────────────
 async function tratarInbound(contaId: string, igsid: string, mid: string) {
@@ -490,11 +477,6 @@ async function tratarInbound(contaId: string, igsid: string, mid: string) {
   // escrever de verdade depois, a rodada daquela mensagem atende normalmente.
   if (gatilho?.tipo === "story_mention" && !String(gatilho?.conteudo ?? "").trim()) {
     log("menção em story — a IA não atua", igsid);
-    return;
-  }
-
-  if (await ehConversaDoTime(conversa)) {
-    log("conversa do time — a IA fica de fora", igsid);
     return;
   }
 
@@ -559,13 +541,6 @@ async function tratarComentarioDeLive(contaId: string, igsid: string, mid: strin
   const { data: comentario } = await supabase.from("ig_mensagens").select("tipo, metadata").eq("mid", mid).maybeSingle();
   const commentId = String(comentario?.metadata?.comment_id ?? "");
   if (comentario?.tipo !== TIPO_COMENTARIO_DE_LIVE || !commentId) return;
-
-  // Antes da reserva: é ela que cria a linha em ig_conversa_ia, e a régua da conversa do
-  // time só olha quem ainda não tem linha.
-  if (await ehConversaDoTime(conversa)) {
-    log("comentário de live em conversa do time — a IA fica de fora", igsid);
-    return;
-  }
 
   // Sem espera e sem nova tentativa: dois comentários seguidos da mesma pessoa — o segundo
   // encontra a trava e desiste (uma abertura por pessoa). Pausada = alguém do time assumiu.
