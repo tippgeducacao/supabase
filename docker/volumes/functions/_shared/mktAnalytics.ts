@@ -62,6 +62,11 @@ export interface RespostaCrm {
   experimentos_sem_versao?: { chave: string; leads: number; sem_versao: number }[];
   /** Leads que não vieram dos sites que o GA4 mede (planilha, Meta, GreatPages…), só em "todos os sites". */
   fora_dos_sites: (ContagemCrm & { origem: string })[];
+  /**
+   * Os mesmos leads por UTM (aba UTMs, 04/12/2026; migration 20261204125653). Formulário da Meta: origem = rede (ig/fb),
+   * meio `formulario_meta`, campanha, anúncio (content) e conjunto (term) da Meta. Ausente = RPC de antes.
+   */
+  fora_por_utm?: (ContagemCrm & { origem: string } & Record<CampoUtm, string | null>)[];
 }
 
 // ---------------------------------------------------------------- linha juntada
@@ -83,7 +88,7 @@ function somarGa4(l: Linha, g: LinhaGa4) {
   l.pessoas += Number(g.usuarios ?? 0);
   l.leadsGa4 += Number(g.pessoas_lead ?? 0);
 }
-function somarCrm(l: Linha, c: ContagemCrm) {
+function somarCrm(l: ContagemCrm, c: ContagemCrm) {
   l.leads += c.leads;
   l.qualificados += c.qualificados;
   l.reunioes += c.reunioes;
@@ -195,6 +200,26 @@ export function juntarUtm(ga4: LinhaGa4[], crm: RespostaCrm['por_utm'], por: Agr
   for (const g of ga4) somarGa4(pegar(g), g);
   for (const c of crm) somarCrm(pegar(c), c);
   return [...mapa.values()].sort((a, b) => b.pessoas - a.pessoas || b.leads - a.leads);
+}
+
+/** Linha da tabela "Leads que não passam pelos sites" da aba UTMs: só CRM (sem visita, sem conversão). */
+export interface LinhaForaUtm extends ContagemCrm {
+  origem: string;
+  chave: Partial<Record<CampoUtm, string | null>>;
+}
+
+/** Agrupa os leads de fora dos sites por onde chegaram + os campos do agrupamento, dos que mais trazem leads aos que menos. */
+export function juntarForaUtm(linhas: RespostaCrm['fora_por_utm'] = [], por: AgrupamentoUtm): LinhaForaUtm[] {
+  const campos = AGRUPAMENTOS_UTM[por];
+  const mapa = new Map<string, LinhaForaUtm>();
+  for (const c of linhas) {
+    const chave = Object.fromEntries(campos.map((k) => [k, valorUtm(c[k])]));
+    const id = [c.origem, ...campos.map((k) => chave[k] ?? '∅')].join('|');
+    let l = mapa.get(id);
+    if (!l) mapa.set(id, (l = { origem: c.origem, chave, leads: 0, qualificados: 0, reunioes: 0, matriculas: 0 }));
+    somarCrm(l, c);
+  }
+  return [...mapa.values()].sort((a, b) => b.leads - a.leads || b.matriculas - a.matriculas);
 }
 
 // ---------------------------------------------------------------- por página

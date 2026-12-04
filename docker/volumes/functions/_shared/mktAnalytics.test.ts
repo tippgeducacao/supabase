@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caminhoNaEscolaDeHoje, nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, ordenar, paginasDoSeletor, semMarcaNoTitulo, sitesDoSeletor, slugDaPagina, titulosPorSlug, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
+import { caminhoNaEscolaDeHoje, nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, juntarForaUtm, ordenar, paginasDoSeletor, semMarcaNoTitulo, sitesDoSeletor, slugDaPagina, titulosPorSlug, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
 
 const crm = (n: number) => ({ leads: n, qualificados: 0, reunioes: 0, matriculas: 0 });
 
@@ -83,6 +83,23 @@ describe('juntar GA4 e CRM', () => {
     ];
     expect(juntarUtm(ga4, [], 'meio')).toEqual([expect.objectContaining({ pessoas: 15, chave: { medium: 'paid_social' } })]);
     expect(juntarUtm(ga4, [], 'fonte').map((l) => l.chave.source)).toEqual(['meta', 'google']);
+  });
+
+  it('fora dos sites por UTM: agrupa por onde chegou + campos, sem misturar origens', () => {
+    const linha = (origem: string, source: string | null, campaign: string | null, n: number) =>
+      ({ origem, source, medium: source ? 'paid_social' : null, campaign, content: null, term: null, ...crm(n) });
+    const r = juntarForaUtm([
+      linha('Páginas da GreatPages', 'meta', 'a', 3),
+      linha('Páginas da GreatPages', 'meta', 'b', 2),
+      linha('Formulário Direto', 'meta', 'a', 4),
+      linha('Indicação', null, null, 1),
+    ], 'origem');
+    expect(r.map((l) => [l.origem, l.chave.source, l.leads])).toEqual([
+      ['Páginas da GreatPages', 'meta', 5],
+      ['Formulário Direto', 'meta', 4],
+      ['Indicação', null, 1],
+    ]);
+    expect(juntarForaUtm(undefined, 'tudo')).toEqual([]);
   });
 
   it('página: home do GA4 ("/") casa com a do CRM e www some', () => {
