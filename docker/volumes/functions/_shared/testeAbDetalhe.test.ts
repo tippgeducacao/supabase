@@ -79,7 +79,10 @@ describe('teste A/B: lista e detalhe', () => {
         { dia: '2026-11-19', exp: 'PPG-outro-a', usuarios: 999 },
       ],
       por_pagina: [{ exp: A, caminho: '/pos-sa', usuarios: 30 }, { exp: B, caminho: '/pos-sa', usuarios: 20 }, { exp: A, caminho: '/pos-gcc', usuarios: 5 }],
-      por_aparelho: [{ exp: A, aparelho: 'mobile', usuarios: 35 }, { exp: B, aparelho: 'mobile', usuarios: 45 }, { exp: A, aparelho: 'desktop', usuarios: 15 }],
+      por_aparelho: [
+        { exp: A, aparelho: 'mobile', usuarios: 30 }, { exp: A, aparelho: 'tablet', usuarios: 5 },
+        { exp: B, aparelho: 'mobile', usuarios: 45 }, { exp: A, aparelho: 'desktop', usuarios: 15 },
+      ],
       form_start: [{ exp: B, usuarios: 7 }],
       hoje: [{ exp: A, usuarios: 8 }],
     };
@@ -90,6 +93,11 @@ describe('teste A/B: lista e detalhe', () => {
         experimentos_dia: [{ exp: B, dia: '2026-11-18', leads: 4, qualificados: 2 }, { exp: B, dia: '2026-11-19', leads: 2, qualificados: 1 }, { exp: A, dia: '2026-11-19', leads: 2, qualificados: 1 }],
         experimentos_pagina: [{ exp: B, slug: 'pos-sa', leads: 4, qualificados: 2, reunioes: 1, matriculas: 0 }],
         experimentos_sem_versao: [{ chave: 'form-aberto', leads: 8, sem_versao: 0 }],
+        experimentos_aparelho: [
+          { exp: A, aparelho: 'mobile', leads: 2, qualificados: 1 }, { exp: B, aparelho: 'mobile', leads: 5, qualificados: 2 },
+          { exp: B, aparelho: 'desktop', leads: 1, qualificados: 0 },
+          { exp: 'PPG-outro-a', aparelho: 'mobile', leads: 9, qualificados: 0 },
+        ],
       }),
       '2026-11-19',
     );
@@ -102,7 +110,11 @@ describe('teste A/B: lista e detalhe', () => {
     ]);
     expect(d.porPos.map((p) => p.pos)).toEqual(['sa', 'gcc']);
     expect(d.porPos[0].conversao).toEqual({ a: 0, b: 0.2 });
-    expect(d.porAparelho).toEqual([{ aparelho: 'Celular', pessoas: { a: 35, b: 45 } }, { aparelho: 'Computador', pessoas: { a: 15 } }]);
+    // Tablet soma no celular; lead sem pessoas na versão dá conversão null; o de outro teste não entra.
+    expect(d.porAparelho).toEqual([
+      { aparelho: 'Celular', pessoas: { a: 35, b: 45 }, leads: { a: 2, b: 5 }, conversao: { a: 2 / 35, b: 5 / 45 } },
+      { aparelho: 'Computador', pessoas: { a: 15 }, leads: { b: 1 }, conversao: { a: 0, b: null } },
+    ]);
     expect(d.saude).toEqual({ semVersao: { leads: 8, sem: 0 }, hoje: { a: 8, b: 0 }, semNinguemHoje: ['b'] });
     expect(d.situacao).toBe('pouco-dado');
     expect(d.leitura?.rel).toBeCloseTo(1.5, 9);

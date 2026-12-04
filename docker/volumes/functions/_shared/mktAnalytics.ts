@@ -58,6 +58,8 @@ export interface RespostaCrm {
   experimentos_dia?: { exp: string; dia: string; leads: number; qualificados: number }[];
   /** Leads do teste por página (`slug` de crm_pagina_slug, ex.: "pos-sa"). */
   experimentos_pagina?: (ContagemCrm & { exp: string; slug: string | null })[];
+  /** Leads do teste por aparelho (do user_agent: mobile, desktop, tablet; migration 20261204180000). */
+  experimentos_aparelho?: { exp: string; aparelho: string; leads: number; qualificados: number }[];
   /** Saúde do teste: leads das páginas do cadastro desde o 1º lead com versão, e quantos chegaram sem ela. */
   experimentos_sem_versao?: { chave: string; leads: number; sem_versao: number }[];
   /** Leads que não vieram dos sites que o GA4 mede (planilha, Meta, GreatPages…), só em "todos os sites". */

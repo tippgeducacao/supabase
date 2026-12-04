@@ -50,7 +50,8 @@ export const ROTULO_SITUACAO: Record<Situacao, string> = {
   alerta: 'Alerta',
 };
 
-const ROTULO_APARELHO: Record<string, string> = { desktop: 'Computador', mobile: 'Celular', tablet: 'Tablet', 'smart tv': 'TV' };
+// Só dois grupos (decisão do usuário, 04/12): tablet entra em celular.
+const ROTULO_APARELHO: Record<string, string> = { desktop: 'Computador', mobile: 'Celular', tablet: 'Celular', 'smart tv': 'TV' };
 
 const DIA_MS = 864e5;
 const utc = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`);
@@ -146,6 +147,8 @@ export interface PosAb {
 export interface AparelhoAb {
   aparelho: string;
   pessoas: Record<string, number>;
+  leads: Record<string, number>;
+  conversao: Record<string, number | null>;
 }
 
 export interface Saude {
@@ -272,16 +275,24 @@ export function montarDetalhe(
     .map((p) => ({ ...p, conversao: Object.fromEntries(vs.map((v) => [v, taxa(p.leads[v] ?? 0, p.pessoas[v] ?? 0)])) }))
     .sort((x, y) => total(y.pessoas) - total(x.pessoas) || x.pos.localeCompare(y.pos));
 
+  // Pessoas do GA4 (deviceCategory) e leads do CRM (user_agent), com as mesmas chaves.
   const aparelhos = new Map<string, AparelhoAb>();
+  const linhaAparelho = (bruto: unknown) => {
+    const nome = ROTULO_APARELHO[String(bruto ?? '').toLowerCase()] ?? String(bruto ?? 'Outro');
+    if (!aparelhos.has(nome)) aparelhos.set(nome, { aparelho: nome, pessoas: {}, leads: {}, conversao: {} });
+    return aparelhos.get(nome)!;
+  };
   for (const l of det?.por_aparelho ?? []) {
     const v = versaoDoRotulo(chave, l.exp);
-    if (!v) continue;
-    const nome = ROTULO_APARELHO[String(l.aparelho ?? '').toLowerCase()] ?? String(l.aparelho ?? 'Outro');
-    if (!aparelhos.has(nome)) aparelhos.set(nome, { aparelho: nome, pessoas: {} });
-    const a = aparelhos.get(nome)!;
-    a.pessoas[v] = (a.pessoas[v] ?? 0) + usuarios(l);
+    if (v) linhaAparelho(l.aparelho).pessoas[v] = (linhaAparelho(l.aparelho).pessoas[v] ?? 0) + usuarios(l);
   }
-  const porAparelho = [...aparelhos.values()].sort((x, y) => total(y.pessoas) - total(x.pessoas));
+  for (const l of crm?.experimentos_aparelho ?? []) {
+    const v = versaoDoRotulo(chave, l.exp);
+    if (v) linhaAparelho(l.aparelho).leads[v] = (linhaAparelho(l.aparelho).leads[v] ?? 0) + l.leads;
+  }
+  const porAparelho = [...aparelhos.values()]
+    .map((a) => ({ ...a, conversao: Object.fromEntries(vs.map((v) => [v, taxa(a.leads[v] ?? 0, a.pessoas[v] ?? 0)])) }))
+    .sort((x, y) => total(y.pessoas) - total(x.pessoas));
 
   const sv = crm?.experimentos_sem_versao?.find((x) => x.chave === chave);
   const deHoje = det?.hoje ? porVersao(chave, det.hoje, usuarios, expDe) : null;
