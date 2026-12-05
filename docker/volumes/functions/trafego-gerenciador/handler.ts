@@ -50,6 +50,12 @@ export interface LinhaMeta {
   conjunto_nome: string | null;
   status: string | null;
   status_efetivo: string | null;
+  /**
+   * Quando a veiculação acaba (ISO, UTC): o fim da campanha ou do conjunto, o que vier primeiro. Passou =
+   * "Concluídos" no Gerenciador. ⚠️ A Meta deixa o `effective_status` em ACTIVE depois do fim (a chave
+   * continua ligada): sem esta data a tela dizia "no ar" de anúncio concluído (diretor, 05/12/2026).
+   */
+  termina_em: string | null;
   /** Em reais (a Meta manda em centavos). */
   orcamento_dia: number | null;
   orcamento_total: number | null;
@@ -265,8 +271,8 @@ async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string
 const CAMPOS_BASE = "spend,impressions,reach,frequency,inline_link_clicks,actions";
 const CAMPOS_ANUNCIO = "creative.thumbnail_width(160).thumbnail_height(160){thumbnail_url}";
 const CAMPOS_OBJETO: Record<Nivel, string> = {
-  campanha: "id,name,status,effective_status,daily_budget,lifetime_budget,objective",
-  conjunto: "id,name,status,effective_status,daily_budget,lifetime_budget,campaign_id",
+  campanha: "id,name,status,effective_status,daily_budget,lifetime_budget,objective,stop_time",
+  conjunto: "id,name,status,effective_status,daily_budget,lifetime_budget,campaign_id,end_time",
   anuncio: `id,name,status,effective_status,adset_id,campaign_id,${CAMPOS_ANUNCIO}`,
 };
 const NIVEL_API: Record<Nivel, string> = { campanha: "campaign", conjunto: "adset", anuncio: "ad" };
@@ -327,6 +333,15 @@ async function lerPorIds(deps: Dependencias, ids: string[], nivel: Nivel, token:
   return partes.flat();
 }
 
+/** "2026-12-01T23:59:00-0300" (o formato da Meta) em ISO UTC; o Safari não lê o fuso sem os dois-pontos. */
+export function dataDaMeta(v: unknown): string | null {
+  if (typeof v !== "string" || !v) return null;
+  const d = new Date(v.replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+const primeiraData = (a: string | null, b: string | null) => (!a ? b : !b ? a : a < b ? a : b);
+
 function linhaDoObjeto(conta: string, nivel: Nivel, o: ObjetoMeta | undefined, ins: LinhaInsight | undefined, nomes: Map<string, string>): LinhaMeta {
   const id = String(o?.id ?? ins?.[`${NIVEL_API[nivel]}_id`] ?? "");
   const campanhaId = nivel === "campanha" ? id : String(o?.campaign_id ?? ins?.campaign_id ?? "") || null;
@@ -342,6 +357,7 @@ function linhaDoObjeto(conta: string, nivel: Nivel, o: ObjetoMeta | undefined, i
     conjunto_nome: nivel === "anuncio" ? (conjuntoId ? nomes.get(conjuntoId) ?? String(ins?.adset_name ?? "") : "") || null : null,
     status: (o?.status as string) ?? null,
     status_efetivo: (o?.effective_status as string) ?? null,
+    termina_em: nivel === "campanha" ? dataDaMeta(o?.stop_time) : nivel === "conjunto" ? dataDaMeta(o?.end_time) : null,
     orcamento_dia: nivel === "anuncio" ? null : centavos(o?.daily_budget),
     orcamento_total: nivel === "anuncio" ? null : centavos(o?.lifetime_budget),
     objetivo: nivel === "campanha" ? ((o?.objective as string) ?? null) : null,
@@ -402,6 +418,13 @@ async function lerConta(deps: Dependencias, conta: ContaMeta, inicio: string, fi
   for (const a of anuncios) a.anterior = antPorAnuncio.get(a.id) ?? { ...ZERO, alcance: null };
   const campanhas = montar("campanha", objC, insC, "campaign_id");
   const conjuntos = montar("conjunto", objS, insS, "adset_id");
+  // O fim que vale é o que vier primeiro: o da campanha ou o do conjunto. O anúncio herda dos dois.
+  const fimCampanha = new Map(campanhas.map((k) => [k.id, k.termina_em]));
+  for (const s of conjuntos) s.termina_em = primeiraData(s.termina_em, fimCampanha.get(s.campanha_id ?? "") ?? null);
+  const fimConjunto = new Map(conjuntos.map((s) => [s.id, s.termina_em]));
+  for (const a of anuncios) {
+    a.termina_em = primeiraData(fimConjunto.get(a.conjunto_id ?? "") ?? null, fimCampanha.get(a.campanha_id ?? "") ?? null);
+  }
   // O anterior de conjunto e campanha é a soma dos anúncios (só o que soma).
   const somaAnt = (filtro: (a: LinhaMeta) => boolean) =>
     anuncios.filter(filtro).reduce((s, a) => somar(s, a.anterior ?? ZERO), { ...ZERO, alcance: null });

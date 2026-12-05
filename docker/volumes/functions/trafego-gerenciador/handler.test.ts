@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  ErroGerenciador, hojeEmBrasilia, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, periodoAteHoje,
+  dataDaMeta, ErroGerenciador, hojeEmBrasilia, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, periodoAteHoje,
   validarPedidoStatus, validarPeriodo,
   type ContaMeta,
 } from "./handler";
@@ -46,6 +46,15 @@ describe("período", () => {
     expect(periodoAteHoje("2026-11-01", "2026-11-30", "2026-12-05")).toEqual({ inicio: "2026-11-01", fim: "2026-11-30" });
     expect(periodoAteHoje("2027-01-01", "2027-01-31", "2026-12-05")).toEqual({ inicio: "2027-01-01", fim: "2027-01-01" });
     expect(hojeEmBrasilia(new Date("2026-12-05T02:30:00Z"))).toBe("2026-12-04");
+  });
+});
+
+describe("data da Meta", () => {
+  it("lê o fuso sem dois-pontos e devolve UTC", () => {
+    expect(dataDaMeta("2026-12-01T23:59:00-0300")).toBe("2026-12-02T02:59:00.000Z");
+    expect(dataDaMeta("2026-12-01T10:00:00+0000")).toBe("2026-12-01T10:00:00.000Z");
+    expect(dataDaMeta(undefined)).toBeNull();
+    expect(dataDaMeta("lixo")).toBeNull();
   });
 });
 
@@ -101,9 +110,9 @@ describe("lerMetricas", () => {
     [/act_111\/insights\?level=ad.*"since":"2026-11-20"/, () => ({
       data: [{ ad_id: "a1", spend: "100", impressions: "10000", inline_link_clicks: "200", actions: [{ action_type: "lead", value: "10" }] }],
     })],
-    [/act_111\/campaigns\?/, () => ({ data: [{ id: "c1", name: "✅ FORM_LEAD_POS-SA", status: "ACTIVE", effective_status: "ACTIVE", daily_budget: "5000", objective: "OUTCOME_LEADS" }] })],
+    [/act_111\/campaigns\?/, () => ({ data: [{ id: "c1", name: "✅ FORM_LEAD_POS-SA", status: "ACTIVE", effective_status: "ACTIVE", daily_budget: "5000", objective: "OUTCOME_LEADS", stop_time: "2026-12-31T23:59:00-0300" }] })],
     [/act_111\/adsets\?/, () => ({ data: [
-      { id: "s1", name: "AVES", status: "ACTIVE", effective_status: "ACTIVE", campaign_id: "c1", daily_budget: "5000" },
+      { id: "s1", name: "AVES", status: "ACTIVE", effective_status: "ACTIVE", campaign_id: "c1", daily_budget: "5000", end_time: "2026-12-01T23:59:00-0300" },
       { id: "s2", name: "SEM ENTREGA", status: "ACTIVE", effective_status: "ACTIVE", campaign_id: "c1" },
     ] })],
     [/act_111\/ads\?/, () => ({ data: [
@@ -146,6 +155,10 @@ describe("lerMetricas", () => {
     expect(decodeURIComponent(lista.url)).not.toContain("DISAPPROVED");
     const a1 = r.anuncios.find((a) => a.id === "a1")!;
     expect(a1).toMatchObject({ miniatura: "https://x/a1.jpg", conjunto_nome: "AVES", campanha_nome: "✅ FORM_LEAD_POS-SA" });
+    // o fim que vale é o primeiro: o conjunto acabou em 01/12 (23:59 de Brasília), antes da campanha
+    expect(a1.termina_em).toBe("2026-12-02T02:59:00.000Z");
+    expect(r.campanhas.find((c) => c.id === "c1")?.termina_em).toBe("2027-01-01T02:59:00.000Z");
+    expect(r.conjuntos.find((s) => s.id === "s2")?.termina_em).toBe("2027-01-01T02:59:00.000Z");
     expect(a1.anterior).toMatchObject({ gasto: 100, cliques_link: 200 });
     const a9 = r.anuncios.find((a) => a.id === "a9")!;
     expect(a9).toMatchObject({ nome: "ad00701_SA apagado", status_efetivo: null, conjunto_id: "s1" });
