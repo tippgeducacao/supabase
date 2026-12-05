@@ -114,9 +114,31 @@ export function validarPeriodo(inicio: unknown, fim: unknown): { inicio: string;
   return { inicio, fim };
 }
 
-/** O período de mesmo tamanho logo antes (7 dias → os 7 dias anteriores). */
+/** Hoje em Brasília (AAAA-MM-DD). */
+export const hojeEmBrasilia = (agora: Date) => ymd(new Date(agora.getTime() - 3 * 3_600_000));
+
+/**
+ * O período vai só até hoje: "Este mês" no dia 4 pede à Meta e compara só 4 dias. Sem isso o
+ * "antes" eram 31 dias de novembro contra 4 de dezembro (−87,21% no print do diretor, 05/12/2026).
+ */
+export function periodoAteHoje(inicio: string, fim: string, hoje: string): { inicio: string; fim: string } {
+  const f = fim > hoje ? hoje : fim;
+  return { inicio, fim: f < inicio ? inicio : f };
+}
+
+/**
+ * O período de comparação, a régua da aba Desempenho da Gestão Comercial: começou no dia 1 =
+ * os mesmos dias do mês anterior (1 a 4/12 contra 1 a 4/11); o resto = os dias logo antes, do
+ * mesmo tamanho (7 dias → os 7 dias anteriores).
+ */
 export function periodoAnterior(inicio: string, fim: string): { inicio: string; fim: string } {
   const a = diaUtc(inicio), b = diaUtc(fim);
+  if (inicio.endsWith("-01") && inicio.slice(0, 7) === fim.slice(0, 7)) {
+    const mesAnt = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() - 1, 1));
+    const ultimoDoMesAnt = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 0)).getUTCDate();
+    const diaFim = Math.min(b.getUTCDate(), ultimoDoMesAnt);
+    return { inicio: ymd(mesAnt), fim: ymd(new Date(Date.UTC(mesAnt.getUTCFullYear(), mesAnt.getUTCMonth(), diaFim))) };
+  }
   const dias = Math.round((b.getTime() - a.getTime()) / 86_400_000) + 1;
   const fimAnt = new Date(a.getTime() - 86_400_000);
   const iniAnt = new Date(fimAnt.getTime() - (dias - 1) * 86_400_000);
@@ -270,17 +292,37 @@ const urlLista = (conta: string, nivel: Nivel) =>
   `${API}/act_${conta}/${EDGE_LISTA[nivel]}?fields=${CAMPOS_OBJETO[nivel]}` +
   `&effective_status=${encodeURIComponent(JSON.stringify(ATIVOS[nivel]))}&limit=500`;
 
-/** Os lotes de ids vão em paralelo (em série, os 233 anúncios da CA 01 em dezembro eram 5 chamadas seguidas). */
+/**
+ * Quem veiculou e hoje está pausado, pelos ids, no PEDIDO EM LOTE da Meta (até 50 por lote, lotes
+ * em paralelo). O `?ids=` foi desligado na v26.0 ("The ids query parameter is deprecated in v26.0+",
+ * 05/12/2026, na CA 01, BM 02 QUALI e BM 02 PETS). Item que a Meta não devolve (apagado, sem acesso)
+ * fica de fora: a linha sai com o nome do insight.
+ */
 async function lerPorIds(deps: Dependencias, ids: string[], nivel: Nivel, token: string, conta: string): Promise<ObjetoMeta[]> {
   const lotes: string[][] = [];
   for (let i = 0; i < ids.length; i += LOTE_IDS) lotes.push(ids.slice(i, i + LOTE_IDS));
+  const campos = encodeURIComponent(CAMPOS_OBJETO[nivel]);
   const partes = await Promise.all(lotes.map(async (lote) => {
-    const r = await buscar(deps, `${API}/?ids=${lote.join(",")}&fields=${CAMPOS_OBJETO[nivel]}`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const pedidos = lote.map((id) => ({ method: "GET", relative_url: `${id}?fields=${campos}` }));
+    const r = await buscar(deps, `${API}/`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ batch: JSON.stringify(pedidos), include_headers: "false" }).toString(),
     }, conta);
-    const corpo = (await r.json().catch(() => ({}))) as Record<string, ObjetoMeta> & { error?: { message?: string; code?: number } };
-    if (corpo.error) throw new ErroGerenciador(502, mensagemDaMeta(corpo.error, conta));
-    return lote.map((id) => corpo[id]).filter(Boolean) as ObjetoMeta[];
+    const corpo = (await r.json().catch(() => null)) as
+      | ({ code?: number; body?: string } | null)[]
+      | { error?: { message?: string; code?: number } }
+      | null;
+    if (!Array.isArray(corpo)) throw new ErroGerenciador(502, mensagemDaMeta(corpo?.error, conta));
+    const achados: ObjetoMeta[] = [];
+    for (const item of corpo) {
+      if (!item || item.code !== 200 || !item.body) continue;
+      try {
+        const obj = JSON.parse(item.body) as ObjetoMeta;
+        if (obj?.id) achados.push(obj);
+      } catch { /* resposta quebrada de um item: fica com o nome do insight */ }
+    }
+    return achados;
   }));
   return partes.flat();
 }
@@ -373,7 +415,8 @@ export async function lerMetricas(
   contas: ContaMeta[],
   corpo: { inicio?: unknown; fim?: unknown; contas?: unknown },
 ): Promise<RespostaMetricas> {
-  const { inicio, fim } = validarPeriodo(corpo.inicio, corpo.fim);
+  const pedido = validarPeriodo(corpo.inicio, corpo.fim);
+  const { inicio, fim } = periodoAteHoje(pedido.inicio, pedido.fim, hojeEmBrasilia(deps.agora?.() ?? new Date()));
   const filtro = Array.isArray(corpo.contas)
     ? new Set(corpo.contas.filter((c): c is string => typeof c === "string").map(contaSemPrefixo))
     : null;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  ErroGerenciador, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, validarPedidoStatus, validarPeriodo,
+  ErroGerenciador, hojeEmBrasilia, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, periodoAteHoje,
+  validarPedidoStatus, validarPeriodo,
   type ContaMeta,
 } from "./handler";
 
@@ -29,10 +30,22 @@ describe("período", () => {
     expect(() => validarPeriodo("2025-01-01", "2026-12-03")).toThrow(/até 400 dias/);
   });
 
-  it("o anterior tem o mesmo tamanho e termina na véspera", () => {
+  it("o anterior: mesmo tamanho logo antes; começou no dia 1, os mesmos dias do mês anterior", () => {
     expect(periodoAnterior("2026-11-27", "2026-12-03")).toEqual({ inicio: "2026-11-20", fim: "2026-11-26" });
-    expect(periodoAnterior("2026-11-01", "2026-11-30")).toEqual({ inicio: "2026-10-02", fim: "2026-10-31" });
     expect(periodoAnterior("2026-12-04", "2026-12-04")).toEqual({ inicio: "2026-12-03", fim: "2026-12-03" });
+    // "Este mês" no dia 4 contra o começo do mês passado (era 31 dias de novembro: −87,21% no print)
+    expect(periodoAnterior("2026-12-01", "2026-12-04")).toEqual({ inicio: "2026-11-01", fim: "2026-11-04" });
+    expect(periodoAnterior("2026-11-01", "2026-11-30")).toEqual({ inicio: "2026-10-01", fim: "2026-10-30" });
+    expect(periodoAnterior("2026-03-01", "2026-03-31")).toEqual({ inicio: "2026-02-01", fim: "2026-02-28" });
+    // vários meses: volta para os dias logo antes
+    expect(periodoAnterior("2026-11-01", "2026-12-15")).toEqual({ inicio: "2026-09-17", fim: "2026-10-31" });
+  });
+
+  it("o período vai só até hoje", () => {
+    expect(periodoAteHoje("2026-12-01", "2026-12-31", "2026-12-05")).toEqual({ inicio: "2026-12-01", fim: "2026-12-05" });
+    expect(periodoAteHoje("2026-11-01", "2026-11-30", "2026-12-05")).toEqual({ inicio: "2026-11-01", fim: "2026-11-30" });
+    expect(periodoAteHoje("2027-01-01", "2027-01-31", "2026-12-05")).toEqual({ inicio: "2027-01-01", fim: "2027-01-01" });
+    expect(hojeEmBrasilia(new Date("2026-12-05T02:30:00Z"))).toBe("2026-12-04");
   });
 });
 
@@ -98,8 +111,13 @@ describe("lerMetricas", () => {
       { id: "a2", name: "ad00758_SA", status: "ACTIVE", effective_status: "DISAPPROVED", adset_id: "s1", campaign_id: "c1" },
       { id: "a3", name: "ad00100_SA velho", status: "ACTIVE", effective_status: "DISAPPROVED", adset_id: "s-velho", campaign_id: "c-velha" },
     ] })],
-    [/\/\?ids=c2&/, () => ({ c2: { id: "c2", name: "LP_POS-QUALI antiga", status: "PAUSED", effective_status: "PAUSED", lifetime_budget: "100000" } })],
-    [/\/\?ids=a9&/, () => ({})],
+    // pedido em lote (o ?ids= foi desligado na v26.0): c2 existe pausada; a9 foi apagado
+    [/v26\.0\/$/, (_url, init) => {
+      const pedidos = JSON.parse(new URLSearchParams(String(init?.body)).get("batch") ?? "[]") as { relative_url: string }[];
+      return pedidos.map((p) => p.relative_url.startsWith("c2?")
+        ? { code: 200, body: JSON.stringify({ id: "c2", name: "LP_POS-QUALI antiga", status: "PAUSED", effective_status: "PAUSED", lifetime_budget: "100000" }) }
+        : { code: 400, body: JSON.stringify({ error: { message: "Unsupported get request" } }) });
+    }],
   ];
 
   it("junta ativos e quem veiculou, com status, orçamento, miniatura e o período anterior", async () => {
@@ -132,6 +150,8 @@ describe("lerMetricas", () => {
     const a9 = r.anuncios.find((a) => a.id === "a9")!;
     expect(a9).toMatchObject({ nome: "ad00701_SA apagado", status_efetivo: null, conjunto_id: "s1" });
 
+    // ninguém usa o ?ids= (desligado na v26.0)
+    expect(chamadas.some((c) => c.url.includes("?ids="))).toBe(false)
     // o token vai no cabeçalho, nunca na URL
     expect(chamadas.every((c) => !c.url.includes("tk"))).toBe(true);
     expect(chamadas.every((c) => (c.init?.headers as Record<string, string>)?.Authorization === "Bearer tk")).toBe(true);
