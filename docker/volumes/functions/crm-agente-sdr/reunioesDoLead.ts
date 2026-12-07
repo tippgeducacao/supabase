@@ -133,18 +133,6 @@ export function reuniaoMarcadaNaAgenda(lista: readonly ReuniaoDoLead[] | null, a
   return false;
 }
 
-/**
- * A ferramenta CRIOU ou REMARCOU uma reunião de fato (não só foi chamada). "Erro ao agendar",
- * "Nenhum agendamento ativo…", "Não consegui remarcar…" e a recusa da trava de horário não contam —
- * contá-los desligava a trava justo quando a reunião não existe.
- */
-export function agendamentoFeito(nome: string, output: Record<string, unknown> | undefined): boolean {
-  if (!output || output.status === 'erro' || output.status === 'bloqueado' || output.ok === false || output.trava) return false;
-  if (nome === 'confirmar_agendamento') return typeof output.agendamento_id === 'string' && output.agendamento_id.length > 0;
-  if (nome === 'remarcar_agendamento') return /^Reunião remarcada\b/.test(String(output.resultado ?? ''));
-  return false;
-}
-
 /** As últimas reuniões do lead (por lead e telefone). null = falha de leitura (sem nota, sem trava nova). */
 export async function carregarReunioesDoLead(banco: Banco, telefone: string, leadId: string | null | undefined): Promise<ReuniaoDoLead[] | null> {
   try {
@@ -158,18 +146,3 @@ export async function carregarReunioesDoLead(banco: Banco, telefone: string, lea
   }
 }
 
-/** Relê a agenda agora: a nota e o "de pé" (usado quando a própria rodada criou/remarcou uma reunião). */
-export async function reunioesAgora(banco: Banco, telefone: string, leadId: string | null | undefined, agora = new Date()) {
-  const lista = await carregarReunioesDoLead(banco, telefone, leadId);
-  return { nota: notaDasReunioes(lista, agora), marcada: reuniaoMarcadaNaAgenda(lista, agora) };
-}
-
-/**
- * Troca a nota das reuniões dentro do contexto da rodada. Depois de confirmar/remarcar, a nota lida no
- * começo fica velha ("não há reunião marcada", ou o horário antigo como MARCADA) e contradiz a
- * ferramenta: 55 das 403 confirmações e 37 das 38 remarcações da IA desde 29/08 cairiam nisso.
- */
-export function trocarNotaDasReunioes(contexto: string, antiga: string, nova: string): string {
-  if (antiga && contexto.includes(antiga)) return contexto.replace(antiga, () => nova);
-  return nova ? contexto + nova : contexto;
-}

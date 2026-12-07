@@ -62,11 +62,13 @@ describe('prompt por etapa', () => {
     expect(blocoDaEtapa('convite', 'x')).toContain('Não pergunte a formação antes de mostrar os horários');
     expect(blocoDaEtapa('agendamento', 'x')).toContain('Primeiro os horários');
     expect(blocoDaEtapa('agendamento', 'x')).toContain('criar a reunião exige formação aprovada');
-    expect(blocoDaEtapa('agendamento', 'x')).toContain('copiado linha por linha');
-    // A etapa é relida a cada volta: depois de criar a reunião a IA lê o bloco seguinte, que também traz o molde.
+    // 07/12/2026: a confirmação da reunião sai em código (confirmacaoAgendamento.ts); o bloco só conta o fato.
+    for (const etapa of ['abordagem', 'convite', 'agendamento', 'reuniao_marcada'] as const) {
+      expect(blocoDaEtapa(etapa, 'x')).not.toContain('Horário reservado pra você:');
+      expect(blocoDaEtapa(etapa, 'x')).not.toContain('copiado linha por linha');
+    }
     for (const etapa of ['agendamento', 'reuniao_marcada'] as const) {
-      expect(blocoDaEtapa(etapa, 'x')).toContain('Horário reservado pra você:');
-      expect(blocoDaEtapa(etapa, 'x')).toContain('2h de antecedência');
+      expect(blocoDaEtapa(etapa, 'x')).toContain('o sistema envia ao lead a confirmação com data, monitor e link');
     }
   });
 

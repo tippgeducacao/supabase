@@ -582,11 +582,13 @@ async function confirmarAgendamento(supabase: any, input: any, ctx: CtxConversa,
   // O agendamento JÁ existe daqui em diante: falha da agenda do Google não pode devolver
   // agendamento_id null (o modelo tentava de novo e a reunião ficava sem confirmação).
   const confirmar = (link: string) => {
-    const vendedor = ag.vendedor?.name || ag.vendedor_id || 'monitor';
-    // `confirmacao` estruturada: se a fala do modelo não entregar data/monitor/link, o
-    // index.ts manda a confirmação em código (confirmacaoAgendamento.ts).
-    const confirmacao = { data: formataBrasiliaDataHora(ag.data_agendamento), monitor: String(vendedor), link };
-    return { resultado: resultadoConfirmacao(ag.id, confirmacao), agendamento_id: ag.id, confirmacao, id: toolUseId };
+    // `confirmacao` estruturada: é dela que o motor monta a mensagem que o lead recebe, em código
+    // (confirmacaoAgendamento.ts). Monitor sem nome cadastrado fica em branco e a linha dele não sai.
+    const confirmacao = { data: formataBrasiliaDataHora(ag.data_agendamento), monitor: String(ag.vendedor?.name ?? '').trim(), link };
+    return {
+      resultado: resultadoConfirmacao(ag.id, { ...confirmacao, monitor: confirmacao.monitor || 'monitor' }),
+      agendamento_id: ag.id, confirmacao, id: toolUseId,
+    };
   };
   try {
     const calendarId = ag.vendedor?.id_calendar;
@@ -774,6 +776,8 @@ async function remarcarAgendamento(supabase: any, input: any, ctx: CtxConversa, 
         `Monitor: ${vendedorNome || vendedorNovo}. Link: ${link || '(o mesmo de antes)'}. ` +
         `Confirme o novo horário, o monitor e o link pro lead (use exatamente estes dados).`,
       agendamento_id: alvo.id,
+      // No WhatsApp a confirmação sai daqui, em código (confirmacaoAgendamento.ts); a frase acima vale para o chat do site.
+      confirmacao: { data: formataBrasiliaDataHora(agNovo.data_agendamento), monitor: String(vendedorNome ?? '').trim(), link: String(link ?? '') },
       id: toolUseId,
     };
   } catch (e) {

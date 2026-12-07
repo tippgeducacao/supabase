@@ -361,51 +361,96 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       expect(fronteiras.enviar).toHaveBeenCalledOnce();
     });
 
-  describe('confirmação de agendamento em código', () => {
+  describe('confirmação da reunião nasce da ferramenta', () => {
     const confirmacao = { data: 'sexta-feira, 25/09/2026 às 16:30', monitor: 'Ana', link: 'https://meet.google.com/abc-defg-hij' };
-    const agendar = (agendamentoId: string | null = 'ag-1') => {
-      fronteiras.tools.mockResolvedValue([{ name: 'confirmar_agendamento' }]);
-      fronteiras.executar.mockResolvedValue({ id: 'ag', resultado: 'Agendamento confirmado.', agendamento_id: agendamentoId, confirmacao });
+    const agendar = (saida: Record<string, unknown> = { resultado: 'Agendamento confirmado.', agendamento_id: 'ag-1', confirmacao },
+      ferramenta = 'confirmar_agendamento') => {
+      fronteiras.tools.mockResolvedValue([{ name: ferramenta }]);
+      fronteiras.executar.mockResolvedValue({ id: 'ag', ...saida });
       fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'tool_use', content: [
-        { type: 'tool_use', id: 'ag', name: 'confirmar_agendamento', input: {} },
+        { type: 'tool_use', id: 'ag', name: ferramenta, input: {} },
       ] });
+      fronteiras.enviar.mockResolvedValue({ aceitos: 1, canal: 'texto', estado: 'aceito' });
     };
     const eventos = () => fronteiras.registrar.mock.calls.map(([tipo, dados]) => ({ tipo, dados }));
+    const rodar = () => chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
+    const confirmacoesEnviadas = () => fronteiras.enviar.mock.calls.map((c) => String(c[1])).filter((t) => t.startsWith('Horário reservado pra você:'));
 
-    it('modelo calado (ou barrado) depois de agendar: data, monitor e link saem em código, sem outra volta', async () => {
+    it('reunião criada: data, monitor e link saem em código e a rodada acaba, sem outra volta do modelo', async () => {
       agendar();
-      fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [] });
-      await chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
-      expect(fronteiras.chamarPrincipal).toHaveBeenCalledTimes(2);
+      await rodar();
+      expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
       expect(fronteiras.enviar).toHaveBeenCalledOnce();
       const enviada = fronteiras.enviar.mock.calls[0][1];
       expect(enviada).toMatch(/^Horário reservado pra você:/);
       expect(enviada).toContain('🔗 Link do meet: https://meet.google.com/abc-defg-hij');
-      expect(eventos()).toContainEqual({ tipo: 'confirmacao_agendamento_em_codigo', dados: { motivo: 'silencio_apos_agendamento', com_link: true } });
-      expect(eventos().some((e) => e.tipo === 'silencio_indevido_reinstruido')).toBe(false);
+      expect(eventos()).toContainEqual({ tipo: 'confirmacao_agendamento_em_codigo', dados: { motivo: 'reuniao_criada', com_link: true, entregue: true } });
+      expect(fronteiras.registrar).toHaveBeenCalledWith('rodada_fim', expect.objectContaining({ respondeu: true }), expect.any(Number));
+      // Histórico: o retorno da ferramenta e, logo depois, a confirmação como fala da IA (nunca entre o pedido e o retorno).
+      const gravadas = fronteiras.gravar.mock.calls.map((c) => c[2]);
+      expect(gravadas.at(-2)).toMatchObject({ role: 'user', content: [expect.objectContaining({ type: 'tool_result' })] });
+      expect(gravadas.at(-1)).toEqual({ role: 'assistant', content: enviada });
     });
 
-    it('fala sem o link: a confirmação vai logo depois; fala com o link não duplica', async () => {
-      agendar();
-      fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'show, fechado com a Ana na sexta' }] });
-      await chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
-      expect(fronteiras.enviar.mock.calls.map((c) => c[1])).toEqual([
-        'show, fechado com a Ana na sexta', expect.stringContaining('https://meet.google.com/abc-defg-hij'),
-      ]);
-
-      vi.clearAllMocks();
-      agendar();
-      fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'fechado! link: https://meet.google.com/abc-defg-hij' }] });
-      await chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
-      expect(fronteiras.enviar).toHaveBeenCalledOnce();
-      expect(eventos().some((e) => e.tipo === 'confirmacao_agendamento_em_codigo')).toBe(false);
+    it('reunião remarcada: mesma confirmação, com o motivo próprio', async () => {
+      agendar({ resultado: 'Reunião remarcada. Novo horário: sexta-feira, 25/09/2026 às 16:30.', agendamento_id: 'ag-1', confirmacao }, 'remarcar_agendamento');
+      await rodar();
+      expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+      expect(confirmacoesEnviadas()).toHaveLength(1);
+      expect(eventos()).toContainEqual({ tipo: 'confirmacao_agendamento_em_codigo', dados: { motivo: 'reuniao_remarcada', com_link: true, entregue: true } });
     });
 
-    it('sem agendamento criado (modo teste / erro) a rede não age: segue a reinstrução de silêncio', async () => {
-      agendar(null);
+    // TRAVA (07/12/2026): reunião na agenda ⇒ confirmação enviada. Antes, estes dois casos deixavam o lead
+    // com reunião marcada e sem data, monitor nem link.
+    it('trava: atendente pausou a IA enquanto a reunião era criada, e a confirmação sai do mesmo jeito', async () => {
+      agendar();
+      fronteiras.executar.mockImplementation(async () => {
+        fronteiras.pausaNoDebounce = true; // a pausa entra durante a ferramenta
+        return { id: 'ag', resultado: 'Agendamento confirmado.', agendamento_id: 'ag-1', confirmacao };
+      });
+      await rodar();
+      expect(confirmacoesEnviadas()).toHaveLength(1);
+      expect(fronteiras.enviar.mock.calls[0][4]).toBeUndefined(); // sem conferência de pausa entre os balões
+      expect(eventos().some((e) => e.tipo === 'envio_abortado_pausa')).toBe(false);
+    });
+
+    it('trava: a equipe falou com o lead enquanto a IA agendava, e a confirmação sai do mesmo jeito', async () => {
+      agendar();
+      let equipeFalou = false;
+      fronteiras.executar.mockImplementation(async () => {
+        equipeFalou = true;
+        return { id: 'ag', resultado: 'Agendamento confirmado.', agendamento_id: 'ag-1', confirmacao };
+      });
+      const anterior = fronteiras.from.getMockImplementation()!;
+      fronteiras.from.mockImplementation((tabela: string) => {
+        if (tabela !== 'crm_whatsapp_messages') return anterior(tabela);
+        const linhas = () => (equipeFalou ? [
+          { direcao: 'outbound', metadata: { origem: 'humano' }, status_entrega: 'sent', created_at: new Date(Date.now() + 1000).toISOString() },
+        ] : []);
+        const q = { select: () => q, eq: () => q, in: () => q, gte: () => q, order: () => q, limit: async () => ({ data: linhas(), error: null }) };
+        return q;
+      });
+      await rodar();
+      expect(confirmacoesEnviadas()).toHaveLength(1);
+      expect(eventos().some((e) => e.tipo === 'vendedor_respondeu_o_lead')).toBe(false);
+    });
+
+    it('envio recusado: a falha fica visível como erro e a rodada fecha sem resposta', async () => {
+      agendar();
+      fronteiras.enviar.mockResolvedValue({ aceitos: 0, canal: 'texto', estado: 'falhou' });
+      await rodar();
+      expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+      expect(eventos()).toContainEqual({ tipo: 'confirmacao_agendamento_em_codigo', dados: { motivo: 'reuniao_criada', com_link: true, entregue: false } });
+      expect(eventos()).toContainEqual({ tipo: 'erro', dados: { onde: 'confirmacao_da_reuniao', motivo: 'reuniao_criada', estado: 'falhou' } });
+      expect(fronteiras.registrar).toHaveBeenCalledWith('rodada_fim', expect.objectContaining({ respondeu: false, motivo: 'confirmacao_nao_entregue' }), expect.any(Number));
+      expect(fronteiras.gravar.mock.calls.map((c) => c[2]).some((m) => m.role === 'assistant' && typeof m.content === 'string')).toBe(false);
+    });
+
+    it('sem reunião criada (modo teste / erro) nada sai em código: o modelo segue a rodada', async () => {
+      agendar({ resultado: 'Erro ao agendar: HTTP 422', agendamento_id: null, confirmacao });
       fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [] })
         .mockResolvedValueOnce({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'vou confirmar e já te aviso' }] });
-      await chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
+      await rodar();
       expect(eventos().some((e) => e.tipo === 'silencio_indevido_reinstruido')).toBe(true);
       expect(eventos().some((e) => e.tipo === 'confirmacao_agendamento_em_codigo')).toBe(false);
       expect(fronteiras.enviar.mock.calls.map((c) => c[1])).toEqual(['vou confirmar e já te aviso']);

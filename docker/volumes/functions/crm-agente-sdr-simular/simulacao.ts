@@ -13,7 +13,7 @@ import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao } from '../
 import { bloquearPausaSemVinculoPpg } from '../crm-agente-sdr/evidenciaAlunoPpg.ts';
 import { respostaDoEncerramento, toolConcluida, type Encerramento } from '../crm-agente-sdr/encerramento.ts';
 import { comPresenteNaDespedida } from '../crm-agente-sdr/escolaGratuita.ts';
-import { confirmacaoDoResultado, falaEntregaConfirmacao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento } from '../crm-agente-sdr/confirmacaoAgendamento.ts';
+import { confirmacaoDaReuniao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento } from '../crm-agente-sdr/confirmacaoAgendamento.ts';
 import { AVISO_CONSULTA_REPETIDA, MemoriaDeConsultas } from '../crm-agente-sdr/consultaRepetida.ts';
 
 export const MAX_TURNOS_SIMULACAO = 100;
@@ -472,16 +472,9 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
     const rodada = await deps.prepararRodada(messages, turno);
     agente = rodada.agente;
     let encerrou = false;
-    // Espelho do index.ts: reunião criada neste turno que a fala do modelo não entregou.
-    let confirmacaoPendente: ConfirmacaoAgendamento | null = null;
-    const publicarConfirmacao = (motivo: string) => {
-      if (!confirmacaoPendente) return;
-      const fala = deps.humanizar(textoConfirmacaoAgendamento(confirmacaoPendente));
-      const final = deps.prepararFala?.(fala) ?? fala;
-      transcript.push({ quem: 'joao', texto: final, turno, confirmacao_em_codigo: motivo });
-      messages.push({ role: 'assistant', content: [{ type: 'text', text: final }] });
-      confirmacaoPendente = null;
-    };
+    // Espelho do index.ts (confirmacaoAgendamento.ts): reunião criada ou remarcada neste turno → a confirmação
+    // sai em código e o turno acaba; o modelo não a escreve.
+    const confirmacoesDoTurno: { confirmacao: ConfirmacaoAgendamento; motivo: string }[] = [];
     const consultasDoTurno = rodada.comFicha ? new MemoriaDeConsultas() : null;
     const travasCorrigidas = new Set<string>(); // cotas das travas já corrigidas neste turno (travasDaFala.ts)
     for (let volta = 0; volta < 6; volta++) {
@@ -510,7 +503,7 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       // Travas da fala: a MESMA lista da produção (travasDaFala.ts). O simulador roda só as das regras v2.
       if (!toolUses.length && texto && entrada.prompt === 'luna-v2') {
         const veredito = await conferirFala({
-          texto, messages, comFicha: false, v2: true, leadAgendado: false, marcadaNaAgenda: false, agendouNestaRodada: false, horarioDaAula: null,
+          texto, messages, comFicha: false, v2: true, leadAgendado: false, marcadaNaAgenda: false, horarioDaAula: null,
         }, travasCorrigidas, TRAVAS_SO_DA_V2);
         if (veredito.acao === 'reinstruir') {
           travasCorrigidas.add(veredito.cota);
@@ -531,10 +524,6 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       });
       if (!toolUses.length) {
         if (texto) deps.aoResponder?.(texto);
-        if (confirmacaoPendente && (!texto || !falaEntregaConfirmacao(texto, confirmacaoPendente))) {
-          publicarConfirmacao(texto ? 'fala_sem_link' : 'silencio_apos_agendamento');
-        }
-        confirmacaoPendente = null;
         break;
       }
 
@@ -556,12 +545,22 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
           if (objeto && typeof objeto === 'object' && !Array.isArray(objeto)) retornoTool = objeto;
         } catch { /* Mocks legados devolvem texto simples. */ }
         const bloqueado = bloqueadoPelaGuarda || retornoTool.status === 'bloqueado';
-        if (tu.name === 'confirmar_agendamento' && !bloqueado) confirmacaoPendente = confirmacaoDoResultado(retornoTool) ?? confirmacaoPendente;
+        const confirmacao = bloqueado ? null : confirmacaoDaReuniao(tu.name, retornoTool);
+        if (confirmacao) confirmacoesDoTurno.push({ confirmacao, motivo: tu.name === 'remarcar_agendamento' ? 'reuniao_remarcada' : 'reuniao_criada' });
         transcript.push({ quem: 'tool', nome: tu.name, input: tu.input, resultado, simulado: true, turno, ...(bloqueado ? { bloqueado: true } : {}) });
         results.push({ type: 'tool_result', tool_use_id: tu.id, content: resultado });
         if (!bloqueado && toolConcluida(retornoTool)) toolsConcluidas.push({ tool: tu.name, input: (tu.input ?? {}) as Record<string, unknown> });
       }
       messages.push({ role: 'user', content: results });
+      if (confirmacoesDoTurno.length) {
+        for (const { confirmacao, motivo } of confirmacoesDoTurno) {
+          const fala = deps.humanizar(textoConfirmacaoAgendamento(confirmacao));
+          const final = deps.prepararFala?.(fala) ?? fala;
+          transcript.push({ quem: 'joao', texto: final, turno, confirmacao_em_codigo: motivo });
+          messages.push({ role: 'assistant', content: [{ type: 'text', text: final }] });
+        }
+        break;
+      }
       encerrou ||= toolsConcluidas.some((tu) => ['pausa_ia', 'temporizador_proxima_turma', 'agendar_retorno'].includes(tu.tool));
       // A despedida conhecida vem da mesma régua pura de produção, nunca do texto
       // intermediário do modelo. Motivo desconhecido ganha outra volta para responder.
@@ -585,7 +584,6 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       }
       if (volta === 5) limites.push({ turno, motivo: 'limite de 6 chamadas do agente atingido' });
     }
-    publicarConfirmacao('limite_de_voltas');
   }
   return {
     ok: true, modo: 'principal', persona: entrada.persona, agente, transcript,

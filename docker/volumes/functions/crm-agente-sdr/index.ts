@@ -48,7 +48,7 @@ import { AULA_V2_ABERTURA, AULA_V2_REGRAS, varsAulaV2 } from './prompts-aula-v2.
 import { aulaV2Ligada, contextoAulaV2, toolsDaAulaV2 } from './aulaV2.ts';
 import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente, LINK_ESCOLA_GRATUITA } from './escolaGratuita.ts';
 import { incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
-import { confirmacaoDoResultado, falaEntregaConfirmacao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento } from './confirmacaoAgendamento.ts';
+import { confirmacaoDaReuniao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento } from './confirmacaoAgendamento.ts';
 import { blocoPerguntasRecentes, falasDoLead } from './perguntasRecentes.ts';
 import { AVISO_CONSULTA_REPETIDA, MemoriaDeConsultas } from './consultaRepetida.ts';
 import { alertaFatoSemFonte } from './fatoSemFonte.ts';
@@ -110,9 +110,7 @@ import { blocoDaLeitura, carregarConfigLeituraJev, efeitosDaLeitura, leituraDasR
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, comNotaNoContexto, comNotaParaRouter, notaTrocaDeNumero, resumoDoSinal, sinalInerte, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
 import { enviarComAberturaNumero, NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
 import { horarioDaAula } from './travasDeterministicas.ts';
-import {
-  agendamentoFeito, carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda, reunioesAgora, trocarNotaDasReunioes,
-} from './reunioesDoLead.ts';
+import { carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda } from './reunioesDoLead.ts';
 import {
   CORRECAO_SILENCIO, CORRECAO_VAZIO, ehLevaSoReacao, instrucaoPosPausa, INSTRUCAO_POS_PASSAGEM, INSTRUCAO_POS_RETORNO, INSTRUCAO_REACAO, RE_RETENCAO,
   semRaciocinioNoTexto, TOOLS_QUE_ENCERRAM, TOOLS_QUE_PAUSAM,
@@ -987,7 +985,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // `let`: o loop reatribui parte delas (provedor no fallback, lead, contexto…), como antes.
   let { inicioRodada, conteudo, doUltimoCom, telefone, provedor, registrarFalaAposEnvio, conjuntoPrompt, ctx, lead, pedidoPorPalavraChave, aberturaControlada, desdeLimpeza, sinalTroca, aulaPiloto, aulaDaCampanha, aplicarTroca, configLeitura, leituraPromessa, promptAgente, tools, contextoEfetivo, agenteEfetivo, estaNaEscola, reuniaoMarcadaNaAgenda: marcadaNaAgenda, notaReunioes, regrasSubstitutas } = preparo;
   const observarModelo = await observadorDaRodada(supabase, remotejid, tel.rodadaId, agenteEfetivo, itensDoLote.map(i => i.msg_id).filter(Boolean));
-  // Reunião criada ou remarcada NESTA rodada: a agenda lida no preparo ainda não a conhece.
+  // Reunião criada ou remarcada NESTA rodada: a agenda lida no preparo ainda não a conhece. A rodada acaba
+  // na confirmação (confirmacaoAgendamento.ts); isto só serve à etapa lida no fechamento dela.
   let agendouNestaRodada = false;
   // Etapa do atendimento (etapa.ts): vai em todo `rodada_fim` desta rodada, por eventos.ts. Só observa.
   // Rodada que se cala antes de ler o histórico sai sem etapa (o `motivo` dela já diz por quê).
@@ -1056,34 +1055,31 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const corrigiuTrava = new Set<CotaDaTrava>(); // travas da fala já corrigidas nesta rodada (travasDaFala.ts)
   let corrigiuVazio = false;   // resposta 100% bastidor: pede de novo 1x antes de calar
   let corrigiuSilencio = false; // silêncio explícito com pergunta do lead no ar: pede a fala 1x
-  // CONFIRMAÇÃO DE AGENDAMENTO EM CÓDIGO (24/09/2026): a reunião criada por confirmar_agendamento
-  // já existe na agenda do monitor — o lead não pode ficar sem data, monitor e link porque a fala
-  // do modelo falhou (calou, foi barrada como bastidor ou saiu sem o link). Ver
-  // confirmacaoAgendamento.ts para os casos medidos. Respeita pausa de atendente.
-  let confirmacaoPendente: ConfirmacaoAgendamento | null = null;
-  const enviarConfirmacaoEmCodigo = async (motivo: string): Promise<boolean> => {
-    const pendente = confirmacaoPendente;
-    confirmacaoPendente = null;
-    if (!pendente) return false;
-    if (!pausouPorTool && await iaPausada(remotejid)) {
-      tel.registrar('envio_abortado_pausa', { onde: 'confirmacao_agendamento', motivo: 'IA pausada durante a geração' });
-      return false;
+  // CONFIRMAÇÃO DA REUNIÃO (07/12/2026, confirmacaoAgendamento.ts): nasce da ferramenta. Reunião criada ou
+  // remarcada → data, monitor e link saem daqui, em código, assim que a ferramenta devolve, e a rodada
+  // termina. O modelo não escreve a confirmação. Sem conferir pausa de atendente nem fala da equipe: a
+  // reunião já está na agenda do monitor. Devolve o texto que o lead recebeu, ou null se o envio falhou.
+  const entregarConfirmacaoDaReuniao = async (confirmacao: ConfirmacaoAgendamento, ferramenta: string): Promise<string | null> => {
+    const textoConfirmacao = textoConfirmacaoAgendamento(confirmacao);
+    const motivo = ferramenta === 'remarcar_agendamento' ? 'reuniao_remarcada' : 'reuniao_criada';
+    try {
+      const enviada = await enviarComAberturaNumero({
+        banco: supabase, telefone, interacaoId: tel.rodadaId, texto: humanizarTexto(textoConfirmacao),
+        sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
+        registrar: (tipo, dados) => tel.registrar(tipo, dados),
+        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, undefined,
+          aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
+      });
+      const entregue = enviada.envio.aceitos > 0;
+      tel.registrar('confirmacao_agendamento_em_codigo', { motivo, com_link: Boolean(confirmacao.link), entregue });
+      if (entregue) return aberturaControlada ? enviada.texto : textoConfirmacao;
+      tel.registrar('erro', { onde: 'confirmacao_da_reuniao', motivo, estado: enviada.envio.estado }, undefined,
+        'reunião na agenda e a confirmação não foi aceita no envio');
+    } catch (e) {
+      tel.registrar('confirmacao_agendamento_em_codigo', { motivo, com_link: Boolean(confirmacao.link), entregue: false });
+      tel.registrar('erro', { onde: 'confirmacao_da_reuniao', motivo }, undefined, (e as Error)?.message ?? String(e));
     }
-    const textoConfirmacao = textoConfirmacaoAgendamento(pendente);
-    tel.registrar('confirmacao_agendamento_em_codigo', { motivo, com_link: Boolean(pendente.link) });
-    if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: textoConfirmacao });
-    const enviada = await enviarComAberturaNumero({
-      banco: supabase, telefone, interacaoId: tel.rodadaId, texto: humanizarTexto(textoConfirmacao),
-      sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
-      registrar: (tipo, dados) => tel.registrar(tipo, dados),
-      enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel,
-        pausouPorTool ? undefined : () => iaPausada(remotejid),
-        aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
-    });
-    if (aberturaControlada && enviada.envio.aceitos) {
-      await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
-    }
-    return true;
+    return null;
   };
   // Correções de silêncio (CORRECAO_SILENCIO) e de fala só de bastidor (CORRECAO_VAZIO): regrasDaRodada.ts.
 
@@ -1317,7 +1313,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     // Aula v2: os DADOS COLETADOS já vão no contexto (contextoAulaV2), como no v9; sem ficha no pedido.
     // Prompt por etapa: a etapa é relida a cada volta (o lead pode aceitar e escolher horário na mesma rodada).
     const volta = porEtapa ? voltaPorEtapa(messages, {
-      reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda,
+      reuniaoMarcada: marcadaNaAgenda,
       cursoComArtigo: cursoDaConversa(cursoDoCadastroParaFala(lead?.curso_interesse_original)),
       dadosColetados: entradaSemParcela(ficha?.entrada ?? {}),
     }) : null;
@@ -1413,6 +1409,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     if (toolUses.length) {
       await renovar();
       const outputs: Record<string, unknown>[] = [];
+      // Confirmações de reunião desta volta: o texto entregue, ou null quando o envio falhou.
+      const confirmacoesDaVolta: (string | null)[] = [];
       for (const tu of toolUses) {
         // uma function por vez, em ordem (idem "executa uma function por vez")
         const inicioTool = Date.now();
@@ -1430,21 +1428,26 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           output: resumir(output, 8000),
           ...(repetida ? { repetida: true } : {}),
         }, Date.now() - inicioTool);
-        if (tu.name === 'confirmar_agendamento') confirmacaoPendente = confirmacaoDoResultado(output) ?? confirmacaoPendente;
+        // A reunião acabou de entrar na agenda (ou de mudar): a confirmação sai agora, antes de qualquer outra coisa.
+        const confirmacao = confirmacaoDaReuniao(tu.name, output);
+        if (confirmacao) confirmacoesDaVolta.push(await entregarConfirmacaoDaReuniao(confirmacao, tu.name));
         outputs.push(output);
       }
       await gravarMensagem(supabase, remotejid, { role: 'user', content: montarToolResults(outputs) });
+      // Reunião criada ou remarcada: a confirmação já foi ao lead e a rodada acaba aqui, sem outra volta do modelo.
+      if (confirmacoesDaVolta.length) {
+        agendouNestaRodada = true; // a etapa do fim da rodada (aoFecharRodada) já é "reunião marcada"
+        const entregues = confirmacoesDaVolta.filter((t): t is string => t !== null);
+        for (const entregue of entregues) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: entregue });
+        tel.registrar('rodada_fim', {
+          voltas_llm: rodada + 1, respondeu: entregues.length > 0,
+          ...(entregues.length ? {} : { motivo: 'confirmacao_nao_entregue' }),
+        }, Date.now() - inicioRodada);
+        return;
+      }
       // Uma tentativa bloqueada não pausou nem encerrou. Também não pode enviar
       // a despedida gerada junto da inferência: a próxima volta recebe a recusa.
       const toolsConcluidas = toolUses.filter((_: any, i: number) => toolConcluida(outputs[i]));
-      if (toolUses.some((tu: any, i: number) => agendamentoFeito(tu.name, outputs[i]))) {
-        agendouNestaRodada = true;
-        // A nota lida no começo ficou velha (reunioesDoLead.ts, trocarNotaDasReunioes): relê a agenda.
-        const agora = await reunioesAgora(supabase, telefone, ctx.leadId);
-        contextoEfetivo = trocarNotaDasReunioes(contextoEfetivo, notaReunioes, agora.nota);
-        notaReunioes = agora.nota;
-        marcadaNaAgenda = agora.marcada;
-      }
       if (toolsConcluidas.some((tu: any) => TOOLS_QUE_ENCERRAM.has(tu.name))) {
         encerrouPorTool = true;
         if (toolsConcluidas.some((tu: any) => TOOLS_QUE_PAUSAM.has(tu.name))) pausouPorTool = true;
@@ -1490,19 +1493,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
 
     // ═══ A IA ESCREVEU TEXTO — checagens antes de enviar ════════════════════════
     // Horário que não veio da agenda → devolve para a IA corrigir (1x) ou descarta.
-    // Texto vazio ou só bastidor → pede de novo (1x). Agendamento feito sem fala → confirmação em código.
+    // Texto vazio ou só bastidor → pede de novo (1x).
     const texto = (resp.content ?? [])
       .filter((b: any) => b.type === 'text')
       .map((b: any) => b.text)
       .join('\n')
       .trim();
-    // Reunião criada e o modelo calado ou barrado (19 e 21/09): a confirmação sai em código,
-    // sem gastar outra volta pedindo a fala.
-    if (!texto && confirmacaoPendente) {
-      const enviou = await enviarConfirmacaoEmCodigo('silencio_apos_agendamento');
-      tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: enviou }, Date.now() - inicioRodada);
-      return;
-    }
     if (!texto && !encerrouPorTool && !levaSoReacao && !corrigiuSilencio) {
       corrigiuSilencio = true;
       tel.registrar('silencio_indevido_reinstruido', { canal: resp.canal_resposta ?? null, volta: rodada + 1 });
@@ -1515,7 +1511,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       // IA refazer; na reincidência, conforme a trava, a fala não sai ou sai como está.
       const veredito = await conferirFala({
         texto, messages, comFicha: Boolean(ctx.ficha), v2: conjuntoPrompt === 'luna-v2', leadAgendado: lead?.agendado === true,
-        marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em),
+        marcadaNaAgenda, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em),
         abertura: {
           // Prompt por etapa: a abertura do lote só existe na abordagem (decisão de 03/12).
           cabe: porEtapa ? etapaDaVolta === 'abordagem' : agenteEfetivo === 'agente_validacao' && !aulaPiloto,
@@ -1530,8 +1526,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         continue;
       }
       if (veredito.acao === 'descartar') {
-        const enviou = await enviarConfirmacaoEmCodigo('fala_descartada_apos_agendamento');
-        tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: enviou }, Date.now() - inicioRodada);
+        tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: false }, Date.now() - inicioRodada);
         return;
       }
       // Resposta que só existia como bastidor: pede de novo em vez de calar.
@@ -1598,12 +1593,6 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: false, motivo: envio?.estado ?? 'envio_sem_aceite' }, Date.now() - inicioRodada);
           return;
         }
-        // A fala saiu, mas sem o link ("show", "fechado então, terça às 19h" — 10 de 206 em 14 dias):
-        // a confirmação completa vai logo depois, em código.
-        if (confirmacaoPendente && !falaEntregaConfirmacao(textoEnviado ?? comLink.texto, confirmacaoPendente)) {
-          await enviarConfirmacaoEmCodigo('fala_sem_link');
-        }
-        confirmacaoPendente = null;
         // Ficha: o que o João acabou de perguntar vira estado — "pergunta uma vez" da coleta e a
         // pergunta da pós só contam quando a pergunta saiu de fato no texto enviado.
         if (ctx.ficha && ficha) {
@@ -1620,7 +1609,6 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     return;
   }
   // ▸ Chegou aqui = a IA ficou 8 voltas pedindo ferramentas sem responder. Vira erro na telemetria.
-  await enviarConfirmacaoEmCodigo('limite_de_voltas');
   tel.registrar('erro', { onde: 'loop' }, Date.now() - inicioRodada, `limite de ${MAX_RODADAS_TOOLS} rodadas de tools atingido`);
   console.error(`[crm-agente-sdr] ${remotejid}: limite de ${MAX_RODADAS_TOOLS} rodadas de tools atingido.`);
 }

@@ -95,7 +95,7 @@ export const DESCRICOES_V2: Record<string, DescricaoV2> = {
     },
   },
   confirmar_agendamento: {
-    descricao: 'Cria uma NOVA reunião individual com o monitor (nunca aula). Só com APROVADO persistido para a mesma pós, escolha vigente do lead e consulta_disponibilidade devolvendo esse slot; não chame junto da compatibilidade. Reunião existente que muda usa remarcar_agendamento. Confirme a criação e envie o link só após sucesso, com o link devolvido. Erro ou recusa não cria reunião.',
+    descricao: 'Cria uma NOVA reunião individual com o monitor (nunca aula). Só com APROVADO persistido para a mesma pós, escolha vigente do lead e consulta_disponibilidade devolvendo esse slot; não chame junto da compatibilidade. Reunião existente que muda usa remarcar_agendamento. Com sucesso, o sistema envia ao lead a confirmação com data, monitor e link. Erro ou recusa não cria reunião.',
     parametros: {
       vendedor_id: 'UUID do monitor do slot oferecido em consulta_disponibilidade.',
       data_escolhida: `Data YYYY-MM-DD. ${COPIE_DO_SLOT}`,
@@ -104,7 +104,7 @@ export const DESCRICOES_V2: Record<string, DescricaoV2> = {
     },
   },
   remarcar_agendamento: {
-    descricao: 'Altera uma reunião individual JÁ existente, sem criar outra (não altera aula). Consulte a disponibilidade para a nova preferência; com a escolha vigente e o slot retornado, chame com os campos desse slot. Confirme a remarcação e o link só conforme o sucesso retornado; sem reunião existente ou em falha, não diga que remarcou.',
+    descricao: 'Altera uma reunião individual JÁ existente, sem criar outra (não altera aula). Consulte a disponibilidade para a nova preferência; com a escolha vigente e o slot retornado, chame com os campos desse slot. Com sucesso, o sistema envia ao lead a confirmação com a nova data, o monitor e o link; sem reunião existente ou em falha, não diga que remarcou.',
     parametros: {
       vendedor_id: 'UUID do monitor do slot escolhido.',
       data_escolhida: `Nova data YYYY-MM-DD. ${COPIE_DO_SLOT}`,

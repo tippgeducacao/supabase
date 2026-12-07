@@ -11,7 +11,7 @@ const ferramenta = (saida: Record<string, unknown>): Msg => ({ role: 'user', con
 
 const situacao = (texto: string, extra: Partial<SituacaoDaFala> = {}): SituacaoDaFala => ({
   texto, messages: [lead('oi')], comFicha: true, v2: true, leadAgendado: false, marcadaNaAgenda: false,
-  agendouNestaRodada: false, horarioDaAula: null, ...extra,
+  horarioDaAula: null, ...extra,
 });
 const nada = new Set<string>();
 
@@ -46,7 +46,7 @@ describe('lista única das travas da fala', () => {
   it('reunião afirmada sem ter sido criada: evento trava_fala com o motivo', async () => {
     const v = await conferirFala(situacao('sua reunião está confirmada, te mando o link', { v2: false }), nada);
     expect(v).toMatchObject({ acao: 'reinstruir', trava: 'reuniao', evento: { tipo: 'trava_fala', dados: { motivo: 'reuniao', acao: 'reinstruido', valores: [] } } });
-    expect(await conferirFala(situacao('sua reunião está confirmada, te mando o link', { v2: false, agendouNestaRodada: true }), nada)).toEqual({ acao: 'passa' });
+    expect(await conferirFala(situacao('sua reunião está confirmada, te mando o link', { v2: false, marcadaNaAgenda: true }), nada)).toEqual({ acao: 'passa' });
   });
 
   it('valor e reunião só valem com ficha', async () => {

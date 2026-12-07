@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agendamentoFeito, carregarReunioesDoLead, notaDasReunioes, quandoEmBrasilia, reuniaoMarcadaNaAgenda, situacaoDaReuniao,
-  trocarNotaDasReunioes, type ReuniaoDoLead,
+  carregarReunioesDoLead, notaDasReunioes, quandoEmBrasilia, reuniaoMarcadaNaAgenda, situacaoDaReuniao, type ReuniaoDoLead,
 } from './reunioesDoLead';
 import { afirmaReuniaoSemCriar } from './travasDeterministicas';
 
@@ -89,9 +88,8 @@ describe('trava de reunião afirmada, com a agenda', () => {
     expect(afirmaReuniaoSemCriar(fala, historicoComAgendamento, false, { marcadaNaAgenda: false })).toBe(true);
   });
 
-  it('reunião de pé na agenda, ou criada nesta rodada: passa', () => {
+  it('reunião de pé na agenda: passa', () => {
     expect(afirmaReuniaoSemCriar(fala, historicoComAgendamento, false, { marcadaNaAgenda: true })).toBe(false);
-    expect(afirmaReuniaoSemCriar(fala, historicoComAgendamento, false, { marcadaNaAgenda: false, agendouNestaRodada: true })).toBe(false);
   });
 
   it('sem a agenda (leitura falhou): a regra de sempre (o histórico vale)', () => {
@@ -129,49 +127,7 @@ describe('achados da revisão adversarial (30/09)', () => {
     expect(reuniaoMarcadaNaAgenda(lista, AGORA)).toBe(true);
   });
 
-  it('só conta como agendou quando a reunião foi criada/remarcada de fato', () => {
-    expect(agendamentoFeito('confirmar_agendamento', { agendamento_id: 'a1', resultado: 'Agendamento confirmado.' })).toBe(true);
-    expect(agendamentoFeito('confirmar_agendamento', { agendamento_id: null, resultado: 'Erro ao agendar: HTTP 422' })).toBe(false);
-    expect(agendamentoFeito('confirmar_agendamento', { resultado: 'NÃO FEITO: horário fora da agenda. Nada foi agendado.', trava: 'horario' })).toBe(false);
-    expect(agendamentoFeito('confirmar_agendamento', { agendamento_id: 'a1', status: 'erro' })).toBe(false);
-    expect(agendamentoFeito('remarcar_agendamento', { resultado: 'Reunião remarcada. Novo horário: 01/10 às 10:00.' })).toBe(true);
-    expect(agendamentoFeito('remarcar_agendamento', { resultado: 'Nenhum agendamento ativo encontrado para este lead.' })).toBe(false);
-    expect(agendamentoFeito('remarcar_agendamento', { resultado: 'Não consegui remarcar (409).' })).toBe(false);
-    expect(agendamentoFeito('remarcar_agendamento', { resultado: 'Erro ao remarcar: timeout' })).toBe(false);
-    expect(agendamentoFeito('consulta_disponibilidade', { agendamento_id: 'x' })).toBe(false);
-  });
-
-});
-
-describe('achados da 2ª revisão (30/09)', () => {
-  it('caso Julimara: horário encerrado sem resultado — a nota não afirma nada e a trava segue a regra de sempre', () => {
-    const lista = [r({ status: 'atrasado', data_agendamento: '2026-09-30T14:00:00Z', monitor: 'Amanda' })];
-    const nota = notaDasReunioes(lista, AGORA);
-    expect(nota).toContain('o horário terminou e a equipe ainda não registrou o resultado');
-    expect(nota).not.toContain('ACONTECENDO AGORA');
-    expect(nota).not.toContain('Não há reunião marcada agora');
-    expect(reuniaoMarcadaNaAgenda(lista, AGORA)).toBeNull();
-  });
-
-  it('caso Americo: horário mudado sem virar remarcado também avisa que vale o novo', () => {
-    const nota = notaDasReunioes([r({ data_agendamento: '2026-09-30T21:30:00Z', monitor: 'Amanda', mudou_em: '2026-09-30T18:51:00Z', mudou_por: 'Amanda' })], AGORA);
-    expect(nota).toContain('- 30/09 (quarta) 18h30 com Amanda: MARCADA (horário alterado para este em 30/09 (quarta) 15h51 (Amanda); vale este, não o do histórico).');
-  });
-
-  it('caso Evelise: remarcada depois de comparecer é a continuação, não a primeira reunião adiada', () => {
-    const nota = notaDasReunioes([r({ status: 'remarcado', data_agendamento: '2026-10-01T19:30:00Z', monitor: 'Erika Costa',
-      mudou_em: '2026-09-28T20:57:00Z', mudou_por: 'Erika Costa', compareceu_antes: true })], AGORA);
-    expect(nota).toContain('MARCADA (o lead JÁ COMPARECEU à reunião anterior; esta é a continuação/fechamento marcada pela equipe para este horário).');
-  });
-
   it('o cabeçalho não põe a agenda acima de combinado mais novo da equipe', () => {
     expect(notaDasReunioes([r({})], AGORA)).toContain('Se a equipe combinou outra coisa com o lead DEPOIS, na conversa, não afirme horário: siga a equipe');
-  });
-
-  it('nota velha é trocada depois de confirmar/remarcar; sem nota antes, a nova entra no fim', () => {
-    expect(trocarNotaDasReunioes('AGORA: 12h\n\nNOTA VELHA\n\nDOSSIÊ', '\n\nNOTA VELHA', '\n\nNOTA NOVA')).toBe('AGORA: 12h\n\nNOTA NOVA\n\nDOSSIÊ');
-    expect(trocarNotaDasReunioes('AGORA: 12h', '', '\n\nNOTA NOVA')).toBe('AGORA: 12h\n\nNOTA NOVA');
-    expect(trocarNotaDasReunioes('AGORA: 12h', '', '')).toBe('AGORA: 12h');
-    expect(trocarNotaDasReunioes('custa $& e $1', '', '\n\nR$ 10 $&')).toBe('custa $& e $1\n\nR$ 10 $&');
   });
 });
