@@ -20,6 +20,8 @@ const REPOS: Record<string, string> = {
   ppgvet: "paginappgvet",
   ppg: "p-gina-ppg",
   trilhas: "trilhas-ppgvet",
+  // Aulas gratuitas (aula.ppgvet.com.br): só os grupos (07/12/2026).
+  aulas: "aulagratuitappgvet",
 };
 
 function json(data: unknown, status = 200) {
