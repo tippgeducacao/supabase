@@ -31,6 +31,7 @@ export type SituacaoDaFala = {
   leadAgendado: boolean;
   /** null = a agenda não pôde ser lida. */
   marcadaNaAgenda: boolean | null;
+  agendouNestaRodada: boolean;
   /** Horário da aula da campanha ("19:00"), que não é oferta de reunião. */
   horarioDaAula: string | null;
   /** A trava da abertura do lote: só a produção informa (o simulador não tem a chave nem o cadastro). */
@@ -96,7 +97,7 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
   {
     nome: 'reuniao', cota: 'reuniao', naReincidencia: 'descarta',
     barra: (s) => s.comFicha && afirmaReuniaoSemCriar(s.texto, s.messages, s.leadAgendado,
-      { marcadaNaAgenda: s.marcadaNaAgenda }) ? true : null,
+      { marcadaNaAgenda: s.marcadaNaAgenda, agendouNestaRodada: s.agendouNestaRodada }) ? true : null,
     correcao: (s) => correcaoDaFala('reuniao', s.texto, ''),
     evento: eventoComValores('reuniao'),
   },
@@ -127,7 +128,7 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     // Regras v2 (02/12/2026): APROVADO + agenda devolveu horário nesta rodada + fala sem horário volta 1x
     // (regrasV2.ts, agendaSemOferta). Mesma cota do rebate: uma correção de horário por rodada.
     nome: 'agenda_sem_oferta', cota: 'sem_horario', naReincidencia: 'passa',
-    barra: (s) => s.v2 && !s.leadAgendado && !s.marcadaNaAgenda
+    barra: (s) => s.v2 && !s.leadAgendado && !s.marcadaNaAgenda && !s.agendouNestaRodada
       && agendaSemOferta(s.texto, s.messages) ? true : null,
     correcao: (s) => correcaoDaAgendaSemOferta(s.texto),
     evento: eventoDaTrava('agenda_sem_oferta'),

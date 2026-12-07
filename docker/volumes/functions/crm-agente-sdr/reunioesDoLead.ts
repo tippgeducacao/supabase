@@ -146,3 +146,18 @@ export async function carregarReunioesDoLead(banco: Banco, telefone: string, lea
   }
 }
 
+/** Relê a agenda agora: a nota e o "de pé" (usado quando a própria rodada criou/remarcou uma reunião). */
+export async function reunioesAgora(banco: Banco, telefone: string, leadId: string | null | undefined, agora = new Date()) {
+  const lista = await carregarReunioesDoLead(banco, telefone, leadId);
+  return { nota: notaDasReunioes(lista, agora), marcada: reuniaoMarcadaNaAgenda(lista, agora) };
+}
+
+/**
+ * Troca a nota das reuniões dentro do contexto da rodada. Depois de confirmar/remarcar, a nota lida no
+ * começo fica velha ("não há reunião marcada", ou o horário antigo como MARCADA) e contradiz a
+ * ferramenta: 55 das 403 confirmações e 37 das 38 remarcações da IA desde 29/08 cairiam nisso.
+ */
+export function trocarNotaDasReunioes(contexto: string, antiga: string, nova: string): string {
+  if (antiga && contexto.includes(antiga)) return contexto.replace(antiga, () => nova);
+  return nova ? contexto + nova : contexto;
+}

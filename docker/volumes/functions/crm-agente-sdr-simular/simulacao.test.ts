@@ -168,16 +168,30 @@ describe('replay sem envio e diagnóstico sem thinking', () => {
     const agendou = JSON.stringify({ resultado: 'Agendamento confirmado.', agendamento_id: 'harness-agendamento', confirmacao });
     const falasDoJoao = (r: Awaited<ReturnType<typeof executarSimulacao>>) => r.transcript.filter((t) => t.quem === 'joao');
 
-    it('reunião criada: a confirmação sai em código e o turno acaba, sem outra chamada ao modelo', async () => {
+    it('reunião criada: a confirmação sai em código e o modelo manda o resto na vez dele', async () => {
       const deps = dependencias();
       vi.mocked(deps.chamarPrincipal)
         .mockResolvedValueOnce({ content: [{ type: 'tool_use', id: 'ag-1', name: 'confirmar_agendamento', input: {} }] })
-        .mockResolvedValueOnce({ content: [{ type: 'text', text: 'show, fechado com a Ana' }] });
+        .mockResolvedValueOnce({ content: [{ type: 'text', text: 'o cronograma já está aqui em cima também' }] });
       vi.mocked(deps.mockTool).mockResolvedValue(agendou);
       const r = await executarSimulacao(validarEntradaSimulacao({ mensagens: ['pode ser 16h30'] }), deps);
-      expect(deps.chamarPrincipal).toHaveBeenCalledOnce();
-      expect(falasDoJoao(r)).toEqual([expect.objectContaining({ confirmacao_em_codigo: 'reuniao_criada' })]);
+      expect(deps.chamarPrincipal).toHaveBeenCalledTimes(2);
+      expect(falasDoJoao(r).map((t) => t.confirmacao_em_codigo ?? 'modelo')).toEqual(['reuniao_criada', 'modelo']);
       expect(String(falasDoJoao(r)[0].texto)).toContain('🔗 Link do meet: https://meet.google.com/ppg-harness-sim');
+      // O modelo lê no retorno da ferramenta que a confirmação já foi, e o pedido a ele termina nesse retorno.
+      const pedido = vi.mocked(deps.chamarPrincipal).mock.calls[1][0] as { messages: { role: string; content: unknown }[] };
+      expect(pedido.messages.at(-1)?.role).toBe('user');
+      expect(JSON.stringify(pedido.messages.at(-1)?.content)).toContain('O sistema já enviou ao lead a mensagem de confirmação');
+    });
+
+    it('reunião criada e nada pendente: sai só a confirmação', async () => {
+      const deps = dependencias();
+      vi.mocked(deps.chamarPrincipal)
+        .mockResolvedValueOnce({ content: [{ type: 'tool_use', id: 'ag-1', name: 'confirmar_agendamento', input: {} }] })
+        .mockResolvedValueOnce({ content: [] });
+      vi.mocked(deps.mockTool).mockResolvedValue(agendou);
+      const r = await executarSimulacao(validarEntradaSimulacao({ mensagens: ['pode ser 16h30'] }), deps);
+      expect(falasDoJoao(r)).toEqual([expect.objectContaining({ confirmacao_em_codigo: 'reuniao_criada' })]);
     });
 
     it('ferramenta recusou (sem reunião): nada sai em código e o modelo segue', async () => {

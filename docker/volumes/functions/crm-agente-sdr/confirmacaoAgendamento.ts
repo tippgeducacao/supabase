@@ -1,10 +1,15 @@
 // Confirmação da reunião: nasce da ferramenta, não da fala do modelo (07/12/2026).
 //
 // Reunião criada (confirmar_agendamento) ou remarcada (remarcar_agendamento): a ferramenta devolve
-// `confirmacao` (data, monitor, link) e o motor manda o texto abaixo ao lead na hora, em código, e encerra
-// a rodada (index.ts, logo depois de executar a ferramenta). O modelo não escreve a confirmação.
-// A mensagem sai também com a IA pausada por atendente e com a equipe falando enquanto a IA gerava:
-// a reunião já está na agenda do monitor (decisão do usuário em 07/12/2026).
+// `confirmacao` (data, monitor, link) e o motor manda o texto abaixo ao lead na hora, em código
+// (index.ts, logo depois de executar a ferramenta). O modelo não escreve a confirmação.
+//
+// Dois cenários (decisão do usuário em 07/12/2026):
+//  · pausa: um atendente pausou a IA ou a equipe falou com o lead enquanto ela agendava. Sai SÓ a
+//    confirmação (a reunião já está na agenda do monitor) e a rodada acaba;
+//  · conversa normal: depois da confirmação o modelo tem a vez dele para o que ficou pendente na
+//    mensagem do lead (cumprimento, aviso do material enviado, resposta a uma pergunta). O retorno da
+//    ferramenta leva AVISO_CONFIRMACAO_ENTREGUE, para ele não repetir a confirmação.
 //
 // O que havia antes (24/09 a 07/12/2026): o modelo escrevia a confirmação copiando um molde que vivia
 // em quatro prompts, e quatro saídas de reserva em código cobriam modelo calado, fala barrada, fala sem
@@ -26,6 +31,16 @@ const FERRAMENTAS_DA_REUNIAO = new Set(['confirmar_agendamento', 'remarcar_agend
  */
 export function resultadoConfirmacao(agendamentoId: string, c: ConfirmacaoAgendamento): string {
   return `Agendamento confirmado. id: ${agendamentoId}, data: ${c.data}, monitor: ${c.monitor}, link: ${c.link}`;
+}
+
+/** Vai no retorno da ferramenta depois da entrega: o modelo sabe o que o lead já recebeu e segue só com o resto. */
+export const AVISO_CONFIRMACAO_ENTREGUE = 'O sistema já enviou ao lead a mensagem de confirmação com esta data, este monitor e este link. '
+  + 'Não repita a confirmação nem o link. Responda agora só o que ficou pendente na última mensagem do lead; '
+  + 'se não ficou nada pendente, não escreva nada.';
+
+/** A fala seguinte do modelo repetiu a confirmação? (só mede: evento confirmacao_repetida_pelo_modelo) */
+export function repeteConfirmacao(fala: string, confirmacoes: readonly ConfirmacaoAgendamento[]): boolean {
+  return /hor[aá]rio reservado/i.test(fala) || confirmacoes.some((c) => Boolean(c.link) && fala.includes(c.link));
 }
 
 /** O texto que o lead recebe. No WhatsApp, é o único lugar onde ele existe. */

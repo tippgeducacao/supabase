@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  carregarReunioesDoLead, notaDasReunioes, quandoEmBrasilia, reuniaoMarcadaNaAgenda, situacaoDaReuniao, type ReuniaoDoLead,
+  carregarReunioesDoLead, notaDasReunioes, quandoEmBrasilia, reuniaoMarcadaNaAgenda, situacaoDaReuniao,
+  trocarNotaDasReunioes, type ReuniaoDoLead,
 } from './reunioesDoLead';
 import { afirmaReuniaoSemCriar } from './travasDeterministicas';
 
@@ -88,8 +89,9 @@ describe('trava de reunião afirmada, com a agenda', () => {
     expect(afirmaReuniaoSemCriar(fala, historicoComAgendamento, false, { marcadaNaAgenda: false })).toBe(true);
   });
 
-  it('reunião de pé na agenda: passa', () => {
+  it('reunião de pé na agenda, ou criada nesta rodada: passa', () => {
     expect(afirmaReuniaoSemCriar(fala, historicoComAgendamento, false, { marcadaNaAgenda: true })).toBe(false);
+    expect(afirmaReuniaoSemCriar(fala, historicoComAgendamento, false, { marcadaNaAgenda: false, agendouNestaRodada: true })).toBe(false);
   });
 
   it('sem a agenda (leitura falhou): a regra de sempre (o histórico vale)', () => {
@@ -129,5 +131,12 @@ describe('achados da revisão adversarial (30/09)', () => {
 
   it('o cabeçalho não põe a agenda acima de combinado mais novo da equipe', () => {
     expect(notaDasReunioes([r({})], AGORA)).toContain('Se a equipe combinou outra coisa com o lead DEPOIS, na conversa, não afirme horário: siga a equipe');
+  });
+
+  it('nota velha é trocada depois de confirmar/remarcar; sem nota antes, a nova entra no fim', () => {
+    expect(trocarNotaDasReunioes('AGORA: 12h\n\nNOTA VELHA\n\nDOSSIÊ', '\n\nNOTA VELHA', '\n\nNOTA NOVA')).toBe('AGORA: 12h\n\nNOTA NOVA\n\nDOSSIÊ');
+    expect(trocarNotaDasReunioes('AGORA: 12h', '', '\n\nNOTA NOVA')).toBe('AGORA: 12h\n\nNOTA NOVA');
+    expect(trocarNotaDasReunioes('AGORA: 12h', '', '')).toBe('AGORA: 12h');
+    expect(trocarNotaDasReunioes('custa $& e $1', '', '\n\nR$ 10 $&')).toBe('custa $& e $1\n\nR$ 10 $&');
   });
 });

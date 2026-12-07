@@ -265,9 +265,9 @@ const RE_AFIRMA_MARCADA = [
  */
 export function afirmaReuniaoSemCriar(
   resposta: string, historico: readonly Msg[], leadJaAgendado: boolean,
-  agenda: { marcadaNaAgenda?: boolean | null } = {},
+  agenda: { marcadaNaAgenda?: boolean | null; agendouNestaRodada?: boolean } = {},
 ): boolean {
-  if (leadJaAgendado || agenda.marcadaNaAgenda === true) return false;
+  if (leadJaAgendado || agenda.agendouNestaRodada || agenda.marcadaNaAgenda === true) return false;
   if (agenda.marcadaNaAgenda !== false && resultadosDeFerramenta(historico).some((r) => r.agendamento_id)) return false;
   return RE_AFIRMA_MARCADA.some((re) => re.test(resposta)) || esperaNaReuniao(resposta);
 }

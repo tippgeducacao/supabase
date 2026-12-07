@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  confirmacaoDaReuniao, confirmacaoDoResultado, resultadoConfirmacao, textoConfirmacaoAgendamento,
+  AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, confirmacaoDoResultado, repeteConfirmacao, resultadoConfirmacao,
+  textoConfirmacaoAgendamento,
 } from './confirmacaoAgendamento';
 import { blocoConfirmacao } from '../crm-webchat/guardas';
 
@@ -51,6 +52,20 @@ describe('confirmação da reunião: o texto e o que conta como reunião na agen
     expect(confirmacaoDaReuniao('consulta_disponibilidade', saida)).toBeNull();
     expect(confirmacaoDaReuniao('remarcar_agendamento', { resultado: 'Nenhum agendamento ativo encontrado para este lead.' })).toBeNull();
     expect(confirmacaoDaReuniao('remarcar_agendamento', { status: 'erro', agendamento_id: 'ag-1', resultado: 'sincronização incompleta' })).toBeNull();
+  });
+
+  it('aviso ao modelo depois da entrega: diz que já foi, e não traz o molde nem manda enviar', () => {
+    expect(AVISO_CONFIRMACAO_ENTREGUE).toContain('já enviou ao lead a mensagem de confirmação');
+    expect(AVISO_CONFIRMACAO_ENTREGUE).toContain('se não ficou nada pendente, não escreva nada');
+    expect(AVISO_CONFIRMACAO_ENTREGUE).not.toMatch(/hor[aá]rio reservado|📅|🔗/i);
+  });
+
+  it('mede a repetição: a fala seguinte que traz o link entregue ou o título da confirmação', () => {
+    expect(repeteConfirmacao('te espero lá: https://meet.google.com/abc-defg-hij', [confirmacao])).toBe(true);
+    expect(repeteConfirmacao('Horário reservado, até sexta', [confirmacao])).toBe(true);
+    expect(repeteConfirmacao('te enviei o cronograma aqui em cima também', [confirmacao])).toBe(false);
+    // sem link devolvido pela agenda, link vazio não casa com qualquer fala
+    expect(repeteConfirmacao('qualquer dúvida me chama', [{ ...confirmacao, link: '' }])).toBe(false);
   });
 
   it('resultado da ferramenta: só os fatos, e o chat do site continua extraindo o link inteiro', () => {
