@@ -4,7 +4,7 @@
 // docs/SECURITY.md → "Ver como".
 //
 // Rotas:
-//   POST /ver-como            { acao: "estado" | "configurar" | "confirmar" | "iniciar", ... }
+//   POST /ver-como            { acao: "estado" | "configurar" | "confirmar" | "liberar" | "iniciar", ... }
 //                             → exige o login do DONO (exigirAcesso + id + e-mail).
 //   POST /ver-como/encerrar   → chamada pela própria aba do "ver como", com o acesso emitido
 //                             aqui: confere a assinatura (JWT_SECRET) e a claim ver_como_por,
@@ -16,7 +16,7 @@ import QRCode from "npm:qrcode@1.5.4";
 import { exigirAcesso, respostaAcessoNegado, tokenDoCabecalho } from "../_shared/acesso.ts";
 import {
   assinarJwt, claimsVerComo, conferirCodigo, gerarSegredo, lerJwtAssinado, origemLocal, otpauthUri,
-  VER_COMO_DONO_EMAIL, VER_COMO_DONO_ID, VER_COMO_JANELA_FALHAS_MIN, VER_COMO_MAX_FALHAS,
+  VER_COMO_DONO_EMAIL, VER_COMO_DONO_ID, VER_COMO_JANELA_FALHAS_MIN, VER_COMO_LIBERACAO_SEG, VER_COMO_MAX_FALHAS,
 } from "../_shared/verComo.ts";
 
 const corsHeaders = {
@@ -63,10 +63,12 @@ serve(async (req) => {
 
   // ── Todo o resto: só o dono, logado de verdade (o acesso do "ver como" é recusado pelo GoTrue).
   let quemId: string;
+  let tokenDono = "";
   try {
     const quem = await exigirAcesso(req, { usuario: true });
     if (quem.tipo !== "usuario") throw new Error("tipo");
     quemId = quem.usuarioId;
+    tokenDono = quem.token;
   } catch (e) {
     if (e instanceof Error && e.message === "tipo") return json({ error: "Função indisponível para esta conta" }, 403);
     return respostaAcessoNegado(e, corsHeaders);
@@ -82,9 +84,19 @@ serve(async (req) => {
   const acao = String(corpo.acao ?? "");
 
   const { data: fator } = await admin.from("ver_como_2fa")
-    .select("segredo, confirmado_em, ultimo_passo").eq("user_id", VER_COMO_DONO_ID).maybeSingle();
+    .select("segredo, confirmado_em, ultimo_passo, liberado_ate, liberado_sessao")
+    .eq("user_id", VER_COMO_DONO_ID).maybeSingle();
 
-  if (acao === "estado") return json({ configurado: !!fator?.confirmado_em });
+  // Código digitado uma vez libera por 1 h, presa a ESTA sessão do dono (o login dele em outro
+  // aparelho não herda a liberação). Pedido do usuário em 07/12/2026: um código por pessoa aberta
+  // era demais para tirar os prints de vários líderes em sequência.
+  const sessaoDono = (await lerJwtAssinado(tokenDono, segredoJwt))?.session_id;
+  const liberado = !!fator?.confirmado_em && typeof sessaoDono === "string"
+    && fator.liberado_sessao === sessaoDono && !!fator.liberado_ate && Date.parse(fator.liberado_ate) > Date.now();
+
+  if (acao === "estado") {
+    return json({ configurado: !!fator?.confirmado_em, liberado_ate: liberado ? fator!.liberado_ate : null });
+  }
 
   if (acao === "configurar") {
     // Autenticador já ligado não se troca por aqui: quem pegasse a sessão do dono poderia
@@ -100,35 +112,54 @@ serve(async (req) => {
     return json({ segredo, uri, qr_svg: qrSvg });
   }
 
-  if (acao !== "confirmar" && acao !== "iniciar") return json({ error: "Ação inválida" }, 400);
+  if (acao !== "confirmar" && acao !== "liberar" && acao !== "iniciar") return json({ error: "Ação inválida" }, 400);
   if (!fator) return json({ error: "Conecte o autenticador primeiro." }, 409);
-  if (acao === "iniciar" && !fator.confirmado_em) return json({ error: "Conecte o autenticador primeiro." }, 409);
+  if (acao !== "confirmar" && !fator.confirmado_em) return json({ error: "Conecte o autenticador primeiro." }, 409);
   if (acao === "confirmar" && fator.confirmado_em) return json({ error: "O autenticador já está conectado." }, 409);
 
-  // Trava contra chute: 5 códigos errados em 15 min.
-  const desde = new Date(Date.now() - VER_COMO_JANELA_FALHAS_MIN * 60_000).toISOString();
-  const { count: falhas } = await admin.from("ver_como_eventos").select("id", { count: "exact", head: true })
-    .eq("quem_id", VER_COMO_DONO_ID).eq("evento", "falha_codigo").gte("criado_em", desde);
-  if ((falhas ?? 0) >= VER_COMO_MAX_FALHAS) {
-    return json({ error: `Muitos códigos errados. Espere ${VER_COMO_JANELA_FALHAS_MIN} minutos.` }, 429);
+  // Confere o código e libera 1 h nesta sessão. Devolve a Response de erro, ou null se passou.
+  let liberadoAte: string | null = liberado ? fator.liberado_ate : null;
+  const conferirELiberar = async (): Promise<Response | null> => {
+    if (acao === "iniciar" && !String(corpo.codigo ?? "").trim()) {
+      return json({ error: "Digite o código do autenticador.", precisa_codigo: true }, 401);
+    }
+    // Trava contra chute: 5 códigos errados em 15 min.
+    const desde = new Date(Date.now() - VER_COMO_JANELA_FALHAS_MIN * 60_000).toISOString();
+    const { count: falhas } = await admin.from("ver_como_eventos").select("id", { count: "exact", head: true })
+      .eq("quem_id", VER_COMO_DONO_ID).eq("evento", "falha_codigo").gte("criado_em", desde);
+    if ((falhas ?? 0) >= VER_COMO_MAX_FALHAS) {
+      return json({ error: `Muitos códigos errados. Espere ${VER_COMO_JANELA_FALHAS_MIN} minutos.` }, 429);
+    }
+    const passo = await conferirCodigo(
+      fator.segredo, String(corpo.codigo ?? ""), Math.floor(Date.now() / 1000), Number(fator.ultimo_passo ?? 0),
+    );
+    if (passo === null) {
+      await registrar("falha_codigo", { alvo_id: UUID.test(String(corpo.alvo_id ?? "")) ? corpo.alvo_id : null });
+      return json({ error: "Código incorreto ou já usado. Espere o próximo código e tente de novo." }, 401);
+    }
+    const sessao = typeof sessaoDono === "string" ? sessaoDono : null;
+    liberadoAte = sessao ? new Date(Date.now() + VER_COMO_LIBERACAO_SEG * 1000).toISOString() : null;
+    // Grava o passo só se ainda for maior (duas chamadas com o mesmo código: só uma passa).
+    const { data: gravou } = await admin.from("ver_como_2fa")
+      .update({
+        ultimo_passo: passo,
+        liberado_ate: liberadoAte,
+        liberado_sessao: sessao,
+        ...(acao === "confirmar" ? { confirmado_em: new Date().toISOString() } : {}),
+      })
+      .eq("user_id", VER_COMO_DONO_ID).lt("ultimo_passo", passo).select("user_id");
+    if (!gravou?.length) return json({ error: "Código já usado. Espere o próximo código." }, 401);
+    await registrar(acao === "confirmar" ? "configurado" : "liberado", { expira_em: liberadoAte });
+    return null;
+  };
+  // Liberado nesta sessão: "iniciar" abre sem pedir o código de novo.
+  if (!(acao === "iniciar" && liberado)) {
+    const falhou = await conferirELiberar();
+    if (falhou) return falhou;
   }
 
-  const agoraSeg = Math.floor(Date.now() / 1000);
-  const passo = await conferirCodigo(fator.segredo, String(corpo.codigo ?? ""), agoraSeg, Number(fator.ultimo_passo ?? 0));
-  if (passo === null) {
-    await registrar("falha_codigo", { alvo_id: UUID.test(String(corpo.alvo_id ?? "")) ? corpo.alvo_id : null });
-    return json({ error: "Código incorreto ou já usado. Espere o próximo código e tente de novo." }, 401);
-  }
-  // Grava o passo só se ainda for maior (duas chamadas com o mesmo código: só uma passa).
-  const { data: gravou } = await admin.from("ver_como_2fa")
-    .update({ ultimo_passo: passo, ...(acao === "confirmar" ? { confirmado_em: new Date().toISOString() } : {}) })
-    .eq("user_id", VER_COMO_DONO_ID).lt("ultimo_passo", passo).select("user_id");
-  if (!gravou?.length) return json({ error: "Código já usado. Espere o próximo código." }, 401);
-
-  if (acao === "confirmar") {
-    await registrar("configurado");
-    return json({ configurado: true });
-  }
+  if (acao === "confirmar") return json({ configurado: true, liberado_ate: liberadoAte });
+  if (acao === "liberar") return json({ liberado_ate: liberadoAte });
 
   // ── iniciar
   const alvoId = String(corpo.alvo_id ?? "");
@@ -139,6 +170,7 @@ serve(async (req) => {
   const { data: alvoAuth, error: erroAlvo } = await admin.auth.admin.getUserById(alvoId);
   if (erroAlvo || !alvoAuth?.user) return json({ error: "Essa pessoa não tem login no sistema." }, 404);
 
+  const agoraSeg = Math.floor(Date.now() / 1000);
   const sessionId = crypto.randomUUID();
   const claims = claimsVerComo({
     alvo: {
@@ -157,5 +189,6 @@ serve(async (req) => {
     expires_in: Number(claims.exp) - agoraSeg,
     user: alvoAuth.user,
     alvo_nome: perfil.name,
+    liberado_ate: liberadoAte,
   });
 });

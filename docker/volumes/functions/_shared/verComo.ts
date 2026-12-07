@@ -24,6 +24,8 @@ export function origemLocal(origem: string | null | undefined): boolean {
 
 /** Quanto dura uma visualização. */
 export const VER_COMO_DURACAO_SEG = 30 * 60;
+/** Código digitado uma vez libera novas aberturas por 1 h, na mesma sessão do dono. */
+export const VER_COMO_LIBERACAO_SEG = 60 * 60;
 /** Códigos errados tolerados na janela antes de travar. */
 export const VER_COMO_MAX_FALHAS = 5;
 export const VER_COMO_JANELA_FALHAS_MIN = 15;
