@@ -56,6 +56,7 @@ import {
   aplicarColetaNaJornada, aplicarDeclaracaoNaJornada, aplicarPerguntasNaJornada, avaliarFicha, declaracaoDeConclusao, bloqueioCronograma, contarObjecaoNaJornada, detectarPedidoDeCronograma,
   INSTRUCAO_TEMPO_FICHA, montarBlocoFicha, ORIENTACAO_NAO_E_FALA, perguntasFeitas, registrarBloqueioNaJornada, registrarEnvioNaJornada, type Jornada,
 } from '../crm-agente-sdr/fichaAtendimento.ts';
+import { FALTA_CONCLUSAO, fichaDaMemoria, nomeDeGraduacao, oQueFalta, prepararAvaliacao, retornoFaltaDado } from '../crm-agente-sdr/avaliacaoPelaFicha.ts';
 import { leadConfirmouConclusao } from '../crm-agente-sdr/confirmacaoPelaConversa.ts';
 import { comGanchoDoLote, cursoDaConversa, TITULO_SECAO_GANCHO } from '../crm-agente-sdr/ganchoLote.ts';
 import { aberturaDaRodada, aberturaMapaLigada } from '../crm-agente-sdr/aberturaMapa.ts';
@@ -227,15 +228,26 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
     case 'verificar_compatibilidade_curso': {
       // Espelho do executor (tools.ts, 13/10/2026): com a ficha, a conclusão sem confirmação devolve
       // a pergunta em vez de avaliar. Sem isto o simulador aprovava e não reproduzia a pergunta repetida.
-      if (ficha && !soInformar) {
-        const pergunta = avaliarFicha({ cadastro: ficha.cadastro, jornada: ficha.jornada, inicioRodada: ficha.inicioRodada }).perguntaConfirmacaoFormacao;
-        if (pergunta) {
-          return JSON.stringify({ output: 'CONFIRMAR_CONCLUSAO', compativel: null, pode_cursar: null, pergunta,
-            resultado: 'A graduação veio do cadastro, mas a conclusão ainda não foi confirmada pelo lead. A matriz não foi chamada.',
-            instrucao: `Responda agora perguntando diretamente: "${pergunta}". Conecte a confirmação à busca de horário, conservando o período que ele pediu. `
-              + 'Não pergunte qual é a formação nem "posso confirmar?". Não chame mais ferramentas nesta rodada. '
-              + 'Na próxima resposta do lead, registre a conclusão e só depois verifique a compatibilidade.' });
+      // 07/12/2026 (avaliacaoPelaFicha.ts): a ferramenta grava o que o lead respondeu e decide pela ficha.
+      if (ficha) {
+        const concluida = ['sim', 'cursando', 'nao'].find((v) => v === String(input?.graduacao_concluida ?? '').trim().toLowerCase());
+        ficha.jornada = aplicarColetaNaJornada(ficha.jornada, {
+          formacao: concluida === 'nao' ? '' : nomeDeGraduacao(input?.formacao_academica),
+          graduacao_concluida: concluida, tempo_formacao: input?.conclusao_graduacao_bruta,
+        });
+        const dados = prepararAvaliacao(fichaDaMemoria(ficha, ficha.inicioRodada), null, String(input?.curso_interesse ?? ''));
+        const falta = oQueFalta(dados, ficha.jornada.coleta?.graduacao);
+        if (falta || !dados.input) return JSON.stringify(retornoFaltaDado(falta?.falta ?? FALTA_CONCLUSAO, falta?.pergunta ?? '', soInformar));
+        const pergunta = dados.ficha.avaliacao.perguntaConfirmacaoFormacao;
+        if (pergunta) return JSON.stringify(retornoFaltaDado(FALTA_CONCLUSAO, pergunta, soInformar));
+        if (dados.input.contexto_qualificacao === 'sem_graduacao') {
+          return JSON.stringify({ output: 'SEM_GRADUACAO', compativel: false, pode_cursar: false,
+            mensagem_para_lead: 'A pós exige graduação concluída. Informe esse requisito ao lead com cordialidade.',
+            ...(soInformar ? {} : { mensagem: 'Atendimento em Pausa', status: 'pausado',
+              encerramento: { tool: 'pausa_ia', input: { tipo: ficha.jornada.coleta?.atua_na_area === 'sim' ? 'sem_graduacao_na_area' : 'sem_graduacao' } } }) });
         }
+        const dataLida = String(input?.conclusao_graduacao ?? '').trim();
+        input = { ...dados.input, ...(dados.input.contexto_qualificacao === 'estudante' && dataLida ? { conclusao_graduacao: dataLida } : {}) };
       }
       const m = mocks?.compatibilidade ?? 'aprovado';
       // ⚠️ REPROVA POR PRAZO SEM DEPENDER DO MOCK — espelho do executor real (tools.ts),
@@ -274,7 +286,7 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
         return 'REPROVADO para esta pós (exclusiva de médico veterinário). curso_alternativo: "Gestão de Pessoas e Extensão Rural". Ofereça a alternativa.';
       }
       // `mocks.compatibilidade: 'prazo'` continua aceito por compatibilidade com cenários
-      // antigos, mas hoje é redundante: quem decide é o contexto_qualificacao, acima.
+      // antigos: reprova pelo prazo sem depender do que a ficha diz.
       if (m === 'prazo') {
         return mockTool('verificar_compatibilidade_curso',
           { ...input, contexto_qualificacao: 'estudante_fora_do_prazo' }, mocks);
@@ -460,7 +472,8 @@ Deno.serve(async (req) => {
   const ctxReal: CtxConversa | null = entrada.ferramentas_reais ? {
     telefone: TELEFONE_SINTETICO, remotejid: `${TELEFONE_SINTETICO}@s.whatsapp.net`,
     waAccountId: null, leadId: null, oportunidadeId: null, modoTeste: true, nome: entrada.nome_lead || null,
-    ...(fichaSim ? { ficha: { inicioRodada: fichaSim.inicioRodada } } : {}),
+    // A verificação de compatibilidade lê e grava a ficha deste ensaio (mesmo objeto), nunca o banco.
+    ...(fichaSim ? { ficha: { inicioRodada: fichaSim.inicioRodada }, fichaDeTeste: fichaSim } : {}),
     // IA de aula v2: ferramentas só informam (tools.ts, CtxConversa.soInformar).
     ...(entrada.v2 ? { soInformar: true } : {}),
     ...(entrada.prompt === 'luna-v2' ? { regrasV2: true } : {}),
@@ -468,6 +481,7 @@ Deno.serve(async (req) => {
   let chamadaReal = 0;
   const ferramentaReal = async (nome: string, dados: Record<string, unknown>): Promise<string> => {
     try {
+      ctxReal!.historicoConversa = historicoDaVolta as CtxConversa['historicoConversa'];
       const { id: _id, ...saida } = await executarTool(supabase, { id: `ensaio-${++chamadaReal}`, name: nome, input: dados }, ctxReal!) as Record<string, unknown>;
       return JSON.stringify({ ...saida, ferramenta_real: true });
     } catch (e) {

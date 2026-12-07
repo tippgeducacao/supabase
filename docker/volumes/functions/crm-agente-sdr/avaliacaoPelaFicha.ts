@@ -1,0 +1,133 @@
+// A entrada da verificação de compatibilidade sai da FICHA do lead (o que ele respondeu na conversa e
+// está gravado no banco), nunca do que a IA declara na chamada.
+//
+// 07/12/2026: até aqui a IA dizia, num parâmetro (contexto_qualificacao), se o lead tinha concluído a
+// graduação; sem o parâmetro o código assumia "formado". Um lead que escreveu "não concluí nada" foi
+// aprovado e teve reunião marcada. O formulário não serve de prova: 28% dos que marcam Medicina
+// Veterinária dizem na conversa que ainda estão cursando.
+//
+// Uma definição só, usada pelo agente do WhatsApp (compatibilidadeCurso.ts) e pela API REST
+// (sdr-api/avaliarElegibilidadeV1.ts), onde ela nasceu.
+import { avaliarConclusao } from './elegibilidadeFormatura.ts';
+import { avaliarFicha, type FichaCarregada, type Jornada } from './fichaAtendimento.ts';
+
+const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : '';
+
+export type AvaliacaoPreparada =
+  | {
+    input?: undefined; ficha?: undefined; evidencia?: undefined; motivo: 'formacao_ausente' | 'conclusao_nao_confirmada'; mensagem: string;
+    /** Com a graduação ausente: a conclusão também não foi respondida (as duas coisas faltam). */
+    conclusaoTambemFalta?: boolean;
+  }
+  | {
+    ficha: FichaCarregada;
+    input: { curso_interesse: string; formacao_academica: string; contexto_qualificacao: 'sem_graduacao' | 'estudante' | 'normal'; conclusao_graduacao_bruta?: string };
+    evidencia: { conclusao: string; graduacaoConcluida: string | null; pergunta: string | null };
+  };
+
+/**
+ * Lê a ficha e monta a entrada da verificação. Sem o nome da graduação ou sem a conclusão respondida,
+ * devolve o que falta (`motivo`) em vez de uma entrada: nada é avaliado por suposição.
+ * `conclusaoDoCrm` só é usada pela API REST (o agente do WhatsApp vale-se apenas da conversa).
+ */
+export function prepararAvaliacao(ficha: FichaCarregada, conclusaoDoCrm: unknown, curso: string): AvaliacaoPreparada {
+  const coleta = ficha.entrada.jornada.coleta ?? {};
+  const conclusao = coleta.tempo_formacao === null ? '' : texto(coleta.tempo_formacao) || texto(conclusaoDoCrm);
+  const entrada = { ...ficha.entrada, jornada: { ...ficha.entrada.jornada,
+    coleta: { ...coleta, tempo_formacao: conclusao },
+  } };
+  let avaliacao = avaliarFicha(entrada);
+  const agora = new Date();
+  const previsao = conclusao ? avaliarConclusao(conclusao, null, agora).leitura : null;
+  const estudante = !avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && (
+    coleta.graduacao_concluida === 'cursando' || avaliacao.grupo === 'estudante'
+    || previsao?.tipo === 'posicao_no_curso' || (previsao?.tipo === 'data' && previsao.data > agora)
+  );
+  if (estudante) {
+    entrada.jornada.coleta.graduacao_concluida = 'cursando';
+    avaliacao = avaliarFicha(entrada);
+  }
+  const formacao = texto(coleta.graduacao) || avaliacao.profissao;
+  const faltaConclusao = !avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && !estudante && !avaliacao.perguntaConfirmacaoFormacao;
+  if (!avaliacao.semGraduacao && !formacao) {
+    return { motivo: 'formacao_ausente', conclusaoTambemFalta: faltaConclusao,
+      mensagem: 'Pergunte qual é o curso de graduação do lead e registre a resposta para avaliar a compatibilidade.' };
+  }
+  if (faltaConclusao) {
+    return { motivo: 'conclusao_nao_confirmada', mensagem: 'Pergunte somente se o lead já concluiu a graduação ou ainda está cursando. Registre a resposta e refaça a avaliação.' };
+  }
+
+  return {
+    ficha: { ...ficha, entrada, avaliacao },
+    input: {
+      curso_interesse: curso,
+      formacao_academica: formacao ?? 'Sem formação superior',
+      contexto_qualificacao: avaliacao.semGraduacao ? 'sem_graduacao' : estudante ? 'estudante' : 'normal',
+      ...(estudante ? { conclusao_graduacao_bruta: conclusao } : {}),
+    },
+    evidencia: { conclusao, graduacaoConcluida: coleta.graduacao_concluida ?? null, pergunta: avaliacao.perguntaConfirmacaoFormacao },
+  };
+}
+
+/**
+ * A ficha de um lead que não está no banco: o ensaio (modoTeste) e o simulador guardam o cadastro e a
+ * jornada em memória. Mesma forma que `carregarFicha` devolve, sem o texto do bloco.
+ */
+export function fichaDaMemoria(memoria: { cadastro: string | null; jornada: Jornada }, inicioRodada: string | null = null): FichaCarregada {
+  const entrada = { cadastro: memoria.cadastro, jornada: memoria.jornada, inicioRodada };
+  return { entrada, avaliacao: avaliarFicha(entrada), texto: '' };
+}
+
+/** Só o NOME de um curso de graduação entra na ficha: "estudante", "formado" e afins não são graduação. */
+export function nomeDeGraduacao(valor: unknown): string {
+  const dito = texto(valor);
+  return /^(?:estudante|formad[oa]|graduad[oa]|gradua[cç][aã]o|cursando|superior(?: completo| incompleto)?|sem forma[cç][aã]o(?: superior)?|nenhuma?|sim|n[ãa]o)$/i.test(dito) ? '' : dito;
+}
+
+export const FALTA_CONCLUSAO = 'se ele já concluiu a graduação';
+export const FALTA_GRADUACAO = 'qual é o curso de graduação dele';
+export const FALTA_TER_GRADUACAO = 'se ele tem alguma graduação, concluída ou em andamento';
+export const PERGUNTA_GRADUACAO = 'qual é a sua graduação?';
+// Decisão do usuário (07/12/2026): faltando as duas coisas, é uma pergunta só, não dois turnos.
+export const PERGUNTA_GRADUACAO_E_CONCLUSAO = 'qual é a sua graduação, e vc já se formou?';
+// Sem "ou" e com o verbo de ter frequentado: é a forma que a leitura da resposta curta (evidenciaFormacao.ts)
+// reconhece. Com "já fez ou está fazendo", o "não" do lead não valia e a função repetia a pergunta.
+export const PERGUNTA_TER_GRADUACAO = 'vc chegou a cursar alguma graduação?';
+
+/**
+ * A ficha não permite avaliar: o que falta e UMA pergunta pronta que cobre tudo. `null` = nada falta.
+ * Faltando a graduação e a conclusão, as duas vão na mesma pergunta; se o lead responder só uma, a
+ * chamada seguinte pede a outra.
+ */
+export function oQueFalta(dados: AvaliacaoPreparada, graduacaoNaFicha: unknown): { falta: string[]; pergunta: string } | null {
+  if (dados.input) return null;
+  const graduacao = texto(graduacaoNaFicha);
+  const faltaGraduacao = dados.motivo === 'formacao_ausente' || !graduacao;
+  const faltaConclusao = dados.motivo === 'conclusao_nao_confirmada' || dados.conclusaoTambemFalta === true;
+  if (faltaGraduacao && faltaConclusao) return { falta: [FALTA_GRADUACAO, FALTA_CONCLUSAO], pergunta: PERGUNTA_GRADUACAO_E_CONCLUSAO };
+  if (faltaGraduacao) return { falta: [FALTA_GRADUACAO], pergunta: PERGUNTA_GRADUACAO };
+  return { falta: [FALTA_CONCLUSAO], pergunta: `vc já se formou em ${graduacao}?` };
+}
+
+/**
+ * O retorno de quando falta um dado do lead: a checagem não rodou e a IA recebe o que perguntar. Na resposta
+ * dele a IA chama a verificação de novo com o dado, e é a própria verificação que o grava na ficha.
+ * `soInformar` (IA de aula): só o fato; a sequência da conversa é do fluxo da persona.
+ */
+export function retornoFaltaDado(falta: string | readonly string[], pergunta: string, soInformar = false): Record<string, unknown> {
+  const faltas = typeof falta === 'string' ? [falta] : [...falta];
+  const graduacao = faltas.includes(FALTA_GRADUACAO);
+  const conclusao = faltas.includes(FALTA_CONCLUSAO);
+  return {
+    output: 'CONFIRMAR_CONCLUSAO', compativel: null, pode_cursar: null, falta: faltas,
+    ...(soInformar ? {} : { pergunta }),
+    resultado: `Falta confirmar com o lead ${faltas.join(' e ')}. A checagem não rodou: nada foi aprovado nem recusado.`,
+    ...(soInformar ? {} : { instrucao: `Responda agora perguntando diretamente: "${pergunta}". Conecte a confirmação à busca de horário, conservando o período que ele pediu. `
+      + 'Não peça permissão para confirmar ("posso confirmar?"). Não chame mais ferramentas nesta rodada. '
+      + (graduacao && conclusao
+        ? 'É uma pergunta só, numa mensagem só. Quando ele responder, chame esta função de novo com a graduação dele em formacao_academica e a resposta sobre a conclusão em graduacao_concluida (se ainda cursa, a frase dele em conclusao_graduacao_bruta). Se ele responder só uma das duas, mande a que respondeu: a função pede a outra.'
+        : graduacao
+        ? 'Quando ele responder, chame esta função de novo com a graduação dele em formacao_academica (e, se ele já disser se concluiu, a resposta em graduacao_concluida).'
+        : 'Quando ele responder, chame esta função de novo com a resposta em graduacao_concluida (e, se ainda cursa, a frase dele em conclusao_graduacao_bruta).') }),
+  };
+}

@@ -121,16 +121,14 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
           "type": "string",
           "description": "Opcional: MM/AAAA apenas quando o lead informou mês/ano ou duração explícita que permita normalizar sem adivinhar. Envie também o texto literal em conclusao_graduacao_bruta. Se só informou posição no curso (\"2º semestre\") ou não deu previsão, deixe vazio: não invente data. Para ano/semestre ou expressão relativa, preserve a resposta bruta para o código interpretar."
         },
-        "contexto_qualificacao": {
+        "graduacao_concluida": {
           "enum": [
-            "normal",
-            "estudante",
-            "estudante_apto",
-            "estudante_fora_do_prazo",
-            "correcao_sem_formacao"
+            "sim",
+            "cursando",
+            "nao"
           ],
           "type": "string",
-          "description": "Informe o fato, não a decisão: estudante = ainda cursa, com ou sem previsão; o código decide prazo ou devolve PRECISA_DATA_CONCLUSAO. normal = conclusão declarada (inclusive \"sim\" à pergunta de conclusão), título profissional próprio que identifica graduação em qualquer área (veterinário, agrônomo, biólogo, engenheiro, advogado, nutricionista, dentista etc.) ou graduação própria junto com exercício profissional correspondente que exige essa formação (ex.: Medicina Veterinária e atuação clínica). Não peça outra confirmação nesses casos. Estudante, auxiliar/técnico/estagiário nessa atuação, intenção, negação, terceiro, cargo genérico, curso isolado e área de trabalho isolada não comprovam conclusão. Sem evidência, pergunte só o que falta. correcao_sem_formacao = cadastro Sem Formação, mas confirmou graduação concluída com o curso. estudante_apto e estudante_fora_do_prazo são legados; prefira estudante."
+          "description": "O que o próprio lead respondeu nesta conversa sobre a graduação. sim = já concluiu: declarou (\"me formei\", \"sim\" à pergunta de conclusão), tem pós, mestrado ou doutorado, ou se apresentou com título profissional próprio conforme a regra de autodeclaração. cursando = ainda cursa. nao = declarou não ter graduação nenhuma nem estar cursando. Deixe vazio se ele ainda não respondeu: a função devolve a pergunta que falta. O cadastro do formulário, o nome do curso e a área de trabalho não são resposta."
         },
         "objetivos_profissionais": {
           "type": "string",
@@ -142,7 +140,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
         }
       }
     },
-    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Após registrar os dados conhecidos em atualizar_dados_lead, chame antes de oferecer horários ou criar reunião. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: consulte a agenda e obtenha a escolha do lead; a etapa seguinte cria a reunião. Esta etapa não cria nem confirma reunião.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
+    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Chame antes de oferecer horários ou criar reunião, com o que o lead respondeu sobre a graduação (graduacao_concluida; para quem ainda cursa, também a previsão): a função grava a resposta e decide pelo que está registrado. O cadastro do formulário não vale como resposta. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: consulte a agenda e obtenha a escolha do lead; a etapa seguinte cria a reunião. Esta etapa não cria nem confirma reunião.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. CONFIRMAR_CONCLUSAO: a checagem não rodou porque falta um dado do lead (campo falta); faça a pergunta devolvida e, com a resposta dele, chame de novo. SEM_GRADUACAO: ele declarou não ter graduação e a própria função já encerrou o atendimento; não chame mais nada. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
   },
   "consulta_disponibilidade__abertura": {
     "name": "consulta_disponibilidade",
@@ -590,16 +588,14 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
           "type": "string",
           "description": "Opcional: MM/AAAA apenas quando o lead informou mês/ano ou duração explícita que permita normalizar sem adivinhar. Envie também o texto literal em conclusao_graduacao_bruta. Se só informou posição no curso (\"2º semestre\") ou não deu previsão, deixe vazio: não invente data. Para ano/semestre ou expressão relativa, preserve a resposta bruta para o código interpretar."
         },
-        "contexto_qualificacao": {
+        "graduacao_concluida": {
           "enum": [
-            "normal",
-            "estudante",
-            "estudante_apto",
-            "estudante_fora_do_prazo",
-            "correcao_sem_formacao"
+            "sim",
+            "cursando",
+            "nao"
           ],
           "type": "string",
-          "description": "Informe o fato, não a decisão: estudante = ainda cursa, com ou sem previsão; o código decide prazo ou devolve PRECISA_DATA_CONCLUSAO. normal = conclusão declarada (inclusive \"sim\" à pergunta de conclusão), título profissional próprio que identifica graduação em qualquer área (veterinário, agrônomo, biólogo, engenheiro, advogado, nutricionista, dentista etc.) ou graduação própria junto com exercício profissional correspondente que exige essa formação (ex.: Medicina Veterinária e atuação clínica). Não peça outra confirmação nesses casos. Estudante, auxiliar/técnico/estagiário nessa atuação, intenção, negação, terceiro, cargo genérico, curso isolado e área de trabalho isolada não comprovam conclusão. Sem evidência, pergunte só o que falta. correcao_sem_formacao = cadastro Sem Formação, mas confirmou graduação concluída com o curso. estudante_apto e estudante_fora_do_prazo são legados; prefira estudante."
+          "description": "O que o próprio lead respondeu nesta conversa sobre a graduação. sim = já concluiu: declarou (\"me formei\", \"sim\" à pergunta de conclusão), tem pós, mestrado ou doutorado, ou se apresentou com título profissional próprio conforme a regra de autodeclaração. cursando = ainda cursa. nao = declarou não ter graduação nenhuma nem estar cursando. Deixe vazio se ele ainda não respondeu: a função devolve a pergunta que falta. O cadastro do formulário, o nome do curso e a área de trabalho não são resposta."
         },
         "objetivos_profissionais": {
           "type": "string",
@@ -611,7 +607,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
         }
       }
     },
-    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Após registrar os dados conhecidos em atualizar_dados_lead, chame antes de oferecer horários ou criar reunião. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: com escolha vigente do lead e slot da agenda, pode chamar confirmar_agendamento para a mesma pós.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
+    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Chame antes de oferecer horários ou criar reunião, com o que o lead respondeu sobre a graduação (graduacao_concluida; para quem ainda cursa, também a previsão): a função grava a resposta e decide pelo que está registrado. O cadastro do formulário não vale como resposta. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: com escolha vigente do lead e slot da agenda, pode chamar confirmar_agendamento para a mesma pós.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. CONFIRMAR_CONCLUSAO: a checagem não rodou porque falta um dado do lead (campo falta); faça a pergunta devolvida e, com a resposta dele, chame de novo. SEM_GRADUACAO: ele declarou não ter graduação e a própria função já encerrou o atendimento; não chame mais nada. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
   },
   "remarcar_agendamento__fechamento": {
     "name": "remarcar_agendamento",
@@ -1018,16 +1014,14 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
           "type": "string",
           "description": "Opcional: MM/AAAA apenas quando o lead informou mês/ano ou duração explícita que permita normalizar sem adivinhar. Envie também o texto literal em conclusao_graduacao_bruta. Se só informou posição no curso (\"2º semestre\") ou não deu previsão, deixe vazio: não invente data. Para ano/semestre ou expressão relativa, preserve a resposta bruta para o código interpretar."
         },
-        "contexto_qualificacao": {
+        "graduacao_concluida": {
           "enum": [
-            "normal",
-            "estudante",
-            "estudante_apto",
-            "estudante_fora_do_prazo",
-            "correcao_sem_formacao"
+            "sim",
+            "cursando",
+            "nao"
           ],
           "type": "string",
-          "description": "Informe o fato, não a decisão: estudante = ainda cursa, com ou sem previsão; o código decide prazo ou devolve PRECISA_DATA_CONCLUSAO. normal = conclusão declarada (inclusive \"sim\" à pergunta de conclusão), título profissional próprio que identifica graduação em qualquer área (veterinário, agrônomo, biólogo, engenheiro, advogado, nutricionista, dentista etc.) ou graduação própria junto com exercício profissional correspondente que exige essa formação (ex.: Medicina Veterinária e atuação clínica). Não peça outra confirmação nesses casos. Estudante, auxiliar/técnico/estagiário nessa atuação, intenção, negação, terceiro, cargo genérico, curso isolado e área de trabalho isolada não comprovam conclusão. Sem evidência, pergunte só o que falta. correcao_sem_formacao = cadastro Sem Formação, mas confirmou graduação concluída com o curso. estudante_apto e estudante_fora_do_prazo são legados; prefira estudante."
+          "description": "O que o próprio lead respondeu nesta conversa sobre a graduação. sim = já concluiu: declarou (\"me formei\", \"sim\" à pergunta de conclusão), tem pós, mestrado ou doutorado, ou se apresentou com título profissional próprio conforme a regra de autodeclaração. cursando = ainda cursa. nao = declarou não ter graduação nenhuma nem estar cursando. Deixe vazio se ele ainda não respondeu: a função devolve a pergunta que falta. O cadastro do formulário, o nome do curso e a área de trabalho não são resposta."
         },
         "objetivos_profissionais": {
           "type": "string",
@@ -1039,7 +1033,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
         }
       }
     },
-    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Após registrar os dados conhecidos em atualizar_dados_lead, chame antes de oferecer horários ou criar reunião. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: consulte a agenda e obtenha a escolha do lead; a etapa seguinte cria a reunião. Esta etapa não cria nem confirma reunião.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
+    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Chame antes de oferecer horários ou criar reunião, com o que o lead respondeu sobre a graduação (graduacao_concluida; para quem ainda cursa, também a previsão): a função grava a resposta e decide pelo que está registrado. O cadastro do formulário não vale como resposta. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: consulte a agenda e obtenha a escolha do lead; a etapa seguinte cria a reunião. Esta etapa não cria nem confirma reunião.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. CONFIRMAR_CONCLUSAO: a checagem não rodou porque falta um dado do lead (campo falta); faça a pergunta devolvida e, com a resposta dele, chame de novo. SEM_GRADUACAO: ele declarou não ter graduação e a própria função já encerrou o atendimento; não chame mais nada. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
   },
   "agendar_retorno__aula": {
     "name": "agendar_retorno",
@@ -1176,16 +1170,14 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
           "type": "string",
           "description": "Opcional: MM/AAAA apenas quando o lead informou mês/ano ou duração explícita que permita normalizar sem adivinhar. Envie também o texto literal em conclusao_graduacao_bruta. Se só informou posição no curso (\"2º semestre\") ou não deu previsão, deixe vazio: não invente data. Para ano/semestre ou expressão relativa, preserve a resposta bruta para o código interpretar."
         },
-        "contexto_qualificacao": {
+        "graduacao_concluida": {
           "enum": [
-            "normal",
-            "estudante",
-            "estudante_apto",
-            "estudante_fora_do_prazo",
-            "correcao_sem_formacao"
+            "sim",
+            "cursando",
+            "nao"
           ],
           "type": "string",
-          "description": "Informe o fato, não a decisão: estudante = ainda cursa, com ou sem previsão; o código decide prazo ou devolve PRECISA_DATA_CONCLUSAO. normal = conclusão declarada (inclusive \"sim\" à pergunta de conclusão), título profissional próprio que identifica graduação em qualquer área (veterinário, agrônomo, biólogo, engenheiro, advogado, nutricionista, dentista etc.) ou graduação própria junto com exercício profissional correspondente que exige essa formação (ex.: Medicina Veterinária e atuação clínica). Não peça outra confirmação nesses casos. Estudante, auxiliar/técnico/estagiário nessa atuação, intenção, negação, terceiro, cargo genérico, curso isolado e área de trabalho isolada não comprovam conclusão. Sem evidência, pergunte só o que falta. correcao_sem_formacao = cadastro Sem Formação, mas confirmou graduação concluída com o curso. estudante_apto e estudante_fora_do_prazo são legados; prefira estudante."
+          "description": "O que o próprio lead respondeu nesta conversa sobre a graduação. sim = já concluiu: declarou (\"me formei\", \"sim\" à pergunta de conclusão), tem pós, mestrado ou doutorado, ou se apresentou com título profissional próprio conforme a regra de autodeclaração. cursando = ainda cursa. nao = declarou não ter graduação nenhuma nem estar cursando. Deixe vazio se ele ainda não respondeu: a função devolve a pergunta que falta. O cadastro do formulário, o nome do curso e a área de trabalho não são resposta."
         },
         "objetivos_profissionais": {
           "type": "string",
@@ -1197,7 +1189,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
         }
       }
     },
-    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Após registrar os dados conhecidos em atualizar_dados_lead, chame antes de oferecer horários ou criar reunião. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: consulte a agenda e obtenha a escolha do lead; a etapa seguinte cria a reunião. Esta etapa não cria nem confirma reunião.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
+    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Chame antes de oferecer horários ou criar reunião, com o que o lead respondeu sobre a graduação (graduacao_concluida; para quem ainda cursa, também a previsão): a função grava a resposta e decide pelo que está registrado. O cadastro do formulário não vale como resposta. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: consulte a agenda e obtenha a escolha do lead; a etapa seguinte cria a reunião. Esta etapa não cria nem confirma reunião.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. CONFIRMAR_CONCLUSAO: a checagem não rodou porque falta um dado do lead (campo falta); faça a pergunta devolvida e, com a resposta dele, chame de novo. SEM_GRADUACAO: ele declarou não ter graduação e a própria função já encerrou o atendimento; não chame mais nada. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
   },
   "consulta_disponibilidade__campanha": {
     "name": "consulta_disponibilidade",
@@ -1645,16 +1637,14 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
           "type": "string",
           "description": "Opcional: MM/AAAA apenas quando o lead informou mês/ano ou duração explícita que permita normalizar sem adivinhar. Envie também o texto literal em conclusao_graduacao_bruta. Se só informou posição no curso (\"2º semestre\") ou não deu previsão, deixe vazio: não invente data. Para ano/semestre ou expressão relativa, preserve a resposta bruta para o código interpretar."
         },
-        "contexto_qualificacao": {
+        "graduacao_concluida": {
           "enum": [
-            "normal",
-            "estudante",
-            "estudante_apto",
-            "estudante_fora_do_prazo",
-            "correcao_sem_formacao"
+            "sim",
+            "cursando",
+            "nao"
           ],
           "type": "string",
-          "description": "Informe o fato, não a decisão: estudante = ainda cursa, com ou sem previsão; o código decide prazo ou devolve PRECISA_DATA_CONCLUSAO. normal = conclusão declarada (inclusive \"sim\" à pergunta de conclusão), título profissional próprio que identifica graduação em qualquer área (veterinário, agrônomo, biólogo, engenheiro, advogado, nutricionista, dentista etc.) ou graduação própria junto com exercício profissional correspondente que exige essa formação (ex.: Medicina Veterinária e atuação clínica). Não peça outra confirmação nesses casos. Estudante, auxiliar/técnico/estagiário nessa atuação, intenção, negação, terceiro, cargo genérico, curso isolado e área de trabalho isolada não comprovam conclusão. Sem evidência, pergunte só o que falta. correcao_sem_formacao = cadastro Sem Formação, mas confirmou graduação concluída com o curso. estudante_apto e estudante_fora_do_prazo são legados; prefira estudante."
+          "description": "O que o próprio lead respondeu nesta conversa sobre a graduação. sim = já concluiu: declarou (\"me formei\", \"sim\" à pergunta de conclusão), tem pós, mestrado ou doutorado, ou se apresentou com título profissional próprio conforme a regra de autodeclaração. cursando = ainda cursa. nao = declarou não ter graduação nenhuma nem estar cursando. Deixe vazio se ele ainda não respondeu: a função devolve a pergunta que falta. O cadastro do formulário, o nome do curso e a área de trabalho não são resposta."
         },
         "objetivos_profissionais": {
           "type": "string",
@@ -1666,7 +1656,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
         }
       }
     },
-    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Após registrar os dados conhecidos em atualizar_dados_lead, chame antes de oferecer horários ou criar reunião. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: com escolha vigente do lead e slot da agenda, pode chamar confirmar_agendamento para a mesma pós.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
+    "description": "Verifica a formação e registra a decisão para este lead e esta pós. Chame antes de oferecer horários ou criar reunião, com o que o lead respondeu sobre a graduação (graduacao_concluida; para quem ainda cursa, também a previsão): a função grava a resposta e decide pelo que está registrado. O cadastro do formulário não vale como resposta. Exige nome específico da graduação e pós validada no catálogo. Título profissional declarado pelo próprio lead conforme a regra de autodeclaração dispensa repetir a coleta. Não use para confirmação de aula aberta. Nunca chame junto com a criação de reunião: aguarde o resultado.\nAPROVADO: com escolha vigente do lead e slot da agenda, pode chamar confirmar_agendamento para a mesma pós.\nREPROVADO com curso_alternativo ou outras_pos_compativeis: ofereça somente as opções retornadas; se ele escolher, valide a nova pós e repita a checagem antes de agendar. Sem alternativa ou após recusa, pausa_ia tipo=pausa para atendimento humano, sem arquivar por falta de graduação. REPROVADO_PRAZO: agendar_retorno tipo=formatura. CONFIRMAR_CONCLUSAO: a checagem não rodou porque falta um dado do lead (campo falta); faça a pergunta devolvida e, com a resposta dele, chame de novo. SEM_GRADUACAO: ele declarou não ter graduação e a própria função já encerrou o atendimento; não chame mais nada. PRECISA_DATA_CONCLUSAO: pergunte apenas o mês/ano que falta, sem adivinhar semestre. FALHA_TECNICA: informe que não conseguiu concluir a verificação agora; não diga que há uma tarefa em andamento ou retorno automático, não ofereça horários e preserve os dados. Nova tentativa só com pedido concreto ou mudança de dados, não com um simples \"ok\".\nNão exponha laudo, régua ou data-limite. Se o lead só informou os dados, prossiga sem comentar a aprovação. Se perguntou se pode cursar, responda brevemente pelo retorno. Ao oferecer alternativa, use a justificativa pública devolvida; não invente equivalência entre cursos."
   },
   "remarcar_agendamento__recontato": {
     "name": "remarcar_agendamento",

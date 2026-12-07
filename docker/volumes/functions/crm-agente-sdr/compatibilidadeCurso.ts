@@ -5,7 +5,10 @@ import { renderPrompt } from './contexto.ts';
 import { consultarCursosLivresVenda } from './cursosLivresVenda.ts';
 import { finalizarAvaliacao, iniciarAvaliacao } from './elegibilidadeAgendamento.ts';
 import { decidirPrazoEstudante, instrucaoPerguntarConclusao, limiteFormaturaFormatado } from './elegibilidadeFormatura.ts';
-import { carregarFicha, type FichaCarregada } from './fichaAtendimento.ts';
+import {
+  FALTA_CONCLUSAO, FALTA_TER_GRADUACAO, PERGUNTA_TER_GRADUACAO, fichaDaMemoria, nomeDeGraduacao, oQueFalta, prepararAvaliacao, retornoFaltaDado,
+} from './avaliacaoPelaFicha.ts';
+import { aplicarColetaNaJornada, carregarFicha, registrarNaJornada, type FichaCarregada } from './fichaAtendimento.ts';
 import { atualizarLead } from './historico.ts';
 import {
   type LinhaDaMatriz, aceitaQualquerFormacao, chaveFormacao, formacoesDaLista, linhaDoCurso, semPontuacao, soParaVeterinario,
@@ -219,7 +222,13 @@ async function exclusivaParaOutraFormacao(supabase: any, input: any, cadastro: u
 
 export async function verificarCompatibilidade(
   supabase: any, input: any, ctx: CtxConversa, toolUseId: string,
-  opcoes: { ficha?: FichaCarregada; conferirDados?: () => Promise<void>; prazoModeloMs?: number } = {},
+  opcoes: {
+    ficha?: FichaCarregada; conferirDados?: () => Promise<void>; prazoModeloMs?: number;
+    /** O histórico traz a declaração do próprio lead de que não tem graduação? (tools.ts) */
+    semGraduacaoComprovada?: () => Promise<boolean>;
+    /** A saída de quem não tem graduação: pausa ou arquivo, em código (tools.ts, pausaIa). */
+    encerrarSemGraduacao?: () => Promise<Record<string, unknown>>;
+  } = {},
 ): Promise<Record<string, unknown>> {
   const ofertaLivre = consultarCursosLivresVenda(input?.curso_interesse);
   if (ofertaLivre) return { ...ofertaLivre, id: toolUseId,
@@ -227,18 +236,58 @@ export async function verificarCompatibilidade(
   const cursoLivre = consultarCattleClinic(input?.curso_interesse);
   if (cursoLivre) return { ...cursoLivre, id: toolUseId, pode_cursar: true,
     resultado: 'Curso livre aberto a pessoas sem graduação. Não é aprovação de elegibilidade para uma pós-graduação.' };
-  const confirmarConclusao = (pergunta: string) => ({
-    id: toolUseId, output: 'CONFIRMAR_CONCLUSAO', compativel: null, pode_cursar: null,
-    ...(ctx.soInformar ? {} : { pergunta }),
-    resultado: 'A graduação veio do cadastro, mas a conclusão ainda não foi confirmada pelo lead. A matriz não foi chamada.',
-    ...(ctx.soInformar ? {} : { instrucao: `Responda agora perguntando diretamente: "${pergunta}". Conecte a confirmação à busca de horário, conservando o período que ele pediu. `
-      + 'Não pergunte qual é a formação nem "posso confirmar?". Não chame mais ferramentas nesta rodada. '
-      + 'Na próxima resposta do lead, registre a conclusão e só depois verifique a compatibilidade.' }),
-  });
+  // Falta um dado do lead: a checagem não roda e o retorno diz o que perguntar. Na resposta dele a IA
+  // chama de novo com o dado, e é esta função que o grava na ficha.
+  const confirmar = (falta: string | readonly string[], pergunta: string) => {
+    ctx.perguntaFormacaoPendente = pergunta;
+    return { id: toolUseId, ...retornoFaltaDado(falta, pergunta, ctx.soInformar === true) };
+  };
   // Preenchida = a conclusão não foi confirmada e a matriz só rodou porque a pós é exclusiva de
   // veterinário. Se a matriz NÃO reprovar, nada é aprovado: volta a pedir a conclusão, como antes.
   let perguntaSeNaoReprovar = '';
   if (ctx.ficha) {
+    // AGENTE DO WHATSAPP (07/12/2026, avaliacaoPelaFicha.ts): a ferramenta grava o que o lead respondeu e
+    // decide pelo que está na ficha. Não existe "formado" por omissão: sem a conclusão respondida, devolve
+    // o que falta. A API REST já chega com a ficha preparada pela mesma função (opcoes.ficha).
+    if (!opcoes.ficha) {
+      // "Não tem graduação" só vale com a declaração do próprio lead no histórico (evidenciaFormacao.ts).
+      let comprovada: boolean | undefined;
+      const semGraduacaoNaoComprovada = async () => {
+        comprovada ??= opcoes.semGraduacaoComprovada ? await opcoes.semGraduacaoComprovada() : true;
+        return !comprovada;
+      };
+      const concluida = ['sim', 'cursando', 'nao'].find((v) => v === String(input?.graduacao_concluida ?? '').trim().toLowerCase());
+      if (concluida === 'nao' && await semGraduacaoNaoComprovada()) return confirmar(FALTA_TER_GRADUACAO, PERGUNTA_TER_GRADUACAO);
+      const respondido = {
+        formacao: concluida === 'nao' ? '' : nomeDeGraduacao(input?.formacao_academica),
+        graduacao_concluida: concluida, tempo_formacao: input?.conclusao_graduacao_bruta,
+      };
+      // Ensaio (modoTeste): o lead não existe no banco. A ficha é a do simulador, em memória, e nada é gravado.
+      const memoria = ctx.modoTeste ? ctx.fichaDeTeste : undefined;
+      if (Object.values(respondido).some((v) => String(v ?? '').trim())) {
+        if (memoria) memoria.jornada = aplicarColetaNaJornada(memoria.jornada, respondido);
+        else await registrarNaJornada(supabase, ctx.telefone, (j) => aplicarColetaNaJornada(j, respondido));
+      }
+      const lida = memoria ? fichaDaMemoria(memoria, ctx.ficha?.inicioRodada) : await carregarFicha(supabase, ctx);
+      if (!lida) throw new Error('ficha do atendimento indisponível');
+      const dados = prepararAvaliacao(lida, null, String(input?.curso_interesse ?? ''));
+      const falta = oQueFalta(dados, lida.entrada.jornada.coleta?.graduacao);
+      if (falta || !dados.input) return confirmar(falta?.falta ?? FALTA_CONCLUSAO, falta?.pergunta ?? '');
+      // "Sem graduação" que já estava na ficha passa pela mesma conferência do histórico.
+      if (dados.input.contexto_qualificacao === 'sem_graduacao' && await semGraduacaoNaoComprovada()) {
+        return confirmar(FALTA_TER_GRADUACAO, PERGUNTA_TER_GRADUACAO);
+      }
+      // A data que a IA leu da frase dele (MM/AAAA) acompanha a frase: o código confere as duas.
+      // Área e objetivo são dados comerciais que seguem para o resumo do vendedor; não entram na decisão.
+      const dataLida = String(input?.conclusao_graduacao ?? '').trim();
+      input = {
+        ...dados.input,
+        ...(dados.input.contexto_qualificacao === 'estudante' && dataLida ? { conclusao_graduacao: dataLida } : {}),
+        ...(input?.area_trabalho ? { area_trabalho: input.area_trabalho } : {}),
+        ...(input?.objetivos_profissionais ? { objetivos_profissionais: input.objetivos_profissionais } : {}),
+      };
+      opcoes = { ...opcoes, ficha: dados.ficha };
+    }
     const ficha = opcoes.ficha ?? await carregarFicha(supabase, ctx);
     const pergunta = ficha?.avaliacao.perguntaConfirmacaoFormacao;
     // 13/10/2026 (caso Leandro): engenheiro agrônomo em pós exclusiva de veterinário. A conferência
@@ -247,8 +296,7 @@ export async function verificarCompatibilidade(
     if (pergunta && await exclusivaParaOutraFormacao(supabase, input, ficha?.entrada.cadastro)) {
       perguntaSeNaoReprovar = pergunta;
     } else if (pergunta) {
-      ctx.perguntaFormacaoPendente = pergunta;
-      return confirmarConclusao(pergunta);
+      return confirmar(FALTA_CONCLUSAO, pergunta);
     }
   }
   let avaliacao: Awaited<ReturnType<typeof iniciarAvaliacao>>;
@@ -270,14 +318,13 @@ export async function verificarCompatibilidade(
     }
     throw e;
   }
+  let final: Record<string, unknown>;
   try {
     const resultado = await avaliarCompatibilidade(supabase, input, ctx, toolUseId, opcoes);
     await opcoes.conferirDados?.();
-    if (perguntaSeNaoReprovar && (resultado as any)?.pode_cursar !== false) {
-      ctx.perguntaFormacaoPendente = perguntaSeNaoReprovar;
-      return await finalizarAvaliacao(supabase, ctx, avaliacao, confirmarConclusao(perguntaSeNaoReprovar));
-    }
-    return await finalizarAvaliacao(supabase, ctx, avaliacao, resultado);
+    const pedeConclusao = perguntaSeNaoReprovar && (resultado as any)?.pode_cursar !== false;
+    final = await finalizarAvaliacao(supabase, ctx, avaliacao,
+      pedeConclusao ? confirmar(FALTA_CONCLUSAO, perguntaSeNaoReprovar) : resultado);
   } catch (e) {
     // Revogação ocorre no início. Se matriz ou escrita final falhar, nenhuma licença
     // antiga sobrevive nesta rodada. Anotar a falha nunca pode recuperar aprovação.
@@ -294,6 +341,15 @@ export async function verificarCompatibilidade(
     }
     throw e;
   }
+  // Sem graduação: a saída do atendimento é desta ferramenta, em código (pausa para quem trabalha na
+  // área, arquivo para os demais: tools.ts, pausaIa). A IA não escolhe a saída nem redige a despedida.
+  // Na IA de aula (soInformar) a ferramenta só informa: aula gratuita não exige graduação.
+  if (final.output === 'SEM_GRADUACAO' && opcoes.encerrarSemGraduacao && !ctx.soInformar) {
+    const saida = await opcoes.encerrarSemGraduacao();
+    // A pausa pode ser recusada (ex.: ele escolheu um curso livre): aí nada foi encerrado.
+    if (saida.encerramento) return { ...final, ...saida, id: toolUseId };
+  }
+  return final;
 }
 
 async function avaliarCompatibilidade(

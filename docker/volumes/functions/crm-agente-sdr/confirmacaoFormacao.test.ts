@@ -2,22 +2,32 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { avaliarFicha, montarBlocoFicha, type Jornada } from './fichaAtendimento';
 import type { CtxConversa } from './tools';
 
-const mocks = vi.hoisted(() => ({ modelo: vi.fn(), ficha: vi.fn() }));
+const mocks = vi.hoisted(() => ({ modelo: vi.fn(), ficha: vi.fn(), registrar: vi.fn() }));
 vi.mock('./agente.ts', () => ({ chamarAnthropic: mocks.modelo }));
 vi.mock('./fichaAtendimento.ts', async (original) => ({
-  ...await original<typeof import('./fichaAtendimento')>(), carregarFicha: mocks.ficha,
+  ...await original<typeof import('./fichaAtendimento')>(), carregarFicha: mocks.ficha, registrarNaJornada: mocks.registrar,
 }));
 let executar: typeof import('./tools').executarTool;
 const contexto = (): CtxConversa => ({ telefone: '5511999990001', remotejid: '5511999990001@s.whatsapp.net',
   waAccountId: null, leadId: null, oportunidadeId: null, ficha: { inicioRodada: '2026-09-22T18:11:00Z' } });
 const pedido = (id: string) => ({ id, name: 'verificar_compatibilidade_curso', input: {
-  formacao_academica: 'Medicina Veterinária', curso_interesse: 'Sanidade Avícola', contexto_qualificacao: 'normal',
+  formacao_academica: 'Medicina Veterinária', curso_interesse: 'Sanidade Avícola',
   conclusao_graduacao_bruta: 'Médico Veterinário (a)',
 } });
-function carregar(coleta: Jornada['coleta'] = { area_atuacao: 'formulação de dietas', atua_na_area: 'sim' }) {
-  const entrada = { cadastro: 'Médico Veterinário (a)', jornada: { coleta } };
-  const avaliacao = avaliarFicha(entrada);
-  mocks.ficha.mockResolvedValue({ entrada, avaliacao, texto: montarBlocoFicha(entrada, avaliacao) });
+// A ficha do lead no banco de mentira: a ferramenta grava nela o que o lead respondeu e decide por ela.
+function carregar(coleta: Jornada['coleta'] = { area_atuacao: 'formulação de dietas', atua_na_area: 'sim' }, cadastro = 'Médico Veterinário (a)') {
+  const lead = { cadastro, jornada: { coleta } as Jornada };
+  const ler = () => {
+    const entrada = { cadastro: lead.cadastro, jornada: lead.jornada };
+    const avaliacao = avaliarFicha(entrada);
+    return { entrada, avaliacao, texto: montarBlocoFicha(entrada, avaliacao) };
+  };
+  mocks.ficha.mockImplementation(async () => ler());
+  mocks.registrar.mockImplementation(async (_banco: unknown, _telefone: string, mutar: (j: Jornada) => Jornada) => {
+    lead.jornada = mutar(lead.jornada);
+    return lead.jornada;
+  });
+  return ler().avaliacao;
 }
 function banco() {
   return {
@@ -100,14 +110,9 @@ describe('confirmação antes da matriz no piloto', () => {
 // Caso Leandro (13/10/2026): engenheiro agrônomo em Cannabis Medicinal Veterinária. A conferência parou
 // em "já se formou em Agronomia?", a matriz nunca rodou e o lead seguiu em follow-up e com vendedor atrás.
 describe('pós exclusiva de veterinário e formação de outra área: a conclusão não precisa ser confirmada', () => {
-  const agronomo = () => {
-    const entrada = { cadastro: 'Engenheiro Agrônomo', jornada: { coleta: { graduacao: 'Agronomia' } } };
-    const avaliacao = avaliarFicha(entrada);
-    mocks.ficha.mockResolvedValue({ entrada, avaliacao, texto: montarBlocoFicha(entrada, avaliacao) });
-    return avaliacao;
-  };
+  const agronomo = () => carregar({ graduacao: 'Agronomia' }, 'Engenheiro Agrônomo');
   const pedidoAgronomo = (id: string) => ({ id, name: 'verificar_compatibilidade_curso', input: {
-    formacao_academica: 'Agronomia', curso_interesse: 'SANIDADE AVÍCOLA', contexto_qualificacao: 'normal', conclusao_graduacao_bruta: 'Concluído',
+    formacao_academica: 'Agronomia', curso_interesse: 'SANIDADE AVÍCOLA', conclusao_graduacao_bruta: 'Concluído',
   } });
   const matriz = (extra: Record<string, unknown>) => ({ content: [{ type: 'text', text: JSON.stringify({
     formacao_identificada: 'Engenharia Agronômica', e_medico_veterinario: false, curso_solicitado: 'Sanidade Avícola',

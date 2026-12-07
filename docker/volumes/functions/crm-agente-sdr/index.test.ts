@@ -342,6 +342,27 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
     expect(fronteiras.gravar).toHaveBeenCalledWith(expect.anything(), payload.remotejid, { role: 'assistant', content: enviada });
   });
 
+  // 07/12/2026: a saída de quem não tem graduação é da verificação, em código. O motor lê o encerramento que
+  // ela declarou: a despedida é a fixa e o texto que o modelo escreveu junto não chega ao lead.
+  it.each([
+    ['sem_graduacao_na_area', /alguém do time/],
+    ['sem_graduacao', /graduação completa/],
+  ] as const)('verificação que constata sem graduação encerra a rodada em código: %s', async (tipo, trecho) => {
+    fronteiras.tools.mockResolvedValue([{ name: 'verificar_compatibilidade_curso' }]);
+    fronteiras.executar.mockResolvedValue({ id: 'verif', output: 'SEM_GRADUACAO', pode_cursar: false, status: 'pausado',
+      encerramento: { tool: 'pausa_ia', input: { tipo } } });
+    fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'tool_use', content: [
+      { type: 'text', text: 'entendi, mas temos um curso de extensão que pode servir' },
+      { type: 'tool_use', id: 'verif', name: 'verificar_compatibilidade_curso', input: { curso_interesse: 'Nutrição de Bovinos', graduacao_concluida: 'nao' } },
+    ] });
+    await chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
+    expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar).toHaveBeenCalledOnce();
+    const enviada = fronteiras.enviar.mock.calls[0][1];
+    expect(enviada).toMatch(trecho);
+    expect(enviada).not.toMatch(/extensão/);
+  });
+
   it.each(['compatibilidadeIndisponivel', 'perguntaFormacaoPendente'] as const)(
     '%s faz o piloto redigir a resposta sem repetir ferramentas na rodada', async (campo) => {
       fronteiras.lunaTelefones = [payload.telefone];

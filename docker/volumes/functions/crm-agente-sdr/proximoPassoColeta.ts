@@ -43,7 +43,7 @@ export function proximoPassoDaColeta(input: Record<string, unknown> | null | und
       return `PRÓXIMO PASSO: a conclusão informada cai em ${mesAno(dataLida)}, DEPOIS da data-limite de elegibilidade `
         + `(${limiteFormaturaFormatado(agora)}): ele ainda não pode se matricular. Nesta mesma resposta, antes de escrever ao lead: `
         + `(a) se ele já tem uma pós de interesse, chame (se ainda não chamou) verificar_compatibilidade_curso com `
-        + `contexto_qualificacao="estudante_fora_do_prazo", conclusao_graduacao="${mesAno(dataLida)}"${bruta}, e siga a instrução `
+        + `graduacao_concluida="cursando", conclusao_graduacao="${mesAno(dataLida)}"${bruta}, e siga a instrução `
         + `que ela devolver; (b) se ainda não escolheu nenhuma pós, não pergunte a área: chame agendar_retorno com `
         + `tipo="formatura" e meses=${meses}, e despeça-se dizendo que a pós é lato sensu e exige a graduação concluída e `
         + 'que vc o procura quando ele estiver terminando o curso. Não pergunte o mês nem mais nada sobre a data.';
@@ -51,7 +51,7 @@ export function proximoPassoDaColeta(input: Record<string, unknown> | null | und
     if (leitura?.veredito === 'apto' && dataLida) {
       return `PRÓXIMO PASSO: a conclusão informada cai em ${mesAno(dataLida)}, dentro do prazo. Nesta mesma resposta, `
         + 'antes de convidar para a reunião ou oferecer horário, chame (se ainda não chamou) verificar_compatibilidade_curso com '
-        + `contexto_qualificacao="estudante_apto", conclusao_graduacao="${mesAno(dataLida)}"${bruta}.`;
+        + `graduacao_concluida="cursando", conclusao_graduacao="${mesAno(dataLida)}"${bruta}.`;
     }
     if (antesDoConvite) {
       return `${fatoDaColeta(input, agora)} A data de conclusão se pergunta quando ele aceitar a conversa com o monitor `
@@ -62,7 +62,7 @@ export function proximoPassoDaColeta(input: Record<string, unknown> | null | und
         + 'ele conclui (uma vez) e não ofereça horário antes da resposta.';
     }
     return 'PRÓXIMO PASSO: falta saber quando ele conclui. Se ele já disse o mês e o ano nesta conversa, chame '
-      + 'verificar_compatibilidade_curso com contexto_qualificacao="estudante_apto" e a frase dele; se não disse, '
+      + 'verificar_compatibilidade_curso com graduacao_concluida="cursando" e a frase dele em conclusao_graduacao_bruta; se não disse, '
       + 'pergunte só isso (uma vez).';
   }
 

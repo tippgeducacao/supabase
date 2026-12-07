@@ -11,7 +11,7 @@ import { modeloOpenaiEnsaioPermitido, modeloOpenaiPermitido } from '../crm-agent
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao } from '../crm-agente-sdr/evidenciaFormacao.ts';
 import { bloquearPausaSemVinculoPpg } from '../crm-agente-sdr/evidenciaAlunoPpg.ts';
-import { respostaDoEncerramento, toolConcluida, type Encerramento } from '../crm-agente-sdr/encerramento.ts';
+import { encerramentoDeclarado, respostaDoEncerramento, toolConcluida, type Encerramento } from '../crm-agente-sdr/encerramento.ts';
 import { comPresenteNaDespedida } from '../crm-agente-sdr/escolaGratuita.ts';
 import { AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, textoConfirmacaoAgendamento } from '../crm-agente-sdr/confirmacaoAgendamento.ts';
 import { AVISO_CONSULTA_REPETIDA, MemoriaDeConsultas } from '../crm-agente-sdr/consultaRepetida.ts';
@@ -560,7 +560,9 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
         }
         transcript.push({ quem: 'tool', nome: tu.name, input: tu.input, resultado, simulado: true, turno, ...(bloqueado ? { bloqueado: true } : {}) });
         results.push({ type: 'tool_result', tool_use_id: tu.id, content: resultado });
-        if (!bloqueado && toolConcluida(retornoTool)) toolsConcluidas.push({ tool: tu.name, input: (tu.input ?? {}) as Record<string, unknown> });
+        if (!bloqueado && toolConcluida(retornoTool)) {
+          toolsConcluidas.push(encerramentoDeclarado(retornoTool) ?? { tool: tu.name, input: (tu.input ?? {}) as Record<string, unknown> });
+        }
       }
       messages.push({ role: 'user', content: results });
       encerrou ||= toolsConcluidas.some((tu) => ['pausa_ia', 'temporizador_proxima_turma', 'agendar_retorno'].includes(tu.tool));

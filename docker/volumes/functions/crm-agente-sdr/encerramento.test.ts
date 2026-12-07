@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { incompativelSemFato, respostaDoEncerramento, toolConcluida } from './encerramento';
+import { encerramentoDeclarado, incompativelSemFato, respostaDoEncerramento, toolConcluida } from './encerramento';
 
 describe('resposta do encerramento confirmado', () => {
   it.each([
@@ -11,6 +11,22 @@ describe('resposta do encerramento confirmado', () => {
     ['pausa', 'quer remarcar a reunião', 'verificar isso'],
   ])('despedida específica de %s/%s', (tipo, motivo, trecho) => {
     expect(respostaDoEncerramento({ tool: 'pausa_ia', input: { tipo, motivo } })).toContain(trecho);
+  });
+  // 07/12/2026: sem graduação e trabalha na área. A IA para, alguém do time assume e nada de outro curso.
+  it('sem graduação que trabalha na área: passa para o time, sem oferecer outro curso nem dizer adeus', () => {
+    const texto = respostaDoEncerramento({ tool: 'pausa_ia', input: { tipo: 'sem_graduacao_na_area' } });
+    expect(texto).toContain('graduação completa');
+    expect(texto).toContain('alguém do time');
+    expect(texto).not.toMatch(/extens|curso livre|nos procurar/i);
+  });
+  it('encerramento que a ferramenta executou e declarou vale como a pausa que ela fez', () => {
+    const declarado = { tool: 'pausa_ia', input: { tipo: 'sem_graduacao_na_area', motivo: 'x' } };
+    expect(encerramentoDeclarado({ output: 'SEM_GRADUACAO', status: 'pausado', encerramento: declarado })).toEqual(declarado);
+    expect(encerramentoDeclarado({ output: 'APROVADO' })).toBeNull();
+    expect(encerramentoDeclarado(undefined)).toBeNull();
+    // Recusada ou com erro, a ferramenta não encerrou nada.
+    expect(encerramentoDeclarado({ status: 'bloqueado', encerramento: declarado })).toBeNull();
+    expect(encerramentoDeclarado({ status: 'erro', encerramento: declarado })).toBeNull();
   });
   it('formatura desfaz a expectativa de reunião e não inventa data', () => {
     const texto = respostaDoEncerramento({ tool: 'agendar_retorno', input: { tipo: 'formatura', meses: 14 } });

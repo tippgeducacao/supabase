@@ -47,7 +47,7 @@ import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDo
 import { AULA_V2_ABERTURA, AULA_V2_REGRAS, varsAulaV2 } from './prompts-aula-v2.ts';
 import { aulaV2Ligada, contextoAulaV2, toolsDaAulaV2 } from './aulaV2.ts';
 import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente, LINK_ESCOLA_GRATUITA } from './escolaGratuita.ts';
-import { incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
+import { encerramentoDeclarado, incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento,
 } from './confirmacaoAgendamento.ts';
@@ -1491,7 +1491,13 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       }
       // Uma tentativa bloqueada não pausou nem encerrou. Também não pode enviar
       // a despedida gerada junto da inferência: a próxima volta recebe a recusa.
-      const toolsConcluidas = toolUses.filter((_: any, i: number) => toolConcluida(outputs[i]));
+      // O retorno pode declarar o encerramento que a ferramenta executou (encerramento.ts): a verificação
+      // que constata "sem graduação" pausa ou arquiva em código, e aqui vale como a pausa que ela fez.
+      const toolsConcluidas = toolUses.map((tu: any, i: number) => {
+        if (!toolConcluida(outputs[i])) return null;
+        const declarado = encerramentoDeclarado(outputs[i]);
+        return declarado ? { name: declarado.tool, input: declarado.input } : tu;
+      }).filter(Boolean);
       if (toolsConcluidas.some((tu: any) => TOOLS_QUE_ENCERRAM.has(tu.name))) {
         encerrouPorTool = true;
         if (toolsConcluidas.some((tu: any) => TOOLS_QUE_PAUSAM.has(tu.name))) pausouPorTool = true;

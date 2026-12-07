@@ -1,7 +1,7 @@
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3'
 import { verificarCompatibilidade } from '../crm-agente-sdr/compatibilidadeCurso.ts'
-import { avaliarConclusao } from '../crm-agente-sdr/elegibilidadeFormatura.ts'
-import { avaliarFicha, carregarFicha, type FichaCarregada } from '../crm-agente-sdr/fichaAtendimento.ts'
+import { prepararAvaliacao } from '../crm-agente-sdr/avaliacaoPelaFicha.ts'
+import { carregarFicha } from '../crm-agente-sdr/fichaAtendimento.ts'
 import { jidsDoTelefone } from '../crm-agente-sdr/historico.ts'
 import { PRAZO_MODELO_PILOTO_MS } from '../crm-agente-sdr/prazoModelo.ts'
 import type { CtxConversa } from '../crm-agente-sdr/tools.ts'
@@ -13,43 +13,6 @@ const avaliacaoIndisponivel = () => problemaAgendaV1(503, 'avaliacao_indisponive
   'A avaliação acadêmica não pôde ser concluída. Consulte o resultado registrado antes de confirmar a reunião.')
 
 const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : ''
-
-function prepararAvaliacao(ficha: FichaCarregada, conclusaoDoCrm: unknown, curso: string) {
-  const coleta = ficha.entrada.jornada.coleta ?? {}
-  const conclusao = coleta.tempo_formacao === null ? '' : texto(coleta.tempo_formacao) || texto(conclusaoDoCrm)
-  const entrada = { ...ficha.entrada, jornada: { ...ficha.entrada.jornada,
-    coleta: { ...coleta, tempo_formacao: conclusao },
-  } }
-  let avaliacao = avaliarFicha(entrada)
-  const agora = new Date()
-  const previsao = conclusao ? avaliarConclusao(conclusao, null, agora).leitura : null
-  const estudante = !avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && (
-    coleta.graduacao_concluida === 'cursando' || avaliacao.grupo === 'estudante'
-    || previsao?.tipo === 'posicao_no_curso' || (previsao?.tipo === 'data' && previsao.data > agora)
-  )
-  if (estudante) {
-    entrada.jornada.coleta.graduacao_concluida = 'cursando'
-    avaliacao = avaliarFicha(entrada)
-  }
-  const formacao = texto(coleta.graduacao) || avaliacao.profissao
-  if (!avaliacao.semGraduacao && !formacao) {
-    return { motivo: 'formacao_ausente', mensagem: 'Pergunte qual é o curso de graduação do lead e registre a resposta para avaliar a compatibilidade.' }
-  }
-  if (!avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && !estudante && !avaliacao.perguntaConfirmacaoFormacao) {
-    return { motivo: 'conclusao_nao_confirmada', mensagem: 'Pergunte somente se o lead já concluiu a graduação ou ainda está cursando. Registre a resposta e refaça a avaliação.' }
-  }
-
-  return {
-    ficha: { ...ficha, entrada, avaliacao },
-    input: {
-      curso_interesse: curso,
-      formacao_academica: formacao ?? 'Sem formação superior',
-      contexto_qualificacao: avaliacao.semGraduacao ? 'sem_graduacao' : estudante ? 'estudante' : 'normal',
-      ...(estudante ? { conclusao_graduacao_bruta: conclusao } : {}),
-    },
-    evidencia: { conclusao, graduacaoConcluida: coleta.graduacao_concluida ?? null, pergunta: avaliacao.perguntaConfirmacaoFormacao },
-  }
-}
 
 export async function avaliarElegibilidadeV1(banco: SupabaseClient, req: Request): Promise<Response> {
   const corpo: unknown = await req.json().catch(() => null)

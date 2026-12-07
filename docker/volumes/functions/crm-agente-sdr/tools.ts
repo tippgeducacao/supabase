@@ -74,6 +74,8 @@ export type CtxConversa = ContextoElegibilidade & {
   historicoConversa?: Msg[];
   /** Ficha do atendimento (canário): presente ⇒ trava do cronograma, contagem de objeções e coleta na jornada. */
   ficha?: { inicioRodada: string } | null;
+  /** Ensaio (modoTeste): o lead não existe no banco. A ficha é a do simulador, em memória, e nada é gravado. */
+  fichaDeTeste?: { cadastro: string | null; jornada: import('./fichaAtendimento.ts').Jornada };
   /** Só dura a rodada atual: após falha da matriz, responder sem repetir a chamada. */
   compatibilidadeIndisponivel?: boolean;
   /** A tool pediu confirmação real do lead; esta rodada termina fazendo a pergunta. */
@@ -1105,6 +1107,23 @@ async function enviaInformacoes(supabase: any, input: any, ctx: CtxConversa, too
 // sendo ignorado aqui desde sempre: o modelo mandava 'nao_perturbe' em 99,7% das
 // pausas por desinteresse e o lead seguia recebendo template (1.244 pessoas
 // cutucadas depois de pedir pra parar, em 90 dias).
+/** O histórico real traz a declaração do próprio lead de que não tem graduação (evidenciaFormacao.ts)? */
+async function semGraduacaoComprovada(supabase: any, ctx: CtxConversa): Promise<boolean> {
+  if (avaliarEvidenciaSemGraduacao(ctx.historicoConversa).autorizada) return true;
+  // 14/10/2026: a resposta curta à pergunta de graduação também vale, com a chave ligada
+  // (evidenciaFormacao.ts). A chave só é lida quando essa leitura mudaria a decisão.
+  const curta = avaliarEvidenciaSemGraduacao(ctx.historicoConversa, { respostaCurta: true }).autorizada;
+  return curta && await respostaCurtaLigada(supabase, ctx.telefone);
+}
+
+// Sem graduação e trabalha na área da pós (decisão de 07/12/2026): não é arquivado. A IA para e o lead
+// fica com quem atende, com este motivo na pausa. Quem não trabalha na área segue arquivado.
+export const MOTIVO_SEM_GRADUACAO_NA_AREA = 'Sem graduação e trabalha na área: aguardando quem atende';
+async function semGraduacaoAtuaNaArea(supabase: any, ctx: CtxConversa): Promise<boolean> {
+  if (!ctx.ficha) return false;
+  return (await carregarFicha(supabase, ctx))?.entrada.jornada.coleta?.atua_na_area === 'sim';
+}
+
 async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: string) {
   // 16/11/2026: não excluir quem explicitamente escolheu curso aberto sem graduação.
   // A decisão se apoia na fala recente do lead, nunca no motivo inventado pela IA.
@@ -1116,16 +1135,17 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
   if (semVinculoPpg) return semVinculoPpg;
   // Antes de QUALQUER escrita: o enum escolhido pelo modelo não comprova o fato.
   // Contextos legados sem histórico também ficam fechados para sem_graduacao.
-  if (input.tipo === 'sem_graduacao' && !avaliarEvidenciaSemGraduacao(ctx.historicoConversa).autorizada) {
-    // 14/10/2026: a resposta curta à pergunta de graduação também vale, com a chave ligada
-    // (evidenciaFormacao.ts). A chave só é lida quando essa leitura mudaria a decisão.
-    const curta = avaliarEvidenciaSemGraduacao(ctx.historicoConversa, { respostaCurta: true }).autorizada;
-    if (!curta || !(await respostaCurtaLigada(supabase, ctx.telefone))) return bloqueioSemEvidenciaGraduacao(toolUseId);
-  }
+  if (input.tipo === 'sem_graduacao' && !(await semGraduacaoComprovada(supabase, ctx))) return bloqueioSemEvidenciaGraduacao(toolUseId);
+  const naArea = input.tipo === 'sem_graduacao' && await semGraduacaoAtuaNaArea(supabase, ctx);
+  const motivo = naArea ? MOTIVO_SEM_GRADUACAO_NA_AREA : input.motivo ?? null;
+  // A saída que a ferramenta executou vai declarada no retorno: o motor a lê para a despedida fixa, também
+  // quando quem chegou aqui foi a verificação de compatibilidade (encerramento.ts, encerramentoDeclarado).
+  const fim = input.tipo === 'sem_graduacao'
+    ? { encerramento: { tool: 'pausa_ia', input: { tipo: naArea ? 'sem_graduacao_na_area' : 'sem_graduacao', motivo } } } : {};
   const { error } = await supabase.rpc('crm_set_pausa_ia', {
     p_telefone: ctx.telefone,
     p_pausa: true,
-    p_motivo: input.motivo ?? null,
+    p_motivo: motivo,
   });
   if (error) throw new Error(`crm_set_pausa_ia: ${error.message}`);
   // n8n também desligava o follow-up automático ao pausar.
@@ -1144,6 +1164,7 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
   // tem ensino médio e quem ainda está CURSANDO — e o segundo não pode ser
   // arquivado (volta a ser elegível ao se formar; o caminho dele é agendar_retorno
   // com tipo="formatura").
+  if (naArea) return { ...fim, mensagem: 'Atendimento em Pausa', status: 'pausado', motivo_saida: 'sem_graduacao_na_area', arquivado: false, id: toolUseId };
   if (input.tipo === 'nao_perturbe' || input.tipo === 'sem_graduacao') {
     try {
       const { data, error: eArq } = await supabase.rpc('crm_agente_arquivar_desinteresse', {
@@ -1153,6 +1174,7 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
       if (eArq) throw new Error(eArq.message);
       const d = (data ?? {}) as Record<string, any>;
       return {
+        ...fim,
         mensagem: 'Atendimento em Pausa',
         status: 'pausado',
         motivo_saida: input.tipo === 'sem_graduacao' ? 'sem_graduacao' : 'opt_out',
@@ -1165,7 +1187,7 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
       console.error(`[crm-agente-sdr] arquivamento (${input.tipo}) falhou: ${(e as Error).message}`);
     }
   }
-  return { mensagem: 'Atendimento em Pausa', status: 'pausado', id: toolUseId };
+  return { ...fim, mensagem: 'Atendimento em Pausa', status: 'pausado', id: toolUseId };
 }
 
 // ── agendar_retorno ─────────────────────────────────────────────────────────
@@ -1359,8 +1381,7 @@ async function atualizarDadosLead(supabase: any, input: any, ctx: CtxConversa, t
   // Aula MVP (sem pós): depois da formação vem o portfólio, para os dois modelos (portfolio.ts).
   const passoDaColeta = ctx.aulaSemPos ? passoAulaSemPos(input ?? {})
     : ctx.soInformar ? fatoDaColeta(input ?? {}) : ctx.ficha ? proximoPassoDaColeta(input ?? {}, new Date(), ctx.coletaAntesDoConvite === true) : '';
-  // Regras v2 (C21): o retorno manda o rótulo neutro; o código decide o prazo de quem ainda cursa.
-  const proximoPasso = ctx.regrasV2 && passoDaColeta ? passoDaColeta.replace(/estudante_apto|estudante_fora_do_prazo/g, 'estudante') : passoDaColeta;
+  const proximoPasso = passoDaColeta;
   if (!nome && !formacao && !tempoFormacao) {
     if (ctx.soInformar) return sair(`Registrado.${registroFicha}${proximoPasso ? ` ${proximoPasso}` : ''}`);
     return sair(`Registrado.${registroFicha} ${proximoPasso ? `${proximoPasso} ` : ''}NUNCA comente com o lead que registrou ou salvou os dados dele.`);
@@ -1433,7 +1454,14 @@ export async function executarTool(
       case 'consulta_disponibilidade': return await consultaDisponibilidade(supabase, input, ctx, id, opcoes.comDados === true);
       case 'confirmar_agendamento': return await confirmarAgendamento(supabase, input, ctx, id);
       case 'remarcar_agendamento': return await remarcarAgendamento(supabase, input, ctx, id);
-      case 'verificar_compatibilidade_curso': return await verificarCompatibilidade(supabase, input, ctx, id);
+      case 'verificar_compatibilidade_curso': return await verificarCompatibilidade(supabase, input, ctx, id, {
+        semGraduacaoComprovada: () => semGraduacaoComprovada(supabase, ctx),
+        // Ensaio: nada é pausado nem arquivado; o retorno declara a saída que a produção executaria.
+        encerrarSemGraduacao: async () => ctx.modoTeste
+          ? { status: 'pausado', simulado: true, encerramento: { tool: 'pausa_ia', input: {
+            tipo: ctx.fichaDeTeste?.jornada.coleta?.atua_na_area === 'sim' ? 'sem_graduacao_na_area' : 'sem_graduacao' } } }
+          : pausaIa(supabase, { tipo: 'sem_graduacao', motivo: 'Lead não possui graduação nenhuma' }, ctx, id),
+      });
       case 'consulta_objecoes': return await consultaObjecoes(supabase, input, id, ctx);
       case 'envia_informacoes': {
         const ofertaLivre = consultarCursosLivresVenda(input?.curso_escolhido);

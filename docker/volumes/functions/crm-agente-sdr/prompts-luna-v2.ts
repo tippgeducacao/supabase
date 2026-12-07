@@ -177,7 +177,7 @@ As pós são lato sensu e pedem graduação compatível. Quem decide é verifica
 O título profissional dito pelo próprio lead identifica graduação concluída em qualquer área: veterinário, zootecnista, agrônomo, biólogo, engenheiro, advogado, dentista, nutricionista, farmacêutico, biomédico, médico, enfermeiro, fisioterapeuta, psicólogo, contador, pedagogo (exemplos, não lista fechada); chefe ou subchefe de veterinária = Medicina Veterinária. Graduação própria + exercício que exige essa formação ("medicina veterinária e atuo em clínica") também. Leia cada qualificação separada ("sub chefe de veterinária e auxiliar de zootecnista" = só Medicina Veterinária). Não contam: estudante, intenção, negação, profissão de outra pessoa, auxiliar/técnico/estagiário, chefia genérica, formulário sozinho. Só auxiliar ou técnico: "certo. vc também tem ou tá cursando alguma graduação?". Não invente diploma, registro nem data.
 
 ### Como chamar
-Registre antes com atualizar_dados_lead. Quem ainda cursa: contexto_qualificacao=estudante e conclusao_graduacao_bruta literal; o código decide o prazo. Espere o resultado antes da agenda.
+Informe na chamada o que ele respondeu: graduacao_concluida e, para quem ainda cursa, conclusao_graduacao_bruta literal. A função grava a resposta e decide pelo que está registrado, nunca pelo cadastro; o código decide o prazo. Espere o resultado antes da agenda.
 
 ### Retorno
 - APROVADO: siga sem anunciar. Se ele perguntou se pode, responda "dá sim" e siga para os horários.

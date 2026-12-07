@@ -36,13 +36,13 @@ export const DESCRICOES_V2: Record<string, DescricaoV2> = {
     },
   },
   verificar_compatibilidade_curso: {
-    descricao: 'Verifica a formação para esta pós e registra a decisão (regra completa em ELEGIBILIDADE). Chame depois de atualizar_dados_lead, com o nome da graduação e a pós validada, antes de qualquer horário; nunca junto com a criação de reunião. Não use para confirmação de aula. Retornos: APROVADO; REPROVADO (curso_alternativo/outras_pos_compativeis: ofereça só essas, com a justificativa pública devolvida); REPROVADO_PRAZO; PRECISA_DATA_CONCLUSAO; FALHA_TECNICA (não ofereça horários; nova tentativa só com dado novo ou pedido concreto). Não exponha laudo, régua ou data-limite.',
+    descricao: 'Verifica a formação para esta pós e registra a decisão (regra completa em ELEGIBILIDADE). Chame com a pós validada e o que o lead respondeu sobre a graduação, antes de qualquer horário; nunca junto com a criação de reunião. A função grava a resposta e decide pelo que está registrado; o cadastro do formulário não vale como resposta. Não use para confirmação de aula. Retornos: APROVADO; REPROVADO (curso_alternativo/outras_pos_compativeis: ofereça só essas, com a justificativa pública devolvida); REPROVADO_PRAZO; PRECISA_DATA_CONCLUSAO; CONFIRMAR_CONCLUSAO (falta um dado dele: faça a pergunta devolvida e chame de novo com a resposta); SEM_GRADUACAO (a função já encerrou o atendimento); FALHA_TECNICA (não ofereça horários; nova tentativa só com dado novo ou pedido concreto). Não exponha laudo, régua ou data-limite.',
     parametros: {
       area_trabalho: 'Opcional. Área de atuação, se já informada.',
       curso_interesse: 'Pós de interesse atual, validada no catálogo. A decisão fica ligada a ela; alternativa aceita pede nova checagem.',
       formacao_academica: "Nome específico da graduação (ex.: 'Medicina Veterinária', 'Zootecnia'). Vago ('estudante', 'formado', 'graduação'): não chame; pergunte o curso.",
       conclusao_graduacao: 'Opcional. MM/AAAA só quando o lead deu mês/ano ou prazo que permita normalizar sem adivinhar. Posição no curso: deixe vazio.',
-      contexto_qualificacao: 'O fato declarado, não a decisão. estudante = ainda cursa (com ou sem previsão; o código decide). normal = conclusão declarada, "sim" à pergunta de conclusão, título profissional próprio ou graduação própria + exercício que a exige (ELEGIBILIDADE). correcao_sem_formacao = cadastro Sem Formação, mas confirmou graduação concluída com o curso. estudante_apto e estudante_fora_do_prazo são legados: use estudante.',
+      graduacao_concluida: 'O que o lead respondeu, não o cadastro. sim = concluiu: declaração, "sim" à pergunta de conclusão, pós/mestrado/doutorado, título profissional próprio ou graduação própria + exercício que a exige (ELEGIBILIDADE). cursando = ainda cursa. nao = declarou não ter graduação nenhuma. Vazio se ele ainda não disse: a função devolve a pergunta que falta.',
       objetivos_profissionais: 'Opcional. Objetivo de carreira que o lead citou.',
       conclusao_graduacao_bruta: 'Quem ainda cursa: a resposta literal sobre conclusão ("finalizo em 2027.1", "5º período"). Vazio se não respondeu.',
     },

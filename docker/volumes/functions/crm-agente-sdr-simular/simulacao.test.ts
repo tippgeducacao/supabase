@@ -249,6 +249,21 @@ describe('replay sem envio e diagnóstico sem thinking', () => {
     expect(JSON.stringify(resultado)).not.toContain('Isso conta como retenção');
   });
 
+  // 07/12/2026: espelho do motor. A verificação que constata "sem graduação" já encerrou em código.
+  it('verificação que declara o encerramento fecha o turno com a despedida fixa', async () => {
+    const deps = dependencias();
+    const declarado = { tool: 'pausa_ia', input: { tipo: 'sem_graduacao_na_area' } };
+    vi.mocked(deps.mockTool).mockResolvedValueOnce(JSON.stringify({ output: 'SEM_GRADUACAO', pode_cursar: false, status: 'pausado', encerramento: declarado }));
+    vi.mocked(deps.chamarPrincipal).mockResolvedValueOnce({ content: [
+      { type: 'text', text: 'entendi, mas temos um curso de extensão que pode servir' },
+      { type: 'tool_use', id: 'verif', name: 'verificar_compatibilidade_curso', input: { curso_interesse: 'Nutrição de Bovinos', graduacao_concluida: 'nao' } },
+    ] });
+    const resultado = await executarSimulacao(validarEntradaSimulacao({ mensagens: ['não tenho faculdade, mas trabalho com gado'], sem_presente_escola: true }), deps);
+    expect(deps.chamarPrincipal).toHaveBeenCalledTimes(1);
+    expect(resultado.transcript.filter((t) => t.quem === 'joao').map((t) => t.texto)).toEqual([respostaDoEncerramento(declarado)]);
+    expect(JSON.stringify(resultado.transcript.filter((t) => t.quem === 'joao'))).not.toContain('extensão');
+  });
+
   it('despedida sem o convite da Escola (14/10/2026) e registrada para o próximo turno', async () => {
     const deps = dependencias();
     vi.mocked(deps.chamarPrincipal).mockResolvedValueOnce({ content: [

@@ -465,12 +465,15 @@ describe('carregarTools: cada provedor lê a SUA tabela', () => {
     expect(pedido.tools).toEqual(FERRAMENTAS_POR_AGENTE.agente_validacao.map((a) => FERRAMENTAS[a]));
   });
 
-  it('recontato recebe coleta e retorno reais, e o estudante neutro sobrevive à tradução para a API', async () => {
+  it('recontato recebe coleta e retorno reais, e a conclusão respondida sobrevive à tradução para a API', async () => {
     const tools = await agente.carregarTools(banco({}).client, 'agente_recontato', luna);
     const pedido = paraPedidoOpenai({ messages: [], tools }, { modelo: 'gpt-6.1-terra', esforco: 'medium' }) as { tools: any[] };
     expect(pedido.tools.find((t) => t.name === 'atualizar_dados_lead')?.parameters.properties.graduacao_concluida.enum).toContain('cursando');
     expect(pedido.tools.find((t) => t.name === 'agendar_retorno')?.parameters.properties.tipo.enum).toEqual(['analise', 'formatura']);
-    expect(pedido.tools.find((t) => t.name === 'verificar_compatibilidade_curso')?.parameters.properties.contexto_qualificacao.enum).toContain('estudante');
+    const verificacao = pedido.tools.find((t) => t.name === 'verificar_compatibilidade_curso')?.parameters.properties;
+    expect(verificacao.graduacao_concluida.enum).toEqual(['sim', 'cursando', 'nao']);
+    // 07/12/2026: a IA não declara mais a decisão ("normal", "estudante_apto"...): informa o que o lead respondeu.
+    expect(verificacao).not.toHaveProperty('contexto_qualificacao');
     expect(pedido.tools.find((t) => t.name === 'consulta_disponibilidade')?.parameters.properties.periodo_desejado.enum).toEqual(['manha', 'tarde', 'noite', 'qualquer']);
   });
 

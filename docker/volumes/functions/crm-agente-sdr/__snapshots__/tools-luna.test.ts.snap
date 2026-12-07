@@ -229,20 +229,18 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "conclusao_graduacao_bruta": {
             "type": "string",
           },
-          "contexto_qualificacao": {
-            "enum": [
-              "normal",
-              "estudante",
-              "estudante_apto",
-              "estudante_fora_do_prazo",
-              "correcao_sem_formacao",
-            ],
-            "type": "string",
-          },
           "curso_interesse": {
             "type": "string",
           },
           "formacao_academica": {
+            "type": "string",
+          },
+          "graduacao_concluida": {
+            "enum": [
+              "sim",
+              "cursando",
+              "nao",
+            ],
             "type": "string",
           },
           "objetivos_profissionais": {
@@ -367,20 +365,18 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "conclusao_graduacao_bruta": {
             "type": "string",
           },
-          "contexto_qualificacao": {
-            "enum": [
-              "normal",
-              "estudante",
-              "estudante_apto",
-              "estudante_fora_do_prazo",
-              "correcao_sem_formacao",
-            ],
-            "type": "string",
-          },
           "curso_interesse": {
             "type": "string",
           },
           "formacao_academica": {
+            "type": "string",
+          },
+          "graduacao_concluida": {
+            "enum": [
+              "sim",
+              "cursando",
+              "nao",
+            ],
             "type": "string",
           },
           "objetivos_profissionais": {
@@ -777,20 +773,18 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "conclusao_graduacao_bruta": {
             "type": "string",
           },
-          "contexto_qualificacao": {
-            "enum": [
-              "normal",
-              "estudante",
-              "estudante_apto",
-              "estudante_fora_do_prazo",
-              "correcao_sem_formacao",
-            ],
-            "type": "string",
-          },
           "curso_interesse": {
             "type": "string",
           },
           "formacao_academica": {
+            "type": "string",
+          },
+          "graduacao_concluida": {
+            "enum": [
+              "sim",
+              "cursando",
+              "nao",
+            ],
             "type": "string",
           },
           "objetivos_profissionais": {
@@ -1118,20 +1112,18 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "conclusao_graduacao_bruta": {
             "type": "string",
           },
-          "contexto_qualificacao": {
-            "enum": [
-              "normal",
-              "estudante",
-              "estudante_apto",
-              "estudante_fora_do_prazo",
-              "correcao_sem_formacao",
-            ],
-            "type": "string",
-          },
           "curso_interesse": {
             "type": "string",
           },
           "formacao_academica": {
+            "type": "string",
+          },
+          "graduacao_concluida": {
+            "enum": [
+              "sim",
+              "cursando",
+              "nao",
+            ],
             "type": "string",
           },
           "objetivos_profissionais": {
@@ -1338,20 +1330,18 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "conclusao_graduacao_bruta": {
             "type": "string",
           },
-          "contexto_qualificacao": {
-            "enum": [
-              "normal",
-              "estudante",
-              "estudante_apto",
-              "estudante_fora_do_prazo",
-              "correcao_sem_formacao",
-            ],
-            "type": "string",
-          },
           "curso_interesse": {
             "type": "string",
           },
           "formacao_academica": {
+            "type": "string",
+          },
+          "graduacao_concluida": {
+            "enum": [
+              "sim",
+              "cursando",
+              "nao",
+            ],
             "type": "string",
           },
           "objetivos_profissionais": {

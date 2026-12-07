@@ -13,6 +13,7 @@ export type Encerramento = { tool: string; input: Record<string, unknown> };
 
 export type MotivoEncerramento =
   | 'sem_graduacao'
+  | 'sem_graduacao_na_area'
   | 'humano'
   | 'ligacao'
   | 'aluno'
@@ -24,6 +25,9 @@ export type MotivoEncerramento =
 const DESPEDIDAS: Record<MotivoEncerramento, string> = {
   sem_graduacao: 'nossas pós seguem o modelo lato sensu, que pede graduação completa pra matrícula. '
     + 'fica à vontade pra nos procurar quando concluir, vai ser um prazer marcar essa conversa.',
+  // 07/12/2026: sem graduação e trabalha na área. Não é arquivado: alguém do time continua a conversa.
+  sem_graduacao_na_area: 'nossas pós seguem o modelo lato sensu, que pede graduação completa pra matrícula. '
+    + 'vou passar seu contato pra alguém do time falar com vc.',
   humano: 'claro, já te passo pra alguém do time aqui.',
   ligacao: 'beleza, já vou te ligar.',
   aluno: 'esse convite era pra quem ainda não é aluno, desculpa a confusão. '
@@ -43,6 +47,16 @@ export const DESPEDIDA_GENERICA = DESPEDIDAS.desinteresse;
 export function toolConcluida(output: Record<string, unknown> | undefined): boolean {
   if (!output || output.status === 'bloqueado' || output.status === 'erro' || output.ok === false) return false;
   return !/^(?:Erro ao executar|Não consegui agendar)\b/i.test(String(output.resultado ?? ''));
+}
+
+/**
+ * O encerramento que a própria ferramenta executou e declarou no retorno. A verificação de compatibilidade
+ * que constata "sem graduação" pausa ou arquiva em código: para o motor, vale como a pausa que ela fez.
+ */
+export function encerramentoDeclarado(output: Record<string, unknown> | undefined): Encerramento | null {
+  const e = output?.encerramento as { tool?: unknown; input?: unknown } | undefined;
+  if (!e || typeof e.tool !== 'string' || !toolConcluida(output)) return null;
+  return { tool: e.tool, input: e.input && typeof e.input === 'object' ? e.input as Record<string, unknown> : {} };
 }
 
 export function despedidaDe(e: Encerramento | null): string | null {
@@ -143,6 +157,7 @@ export function motivoDoEncerramento(e: Encerramento): MotivoEncerramento | null
 
   const tipo = String(e.input?.tipo ?? '').toLowerCase();
   if (tipo === 'sem_graduacao') return 'sem_graduacao';
+  if (tipo === 'sem_graduacao_na_area') return 'sem_graduacao_na_area';
   if (tipo === 'nao_perturbe') return 'desinteresse';
 
   const motivo = String(e.input?.motivo ?? '').toLowerCase();
@@ -158,7 +173,7 @@ export function motivoDoEncerramento(e: Encerramento): MotivoEncerramento | null
 
 // Nem toda pausa é adeus. Em `humano`, `ligacao`, `aluno` e `cancelamento` o atendimento
 // CONTINUA — alguém do time assume. Só nos outros a conversa acabou de verdade.
-const NAO_SAO_ADEUS = new Set<MotivoEncerramento>(['humano', 'ligacao', 'aluno', 'cancelamento']);
+const NAO_SAO_ADEUS = new Set<MotivoEncerramento>(['humano', 'ligacao', 'aluno', 'cancelamento', 'sem_graduacao_na_area']);
 
 /**
  * Alguém do time vai assumir daqui? (ligação, atendente, suporte de aluno, remarcação)

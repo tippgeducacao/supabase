@@ -12,8 +12,8 @@ describe('proximoPassoDaColeta', () => {
     expect(sem).toContain('quando ele aceitar a conversa com o monitor');
     const posicao = proximoPassoDaColeta({ formacao: 'Medicina Veterinária', tempo_formacao: '6º semestre', graduacao_concluida: 'cursando' }, agora, true);
     expect(posicao).not.toContain('PRÓXIMO PASSO');
-    expect(proximoPassoDaColeta({ tempo_formacao: 'cursando, conclui em 2029', graduacao_concluida: 'cursando' }, agora, true)).toContain('estudante_fora_do_prazo');
-    expect(proximoPassoDaColeta({ tempo_formacao: 'cursando, me formo no fim do ano', graduacao_concluida: 'cursando' }, agora, true)).toContain('estudante_apto');
+    expect(proximoPassoDaColeta({ tempo_formacao: 'cursando, conclui em 2029', graduacao_concluida: 'cursando' }, agora, true)).toContain('DEPOIS da data-limite');
+    expect(proximoPassoDaColeta({ tempo_formacao: 'cursando, me formo no fim do ano', graduacao_concluida: 'cursando' }, agora, true)).toContain('dentro do prazo');
     // Desligado, igual a antes.
     expect(proximoPassoDaColeta({ tempo_formacao: 'nos períodos finais da faculdade', graduacao_concluida: 'cursando' }, agora)).toContain('PRÓXIMO PASSO: falta saber');
   });
@@ -21,19 +21,21 @@ describe('proximoPassoDaColeta', () => {
   it('"2031 em janeiro" ⇒ manda checar como fora do prazo, sem perguntar mais nada', () => {
     const t = proximoPassoDaColeta({ formacao: 'Medicina Veterinária', tempo_formacao: 'cursando, conclui em janeiro de 2031', graduacao_concluida: 'cursando' }, agora);
     expect(t).toContain('01/2031');
-    expect(t).toContain('contexto_qualificacao="estudante_fora_do_prazo"');
+    expect(t).toContain('graduacao_concluida="cursando", conclusao_graduacao="01/2031"');
+    // 07/12/2026: a IA informa o que o lead respondeu; o rótulo da decisão saiu do contrato.
+    expect(t).not.toMatch(/contexto_qualificacao|estudante_apto|estudante_fora_do_prazo/);
     expect(t).toContain('Não pergunte o mês');
   });
 
   it('só o ano ("2029") já basta para fora do prazo', () => {
     const t = proximoPassoDaColeta({ tempo_formacao: 'cursando, conclui em 2029', graduacao_concluida: 'cursando' }, agora);
-    expect(t).toContain('estudante_fora_do_prazo');
+    expect(t).toContain('DEPOIS da data-limite');
     expect(t).toContain('12/2029');
   });
 
   it('"me formo no fim do ano" ⇒ dentro do prazo, checa antes de convidar', () => {
     const t = proximoPassoDaColeta({ formacao: 'Medicina Veterinária', tempo_formacao: 'cursando, me formo no fim do ano', graduacao_concluida: 'cursando' }, agora);
-    expect(t).toContain('contexto_qualificacao="estudante_apto"');
+    expect(t).toContain('graduacao_concluida="cursando", conclusao_graduacao="12/2026"');
     expect(t).toContain('12/2026');
   });
 
