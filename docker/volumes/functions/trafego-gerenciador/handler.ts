@@ -60,7 +60,10 @@ export interface LinhaMeta {
   orcamento_dia: number | null;
   orcamento_total: number | null;
   objetivo: string | null;
+  /** A peça pequena, para a lista (ver `imagensDoCriativo`). */
   miniatura: string | null;
+  /** A peça em tamanho real (imagem ou capa do vídeo), para o detalhe. */
+  imagem: string | null;
   atual: Numeros;
   anterior: Numeros | null;
 }
@@ -94,10 +97,39 @@ export const PRAZO_TOTAL_MS = 50_000;
 
 type Acao = { action_type?: string; value?: string | number };
 type LinhaInsight = Record<string, unknown> & { actions?: Acao[]; video_thruplay_watched_actions?: Acao[] };
-type ObjetoMeta = Record<string, unknown> & { id: string; creative?: { thumbnail_url?: string } };
+export interface CriativoMeta {
+  thumbnail_url?: string;
+  image_url?: string;
+  object_story_spec?: { link_data?: { picture?: string }; video_data?: { image_url?: string } };
+  asset_feed_spec?: { images?: { url?: string }[]; videos?: { thumbnail_url?: string }[] };
+}
+type ObjetoMeta = Record<string, unknown> & { id: string; creative?: CriativoMeta };
 
 // ---------------------------------------------------------------------------------------------
 // Regras puras
+
+/**
+ * A peça do anúncio. O `thumbnail_url` da Meta é a FOTO DO PERFIL DA PÁGINA em vários anúncios (peça
+ * estática e vídeo subidos de certo jeito): conferido em 07/12/2026 no ad00754_SA e no ad09009_QUALI, que
+ * apareciam com o logo da PPGVET na aba Campanhas (o diretor: "por que não aparece a prévia do criativo?").
+ * A peça de verdade vem em `image_url` (estática), `video_data.image_url` (capa do vídeo) ou no
+ * `asset_feed_spec` (criativo dinâmico). Foto de perfil = o tipo `t39.30808-1` no endereço do CDN.
+ */
+export function ehFotoDoPerfil(url: string | null | undefined): boolean {
+  return !!url && url.includes("/t39.30808-1/");
+}
+
+export function imagensDoCriativo(c: CriativoMeta | null | undefined): { miniatura: string | null; imagem: string | null } {
+  const miniatura = c?.thumbnail_url ?? null;
+  const imagem =
+    c?.image_url ??
+    c?.object_story_spec?.video_data?.image_url ??
+    c?.asset_feed_spec?.images?.find((i) => i?.url)?.url ??
+    c?.asset_feed_spec?.videos?.find((v) => v?.thumbnail_url)?.thumbnail_url ??
+    c?.object_story_spec?.link_data?.picture ??
+    (ehFotoDoPerfil(miniatura) ? null : miniatura);
+  return { miniatura: miniatura && !ehFotoDoPerfil(miniatura) ? miniatura : imagem, imagem: imagem ?? null };
+}
 // ---------------------------------------------------------------------------------------------
 
 export const contaSemPrefixo = (c: string) => String(c ?? "").trim().replace(/^act_/i, "");
@@ -269,7 +301,9 @@ async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string
 }
 
 const CAMPOS_BASE = "spend,impressions,reach,frequency,inline_link_clicks,actions";
-const CAMPOS_ANUNCIO = "creative.thumbnail_width(160).thumbnail_height(160){thumbnail_url}";
+const CAMPOS_ANUNCIO =
+  "creative.thumbnail_width(160).thumbnail_height(160){thumbnail_url,image_url," +
+  "object_story_spec{link_data{picture},video_data{image_url}},asset_feed_spec{images{url},videos{thumbnail_url}}}";
 const CAMPOS_OBJETO: Record<Nivel, string> = {
   campanha: "id,name,status,effective_status,daily_budget,lifetime_budget,objective,stop_time",
   conjunto: "id,name,status,effective_status,daily_budget,lifetime_budget,campaign_id,end_time",
@@ -361,7 +395,7 @@ function linhaDoObjeto(conta: string, nivel: Nivel, o: ObjetoMeta | undefined, i
     orcamento_dia: nivel === "anuncio" ? null : centavos(o?.daily_budget),
     orcamento_total: nivel === "anuncio" ? null : centavos(o?.lifetime_budget),
     objetivo: nivel === "campanha" ? ((o?.objective as string) ?? null) : null,
-    miniatura: nivel === "anuncio" ? (o?.creative?.thumbnail_url ?? null) : null,
+    ...(nivel === "anuncio" ? imagensDoCriativo(o?.creative) : { miniatura: null, imagem: null }),
     atual: ins ? numerosDaLinha(ins) : { ...ZERO },
     anterior: null,
   };

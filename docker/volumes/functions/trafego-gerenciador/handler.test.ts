@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  dataDaMeta, ErroGerenciador, hojeEmBrasilia, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, periodoAteHoje,
+  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, periodoAteHoje,
   validarPedidoStatus, validarPeriodo,
   type ContaMeta,
 } from "./handler";
@@ -154,7 +154,7 @@ describe("lerMetricas", () => {
     const lista = chamadas.find((c) => c.url.includes("/ads?"))!;
     expect(decodeURIComponent(lista.url)).not.toContain("DISAPPROVED");
     const a1 = r.anuncios.find((a) => a.id === "a1")!;
-    expect(a1).toMatchObject({ miniatura: "https://x/a1.jpg", conjunto_nome: "AVES", campanha_nome: "✅ FORM_LEAD_POS-SA" });
+    expect(a1).toMatchObject({ miniatura: "https://x/a1.jpg", imagem: "https://x/a1.jpg", conjunto_nome: "AVES", campanha_nome: "✅ FORM_LEAD_POS-SA" });
     // o fim que vale é o primeiro: o conjunto acabou em 01/12 (23:59 de Brasília), antes da campanha
     expect(a1.termina_em).toBe("2026-12-02T02:59:00.000Z");
     expect(r.campanhas.find((c) => c.id === "c1")?.termina_em).toBe("2027-01-01T02:59:00.000Z");
@@ -252,5 +252,25 @@ describe("pausar e ativar", () => {
 
   it("limite de chamadas vira pedido de pausa", () => {
     expect(mensagemDaMeta({ code: 17, message: "User request limit reached" }, "1")).toMatch(/limite de chamadas/);
+  });
+});
+
+describe("a peça do anúncio (07/12/2026: o thumbnail era a foto do perfil da página)", () => {
+  const PERFIL = "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/625583060_n.jpg?x=1";
+  it("peça estática: a miniatura de perfil dá lugar ao image_url, que também é a imagem grande", () => {
+    expect(ehFotoDoPerfil(PERFIL)).toBe(true);
+    expect(imagensDoCriativo({ thumbnail_url: PERFIL, image_url: "https://cdn/t45.1600-4/peca.png" }))
+      .toEqual({ miniatura: "https://cdn/t45.1600-4/peca.png", imagem: "https://cdn/t45.1600-4/peca.png" });
+  });
+  it("vídeo: a capa do vídeo; com miniatura boa (quadro do vídeo), ela fica na lista e a capa no detalhe", () => {
+    expect(imagensDoCriativo({ thumbnail_url: PERFIL, object_story_spec: { video_data: { image_url: "https://www.facebook.com/ads/image/?d=capa" } } }))
+      .toEqual({ miniatura: "https://www.facebook.com/ads/image/?d=capa", imagem: "https://www.facebook.com/ads/image/?d=capa" });
+    expect(imagensDoCriativo({ thumbnail_url: "https://cdn/t15.5256-10/quadro.avif", object_story_spec: { video_data: { image_url: "https://www.facebook.com/ads/image/?d=capa" } } }))
+      .toEqual({ miniatura: "https://cdn/t15.5256-10/quadro.avif", imagem: "https://www.facebook.com/ads/image/?d=capa" });
+  });
+  it("criativo dinâmico pelo asset_feed_spec; sem nada além da foto de perfil, sem imagem nenhuma", () => {
+    expect(imagensDoCriativo({ thumbnail_url: PERFIL, asset_feed_spec: { images: [{}, { url: "https://cdn/i2.jpg" }] } }).imagem).toBe("https://cdn/i2.jpg");
+    expect(imagensDoCriativo({ thumbnail_url: PERFIL })).toEqual({ miniatura: null, imagem: null });
+    expect(imagensDoCriativo(undefined)).toEqual({ miniatura: null, imagem: null });
   });
 });
