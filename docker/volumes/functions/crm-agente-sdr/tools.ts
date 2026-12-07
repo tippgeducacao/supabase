@@ -200,8 +200,23 @@ export type DadosDisponibilidade = {
   avanco?: AvancoDisponibilidade;
   /** O avanço não pôde ser conferido (a consulta dos dias seguintes falhou): "sem horário" vale só para o pedido. */
   avanco_falhou?: boolean;
+  /** A agenda respondeu que nenhum vendedor atende esta pós (fn_sdr_api_disponibilidade, escopo sem_vendedor). */
+  sem_vendedor?: boolean;
+  /** O nome da pós como a agenda a reconheceu. */
+  curso_nome?: string;
   erro?: string;
 };
+
+/**
+ * Falta de recurso para a conversa com o monitor (07/12/2026): a agenda foi conferida e não há o que oferecer.
+ * sem_vendedor = ninguém atende a pós; agenda_cheia = o pedido e os dias seguintes não têm vaga.
+ * null = há horário, ou a consulta não chegou ao fim (data passada, falha técnica, avanço que falhou).
+ */
+export type FaltaDeAgenda = 'sem_vendedor' | 'agenda_cheia';
+export function faltaDeAgenda(d: DadosDisponibilidade): FaltaDeAgenda | null {
+  if (d.situacao !== 'sem_horario' || d.avanco_falhou) return null;
+  return d.sem_vendedor ? 'sem_vendedor' : 'agenda_cheia';
+}
 
 const ISO_DATA = /^\d{4}-\d{2}-\d{2}$/;
 /** Quantos dias à frente a consulta avança quando o dia pedido não tem vaga. */
@@ -251,13 +266,17 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
   // Consulta com 1 retry. A sdr-api às vezes falha/cold-start; SEM distinguir erro de
   // agenda vazia, a ferramenta retornava [] e o agente dizia "sem horário" (mentira)
   // ao lead, mesmo com a agenda cheia. Agora: erro técnico ≠ ausência de horário.
-  const consultar = async (q: URLSearchParams, tentativas = 2): Promise<{ slots: any[]; erro: string | null }> => {
+  const consultar = async (q: URLSearchParams, tentativas = 2): Promise<{ slots: any[]; erro: string | null; semVendedor?: boolean; curso?: string }> => {
     let erroTecnico: string | null = null;
     for (let tentativa = 1; tentativa <= tentativas; tentativa++) {
       try {
         const res = await sdrApi(`disponibilidade?${q.toString()}`);
         const resultado: any = await res.json().catch(() => ({}));
-        if (res.ok && resultado?.success !== false) return { slots: resultado.data?.slots || resultado.slots || [], erro: null };
+        if (res.ok && resultado?.success !== false) {
+          const nome = String(resultado.data?.curso?.nome ?? '').trim();
+          return { slots: resultado.data?.slots || resultado.slots || [], erro: null,
+            semVendedor: resultado.data?.escopo === 'sem_vendedor', ...(nome ? { curso: nome } : {}) };
+        }
         erroTecnico = `HTTP ${res.status}${resultado?.error ? ` — ${resultado.error}` : ''}`;
       } catch (e) {
         erroTecnico = (e as Error).message;
@@ -273,6 +292,9 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
   if (input.horario_inicio_desejado) qs.set('horario_inicio', input.horario_inicio_desejado);
   const pedida = await consultar(qs);
   if (pedida.erro) return { ...base, situacao: 'erro_tecnico', erro: pedida.erro };
+  const cursoNome = pedida.curso ? { curso_nome: pedida.curso } : {};
+  // Nenhum vendedor atende a pós: não há dia seguinte a conferir.
+  if (pedida.semVendedor) return { ...base, ...cursoNome, situacao: 'sem_horario', sem_vendedor: true };
 
   // Dia/período pedido sem vaga: a consulta AVANÇA sozinha (mesmo dia fora do recorte pedido; depois, o
   // primeiro dos próximos dias com horário). Sem isto, feriado virava "nenhum horário" e a IA mandava
@@ -355,7 +377,7 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
     console.log(`[crm-agente-sdr] aviso de formação na disponibilidade falhou (segue): ${(e as Error).message}`);
   }
   return {
-    ...base, situacao: horarios.length ? 'ok' : 'sem_horario', horarios, formacao_checada: formacaoChecada,
+    ...base, ...cursoNome, situacao: horarios.length ? 'ok' : 'sem_horario', horarios, formacao_checada: formacaoChecada,
     ...(avanco && horarios.length ? { avanco } : {}),
     ...(avancoFalhou && !horarios.length ? { avanco_falhou: true } : {}),
   };
@@ -408,6 +430,7 @@ export function textoDisponibilidade(d: DadosDisponibilidade, v2 = false): strin
       (d.avanco_falhou
         // O avanço falhou: afirmar "sem horário nos dias seguintes" seria mentira (a agenda pode estar cheia).
         ? 'Os dias seguintes NÃO foram conferidos (a consulta deles falhou). Consulte agora o próximo dia com atendimento. Não peça ao lead para te chamar outro dia para conferir a agenda.'
+        // Só o chat do site lê esta linha: no WhatsApp, agenda conferida e sem horário pausa a IA (consultaDisponibilidade).
         : `Os ${DIAS_DE_AVANCO + 1} dias seguintes também foram conferidos e não têm horário. Não peça ao lead para te chamar outro dia para conferir a agenda. Pergunte qual outro dia ou período fica bom para ele e consulte de novo agora.`);
   } else {
     const formatted = d.horarios.map((h) => `- ${h.display} de ${h.dia_semana}, dia ${h.data} (vendedor_id: ${h.vendedor_id}, nome: ${h.vendedor_nome})`);
@@ -444,8 +467,33 @@ export function saidaDisponibilidade(d: DadosDisponibilidade, toolUseId: string,
   };
 }
 
+/** O motivo da pausa, como a equipe lê no chat (crm_agente_sdr_pausa_eventos). */
+export function motivoSemAgenda(falta: FaltaDeAgenda, curso: string): string {
+  const pos = curso.trim() ? ` para ${curso.trim()}` : '';
+  return falta === 'sem_vendedor'
+    ? `Sem horário para oferecer${pos}: nenhum vendedor atende esta pós na agenda da IA`
+    : `Sem horário para oferecer${pos}: agenda sem vaga no período consultado e nos ${DIAS_DE_AVANCO + 1} dias seguintes`;
+}
+
 async function consultaDisponibilidade(supabase: any, input: any, ctx: CtxConversa, toolUseId: string, comDados = false) {
   const dados = await dadosDisponibilidade(supabase, input, ctx);
+  // 07/12/2026: sem recurso para a conversa com o monitor, a IA não insiste em outro dia: ela para e o lead
+  // fica com o time. A pausa é da ferramenta, e o retorno a declara: o motor manda a frase fixa
+  // (encerramento.ts, sem_agenda) e encerra a rodada. Em 14 dias, 16 leads ouviram "agenda cheia" de pós sem
+  // vendedor no cadastro e a equipe marcou 4 deles em 48 h. O chat do site não tem equipe na conversa: fica
+  // com o texto de sempre.
+  const falta = faltaDeAgenda(dados);
+  if (falta && ctx.canal !== 'webchat') {
+    const motivo = motivoSemAgenda(falta, dados.curso_nome ?? String(input?.curso_escolhido ?? ''));
+    if (!ctx.modoTeste) await pausarComMotivo(supabase, ctx, motivo);
+    return {
+      resultado: `${motivo}. A IA foi pausada e o lead ficou com o time, que combina o horário com ele.`,
+      slots_raw: [], id: toolUseId, status: 'pausado', sem_recurso: falta,
+      ...(ctx.modoTeste ? { simulado: true } : {}),
+      encerramento: { tool: 'pausa_ia', input: { tipo: 'sem_agenda', motivo } },
+      ...(comDados ? { dados } : {}),
+    };
+  }
   const saida = saidaDisponibilidade(dados, toolUseId, ctx.soInformar === true, ctx.regrasV2 === true);
   if (ctx.horarioAntesDaFormacao && typeof saida.resultado === 'string') saida.resultado = saida.resultado.replace(FRASE_AGENDA_V2, FRASE_AGENDA_ETAPA);
   return { ...saida, ...(comDados ? { dados } : {}) };
@@ -1124,6 +1172,18 @@ async function semGraduacaoAtuaNaArea(supabase: any, ctx: CtxConversa): Promise<
   return (await carregarFicha(supabase, ctx))?.entrada.jornada.coleta?.atua_na_area === 'sim';
 }
 
+/** Pausa a IA para este lead, com o motivo que a equipe lê no chat, e desliga o follow-up automático. */
+async function pausarComMotivo(supabase: any, ctx: CtxConversa, motivo: string | null): Promise<void> {
+  const { error } = await supabase.rpc('crm_set_pausa_ia', {
+    p_telefone: ctx.telefone,
+    p_pausa: true,
+    p_motivo: motivo,
+  });
+  if (error) throw new Error(`crm_set_pausa_ia: ${error.message}`);
+  // n8n também desligava o follow-up automático ao pausar.
+  try { await atualizarLead(supabase, ctx.remotejid, { followup_ativado: false, followup_desligado_motivo: 'pausa_ia' }); } catch { /* não bloqueia */ }
+}
+
 async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: string) {
   // 16/11/2026: não excluir quem explicitamente escolheu curso aberto sem graduação.
   // A decisão se apoia na fala recente do lead, nunca no motivo inventado pela IA.
@@ -1142,14 +1202,7 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
   // quando quem chegou aqui foi a verificação de compatibilidade (encerramento.ts, encerramentoDeclarado).
   const fim = input.tipo === 'sem_graduacao'
     ? { encerramento: { tool: 'pausa_ia', input: { tipo: naArea ? 'sem_graduacao_na_area' : 'sem_graduacao', motivo } } } : {};
-  const { error } = await supabase.rpc('crm_set_pausa_ia', {
-    p_telefone: ctx.telefone,
-    p_pausa: true,
-    p_motivo: motivo,
-  });
-  if (error) throw new Error(`crm_set_pausa_ia: ${error.message}`);
-  // n8n também desligava o follow-up automático ao pausar.
-  try { await atualizarLead(supabase, ctx.remotejid, { followup_ativado: false, followup_desligado_motivo: 'pausa_ia' }); } catch { /* não bloqueia */ }
+  await pausarComMotivo(supabase, ctx, motivo);
 
   // Opt-out de verdade: arquiva (resolve as conversas do SAC junto) + marca
   // nao_perturbe. Best-effort — falha aqui nunca desfaz a pausa que já valeu.

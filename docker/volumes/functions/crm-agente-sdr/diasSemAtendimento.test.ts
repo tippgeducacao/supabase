@@ -213,16 +213,23 @@ describe('consulta de agenda avança para o próximo dia com horário', () => {
     expect(r.resultado).not.toContain('não há horário');
   });
 
-  it('nada nos dias seguintes: "sem horário" conferido, sem mandar o lead chamar depois', async () => {
+  // 07/12/2026: agenda conferida e vazia pausa a IA no WhatsApp (agendaSemRecurso.test.ts); o texto de
+  // "pergunte outro dia" ficou só para o chat do site, que não tem equipe na conversa.
+  it('nada nos dias seguintes: "sem horário" conferido; no WhatsApp a IA para, no chat do site segue sem mandar chamar depois', async () => {
     sabado();
     agenda(() => []);
     const r = await consultar({ data_desejada: '2026-10-12' });
     expect(r.dados.situacao).toBe('sem_horario');
     expect(r.dados.avanco).toBeUndefined();
     expect(r.dados.avanco_falhou).toBeUndefined();
-    expect(r.resultado).toContain('Nenhum horário disponível');
-    expect(r.resultado).toContain('Os 8 dias seguintes também foram conferidos e não têm horário.');
-    expect(r.resultado).toContain('Não peça ao lead para te chamar outro dia para conferir a agenda');
+    expect(r.status).toBe('pausado');
+    expect(r.sem_recurso).toBe('agenda_cheia');
+    expect(r.resultado).not.toMatch(/Pergunte qual outro dia/);
+    const site = await consultar({ data_desejada: '2026-10-12' }, { ...ctx, canal: 'webchat' });
+    expect(site.status).toBeUndefined();
+    expect(site.resultado).toContain('Nenhum horário disponível');
+    expect(site.resultado).toContain('Os 8 dias seguintes também foram conferidos e não têm horário.');
+    expect(site.resultado).toContain('Não peça ao lead para te chamar outro dia para conferir a agenda');
   });
 
   it('falha no avanço: não vira erro técnico, mas também NÃO afirma que os dias seguintes foram conferidos', async () => {

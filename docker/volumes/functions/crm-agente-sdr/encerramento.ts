@@ -14,6 +14,7 @@ export type Encerramento = { tool: string; input: Record<string, unknown> };
 export type MotivoEncerramento =
   | 'sem_graduacao'
   | 'sem_graduacao_na_area'
+  | 'sem_agenda'
   | 'humano'
   | 'ligacao'
   | 'aluno'
@@ -28,6 +29,9 @@ const DESPEDIDAS: Record<MotivoEncerramento, string> = {
   // 07/12/2026: sem graduação e trabalha na área. Não é arquivado: alguém do time continua a conversa.
   sem_graduacao_na_area: 'nossas pós seguem o modelo lato sensu, que pede graduação completa pra matrícula. '
     + 'vou passar seu contato pra alguém do time falar com vc.',
+  // 07/12/2026: a agenda não tem o que oferecer (pós sem vendedor ou sem vaga). A IA para e o time assume;
+  // quem declara é a consulta de agenda (tools.ts, consultaDisponibilidade).
+  sem_agenda: 'só um momento, por favor.',
   humano: 'claro, já te passo pra alguém do time aqui.',
   ligacao: 'beleza, já vou te ligar.',
   aluno: 'esse convite era pra quem ainda não é aluno, desculpa a confusão. '
@@ -158,6 +162,7 @@ export function motivoDoEncerramento(e: Encerramento): MotivoEncerramento | null
   const tipo = String(e.input?.tipo ?? '').toLowerCase();
   if (tipo === 'sem_graduacao') return 'sem_graduacao';
   if (tipo === 'sem_graduacao_na_area') return 'sem_graduacao_na_area';
+  if (tipo === 'sem_agenda') return 'sem_agenda';
   if (tipo === 'nao_perturbe') return 'desinteresse';
 
   const motivo = String(e.input?.motivo ?? '').toLowerCase();
@@ -173,7 +178,7 @@ export function motivoDoEncerramento(e: Encerramento): MotivoEncerramento | null
 
 // Nem toda pausa é adeus. Em `humano`, `ligacao`, `aluno` e `cancelamento` o atendimento
 // CONTINUA — alguém do time assume. Só nos outros a conversa acabou de verdade.
-const NAO_SAO_ADEUS = new Set<MotivoEncerramento>(['humano', 'ligacao', 'aluno', 'cancelamento', 'sem_graduacao_na_area']);
+const NAO_SAO_ADEUS = new Set<MotivoEncerramento>(['humano', 'ligacao', 'aluno', 'cancelamento', 'sem_graduacao_na_area', 'sem_agenda']);
 
 /**
  * Alguém do time vai assumir daqui? (ligação, atendente, suporte de aluno, remarcação)
