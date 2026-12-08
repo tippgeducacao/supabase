@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { bemFormado, cortar, jsonBemFormado } from './textoSeguro.ts';
 import { declaracaoDeConclusao } from './fichaAtendimento.ts';
 import { semValores } from './anotacoesVendedor.ts';
+import { blocoPerguntasRecentes } from './perguntasRecentes.ts';
 
-// 08/12/2026, lead de final 5190: toda rodada morria com "HTTP 400: The request body is not valid JSON:
-// unexpected end of hex escape". Uma fala dele tinha um emoji nas posições 159 e 160 e a ficha cortava a fala
-// em 160, deixando meio emoji no pedido ao modelo.
+// 08/12/2026, leads de final 5190 e 8822: toda rodada morria com "HTTP 400: The request body is not valid JSON:
+// unexpected end of hex escape". O bloco "perguntas já feitas" do prompt junta as respostas do lead e corta em
+// 159 caracteres; nos dois leads havia um emoji exatamente nas posições 158 e 159, e meio emoji ia no pedido.
 
 const EMOJI = '😀'; // duas unidades UTF-16
 const METADE_ALTA = EMOJI[0];
@@ -47,8 +48,20 @@ describe('bemFormado e jsonBemFormado', () => {
   });
 });
 
-describe('o caso do lead de final 5190', () => {
-  it('a fala guardada na ficha não termina em meio emoji', () => {
+describe('o caso dos leads de final 5190 e 8822', () => {
+  it('o bloco "perguntas já feitas" não leva meio emoji ao prompt', () => {
+    // Resposta do lead com um emoji nas posições 158 e 159: o corte em 159 ficava com a primeira metade.
+    const resposta = `${'atuo na clínica de pequenos animais '.repeat(5).slice(0, 158)}${EMOJI}${EMOJI} e quero me especializar mais`;
+    expect(resposta.indexOf(EMOJI)).toBe(158);
+    const bloco = blocoPerguntasRecentes([
+      { role: 'assistant', content: 'vc já atua na área ou ainda está na graduação?' },
+      { role: 'user', content: resposta },
+    ] as any);
+    expect(bloco).toContain('atuo na clínica');
+    expect(bloco).toContain('…');
+    expect(temMetadeSolta(bloco)).toBe(false);
+  });
+  it('a fala de conclusão guardada pela ficha também não', () => {
     const inicio = 'sou veterinária formada e atendo na clínica ';
     const fala = `${inicio}${'a'.repeat(159 - inicio.length)}${EMOJI}${EMOJI} obrigada`;
     expect(fala.indexOf(EMOJI)).toBe(159);
@@ -56,7 +69,7 @@ describe('o caso do lead de final 5190', () => {
     expect(guardada).toBe(fala.slice(0, 159));
     expect(temMetadeSolta(String(guardada))).toBe(false);
   });
-  it('a anotação do vendedor também não', () => {
+  it('nem a anotação do vendedor', () => {
     expect(temMetadeSolta(semValores(`${'a'.repeat(499)}${EMOJI} resto`))).toBe(false);
   });
 });
@@ -66,22 +79,31 @@ describe('trava: corte de texto livre passa por cortar, e a saída para o modelo
   const fontes = readdirSync(pasta).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'textoSeguro.ts');
   const ler = (f: string) => readFileSync(new URL(f, pasta), 'utf8');
 
-  // Corte de lista, não de texto: pode ficar.
-  const LISTAS = ['carreira.slice(0, MAX_PERGUNTAS_CARREIRA)'];
+  // `.slice(0, X)` com X que não é número: só os desta lista, cada um com o porquê. O corte que derrubou os
+  // dois leads era `s.slice(0, n - 1)`; a primeira versão desta trava só olhava número e nome "max" e não o viu.
+  const LIBERADOS: Record<string, Record<string, string>> = {
+    'carreiraPos.ts': { 'MAX_PERGUNTAS_CARREIRA': 'lista de perguntas' },
+    'followupMapa.ts': { 'corte': 'posição achada por regex (fim de frase)' },
+    'fracionamentoTexto.ts': { 'fim': 'posição achada por regex', 'corte': 'posição achada por regex (frase, vírgula, espaço)' },
+    'objecaoFinanceira.ts': { 'inicio': 'início de um trecho achado por regex' },
+    'linksConhecidos.ts': { '-pontuacao.length': 'tira pontuação ASCII do fim da URL' },
+    'provedorOpenai.ts': { 'ultimoFixo + 1': 'lista de blocos do system' },
+    'testeFollowup.ts': { 'Math.max(0, history.length - ignorarUltimas': 'lista de mensagens' },
+    'tools.ts': { 'n': 'lista de horários' },
+  };
 
-  // Corte em posição achada por regex (fim de frase, espaço, início de um trecho) cai sempre entre caracteres
-  // inteiros e pode ficar. O que parte emoji é o corte por TAMANHO: número fixo ou variável de limite.
-  it('nenhum arquivo corta texto por tamanho com .slice(0, N), substring ou substr', () => {
+  it('nenhum arquivo corta texto por tamanho com .slice(0, …), substring ou substr', () => {
     const achados: string[] = [];
     for (const f of fontes) {
       ler(f).split(/\r?\n/).forEach((linha, i) => {
         if (/^\s*\/\//.test(linha)) return;
         if (/\.substr(?:ing)?\(0,/.test(linha)) achados.push(`${f}:${i + 1} substring`);
-        for (const m of linha.matchAll(/([\w\])]+)\.slice\(0,\s*([\w.]+)\)/g)) {
-          if (LISTAS.some((l) => linha.includes(l) && m[0].endsWith(l.slice(l.indexOf('.slice'))))) continue;
-          const n = Number(m[2].replace(/_/g, ''));
-          const porTamanho = Number.isNaN(n) ? /max|limite|tamanho/i.test(m[2]) : n >= 20;
-          if (porTamanho) achados.push(`${f}:${i + 1} ${m[0]}`);
+        for (const m of linha.matchAll(/\.slice\(0,\s*([^)]*)\)/g)) {
+          const arg = m[1].trim();
+          const numero = /^-?\d[\d_]*$/.test(arg) ? Number(arg.replace(/_/g, '')) : null;
+          // Número pequeno ou negativo: DDD, data ISO, "todos menos o último" de uma lista.
+          const liberado = numero === null ? !!LIBERADOS[f]?.[arg] : numero < 20;
+          if (!liberado) achados.push(`${f}:${i + 1} ${m[0]}`);
         }
       });
     }

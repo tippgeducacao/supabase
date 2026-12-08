@@ -8,6 +8,7 @@
 //
 // Derivado do histórico a cada volta (nada novo é gravado) e anexado ao bloco da ficha, que a
 // Luna lê em toda chamada. Módulo puro.
+import { cortar } from './textoSeguro.ts';
 import { MARCADOR_ATENDIMENTO_HUMANO, type Msg } from './historico.ts';
 
 const MAX_PERGUNTAS = 5;
@@ -83,7 +84,7 @@ export function blocoPerguntasRecentes(messages: readonly Msg[], limite = MAX_PE
   const unicas = todas.filter((p, i) => !todas.slice(i + 1).some((depois) => parecidas(p.pergunta, depois.pergunta)));
   const ultimas = unicas.slice(-limite);
   if (!ultimas.length) return '';
-  const corta = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  const corta = (s: string, n: number) => (s.length > n ? `${cortar(s, n - 1)}…` : s);
   const linhas = ultimas.map((p) => {
     const quem = p.autor === 'voce' ? 'você' : 'atendente';
     const depois = p.respostas.length ? `"${corta(p.respostas.join(' / '), 160)}"` : '(nada ainda)';
