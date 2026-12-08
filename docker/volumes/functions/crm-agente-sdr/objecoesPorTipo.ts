@@ -32,10 +32,27 @@ export type SituacaoDaObjecao = {
 
 export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_marcada';
 
-/** A chave da linha: o tipo da objeção, com as três variações que dependem do que o lead escreveu. */
-export function chaveDaObjecao(tipo: string, opcoes: { dorFinanceira: boolean; valorVisto: boolean; rotinaDeEstudo: boolean }): string {
+/**
+ * A chave da linha: o tipo da objeção, com as variações que dependem do que o lead escreveu e, no dinheiro, do
+ * que ele recebeu.
+ *
+ * Valor visto é fato, não palavra (08/12/2026, teste real do pedido de valor). Antes a linha "esse valor que vc
+ * viu é o integral" saía sempre que a fala citava valor, caro ou orçamento. Um lead que tinha pedido o valor e
+ * recebido só a condição do lote escreveu "vê se está dentro do meu orçamento" e ouviu "esse valor que vc viu",
+ * sem ter visto valor nenhum. O valor integral chega ao lead pelo cronograma: quem fala de valor sem ter
+ * recebido o cronograma vai para a linha `objecao_financeira_valor_nao_visto`.
+ */
+export function chaveDaObjecao(tipo: string, opcoes: {
+  dorFinanceira: boolean;
+  /** A fala cita valor, preço, caro, orçamento (objecoesAprovadas.falaDoValorVisto). */
+  falaDeValor: boolean;
+  /** O cronograma, que traz o valor integral, já foi enviado a este lead (ficha). */
+  cronogramaEnviado: boolean;
+  rotinaDeEstudo: boolean;
+}): string {
   if (opcoes.dorFinanceira || tipo === 'objecao_financeira') {
-    return opcoes.valorVisto ? 'objecao_financeira_valor_visto' : 'objecao_financeira_sem_dinheiro';
+    if (!opcoes.falaDeValor) return 'objecao_financeira_sem_dinheiro';
+    return opcoes.cronogramaEnviado ? 'objecao_financeira_valor_visto' : 'objecao_financeira_valor_nao_visto';
   }
   if (['objecao_tempo', 'objecao_adiamento', 'objecao_duvida'].includes(tipo) && opcoes.rotinaDeEstudo) return 'objecao_rotina_estudo';
   return tipo;

@@ -950,15 +950,19 @@ export function comNomeDoLead(texto: string, nome: string | null | undefined): s
 export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ctx: CtxConversa): Promise<Record<string, unknown> | null> {
   try {
     const mensagem = String(input?.mensagem_lead ?? '');
+    const ficha = await carregarFicha(supabase, ctx);
     const chave = chaveDaObjecao(tipo, {
       dorFinanceira: ctx.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem),
-      valorVisto: falaDoValorVisto(mensagem), rotinaDeEstudo: temRotinaDeEstudo(mensagem),
+      falaDeValor: falaDoValorVisto(mensagem),
+      // O valor integral chega pelo cronograma. Sem ficha não dá para saber: vale a leitura antiga, pela fala.
+      cronogramaEnviado: ficha ? Boolean(ficha.entrada.jornada.cronograma?.enviado_em) : true,
+      rotinaDeEstudo: temRotinaDeEstudo(mensagem),
     });
     if (!chave) return null;
     const linha = await carregarObjecao(supabase, chave);
     if (!linha) return null;
     const historico = ctx.historicoConversa ?? [];
-    const reuniaoMarcada = (await carregarFicha(supabase, ctx))?.entrada.agendado === true;
+    const reuniaoMarcada = ficha?.entrada.agendado === true;
     const r = respostaDaObjecao(linha, { conviteFeito: lerEtapa(historico, { reuniaoMarcada }).convite, reuniaoMarcada, historico, agora: Date.now() });
     return { resposta_objecao: comNomeDoLead(r.texto, ctx.nome), instrucao: instrucaoDaObjecao(r.origem_cta),
       objecao: chave, origem_cta: r.origem_cta, explicou_reuniao: r.explicou_reuniao };
