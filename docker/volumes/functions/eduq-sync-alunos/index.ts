@@ -1,5 +1,7 @@
-// Recebe POST do n8n com array bruto do endpoint emissao-dinamica-alunos-matriculados
-// do Eduq, valida shape, deduplica e upserta em eduq_alunos + eduq_matriculas.
+// ⚠️ APOSENTADA EM 08/12/2026 — responde 410 (ver o bloco antes do Deno.serve).
+//
+// Recebia POST do n8n com array bruto do endpoint emissao-dinamica-alunos-matriculados
+// do Eduq, validava shape, deduplicava e fazia upsert em eduq_alunos + eduq_matriculas.
 // Regime "estado atual" (Opção A da Fase 2): UPSERT por (eduq_aluno_id, turma)
 // sobrescreve a situação anterior. Pré-requisito: data 'Dt Inicio' já normalizada
 // pra 'YYYY-MM-DD' pelo Code node do n8n (string dd/mm/yyyy OR serial Excel).
@@ -53,7 +55,43 @@ function normalizeMatricula(a: z.infer<typeof RawAlunoEduq>) {
   };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// ⚠️ APOSENTADA EM 08/12/2026. Era a última ponta do n8n no Financeiro.
+//
+// Pedido do Rafael (08/12/2026): tirar do sistema a integração do n8n. Esta edge ficou de
+// fora da aposentadoria de 09/10 só porque eduq_matriculas era a única fonte do CURSO de
+// parte dos títulos. Só que o n8n não posta nada desde 08/10 (a VPS dele foi excluída em
+// 14/10): ela estava viva sem receber nada havia dois meses.
+//
+// Os dados que ela gravou FICAM no banco como histórico congelado em 08/10: a fila de
+// cobrança ainda usa eduq_matriculas como último recurso para o curso de quem se matriculou
+// antes disso (trocar o curso de um card existente o duplicaria). O curso de quem chegou
+// depois vem da API (consultas 5 e 11) e o cadastro, da consulta 7 (eduq-api-bloqueados).
+//
+// ⚠️ O arquivo FICA no repositório de propósito (mesmo motivo das lápides de 09/10): apagar
+//    a pasta tira a function do espelho de deploy, e o botão Deploy do Dokploy apaga o que
+//    não está no espelho (regra de ouro 2 do CLAUDE.md).
+const APOSENTADA_EM = "2026-12-08";
+const SUBSTITUTA = "eduq-api-sync, eduq-api-titulos e eduq-api-bloqueados (API oficial)";
+
 Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  // Tudo que chegar daqui para a frente é ruído do n8n. Registramos e recusamos.
+  let corpo: unknown = null;
+  try { corpo = await req.clone().json(); } catch { /* corpo não-JSON: tanto faz */ }
+  console.warn(`[eduq-sync-alunos] APOSENTADA — chamada recusada`, JSON.stringify({
+    aposentada_em: APOSENTADA_EM, substituta: SUBSTITUTA,
+    recebeu: corpo && typeof corpo === "object" ? Object.keys(corpo as object) : null,
+  }));
+  return new Response(JSON.stringify({
+    ok: false, aposentada: true, aposentada_em: APOSENTADA_EM, substituta: SUBSTITUTA,
+    mensagem: "Esta integracao foi aposentada. Os dados agora vem da API oficial.",
+  }), { status: 410, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Implementação original, mantida só para consulta.
+const _implementacaoOriginal = (async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
 
   if (req.method !== 'POST') {
@@ -167,3 +205,5 @@ Deno.serve(async (req) => {
     );
   }
 });
+
+void _implementacaoOriginal;

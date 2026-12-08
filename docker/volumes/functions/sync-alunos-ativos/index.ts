@@ -1,178 +1,36 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-
+// acesso: publico — lápide: responde 410 a qualquer chamada e não lê nem grava nada.
+// ⚠️ APOSENTADA EM 08/12/2026. Buscava os alunos ativos do EDUQ no n8n
+// (auto.ppgeducacao.site/webhook/busca-alunos-ativos-eduq) e gravava em alunos_ativos_cache
+// com a chave de serviço. Rodava pelo cron `sync-alunos-ativos-6x-dia`.
+//
+// Por que virou lápide (pedido do Rafael em 08/12: tirar o n8n do sistema):
+// - o n8n parou em 08/10 e a VPS dele foi excluída em 14/10. Desde então o cron levava,
+//   6 vezes por dia, 404 "The workflow must be active" — calado;
+// - o domínio auto.ppgeducacao.site passou a responder com o certificado de OUTRA empresa
+//   (achado de 19/10). Se o servidor dela ativasse um fluxo com esse nome, esta edge gravaria
+//   no nosso banco o que ele devolvesse.
+// O cron saiu na migration 20261208231837_fin_retira_n8n_eduq.sql. alunos_ativos_cache FICA como
+// histórico congelado em 08/10: crm_aluno_recontato_e_aluno ainda a consulta como um dos
+// sinais de "este contato é aluno" no CRM (recontato e espelhamento).
+//
+// O arquivo FICA no repositório de propósito: a versão antiga só existia no servidor (o código
+// saiu do repo em 22/05, commit 96879214b), e o deploy-edges.yml só troca as funções que
+// existem aqui — sem esta pasta, a versão antiga continuaria no ar e chamável por qualquer um.
+// O código original está no histórico do git (96879214b^).
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-const WEBHOOK_URL =
-  "https://auto.ppgeducacao.site/webhook/busca-alunos-ativos-eduq";
-
-interface AlunoRaw {
-  sequencial: string | number;
-  nome: string;
-  email?: string;
-  celular?: string;
-  cpf?: string;
-  endereco?: string;
-  situacao?: string;
-  dataInicio?: string;
-  turma?: string;
-}
-
-// "Rua X, Bairro - CIDADE/UF - 12345-678"
-function parseEndereco(endereco: string) {
-  if (!endereco) return { logradouro_bairro: null, cidade: null, uf: null, cep: null };
-  const m = endereco.match(/^(.+?)\s*-\s*(.+?)\/([A-Z]{2})\s*-\s*(\d{5}-?\d{0,3})\s*$/);
-  if (!m) return { logradouro_bairro: endereco.trim(), cidade: null, uf: null, cep: null };
-  return {
-    logradouro_bairro: m[1].trim(),
-    cidade: m[2].trim(),
-    uf: m[3],
-    cep: m[4],
-  };
-}
-
-// "30/12/2025" → "2025-12-30"
-function parseData(d?: string): string | null {
-  if (!d) return null;
-  const m = d.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
-}
-
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-
-  const startedAt = Date.now();
-  const supabase = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+Deno.serve((req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  // Chamada residual aparece no log em vez de sumir calada.
+  console.warn('[sync-alunos-ativos] chamada a edge aposentada', {
+    method: req.method,
+    ua: req.headers.get('user-agent'),
+  });
+  return new Response(
+    JSON.stringify({ error: 'Função aposentada em 08/12/2026: a fonte (n8n) foi desligada.' }),
+    { status: 410, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
   );
-
-  // 1. Cria log
-  const { data: logRow } = await supabase
-    .from("alunos_ativos_sync_log")
-    .insert({ status: "running", triggered_by: req.headers.get("x-trigger") || "manual" })
-    .select()
-    .single();
-
-  const logId = logRow?.id;
-
-  try {
-    // 2. Chama webhook n8n
-    const webhookRes = await fetch(WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-
-    if (!webhookRes.ok) {
-      throw new Error(`Webhook retornou ${webhookRes.status}: ${await webhookRes.text()}`);
-    }
-
-    const alunos: AlunoRaw[] = await webhookRes.json();
-    if (!Array.isArray(alunos)) throw new Error("Webhook não retornou um array");
-
-    console.log(`[sync-alunos-ativos] Recebidos ${alunos.length} alunos`);
-
-    // 3. Normaliza
-    const rows = alunos
-      .filter((a) => a.sequencial != null && a.nome)
-      .map((a) => {
-        const end = parseEndereco(a.endereco || "");
-        return {
-          sequencial: parseInt(String(a.sequencial), 10),
-          nome: a.nome.trim(),
-          email: a.email?.trim() || null,
-          celular: a.celular?.trim() || null,
-          cpf: a.cpf?.trim() || null,
-          endereco_completo: a.endereco?.trim() || null,
-          ...end,
-          situacao: a.situacao?.trim() || "Confirmada",
-          data_inicio: parseData(a.dataInicio),
-          turma: a.turma?.trim() || null,
-          raw: a,
-          synced_at: new Date().toISOString(),
-        };
-      });
-
-    // 4. Conta antes / Upsert / Remove os que sumiram
-    const { count: countBefore } = await supabase
-      .from("alunos_ativos_cache")
-      .select("*", { count: "exact", head: true });
-
-    // Upsert em lotes de 200
-    let upserted = 0;
-    for (let i = 0; i < rows.length; i += 200) {
-      const batch = rows.slice(i, i + 200);
-      const { error } = await supabase
-        .from("alunos_ativos_cache")
-        .upsert(batch, { onConflict: "sequencial" });
-      if (error) throw error;
-      upserted += batch.length;
-    }
-
-    // Remove sequenciais que não vieram
-    const seqsRecebidos = rows.map((r) => r.sequencial);
-    const { count: removidosCount } = await supabase
-      .from("alunos_ativos_cache")
-      .delete({ count: "exact" })
-      .not("sequencial", "in", `(${seqsRecebidos.join(",")})`);
-
-    const { count: countAfter } = await supabase
-      .from("alunos_ativos_cache")
-      .select("*", { count: "exact", head: true });
-
-    const inserted = Math.max(0, (countAfter || 0) - ((countBefore || 0) - (removidosCount || 0)));
-    const updated = upserted - inserted;
-
-    // 5. Finaliza log
-    if (logId) {
-      await supabase
-        .from("alunos_ativos_sync_log")
-        .update({
-          status: "success",
-          finished_at: new Date().toISOString(),
-          total_received: alunos.length,
-          total_inserted: inserted,
-          total_updated: updated,
-          total_removed: removidosCount || 0,
-          duration_ms: Date.now() - startedAt,
-        })
-        .eq("id", logId);
-    }
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        received: alunos.length,
-        inserted,
-        updated,
-        removed: removidosCount || 0,
-        duration_ms: Date.now() - startedAt,
-      }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error("[sync-alunos-ativos] Erro:", msg);
-
-    if (logId) {
-      await supabase
-        .from("alunos_ativos_sync_log")
-        .update({
-          status: "error",
-          finished_at: new Date().toISOString(),
-          error_message: msg,
-          duration_ms: Date.now() - startedAt,
-        })
-        .eq("id", logId);
-    }
-
-    return new Response(JSON.stringify({ success: false, error: msg }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
 });
