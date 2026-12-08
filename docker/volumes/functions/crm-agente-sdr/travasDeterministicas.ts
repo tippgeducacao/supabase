@@ -129,7 +129,8 @@ function horarios(texto: string): Set<string> {
 // (29/09/2026): o template ofereceu 18:00, o lead respondeu "oi quero as 18", a Luna repetiu "18h"
 // e a trava barrou como inventado. Só vale para a fala do LEAD — a oferta da IA segue exigindo o "h".
 // Sem \b: ele não enxerga "à" como letra e "às 9" não casava. As bordas usam \p{L} (flag u).
-const RE_HORA_DO_LEAD = /(?<![\p{L}\d])(?:às|as|pras|pra|para as|das|umas|depois das|antes das|lá pelas|la pelas)\s+(\d{1,2})(?:\s*(?:horas|hrs|hs))?(?![\p{L}\d])(?!\s*(?:min|dias|semanas|meses|anos|vezes|op[cç]))|(?<![\p{L}\d])(\d{1,2})\s*(?:horas|hrs|hs)(?![\p{L}\d])/giu;
+// "às 16:30" não é também "às 16" (08/12/2026): sem o (?!:\d), a fala virava duas horas, 16:00 e 16:30.
+const RE_HORA_DO_LEAD = /(?<![\p{L}\d])(?:às|as|pras|pra|para as|das|umas|depois das|antes das|lá pelas|la pelas)\s+(\d{1,2})(?:\s*(?:horas|hrs|hs))?(?![\p{L}\d])(?!:\d)(?!\s*(?:min|dias|semanas|meses|anos|vezes|op[cç]))|(?<![\p{L}\d])(\d{1,2})\s*(?:horas|hrs|hs)(?![\p{L}\d])/giu;
 export function horariosDoLead(texto: string): Set<string> {
   const out = horarios(texto);
   for (const m of texto.matchAll(RE_HORA_DO_LEAD)) {

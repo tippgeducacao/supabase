@@ -41,7 +41,7 @@ import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
-import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, type PedidoDaRodada } from './pedidoDeValor.ts';
+import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
@@ -72,6 +72,7 @@ import { notaDasAnotacoes, reuniaoComAnotacao } from './anotacoesVendedor.ts';
 import { aberturaDaRodada, aberturaMapaLigada } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { escolheuHorarioOfertado } from './agendaEscolhida.ts';
+import { CHAVE_HORARIO_ESCOLHIDO, decidirFalaDoHorarioEscolhido } from './horarioEscolhido.ts';
 import { cursoDaAbertura } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava, type VereditoDaFala } from './travasDaFala.ts';
 import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
@@ -1466,6 +1467,33 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         tel.registrar('pergunta_formacao_em_codigo', { pergunta: comPergunta.fala, fala_da_ia: iaTexto ? resumir(iaTexto, 600) : null });
         resp.content = [...blocosResp.filter((b) => b.type !== 'text'), { type: 'text', text: comPergunta.fala }];
       }
+    }
+    // Horário escolhido com a formação por confirmar (horarioEscolhido.ts): a fala deste momento é do código,
+    // quando a IA e o código concordam que é este o momento. Com a chave desligada só registra o que faria
+    // (sombra), ao lado da fala da IA.
+    if (ctx.ficha && !ctx.soInformar && !encerrouPorTool && !aulaPiloto && !aulaDaCampanha && iaTexto && !iaTools.length) try {
+      const decisaoDoHorario = decidirFalaDoHorarioEscolhido({
+        historico: messages, falaDoLead: conteudo, falaDaIa: iaTexto, agora: Date.now(),
+        reuniaoDePe: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true,
+        perguntaDaFuncao: ctx.perguntaFormacaoPendente,
+        perguntaDaFicha: () => ficha ? perguntaDeFormacaoQueFalta(ficha, cursoDoCadastroParaFala(lead?.curso_interesse_original)) : null,
+      });
+      if (decisaoDoHorario.cabe || decisaoDoHorario.motivo !== 'sem_hora') {
+        const aplicar = decisaoDoHorario.cabe && await chaveDeEnsaioLigada(supabase, CHAVE_HORARIO_ESCOLHIDO, ctx.telefone);
+        tel.registrar('horario_escolhido', {
+          cabe: decisaoDoHorario.cabe, aplicado: aplicar,
+          ...(decisaoDoHorario.cabe ? { fala: decisaoDoHorario.fala, pergunta: decisaoDoHorario.pergunta } : { motivo: decisaoDoHorario.motivo }),
+          ...(decisaoDoHorario.slot ? { horario: `${decisaoDoHorario.slot.data} ${decisaoDoHorario.slot.horario}` } : {}),
+          fala_do_lead: resumir(conteudo, 300), fala_da_ia: resumir(iaTexto, 600),
+        });
+        if (aplicar && decisaoDoHorario.cabe) {
+          resp.content = [...blocosResp.filter((b) => b.type !== 'text'), { type: 'text', text: decisaoDoHorario.fala }];
+          resp.origem = 'fala_em_codigo';
+        }
+      }
+    } catch (e) {
+      // A leitura falhou: a fala da IA sai como está, e o erro fica no log.
+      tel.registrar('erro', { onde: 'horario_escolhido' }, undefined, String((e as Error)?.message ?? e));
     }
     // Silêncio explícito ou canal bloqueado não gera assistant vazio no histórico
     // (além de não ter sido enviado, content: [] é inválido no próximo replay).
