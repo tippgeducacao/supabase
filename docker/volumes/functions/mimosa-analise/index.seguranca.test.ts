@@ -3,6 +3,9 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import * as seguranca from './seguranca';
+// O index.ts importa o modelo vigente daqui desde a troca do Sonnet 4.5 (08/12/2026); os imports são
+// tirados antes do eval, então as funções reais entram no contexto como as de ./seguranca.
+import * as claudeModelo from '../_shared/claudeModelo';
 
 const USUARIO_AUTH = '11111111-1111-4111-8111-111111111111';
 const OUTRO_USUARIO = '22222222-2222-4222-8222-222222222222';
@@ -81,7 +84,8 @@ function cenario(opcoes: Opcoes = {}) {
   });
   const fetch = vi.fn(async () => {
     eventos.push('ia');
-    return Response.json({ content: [{ text: '# Análise simulada' }] });
+    // Formato real da Anthropic: textoDaResposta só aceita bloco com type "text".
+    return Response.json({ content: [{ type: 'text', text: '# Análise simulada' }] });
   });
   const env = vi.fn((nome: string) => ({
     SUPABASE_URL: 'https://supabase.test',
@@ -96,6 +100,7 @@ function cenario(opcoes: Opcoes = {}) {
   let handler: (req: Request) => Promise<Response>;
   runInNewContext(codigo, {
     ...seguranca,
+    ...claudeModelo,
     serve: (callback: typeof handler) => { handler = callback; },
     createClient,
     Deno: { env: { get: env } },
