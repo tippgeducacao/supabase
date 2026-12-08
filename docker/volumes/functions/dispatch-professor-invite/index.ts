@@ -15,6 +15,13 @@ import {
   marcoLinkDoDia,
   pickNextFase2Marco,
 } from "./cadenciaFase2.ts";
+// O que sai sozinho e o que espera o clique do Pedagógico (também puro e testado).
+import {
+  aposUltimaCobranca,
+  envioQueBloqueia,
+  filtroAutomaticoPostgrest,
+  idsConfirmados,
+} from "./palavraDoPedagogico.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -243,6 +250,8 @@ async function envioJaFeitoRecentemente(
   supabase: any,
   conviteId: string,
   templateNome: string,
+  cadencia: string,
+  aulaData: string | null | undefined,
 ): Promise<{ bloquear: boolean; motivo?: string }> {
   const desde = new Date(Date.now() - JANELA_ANTI_REPETICAO_MS).toISOString();
   const { data, error } = await supabase
@@ -253,13 +262,14 @@ async function envioJaFeitoRecentemente(
     .eq("tipo", "mensagem_enviada")
     .gte("created_at", desde)
     .order("created_at", { ascending: false })
-    .limit(1);
+    .limit(20);
 
   if (error) {
     console.error(`[dispatch] guard anti-repetição: consulta falhou (${error.message}) → fail-closed`);
     return { bloquear: true, motivo: "consulta_guard_falhou" };
   }
-  const ultimo = data?.[0];
+  // Aula remarcada: o envio da data ANTIGA não bloqueia o da data nova (link de 11/11/2026).
+  const ultimo = envioQueBloqueia(data ?? [], cadencia, aulaData);
   if (!ultimo) return { bloquear: false };
   return { bloquear: true, motivo: `enviado_em_${ultimo.created_at}` };
 }
@@ -345,44 +355,22 @@ function sanitizeWaParam(s: string | null | undefined): string {
   return (s ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim();
 }
 
-// Avanço de estado da FASE 1 (titular/reserva). Extraído do loop individual SEM
-// mudança de comportamento — usado pelo caminho CONSOLIDADO (o individual mantém
-// a lógica inline própria, para zero regressão no caso de 1 aula).
-function computeFase1Update(convite: any, aula: any): Record<string, any> {
+// Avanço de estado da FASE 1 (titular/reserva), usado pelo caminho CONSOLIDADO e pelo
+// individual. Esgotou sem resposta ⇒ PARA: trocar para o reserva é decisão do Pedagógico
+// (botão "Acionar reserva"), nunca do robô.
+function computeFase1Update(convite: any): Record<string, any> {
   const update: Record<string, any> = { ultima_mensagem_enviada_em: new Date().toISOString() };
   const fc = convite.followup_count ?? 0;
   const status = convite.status;
-  if (status === "fase1_titular_aguardando") {
-    const nextFc = fc + 1;
-    if (fc >= FOLLOWUP_MAX) {
-      if (convite.papel === "titular" && aula?.professor_reserva_id) {
-        update.status = "fase1b_reserva_aguardando";
-        update.professor_atual_id = aula.professor_reserva_id;
-        update.followup_count = 0;
-        update.proxima_acao_em = new Date().toISOString();
-        update.papel = "reserva";
-        update.decisao_fase1_em = new Date().toISOString();
-      } else {
-        update.status = "esgotado_sem_titular";
-        update.followup_count = nextFc;
-        update.proxima_acao_em = null;
-        update.decisao_fase1_em = new Date().toISOString();
-      }
-    } else {
-      update.followup_count = nextFc;
-      update.proxima_acao_em = nowPlus(2 * 24 * 3600 * 1000);
-    }
-  } else if (status === "fase1b_reserva_aguardando") {
-    const nextFc = fc + 1;
-    if (fc >= FOLLOWUP_MAX) {
-      update.status = "esgotado_sem_titular_nem_reserva";
-      update.followup_count = nextFc;
-      update.proxima_acao_em = null;
-      update.decisao_fase1b_em = new Date().toISOString();
-    } else {
-      update.followup_count = nextFc;
-      update.proxima_acao_em = nowPlus(2 * 24 * 3600 * 1000);
-    }
+  const nextFc = fc + 1;
+  update.followup_count = nextFc;
+  if (fc >= FOLLOWUP_MAX) {
+    const fim = aposUltimaCobranca(status);
+    update.status = fim.status;
+    update.proxima_acao_em = null;
+    update[fim.campoDecisao] = new Date().toISOString();
+  } else {
+    update.proxima_acao_em = nowPlus(2 * 24 * 3600 * 1000);
   }
   return update;
 }
@@ -423,6 +411,9 @@ Deno.serve(async (req) => {
 
   // Body opcional: { force_live?: boolean, convite_id?: string }
   // Quando force_live=true, ignora dispatch_mode='off' e processa apenas o convite_id passado.
+  // convite_ids: string[] = o que o Pedagógico CONFIRMOU na tela (cobrança e pós-aula). Segue
+  // o dispatch_mode e o guard anti-repetição; sem ele, cobrança e pós-aula não saem.
+  let confirmados: string[] = [];
   let forceLive = false;
   let onlyConviteId: string | null = null;
   try {
@@ -432,6 +423,7 @@ Deno.serve(async (req) => {
         const body = await req.json().catch(() => ({}));
         forceLive = Boolean(body?.force_live);
         if (typeof body?.convite_id === "string") onlyConviteId = body.convite_id;
+        confirmados = idsConfirmados(body?.convite_ids, BATCH_LIMIT);
       }
     }
   } catch (_) { /* ignore */ }
@@ -466,21 +458,23 @@ Deno.serve(async (req) => {
 
     // 3) convites elegíveis (com LIMIT pra não cuspir backlog inteiro de uma vez)
     const nowIso = new Date().toISOString();
-    let convitesQuery = supabase
+    // Aula CANCELADA não manda nada, em nenhum caminho. O convite fica como está: se o
+    // Pedagógico desfizer o cancelamento, ele volta a andar.
+    const baseQuery = () => supabase
       .from("ped_convites")
-      .select("*")
-      .lte("proxima_acao_em", nowIso)
-      .in("status", STATUSES_DISPATCHABLE as unknown as string[])
-      .order("proxima_acao_em", { ascending: true })
-      .limit(BATCH_LIMIT);
+      .select("*, aula_gate:ped_aulas!ped_convites_aula_id_fkey!inner(cancelada)")
+      .not("aula_gate.cancelada", "is", true)
+      .in("status", STATUSES_DISPATCHABLE as unknown as string[]);
 
-    if (onlyConviteId) {
-      convitesQuery = supabase
-        .from("ped_convites")
-        .select("*")
-        .eq("id", onlyConviteId)
-        .in("status", STATUSES_DISPATCHABLE as unknown as string[]);
-    }
+    const convitesQuery = onlyConviteId
+      ? baseQuery().eq("id", onlyConviteId)
+      : confirmados.length
+      ? baseQuery().in("id", confirmados)
+      : baseQuery()
+        .or(filtroAutomaticoPostgrest())
+        .lte("proxima_acao_em", nowIso)
+        .order("proxima_acao_em", { ascending: true })
+        .limit(BATCH_LIMIT);
 
     const { data: convites, error: cErr } = await convitesQuery;
     if (cErr) throw cErr;
@@ -551,7 +545,9 @@ Deno.serve(async (req) => {
       if (!forceLive) {
         const bloqueados: any[] = [];
         for (const c of grupo) {
-          const g = await envioJaFeitoRecentemente(supabase, c.id, loteTpl.nome);
+          const g = await envioJaFeitoRecentemente(
+            supabase, c.id, loteTpl.nome, "convite_semestre_lote", c.__aula?.data,
+          );
           if (g.bloquear) bloqueados.push({ c, motivo: g.motivo });
         }
         if (bloqueados.length === grupo.length) {
@@ -682,7 +678,7 @@ Deno.serve(async (req) => {
 
         // Avança cada convite do grupo (mesma máquina de estado da fase1) e loga.
         for (const c of aulasOrd) {
-          const update = computeFase1Update(c, c.__aula);
+          const update = computeFase1Update(c);
           // marca que o disparo saiu consolidado (o botão "Confirmo todas" já casa
           // por disparo_inicial_lote; garantimos a flag caso venha de convite antigo).
           const meta = {
@@ -1026,6 +1022,45 @@ Deno.serve(async (req) => {
           continue;
         }
 
+        // 6.4) SEM SALA CADASTRADA — o WhatsApp recusa a mensagem (131008) e o backoff de 20h
+        // fazia o link se perder mesmo que alguém cadastrasse a sala a tempo (04/11/2026).
+        // Manhã: pula para o degrau do link. Link: não chama a Meta e tenta de novo a cada
+        // 30 min, até a aula começar (aí o guard 5.2 encerra).
+        if ((cadencia === "dia_aula_manha" || cadencia === "dia_aula_link") && !getMeetSlug(aula, pos)) {
+          const metaSala = (convite.metadata as Record<string, unknown>) ?? {};
+          const marca = `${cadencia}|${aula.data}`;
+          const patchSala: Record<string, any> = {};
+          if (cadencia === "dia_aula_manha") {
+            patchSala.status = "dia_aula_link_enviado";
+            patchSala.proxima_acao_em = marcoLinkDoDia(aula);
+          }
+          if (metaSala.sem_sala_avisado !== marca) {
+            patchSala.metadata = { ...metaSala, sem_sala_avisado: marca };
+            await supabase.from("ped_convites_eventos").insert({
+              convite_id: convite.id,
+              aula_id: convite.aula_id,
+              tipo: "link_sem_sala",
+              template_name: template.nome,
+              ator: "system",
+              payload: {
+                cadencia,
+                aula_data: aula.data,
+                pos: pos?.nome ?? null,
+                motivo: pos ? "a pós não tem sala cadastrada" : "a aula não está ligada a uma pós",
+              },
+            });
+          }
+          if (Object.keys(patchSala).length) {
+            const { error: salaErr } = await supabase
+              .from("ped_convites").update(patchSala).eq("id", convite.id);
+            if (salaErr) console.error(`[dispatch] sem sala: UPDATE falhou convite=${convite.id}: ${salaErr.message}`);
+          }
+          detail.skipped = "sem_sala_cadastrada";
+          detail.cadencia = cadencia;
+          details.push(detail);
+          continue;
+        }
+
         // 6.5) GUARD ANTI-REPETIÇÃO (rede de segurança contra spam)
         // Qualquer bug que impeça o convite de avançar de estado (UPDATE recusado,
         // proxima_acao_em no passado, cadência que não muda) fazia o cron reenviar o
@@ -1034,7 +1069,9 @@ Deno.serve(async (req) => {
         // Regra: o mesmo convite não recebe o MESMO template 2x em menos de 20h.
         // force_live (reenvio manual pelo painel) ignora o guard de propósito.
         if (!forceLive) {
-          const guard = await envioJaFeitoRecentemente(supabase, convite.id, template.nome);
+          const guard = await envioJaFeitoRecentemente(
+            supabase, convite.id, template.nome, cadencia, aula.data,
+          );
           if (guard.bloquear) {
             console.log(
               `[dispatch] ANTI-REPETIÇÃO convite=${convite.id} template=${template.nome} (${guard.motivo}) → pulando`,
@@ -1208,6 +1245,7 @@ Deno.serve(async (req) => {
           payload: {
             template: template.nome,
             cadencia,
+            aula_data: aula.data,
             parameters: bodyParams,
             wa: waResponse,
             mode,
@@ -1424,53 +1462,11 @@ Deno.serve(async (req) => {
         const fc = convite.followup_count ?? 0;
         const status = convite.status as ConviteStatus;
 
-        if (status === "fase1_titular_aguardando") {
-          const nextFc = fc + 1;
-          if (fc >= FOLLOWUP_MAX) {
-            // Já enviamos agradecemos_negativa (followup_count == 8). Esgota titular.
-            if (convite.papel === "titular" && aula.professor_reserva_id) {
-              console.log(
-                `[dispatch] fase1 esgotada convite=${convite.id} → trocando para RESERVA (${aula.professor_reserva_id})`,
-              );
-              update.status = "fase1b_reserva_aguardando";
-              update.professor_atual_id = aula.professor_reserva_id;
-              update.followup_count = 0;
-              update.proxima_acao_em = new Date().toISOString();
-              update.papel = "reserva";
-              update.decisao_fase1_em = new Date().toISOString();
-            } else {
-              console.log(
-                `[dispatch] fase1 esgotada convite=${convite.id} sem reserva → esgotado_sem_titular`,
-              );
-              update.status = "esgotado_sem_titular";
-              update.followup_count = nextFc;
-              update.proxima_acao_em = null;
-              update.decisao_fase1_em = new Date().toISOString();
-            }
-          } else {
-            console.log(
-              `[dispatch] fase1 convite=${convite.id} followup ${fc}→${nextFc} (template enviado=${cadencia}) próximo em +2d`,
-            );
-            update.followup_count = nextFc;
-            update.proxima_acao_em = nowPlus(2 * 24 * 3600 * 1000);
-          }
-        } else if (status === "fase1b_reserva_aguardando") {
-          const nextFc = fc + 1;
-          if (fc >= FOLLOWUP_MAX) {
-            console.log(
-              `[dispatch] fase1b reserva esgotada convite=${convite.id} → esgotado_sem_titular_nem_reserva`,
-            );
-            update.status = "esgotado_sem_titular_nem_reserva";
-            update.followup_count = nextFc;
-            update.proxima_acao_em = null;
-            update.decisao_fase1b_em = new Date().toISOString();
-          } else {
-            console.log(
-              `[dispatch] fase1b convite=${convite.id} followup ${fc}→${nextFc} (template enviado=${cadencia}) próximo em +2d`,
-            );
-            update.followup_count = nextFc;
-            update.proxima_acao_em = nowPlus(2 * 24 * 3600 * 1000);
-          }
+        if (status === "fase1_titular_aguardando" || status === "fase1b_reserva_aguardando") {
+          Object.assign(update, computeFase1Update(convite));
+          console.log(
+            `[dispatch] fase1 convite=${convite.id} followup ${fc}→${fc + 1} (template enviado=${cadencia}) → ${update.status ?? "segue, próxima em +2d e só com confirmação"}`,
+          );
         } else if (
           status === "fase2_reconfirmacao_30d" ||
           status === "fase2_reconfirmacao_14d" ||
