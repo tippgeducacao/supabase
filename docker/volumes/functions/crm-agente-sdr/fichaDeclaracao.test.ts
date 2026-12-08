@@ -87,9 +87,9 @@ describe('aplicarDeclaracaoNaJornada', () => {
     expect(declaracaoDeConclusao(falas)).toBeNull();
   });
 
-  it('ficha que pediria "vc já se formou em Direito?" deixa de pedir', () => {
+  it('ficha que pediria "só me confirma, sua graduação em Direito está concluída?" deixa de pedir', () => {
     const antes = avaliarFicha({ cadastro: 'Advogado (a)', jornada: {} });
-    expect(antes.perguntaConfirmacaoFormacao).toBe('vc já se formou em Direito?');
+    expect(antes.perguntaConfirmacaoFormacao).toBe('só me confirma, sua graduação em Direito está concluída?');
     const jornada = aplicarDeclaracaoNaJornada({});
     const depois = avaliarFicha({ cadastro: 'Advogado (a)', jornada });
     expect(jornada.coleta?.graduacao_concluida).toBe('sim');

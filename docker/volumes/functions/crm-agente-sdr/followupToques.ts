@@ -25,6 +25,7 @@ import { jaPerguntou } from './aberturaMapa.ts';
 import { horariosAindaValidos } from './agendaEscolhida.ts';
 import { escopoDoMapa, idDaPergunta } from './followupMapa.ts';
 import { horarioDeSlot, type HorarioDaAgenda } from './horarioNoEnvio.ts';
+import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
 
 export const CHAVE_FOLLOWUP_TOQUES = 'followup_toques';
 export type TipoDeToque = 'horario' | 'generica' | 'mapa';
@@ -182,7 +183,7 @@ export function falaDoHorario(o: OfertaDeHorario): string {
   if (!lista) return '';
   const quem = o.nome ? `${o.nome}, ` : '';
   const pergunta = o.horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?';
-  const formacao = o.perguntaFormacao?.trim() ? ` e só me confirma: ${o.perguntaFormacao.trim()}`
+  const formacao = o.perguntaFormacao?.trim() ? ` e só me confirma: ${perguntaSemAbertura(o.perguntaFormacao)}`
     : o.pedirFormacao ? ' só me confirma a sua formação também.' : '';
   if (o.reoferta) {
     return `${quem}ainda tenho ${lista} pra sua conversa com o monitor. ${o.horarios.length === 1 ? 'consegue nesse horário?' : 'consegue em algum desses?'}${formacao}`;

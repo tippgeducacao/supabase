@@ -84,17 +84,17 @@ describe('o que falta coletar antes do cronograma', () => {
     expect(a.faltaParaCronograma).toEqual(['se ele já se formou em Zootecnia (graduação concluída)']);
     expect(a.liberaCronograma).toBe(false);
     expect(a.graduacaoConcluida).toBe(false);
-    expect(a.perguntaConfirmacaoFormacao).toBe('vc já se formou em Zootecnia?');
+    expect(a.perguntaConfirmacaoFormacao).toBe('só me confirma, sua graduação em Zootecnia está concluída?');
   });
   it('caso Gustavo: mantém a área dita e pergunta a conclusão do curso conhecido', () => {
     const entrada = { cadastro: 'Médico Veterinário (a)', jornada: {
       coleta: { area_atuacao: 'formulação de dietas', atua_na_area: 'sim' as const },
     } };
     const a = avaliarFicha(entrada);
-    expect(a.perguntaConfirmacaoFormacao).toBe('vc já se formou em Medicina Veterinária?');
+    expect(a.perguntaConfirmacaoFormacao).toBe('só me confirma, sua graduação em Medicina Veterinária está concluída?');
     const bloco = montarBlocoFicha(entrada, a);
     expect(bloco).toContain('formulação de dietas');
-    expect(bloco).toContain('"vc já se formou em Medicina Veterinária?"');
+    expect(bloco).toContain('"só me confirma, sua graduação em Medicina Veterinária está concluída?"');
     expect(bloco).not.toContain('Nada falta:');
   });
   it('conclusão confirmada na conversa dispensa repetir a pergunta', () => {

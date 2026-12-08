@@ -31,6 +31,7 @@ import { oQueFalta, prepararAvaliacao } from './avaliacaoPelaFicha.ts';
 import type { EntradaFicha, FichaCarregada, Jornada } from './fichaAtendimento.ts';
 import { escolherHorarios, listaDeHorarios } from './followupToques.ts';
 import { horarioDeSlot, type HorarioDaAgenda } from './horarioNoEnvio.ts';
+import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
 
 export const CHAVE_QUEBRA_DO_VALOR = 'quebra_do_valor';
 /** O `output` do retorno da ferramenta quando o pedido de valor recebe a quebra. */
@@ -165,7 +166,7 @@ export function falaDaQuebra(horarios: readonly HorarioDaAgenda[], hojeIso: stri
 
 /** A fala do 2º pedido quando a formação ainda não foi confirmada: o envio e a pergunta, juntos. */
 export function falaDoEnvioComFormacao(pergunta: string): string {
-  return `${FALA_CRONOGRAMA_ENVIADO}\n\npra eu ver um horário com o monitor, só me confirma: ${pergunta}`;
+  return `${FALA_CRONOGRAMA_ENVIADO}\n\npra eu ver um horário com o monitor, só me confirma: ${perguntaSemAbertura(pergunta)}`;
 }
 
 export const PERGUNTA_DATA_DE_CONCLUSAO = 'vc conclui a graduação em que mês e ano?';

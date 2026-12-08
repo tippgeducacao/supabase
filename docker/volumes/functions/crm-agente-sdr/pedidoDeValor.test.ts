@@ -185,15 +185,17 @@ describe('as falas', () => {
   });
 
   it('o envio com a formação por confirmar leva a pergunta na mesma mensagem', () => {
-    expect(falaDoEnvioComFormacao('vc já se formou em Medicina Veterinária?')).toBe(
-      'te enviei o cronograma da pós por aqui, com os professores, os módulos e o valor integral.\n\npra eu ver um horário com o monitor, só me confirma: vc já se formou em Medicina Veterinária?');
+    expect(falaDoEnvioComFormacao('só me confirma, sua graduação em Medicina Veterinária está concluída?')).toBe(
+      'te enviei o cronograma da pós por aqui, com os professores, os módulos e o valor integral.\n\npra eu ver um horário com o monitor, só me confirma: sua graduação em Medicina Veterinária está concluída?');
+    // Pergunta sem a abertura (as de graduação desconhecida) passa inteira.
+    expect(falaDoEnvioComFormacao('qual é a sua graduação, e vc já se formou?')).toContain('só me confirma: qual é a sua graduação, e vc já se formou?');
   });
 });
 
 describe('a pergunta de formação que ainda falta', () => {
   const curso = 'Clínica Médica de Pequenos Animais';
   it('formulário nomeia a graduação e a conclusão não foi dita: pergunta a conclusão', () => {
-    expect(perguntaDeFormacaoQueFalta(ficha(entrada()), curso)).toBe('vc já se formou em Medicina Veterinária?');
+    expect(perguntaDeFormacaoQueFalta(ficha(entrada()), curso)).toBe('só me confirma, sua graduação em Medicina Veterinária está concluída?');
   });
   it('sem graduação no cadastro: pergunta a graduação e a conclusão juntas', () => {
     expect(perguntaDeFormacaoQueFalta(ficha(entrada({}, { cadastro: null })), curso)).toBe('qual é a sua graduação, e vc já se formou?');
@@ -341,7 +343,7 @@ describe('ferramenta envia_informacoes com a regra do valor', () => {
     const r = await chamar(ctxBase('valor', new Date(Date.now() + 1000).toISOString()));
     expect(enviosDoPdf()).toBe(1);
     expect(r).toMatchObject({ cronograma_enviado: true, pedido_de_valor: { estado: 'liberado', pedidos: 2, falta_formacao: true } });
-    expect(falaProntaDoRetorno(r)).toBe(falaDoEnvioComFormacao('vc já se formou em Medicina Veterinária?'));
+    expect(falaProntaDoRetorno(r)).toBe(falaDoEnvioComFormacao('só me confirma, sua graduação em Medicina Veterinária está concluída?'));
     expect(r.slots_raw).toBeUndefined();
     expect(estado.jornada.valor?.liberado_em).toBeTruthy();
     expect(estado.jornada.cronograma?.enviado_em).toBeTruthy();

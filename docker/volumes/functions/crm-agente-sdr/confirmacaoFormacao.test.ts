@@ -56,8 +56,8 @@ describe('confirmação antes da matriz no piloto', () => {
   it('cadastro nomeado e atuação genérica devolvem pergunta direta, sem avaliar nem salvar aprovação', async () => {
     const b = banco(); const ctx = contexto();
     const r = await executar(b, pedido('confirmar'), ctx);
-    expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', pergunta: 'vc já se formou em Medicina Veterinária?', compativel: null });
-    expect(ctx.perguntaFormacaoPendente).toBe('vc já se formou em Medicina Veterinária?');
+    expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', pergunta: 'só me confirma, sua graduação em Medicina Veterinária está concluída?', compativel: null });
+    expect(ctx.perguntaFormacaoPendente).toBe('só me confirma, sua graduação em Medicina Veterinária está concluída?');
     expect(b.rpc).not.toHaveBeenCalled();
     expect(mocks.modelo).not.toHaveBeenCalled();
   });
@@ -120,7 +120,7 @@ describe('pós exclusiva de veterinário e formação de outra área: a conclus�
     curso_alternativo: null, mensagem_para_lead: 'Curso exclusivo.', output: 'REPROVADO', ...extra }) }] });
 
   it('a ficha ainda pediria a conclusão, mas a matriz roda e reprova', async () => {
-    expect(agronomo().perguntaConfirmacaoFormacao).toBe('vc já se formou em Agronomia?');
+    expect(agronomo().perguntaConfirmacaoFormacao).toBe('só me confirma, sua graduação em Agronomia está concluída?');
     mocks.modelo.mockResolvedValue(matriz({}));
     const b = banco(); const ctx = contexto();
     const r = await executar(b, pedidoAgronomo('exclusiva'), ctx);

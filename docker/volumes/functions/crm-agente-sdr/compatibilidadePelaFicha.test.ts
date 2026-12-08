@@ -91,8 +91,8 @@ describe('sem a conclusão respondida não existe aprovação', () => {
     const b = banco(); const ctx = contexto();
     const r = await executar(b, pedido({ formacao_academica: 'Zootecnia', conclusao_graduacao_bruta: 'Não concluí nada' }), ctx);
     expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', compativel: null, pode_cursar: null,
-      falta: [FALTA_CONCLUSAO], pergunta: 'vc já se formou em Zootecnia?' });
-    expect(ctx.perguntaFormacaoPendente).toBe('vc já se formou em Zootecnia?');
+      falta: [FALTA_CONCLUSAO], pergunta: 'só me confirma, sua graduação em Zootecnia está concluída?' });
+    expect(ctx.perguntaFormacaoPendente).toBe('só me confirma, sua graduação em Zootecnia está concluída?');
     expect(b.rpc).not.toHaveBeenCalled();
     expect(mocks.modelo).not.toHaveBeenCalled();
     // O que ele disse fica gravado: a próxima chamada parte daqui.
@@ -110,7 +110,7 @@ describe('sem a conclusão respondida não existe aprovação', () => {
   it('o formulário não vale como resposta: "Médico Veterinário" no cadastro ainda pede a confirmação', async () => {
     comLead('Médico Veterinário (a)');
     const r = await executar(banco(), pedido({ formacao_academica: 'Medicina Veterinária' }), contexto());
-    expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', pergunta: 'vc já se formou em Medicina Veterinária?' });
+    expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', pergunta: 'só me confirma, sua graduação em Medicina Veterinária está concluída?' });
     expect(mocks.modelo).not.toHaveBeenCalled();
   });
 
@@ -141,7 +141,7 @@ describe('sem a conclusão respondida não existe aprovação', () => {
       const b = banco(); const ctx = contexto();
       await primeira(b, ctx);
       const r = await executar(b, pedido({ formacao_academica: 'Agronomia' }, 'b'), ctx);
-      expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', falta: [FALTA_CONCLUSAO], pergunta: 'vc já se formou em Agronomia?' });
+      expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', falta: [FALTA_CONCLUSAO], pergunta: 'só me confirma, sua graduação em Agronomia está concluída?' });
     });
 
     it('ele responde só a conclusão: a função pede só a graduação', async () => {
@@ -282,7 +282,7 @@ describe('ensaio (modoTeste): a ficha é a do simulador, em memória', () => {
   it('grava a resposta na memória, aprova pela ficha e não lê nem grava o lead no banco', async () => {
     const b = banco(); const { ctx, fichaDeTeste } = ensaio();
     const falta = await executar(b, pedido({ formacao_academica: 'Zootecnia' }, 'a'), ctx);
-    expect(falta).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', pergunta: 'vc já se formou em Zootecnia?' });
+    expect(falta).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', pergunta: 'só me confirma, sua graduação em Zootecnia está concluída?' });
     const r = await executar(b, pedido({ formacao_academica: 'Zootecnia', graduacao_concluida: 'sim' }, 'b'), ctx);
     expect(r).toMatchObject({ output: 'APROVADO', elegibilidade_simulada: true });
     expect(fichaDeTeste.jornada.coleta).toMatchObject({ graduacao: 'Zootecnia', graduacao_concluida: 'sim' });
@@ -313,7 +313,7 @@ describe('peças puras (as mesmas do executor e do simulador)', () => {
     comLead(null, { graduacao_concluida: 'sim' });
     expect(oQueFalta(prepararAvaliacao(fichaDe(lead), null, 'X'), '')).toEqual({ falta: [FALTA_GRADUACAO], pergunta: 'qual é a sua graduação?' });
     comLead(null, { graduacao: 'Agronomia' });
-    expect(oQueFalta(prepararAvaliacao(fichaDe(lead), null, 'X'), 'Agronomia')).toEqual({ falta: [FALTA_CONCLUSAO], pergunta: 'vc já se formou em Agronomia?' });
+    expect(oQueFalta(prepararAvaliacao(fichaDe(lead), null, 'X'), 'Agronomia')).toEqual({ falta: [FALTA_CONCLUSAO], pergunta: 'só me confirma, sua graduação em Agronomia está concluída?' });
     comLead(null, { graduacao: 'Agronomia', graduacao_concluida: 'sim' });
     expect(oQueFalta(prepararAvaliacao(fichaDe(lead), null, 'X'), 'Agronomia')).toBeNull();
   });
@@ -336,16 +336,16 @@ describe('peças puras (as mesmas do executor e do simulador)', () => {
     expect(asDuas.falta).toEqual([FALTA_GRADUACAO, FALTA_CONCLUSAO]);
     expect(String(asDuas.resultado)).toContain(`${FALTA_GRADUACAO} e ${FALTA_CONCLUSAO}`);
     expect(String(asDuas.instrucao)).toMatch(/em formacao_academica.*em graduacao_concluida/);
-    const conclusao = String(retornoFaltaDado(FALTA_CONCLUSAO, 'vc já se formou em Agronomia?').instrucao);
+    const conclusao = String(retornoFaltaDado(FALTA_CONCLUSAO, 'só me confirma, sua graduação em Agronomia está concluída?').instrucao);
     expect(conclusao).toContain('em graduacao_concluida');
     expect(conclusao).not.toContain('formacao_academica');
   });
 
   it('o retorno de "falta um dado" não aprova nem recusa, e na IA de aula vai sem a ordem', () => {
-    const r = retornoFaltaDado(FALTA_CONCLUSAO, 'vc já se formou em Agronomia?');
+    const r = retornoFaltaDado(FALTA_CONCLUSAO, 'só me confirma, sua graduação em Agronomia está concluída?');
     expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', compativel: null, pode_cursar: null, falta: [FALTA_CONCLUSAO] });
     expect(String(r.instrucao)).toContain('graduacao_concluida');
-    const soFato = retornoFaltaDado(FALTA_CONCLUSAO, 'vc já se formou em Agronomia?', true);
+    const soFato = retornoFaltaDado(FALTA_CONCLUSAO, 'só me confirma, sua graduação em Agronomia está concluída?', true);
     expect(soFato.instrucao).toBeUndefined();
     expect(soFato.pergunta).toBeUndefined();
   });

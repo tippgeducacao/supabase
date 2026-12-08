@@ -23,6 +23,7 @@
 import { encontrarFormacao, FORMACOES_OFICIAIS } from './contexto.ts';
 import { declaracaoProfissionalDeConclusao } from './formacaoProfissional.ts';
 import { jidsDoTelefone } from './historico.ts';
+import { perguntaDeConclusao } from './perguntaDeConclusao.ts';
 import { phoneVariants } from '../crm-whatsapp-send/telefoneConversa.ts';
 
 export type GrupoCadastro = 'vago' | 'profissao' | 'estudante' | 'desconhecido';
@@ -123,7 +124,7 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
   const graduacaoConcluida = !semGraduacao && disseFormado;
   const perguntaConfirmacaoFormacao = grupo === 'profissao' && !graduacaoConcluida
     && !semGraduacao && c.graduacao_concluida !== 'cursando'
-    ? `vc já se formou em ${profissao}?` : null;
+    ? perguntaDeConclusao(String(profissao)) : null;
   const falta: string[] = [];
   if (!semGraduacao) {
     if (grupo === 'vago' || grupo === 'desconhecido') {

@@ -10,6 +10,7 @@
 // (sdr-api/avaliarElegibilidadeV1.ts), onde ela nasceu.
 import { avaliarConclusao } from './elegibilidadeFormatura.ts';
 import { avaliarFicha, type FichaCarregada, type Jornada } from './fichaAtendimento.ts';
+import { perguntaDeConclusao } from './perguntaDeConclusao.ts';
 
 const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : '';
 
@@ -106,7 +107,7 @@ export function oQueFalta(dados: AvaliacaoPreparada, graduacaoNaFicha: unknown):
   const faltaConclusao = dados.motivo === 'conclusao_nao_confirmada' || dados.conclusaoTambemFalta === true;
   if (faltaGraduacao && faltaConclusao) return { falta: [FALTA_GRADUACAO, FALTA_CONCLUSAO], pergunta: PERGUNTA_GRADUACAO_E_CONCLUSAO };
   if (faltaGraduacao) return { falta: [FALTA_GRADUACAO], pergunta: PERGUNTA_GRADUACAO };
-  return { falta: [FALTA_CONCLUSAO], pergunta: `vc já se formou em ${graduacao}?` };
+  return { falta: [FALTA_CONCLUSAO], pergunta: perguntaDeConclusao(graduacao) };
 }
 
 /**
@@ -122,7 +123,7 @@ export function retornoFaltaDado(falta: string | readonly string[], pergunta: st
     output: 'CONFIRMAR_CONCLUSAO', compativel: null, pode_cursar: null, falta: faltas,
     ...(soInformar ? {} : { pergunta }),
     resultado: `Falta confirmar com o lead ${faltas.join(' e ')}. A checagem não rodou: nada foi aprovado nem recusado.`,
-    ...(soInformar ? {} : { instrucao: `Responda agora perguntando diretamente: "${pergunta}". Conecte a confirmação à busca de horário, conservando o período que ele pediu. `
+    ...(soInformar ? {} : { instrucao: `Responda agora perguntando diretamente: "${pergunta}". É uma pergunta simples e vai sozinha: não prometa procurar horário depois dela nem repita o horário que ele pediu. `
       + 'Não peça permissão para confirmar ("posso confirmar?"). Não chame mais ferramentas nesta rodada. '
       + (graduacao && conclusao
         ? 'É uma pergunta só, numa mensagem só. Quando ele responder, chame esta função de novo com a graduação dele em formacao_academica e a resposta sobre a conclusão em graduacao_concluida (se ainda cursa, a frase dele em conclusao_graduacao_bruta). Se ele responder só uma das duas, mande a que respondeu: a função pede a outra.'

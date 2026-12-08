@@ -23,7 +23,7 @@ function textoDe(m: Msg): string {
 }
 
 // Pergunta de CONCLUSÃO que fecha a fala da IA.
-const RE_PERGUNTA_CONCLUSAO = /\b(ja se formou|ja e formad[oa]|ja concluiu|ja terminou|e formad[oa]|se formou|concluiu a graduacao|terminou a graduacao|graduacao concluida)\b/;
+const RE_PERGUNTA_CONCLUSAO = /\b(ja se formou|ja e formad[oa]|ja concluiu|ja terminou|e formad[oa]|se formou|concluiu a graduacao|terminou a graduacao|graduacao concluida|esta concluida)\b/;
 // "já se formou ou ainda cursa?": o "sim" sozinho fica ambíguo; só uma declaração ("concluído") responde.
 const RE_COM_ALTERNATIVA = /\bou\b/;
 // "quando/em que ano se formou?" não é pergunta de sim ou não.
