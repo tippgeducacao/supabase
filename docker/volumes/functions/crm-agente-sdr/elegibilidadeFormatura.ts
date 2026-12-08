@@ -365,7 +365,7 @@ export function instrucaoPerguntarConclusao(porque: 'posicao_no_curso' | 'sem_da
 export function blocoElegibilidadeFormatura(agora: Date = new Date()): string {
   return `**ELEGIBILIDADE DE QUEM AINDA CURSA A GRADUAÇÃO (régua interna, NUNCA cite ao lead):**
 Estudante que conclui a graduação **até ${limiteFormaturaFormatado(agora)}** (incluindo TCC) pode ser elegível; quem conclui DEPOIS segue o retorno na formatura.
-Use \`contexto_qualificacao\` = "estudante" quando esse valor existir no contrato, enviando a previsão literal: o código interpreta a data e decide o prazo. Os rótulos antigos estudante_apto/estudante_fora_do_prazo continuam aceitos em integrações legadas.
+Na verificação de compatibilidade, envie a previsão de conclusão do jeito que o lead escreveu: o código interpreta a data e decide o prazo.
 Espere APROVADO para a mesma pós antes de oferecer horário ou agendar. Use ESTA data como referência interna; não calcule outra nem antecipe aprovação.
 ⚠️ A data-limite **pode cair no ANO QUE VEM** — e quando cai, quem conclui até ela é APTO do
 mesmo jeito. "É do ano que vem" NÃO reprova ninguém: o que reprova é concluir DEPOIS da data.

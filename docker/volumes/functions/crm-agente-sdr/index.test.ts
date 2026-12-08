@@ -382,6 +382,33 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       expect(fronteiras.enviar).toHaveBeenCalledOnce();
     });
 
+  // 08/12/2026 (caso de 07/12): a verificação devolveu a pergunta e a IA escreveu o convite para a conversa com
+  // o monitor. O que sai, e o que fica no histórico, é a pergunta da função (avaliacaoPelaFicha.ts).
+  it.each([
+    ['o convite no lugar da pergunta', [{ type: 'text', text: 'é uma conversa rápida no meet com um monitor. procuro um encaixe pra ainda hoje?' }]],
+    ['nada', []],
+  ])('pergunta da função sai em código quando a IA escreve %s', async (_caso, conteudo) => {
+    fronteiras.lunaTelefones = [payload.telefone];
+    fronteiras.provedorOpenai.mockReturnValue({ nome: 'openai', formato: 'openai', modelo: 'modelo-sintetico' });
+    fronteiras.tools.mockResolvedValue([{ name: 'verificar_compatibilidade_curso' }]);
+    const pergunta = 'vc já se formou em Engenharia Civil e Ambiental?';
+    fronteiras.executar.mockImplementation(async (_banco, tool, ctx) => {
+      ctx.perguntaFormacaoPendente = pergunta;
+      return { id: tool.id, output: 'CONFIRMAR_CONCLUSAO', compativel: null, pergunta };
+    });
+    fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'tool_use', content: [
+      { type: 'tool_use', id: 'matriz', name: 'verificar_compatibilidade_curso', input: {} },
+    ] }).mockResolvedValueOnce({ stop_reason: 'end_turn', content: conteudo });
+    await chamar({ wa_account_id: 'conta-sintetica' });
+    expect(fronteiras.chamarPrincipal).toHaveBeenCalledTimes(2);
+    expect(fronteiras.enviar).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar.mock.calls[0][1]).toContain(pergunta);
+    expect(fronteiras.enviar.mock.calls[0][1]).not.toMatch(/encaixe/);
+    const falas = JSON.stringify(fronteiras.gravar.mock.calls.map((c) => c[2]).filter((m) => m.role === 'assistant'));
+    expect(falas).toContain(pergunta);
+    expect(falas).not.toMatch(/encaixe/);
+  });
+
   describe('confirmação da reunião nasce da ferramenta', () => {
     const confirmacao = { data: 'sexta-feira, 25/09/2026 às 16:30', monitor: 'Ana', link: 'https://meet.google.com/abc-defg-hij' };
     const agendar = (saida: Record<string, unknown> = { resultado: 'Agendamento confirmado.', agendamento_id: 'ag-1', confirmacao },

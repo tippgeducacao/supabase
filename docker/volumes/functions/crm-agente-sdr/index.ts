@@ -103,6 +103,7 @@ import { contextoEspecialidadeCannabis } from './especialidadeCannabis.ts';
 import { rodarEsteiraFollowupTemplate } from './followup-template.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
 import { formacaoNaConversa, lerEtapa } from './etapa.ts';
+import { falaComAPerguntaDaFuncao } from './avaliacaoPelaFicha.ts';
 import { chamarFatosDaEtapa, CHAVE_ROTEADOR_DE_ETAPA, etapaDoRoteador, leituraDoHibrido, type FatosDaEtapa } from './roteadorDeEtapa.ts';
 import type { Msg } from './historico.ts';
 import { capturarEntradaAgente } from '../_shared/capturaEntradaSdr.ts';
@@ -1409,11 +1410,21 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       texto: iaTexto ? resumir(iaTexto, 2000) : undefined,
       tools_decididas: iaTools.length ? iaTools : undefined,
     }, Date.now() - inicioLlm);
+    // A verificação de compatibilidade pediu um dado ao lead nesta rodada (CONFIRMAR_CONCLUSAO): a pergunta
+    // dela é o que sai. Se a IA escreveu outra coisa, ou nada, o código põe a pergunta no lugar ANTES de a
+    // fala ir para o histórico: fica gravado o que o lead recebeu (avaliacaoPelaFicha.ts).
+    if (ctx.ficha && !ctx.soInformar && !encerrouPorTool && ctx.perguntaFormacaoPendente && !iaTools.length) {
+      const comPergunta = falaComAPerguntaDaFuncao(iaTexto, ctx.perguntaFormacaoPendente);
+      if (comPergunta.trocada) {
+        tel.registrar('pergunta_formacao_em_codigo', { pergunta: comPergunta.fala, fala_da_ia: iaTexto ? resumir(iaTexto, 600) : null });
+        resp.content = [...blocosResp.filter((b) => b.type !== 'text'), { type: 'text', text: comPergunta.fala }];
+      }
+    }
     // Silêncio explícito ou canal bloqueado não gera assistant vazio no histórico
     // (além de não ter sido enviado, content: [] é inválido no próximo replay).
     // A confirmação que o lead já recebeu entra no histórico antes do que o modelo disser agora.
     await gravarConfirmacoesEntregues();
-    if (blocosResp.length && (!registrarFalaAposEnvio || blocosResp.some((b) => b.type === 'tool_use'))) {
+    if ((resp.content ?? []).length && (!registrarFalaAposEnvio || blocosResp.some((b) => b.type === 'tool_use'))) {
       await gravarMensagem(supabase, remotejid, { role: 'assistant', content: semRaciocinioNoTexto(resp.content) });
     }
 

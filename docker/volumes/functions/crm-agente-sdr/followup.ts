@@ -47,7 +47,7 @@ import {
   cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
   ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario, type TipoDeToque, ultimoTipoDoCiclo,
 } from './followupToques.ts';
-import { lerEtapa } from './etapa.ts';
+import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
@@ -500,6 +500,8 @@ export async function gerarFollowup(
           ofertasNoCiclo: toquesDeHorarioNoCiclo(lead.jornada, ciclo),
           pedirFormacao: leitura.formacao === 'pendente' && !String(lead.formacao_academica ?? '').trim()
             && !String(lead.jornada?.coleta?.graduacao ?? '').trim(),
+          // A verificação parou numa pergunta ao lead e ele não respondeu: o toque leva a mesma pergunta.
+          perguntaFormacao: leitura.formacao === 'pendente' ? perguntaPendenteDaFormacao(history) : '',
           consultar: async () => {
             // Agenda fora do ar não derruba o toque: o tipo seguinte assume.
             // A mesma consulta do agente principal (tools.ts), sem data pedida: de agora até os próximos dias.

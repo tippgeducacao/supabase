@@ -82,6 +82,19 @@ export type LeituraDaEtapa = {
   ciclo: number;
 };
 
+/**
+ * A pergunta que a verificação de compatibilidade devolveu e que continua sem resposta: a última
+ * verificação da conversa terminou em CONFIRMAR_CONCLUSAO. '' = nada pendente (ou outra verificação veio depois).
+ */
+export function perguntaPendenteDaFormacao(historico: readonly Msg[]): string {
+  let pendente = '';
+  for (const r of resultadosDeFerramenta(historico)) {
+    if (!('compativel' in r) && !('pode_cursar' in r)) continue; // não é resultado da verificação
+    pendente = r.output === 'CONFIRMAR_CONCLUSAO' && typeof r.pergunta === 'string' ? r.pergunta.trim() : '';
+  }
+  return pendente;
+}
+
 export function formacaoNaConversa(historico: readonly Msg[]): Formacao {
   let veredito: Formacao = 'pendente';
   for (const r of resultadosDeFerramenta(historico)) {

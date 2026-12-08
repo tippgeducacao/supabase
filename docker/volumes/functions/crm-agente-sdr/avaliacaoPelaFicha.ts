@@ -131,3 +131,25 @@ export function retornoFaltaDado(falta: string | readonly string[], pergunta: st
         : 'Quando ele responder, chame esta função de novo com a resposta em graduacao_concluida (e, se ainda cursa, a frase dele em conclusao_graduacao_bruta).') }),
   };
 }
+
+// ── A pergunta da função chega ao lead (08/12/2026) ───────────────────────────────────────────────
+// A verificação devolve a pergunta pronta e a rodada termina nela. Em 07/12 a IA recebeu "vc já se formou
+// em Engenharia Civil e Ambiental?" e escreveu o convite para a conversa com o monitor: a pergunta não saiu
+// e o lead ficou sem aprovação. O texto do retorno pede; quem garante é o motor (index.ts), com isto.
+const RE_PERGUNTA_DE_FORMACAO = /gradua|formou|formad|se forma\b|faculdade|curso superior|col(?:ou|ar|a) grau|conclui/i;
+
+/** A fala pergunta ao lead sobre a graduação dele (o curso ou a conclusão)? "Pós-graduação" não conta. */
+export function perguntaSobreAGraduacao(fala: string): boolean {
+  const semPos = String(fala ?? '').replace(/p[oó]s[\s-]*gradua[cç][aã]o/gi, 'pós');
+  return (semPos.match(/[^.!?\n]*\?/g) ?? []).some((frase) => RE_PERGUNTA_DE_FORMACAO.test(frase));
+}
+
+/**
+ * A fala da volta em que a verificação pediu um dado ao lead: a da IA, se ela pergunta sobre a graduação;
+ * senão a pergunta que a função devolveu, sozinha (o resto da fala era de outro momento: convite, horário).
+ */
+export function falaComAPerguntaDaFuncao(fala: string, pergunta: string | null | undefined): { fala: string; trocada: boolean } {
+  const pendente = String(pergunta ?? '').trim();
+  if (!pendente || perguntaSobreAGraduacao(fala)) return { fala, trocada: false };
+  return { fala: pendente, trocada: true };
+}
