@@ -28,4 +28,6 @@ export const EMENTA_SIGLA_TO_SLUG: Record<string, string> = {
   mva: "pos-graduacao-em-marketing-e-vendas-no-agronegocio",
   ppt: "piscicultura-e-producao-de-tilapia",
   gpdca: "gestao-de-pessoas-e-desenvolvimento-de-carreira-no-agronegocio",
+  // Volta em dez/2026 para campanha (site.ppgvet.com.br/pos-cbeap, 08/12/2026).
+  cbeap: "comportamento-e-bem-estar-animal-enfase-em-producao-animal",
 };
