@@ -978,7 +978,7 @@ describe('troca de número: nota ao router e ao principal, ratchet e telemetria'
 // cronograma (com o valor integral) na primeira pergunta.
 describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
   const curso = 'Sanidade Avícola';
-  const QUEBRA = 'o valor integral não é o que vc pagaria hoje.\n\ntenho hoje às 15h30 ou 16h30. qual fica melhor pra vc?';
+  const QUEBRA = 'o valor integral não é o que vc veria no meet hoje.\n\ntenho hoje às 15h30 ou 16h30. qual fica melhor pra vc?';
   const retornoDaQuebra = { status: 'bloqueado', output: 'QUEBRA_DO_VALOR', cronograma_enviado: false, fala_pronta: QUEBRA,
     slots_raw: [{ data: '2026-12-08', horario: '15:30', vendedor_id: 'v1' }] };
   let chaveLigada = true;

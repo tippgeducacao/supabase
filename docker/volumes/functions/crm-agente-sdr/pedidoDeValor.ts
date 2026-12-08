@@ -139,8 +139,8 @@ export function registrarLiberacaoNaJornada(j: Jornada, agora = new Date()): Jor
 }
 
 // ── As falas ────────────────────────────────────────────────────────────────
-export const FALA_QUEBRA_DO_VALOR = 'o valor integral não é o que vc pagaria hoje. a gente tá fechando o primeiro lote promocional, '
-  + 'com valor mais em conta e parcelamento mais leve, e quem apresenta essa condição é o monitor, numa conversa de 10 minutos no meet.';
+export const FALA_QUEBRA_DO_VALOR = 'o valor integral não é o que vc veria no meet hoje. a gente tá fechando o primeiro lote promocional, '
+  + 'com valor mais em conta e parcelamento mais leve, e quem apresenta essa condição é o monitor, numa conversa de 10 minutos.';
 export const PERGUNTA_DO_PERIODO = 'qual período fica melhor pra vc, manhã, tarde ou noite?';
 
 /**
