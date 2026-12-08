@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('Deno', { env: { get: () => '' } });
 
 import type { Msg } from './historico';
-import { agenteDaEtapa, blocoDaEtapa, checkpoint, descricoesPorEtapa, LINHA_VOU_PENSAR_V2, PROMPT_FIXO, TROCAS, voltaPorEtapa } from './promptPorEtapa';
+import {
+  agenteDaEtapa, blocoDaEtapa, checkpoint, descricoesPorEtapa, LINHA_VOU_PENSAR_V2, PROMPT_FIXO, PROMPT_FIXO_VALOR_NA_FERRAMENTA, TROCAS,
+  VALOR_NA_FERRAMENTA, voltaPorEtapa,
+} from './promptPorEtapa';
 import { V2_SAIDAS } from './prompts-luna-v2';
 import { FERRAMENTAS, FERRAMENTAS_POR_AGENTE } from './tools-luna';
 import { comDescricaoV2 } from './tools-luna-v2';
@@ -90,6 +93,41 @@ describe('prompt por etapa', () => {
     expect(v.checkpoint).toContain('"formacao":"Medicina Veterinária"');
     expect(v.checkpoint).toContain('ETAPA: abordagem.');
     expect(checkpoint({ ...v.leitura, reuniao_marcada: null })).toContain('não foi possível ler a agenda agora');
+  });
+});
+
+// 08/12/2026, teste real do pedido de valor: em mensagem longa com o preço no meio, a IA seguia a linha "Preço se
+// fala sempre do mesmo jeito" do prompt, respondia por conta dela e a ficha não ficava marcada. Com o pedido de
+// valor decidido em código, a resposta de preço mora só na ferramenta.
+describe('pedido de valor decidido em código: o prompt não ensina outra resposta de preço', () => {
+  const dados = { reuniaoMarcada: false, cursoComArtigo: 'da pós em clínica' };
+  const lead = (t: string) => ({ role: 'user', content: t }) as never;
+
+  it('com a regra, sai a linha que ensinava a responder preço sem ferramenta e o resto do prompt fica igual', () => {
+    expect(PROMPT_FIXO).toContain('Preço se fala sempre do mesmo jeito');
+    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).not.toContain('Preço se fala sempre do mesmo jeito');
+    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).not.toContain('### Preço');
+    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('### Oferta\n- A oferta se chama "primeiro lote promocional".\n- Urgência do lote');
+    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('Nunca escreva preço, parcela, desconto ou matrícula em número.');
+    const linhas = (t: string) => t.split('\n').filter((l) => !/^### (Preço|Oferta)$/.test(l) && !l.includes('Preço se fala sempre do mesmo jeito'));
+    expect(linhas(PROMPT_FIXO_VALOR_NA_FERRAMENTA)).toEqual(linhas(PROMPT_FIXO));
+  });
+
+  it('a volta entrega o prompt sem o desvio só quando a regra vale na rodada', () => {
+    expect(voltaPorEtapa([lead('oi')], dados).promptAgente).toBe(PROMPT_FIXO);
+    expect(voltaPorEtapa([lead('oi')], { ...dados, valorNaFerramenta: false }).promptAgente).toBe(PROMPT_FIXO);
+    expect(voltaPorEtapa([lead('oi')], { ...dados, valorNaFerramenta: true }).promptAgente).toBe(PROMPT_FIXO_VALOR_NA_FERRAMENTA);
+  });
+
+  it('a descrição de envia_informacoes abre dizendo que pedido de valor é dela, só com a regra', () => {
+    const tools = [{ name: 'envia_informacoes', description: 'descrição original' }, { name: 'consulta_objecoes', description: 'objeções' }];
+    const sem = descricoesPorEtapa(tools);
+    const com = descricoesPorEtapa(tools, { valorNaFerramenta: true });
+    expect(sem[0].description).not.toContain(VALOR_NA_FERRAMENTA);
+    expect(com[0].description!.startsWith(`${VALOR_NA_FERRAMENTA}\n\ndescrição original`)).toBe(true);
+    expect(com[0].description).toBe(`${VALOR_NA_FERRAMENTA}\n\n${sem[0].description}`);
+    expect(com[1].description).toBe(sem[1].description);
+    expect(VALOR_NA_FERRAMENTA).toContain("chame esta ferramenta com conteudo 'valor' antes de responder");
   });
 });
 

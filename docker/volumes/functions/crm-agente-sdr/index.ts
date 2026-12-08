@@ -1030,7 +1030,14 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // roda (a fase 2 o tira), mas o que a IA lê e as ferramentas que ela tem deixam de depender dele.
   const porEtapa = promptEnxuto && lead?.modo_recontato !== true && !ctx.semPosDefinida
     && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_POR_ETAPA, telefone);
-  const toolsPorEtapa = porEtapa ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt)) : null;
+  // Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): só no SDR Pós. O 1º pedido de valor recebe a fala
+  // da condição do lote com horários (a quebra); o 2º, o cronograma. Quem decide é a ferramenta, pela ficha do lead.
+  // Com a regra valendo, o prompt por etapa vai sem o desvio de preço e a descrição da ferramenta diz que o pedido
+  // de valor é dela: a IA não tem outra resposta de preço à mão (mensagem longa, que o motor não lê).
+  const valorNaFerramenta = Boolean(preparo.quebraDoValor && ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas
+    && !ctx.semPosDefinida && lead?.modo_recontato !== true && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
+  const toolsPorEtapa = porEtapa
+    ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt), { valorNaFerramenta }) : null;
   if (porEtapa) ctx.horarioAntesDaFormacao = true;
   // Horário no envio (horarioNoEnvio.ts, chave horario_no_envio): só no SDR Pós. Depois de mandar o cronograma,
   // a ferramenta consulta a agenda e devolve um horário com a pergunta pronta, no lugar da explicação da condição.
@@ -1039,12 +1046,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     ctx.horarioNoEnvio = true;
     tel.registrar('horario_no_envio', { ligado: true });
   }
-  // Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): só no SDR Pós. O 1º pedido de valor recebe a fala
-  // da condição do lote com horários (a quebra); o 2º, o cronograma. Quem decide é a ferramenta, pela ficha do lead.
-  if (preparo.quebraDoValor && ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas && !ctx.semPosDefinida
-    && lead?.modo_recontato !== true && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador')) {
-    ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []) };
-  }
+  if (valorNaFerramenta) ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []) };
   // A fala que uma ferramenta devolveu pronta (`fala_pronta`): a volta seguinte a entrega sem chamar o modelo.
   let falaEmCodigo: string | null = null;
   let etapaDaVolta: string | null = null;
@@ -1369,6 +1371,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda,
       cursoComArtigo: cursoDaConversa(cursoDoCadastroParaFala(lead?.curso_interesse_original)),
       dadosColetados: entradaSemParcela(ficha?.entrada ?? {}),
+      valorNaFerramenta,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;

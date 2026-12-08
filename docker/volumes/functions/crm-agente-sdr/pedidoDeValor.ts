@@ -13,8 +13,11 @@
 //
 // Quem decide é o CÓDIGO, pela ficha do lead (`jornada.valor`), em um lugar só: a ferramenta
 // envia_informacoes (tools.ts). Ela é chamada pelo motor, quando a mensagem do lead é um pedido de valor
-// (index.ts), ou pela IA. Nos dois casos a fala que o lead recebe vem pronta daqui (`fala_pronta`) e o
-// motor a entrega sem passar pelo modelo.
+// (index.ts), ou pela IA. Pedido de valor lido pelo motor (mensagem curta): a fala vem pronta daqui
+// (`fala_pronta`) e o motor a entrega sem passar pelo modelo. Pedido de valor que só a IA leu (mensagem longa,
+// com outros assuntos): a ferramenta decide e marca do mesmo jeito, mas quem escreve é a IA, com o texto
+// aprovado da quebra inteiro e os horários do retorno, porque a mensagem tem mais o que responder.
+// Com a regra ligada, o prompt por etapa não ensina outra resposta de preço (promptPorEtapa.ts).
 //
 // Quem já tinha o cronograma de antes (sem nunca ter recebido a quebra) também recebe a quebra no 1º pedido de
 // valor: era o caso que originou a regra (08/12, cronograma enviado em outubro, "Qual valor?" e o PDF de novo).
@@ -148,11 +151,16 @@ export function horariosDaQuebra(horarios: readonly HorarioDaAgenda[], agora: nu
   return escolherHorarios(semHoje ? horarios.filter((h) => h.data !== hojeIso) : horarios, agora, 20).map(horarioDeSlot);
 }
 
+/** O fecho da quebra: os horários da agenda, ou a pergunta do período quando ela não devolveu nenhum. */
+export function fechoDaQuebra(horarios: readonly HorarioDaAgenda[], hojeIso: string): string {
+  const lista = listaDeHorarios(horarios, hojeIso);
+  if (!lista) return PERGUNTA_DO_PERIODO;
+  return `tenho ${lista}. ${horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?'}`;
+}
+
 /** A fala do 1º pedido de valor: a condição do lote e os horários (sem horário, a pergunta do período). */
 export function falaDaQuebra(horarios: readonly HorarioDaAgenda[], hojeIso: string): string {
-  const lista = listaDeHorarios(horarios, hojeIso);
-  if (!lista) return `${FALA_QUEBRA_DO_VALOR}\n\n${PERGUNTA_DO_PERIODO}`;
-  return `${FALA_QUEBRA_DO_VALOR}\n\ntenho ${lista}. ${horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?'}`;
+  return `${FALA_QUEBRA_DO_VALOR}\n\n${fechoDaQuebra(horarios, hojeIso)}`;
 }
 
 /** A fala do 2º pedido quando a formação ainda não foi confirmada: o envio e a pergunta, juntos. */
@@ -185,8 +193,22 @@ const slotsDe = (horarios: readonly HorarioDaAgenda[]): Slot[] => horarios
  * 1º pedido: nada foi enviado. `status: 'bloqueado'` é o contrato das recusas (o motor não trata como envio
  * concluído). Os horários vão em `slots_raw`, o campo de onde a trava de horário e a criação da reunião leem
  * o que foi oferecido.
+ * `leituraDaIa` = o pedido de valor não veio lido pelo motor (mensagem longa): o retorno não leva a fala pronta.
+ * A IA escreve, com o texto aprovado inteiro, e a fala dela passa pela conferência como qualquer outra.
  */
-export function retornoDaQuebra(id: string, horarios: readonly HorarioDaAgenda[], hojeIso: string, pedidos: number): Record<string, unknown> {
+export function retornoDaQuebra(id: string, horarios: readonly HorarioDaAgenda[], hojeIso: string, pedidos: number, leituraDaIa = false): Record<string, unknown> {
+  if (leituraDaIa) {
+    return {
+      id, status: 'bloqueado', output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false, material_enviado: false,
+      pedido_de_valor: { estado: 'quebra', pedidos },
+      resultado: `Primeiro pedido de valor: o cronograma NÃO foi enviado. Texto aprovado, use inteiro: "${FALA_QUEBRA_DO_VALOR}"`,
+      instrucao: 'Antes dele, responda em uma frase o que mais o lead trouxe na mensagem. Feche com '
+        + (horarios.length ? `os horários abaixo, conferidos agora na agenda: "${fechoDaQuebra(horarios, hojeIso)}"`
+          : `a pergunta do período, porque a agenda não devolveu horário: "${PERGUNTA_DO_PERIODO}"`)
+        + ' Se ele pedir o valor ou o material de novo em outra mensagem, chame envia_informacoes: o cronograma com o valor integral sai.',
+      ...(horarios.length ? { slots_raw: slotsDe(horarios) } : {}),
+    };
+  }
   return {
     id, status: 'bloqueado', output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false, material_enviado: false,
     pedido_de_valor: { estado: 'quebra', pedidos },
@@ -228,6 +250,8 @@ export async function responderComAQuebra(o: {
   hojeIso: string;
   semHoje: boolean;
   pedidosAntes: number;
+  /** O pedido de valor não veio lido pelo motor: a IA escreve a fala (ver retornoDaQuebra). */
+  leituraDaIa?: boolean;
   agora?: number;
   consultarAgenda: () => Promise<{ situacao: string; horarios: HorarioDaAgenda[] } | null>;
   marcar: () => Promise<unknown>;
@@ -239,5 +263,5 @@ export async function responderComAQuebra(o: {
   } catch (e) { console.error('[crm-agente-sdr] pedido de valor (agenda):', (e as Error)?.message ?? e); }
   try { await o.marcar(); }
   catch (e) { console.error('[crm-agente-sdr] pedido de valor (jornada, quebra):', (e as Error)?.message ?? e); }
-  return retornoDaQuebra(o.id, horarios, o.hojeIso, o.pedidosAntes + 1);
+  return retornoDaQuebra(o.id, horarios, o.hojeIso, o.pedidosAntes + 1, o.leituraDaIa === true);
 }

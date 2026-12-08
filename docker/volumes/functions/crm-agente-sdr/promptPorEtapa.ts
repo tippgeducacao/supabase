@@ -3,7 +3,9 @@
 // Um agente, um prompt. Em vez de dois prompts (abertura e fechamento) escolhidos por um modelo roteador,
 // a IA lê:
 //   1. PROMPT_FIXO        personalidade, limites, tom e fala, como ler a conversa e os dois desvios sem
-//                         ferramenta (preço e "agora não posso"). Igual em toda resposta.
+//                         ferramenta (preço e "agora não posso"). Igual em toda resposta. Com o pedido de
+//                         valor decidido em código (pedidoDeValor.ts), o desvio de preço sai do prompt e
+//                         vai para a descrição de envia_informacoes (PROMPT_FIXO_VALOR_NA_FERRAMENTA).
 //   2. bloco da etapa     só o da etapa em que a conversa está (etapa.ts), recalculado a cada volta.
 //   3. checkpoint         a SITUAÇÃO DO ATENDIMENTO: os mesmos fatos que vão para a telemetria.
 // Regra do Gustavo (03/12): o que é função de ferramenta fica na descrição da ferramenta; o prompt só ganha
@@ -81,6 +83,22 @@ export const PROMPT_FIXO = `# JOÃO, SDR DA PPG EDUCAÇÃO
 - Nesse caso, sem ferramenta, sem horário de reunião e sem argumento: "certo. qual o melhor horário pra eu te chamar de novo por aqui?"
 - "Hoje não consigo" logo depois do convite é pedido de outro dia: consulte o dia que ele disse, ou amanhã, e ofereça dois horários.
 - A mesma resposta automática de novo: não responda.`;
+
+// Pedido de valor só pela ferramenta (08/12/2026, achado do teste real: mensagem longa com o preço no meio).
+// O motor só lê pedido de valor em mensagem curta. Na longa, a IA seguia a linha "Preço se fala sempre do
+// mesmo jeito", fazia a quebra por conta dela e a ficha não ficava marcada: o pedido seguinte contava como o
+// 1º. Com a chave quebra_do_valor, a linha sai do prompt e o pedido de valor tem uma porta só: a ferramenta.
+const DESVIO_DE_PRECO = `### Preço
+- A oferta se chama "primeiro lote promocional".
+- Preço se fala sempre do mesmo jeito: o valor integral está no cronograma; a condição do primeiro lote tem valor mais em conta e parcelamento mais leve, e só o monitor apresenta, no meet.
+- Urgência do lote (vagas limitadas, garantir hoje): uma vez só na conversa.`;
+const SO_A_OFERTA = `### Oferta
+- A oferta se chama "primeiro lote promocional".
+- Urgência do lote (vagas limitadas, garantir hoje): uma vez só na conversa.`;
+export const PROMPT_FIXO_VALOR_NA_FERRAMENTA = PROMPT_FIXO.replace(DESVIO_DE_PRECO, () => SO_A_OFERTA);
+export const VALOR_NA_FERRAMENTA = 'Pergunta de valor, preço, mensalidade ou investimento, em qualquer parte da mensagem e mesmo junto de '
+  + "outros assuntos: chame esta ferramenta com conteudo 'valor' antes de responder. É ela que sabe se este lead já pediu o valor "
+  + 'antes e devolve o que dizer.';
 
 const ABERTURA_DO_LOTE = 'a gente tá fechando o primeiro lote promocional %CURSO%, e eu queria te mostrar a condição, como funcionam as aulas, '
   + 'o cronograma e quem são os professores. é uma conversa rápida no meet com um monitor especialista, uns 10 minutos, e vc já tira suas dúvidas.';
@@ -229,7 +247,7 @@ const TROCA_NA_AGENDA = ['Com compatibilidade APROVADA, para oferecer opções o
   'Para oferecer opções ou conferir a escolha do lead, mesmo antes de conferir a formação;'] as const;
 
 /** As mesmas ferramentas, com a parte do prompt que era função de cada uma acrescentada à descrição. */
-export function descricoesPorEtapa<T extends { name: string; description?: string }>(tools: readonly T[]): T[] {
+export function descricoesPorEtapa<T extends { name: string; description?: string }>(tools: readonly T[], o: { valorNaFerramenta?: boolean } = {}): T[] {
   return tools.map((original) => {
     const pares = TROCAS[original.name];
     const t = pares ? comTrocas(original, pares) : original;
@@ -238,6 +256,7 @@ export function descricoesPorEtapa<T extends { name: string; description?: strin
       description = description.includes(TROCA_NA_AGENDA[0]) ? description.replace(TROCA_NA_AGENDA[0], TROCA_NA_AGENDA[1])
         : `Pode ser usada, e os horários mostrados, antes de conferir a formação. ${description}`;
     }
+    if (o.valorNaFerramenta && t.name === 'envia_informacoes') description = `${VALOR_NA_FERRAMENTA}\n\n${description}`;
     const extra = ACRESCIMO[t.name];
     return extra ? { ...t, description: `${description}\n\n${extra}` } : { ...t, description };
   });
@@ -248,7 +267,9 @@ export type VoltaPorEtapa = { leitura: LeituraDaEtapa; promptAgente: string; blo
 /** O que muda numa volta: a etapa lida do histórico, o bloco dela e a situação. */
 export function voltaPorEtapa(messages: readonly Msg[], d: {
   reuniaoMarcada: boolean | null; cursoComArtigo: string; dadosColetados?: Record<string, unknown> | null;
+  /** Pedido de valor decidido em código nesta rodada: o prompt vai sem o desvio de preço. */
+  valorNaFerramenta?: boolean;
 }): VoltaPorEtapa {
   const leitura = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada });
-  return { leitura, promptAgente: PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados) };
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados) };
 }

@@ -5,7 +5,7 @@ import { avaliarFicha, montarBlocoFicha, type EntradaFicha, type FichaCarregada,
 import type { HorarioDaAgenda } from './horarioNoEnvio';
 import {
   classificarPedidoDaRodada, decidirPedidoDeValor, detectarPedidoDeValor, FALA_QUEBRA_DO_VALOR, falaDaQuebra, falaDoEnvioComFormacao,
-  falaProntaDoRetorno, horariosDaQuebra, leadDescartouHoje, PERGUNTA_DATA_DE_CONCLUSAO, perguntaDeFormacaoQueFalta,
+  falaProntaDoRetorno, fechoDaQuebra, horariosDaQuebra, leadDescartouHoje, PERGUNTA_DATA_DE_CONCLUSAO, PERGUNTA_DO_PERIODO, perguntaDeFormacaoQueFalta,
   registrarLiberacaoNaJornada, registrarQuebraNaJornada, responderComAQuebra, retornoDaQuebra, SAIDA_QUEBRA_DO_VALOR,
 } from './pedidoDeValor';
 import { opcoesDeAgenda } from './travasDeterministicas';
@@ -222,6 +222,22 @@ describe('o retorno da quebra', () => {
     expect(opcoesDeAgenda(historico as never)?.map((o) => `${o.data} ${o.horario}`)).toEqual([`${hoje} 15:30`, `${hoje} 17:00`]);
   });
 
+  // 08/12/2026, teste real: mensagem longa com o preço no meio. O motor não lê, a IA chama a ferramenta.
+  it('pedido que só a IA leu: sem fala pronta, com o texto aprovado inteiro e os horários para ela fechar', () => {
+    const horarios = [slot(hoje, '15:30'), slot(hoje, '17:00')];
+    const r = retornoDaQuebra('t1', horarios, hoje, 1, true);
+    expect(r).toMatchObject({ status: 'bloqueado', output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false, pedido_de_valor: { estado: 'quebra', pedidos: 1 } });
+    expect(falaProntaDoRetorno(r)).toBe('');
+    expect(r.resultado).toBe(`Primeiro pedido de valor: o cronograma NÃO foi enviado. Texto aprovado, use inteiro: "${FALA_QUEBRA_DO_VALOR}"`);
+    expect(r.instrucao).toContain('Antes dele, responda em uma frase o que mais o lead trouxe na mensagem.');
+    expect(r.instrucao).toContain(`Feche com os horários abaixo, conferidos agora na agenda: "${fechoDaQuebra(horarios, hoje)}"`);
+    expect((r.slots_raw as unknown[]).length).toBe(2);
+    // sem horário na agenda, o fecho é a pergunta do período
+    const semHorario = retornoDaQuebra('t1', [], hoje, 1, true);
+    expect(semHorario.instrucao).toContain(PERGUNTA_DO_PERIODO);
+    expect(semHorario.slots_raw).toBeUndefined();
+  });
+
   it('agenda fora do ar não segura a quebra, e a marca na ficha que falha também não', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const r = await responderComAQuebra({ id: 't1', hojeIso: hoje, semHoje: false, pedidosAntes: 0,
@@ -291,6 +307,24 @@ describe('ferramenta envia_informacoes com a regra do valor', () => {
     expect(estado.jornada.valor?.quebra_em).toBeTruthy();
     // o pedido de valor não vira pedido de cronograma nem conta como recusa da coleta
     expect(estado.jornada.cronograma).toBeUndefined();
+  });
+
+  // O achado do teste real: a IA respondia a mensagem longa por conta dela e a ficha não ficava marcada.
+  it('1º pedido que só a IA leu (mensagem longa): a ficha fica marcada do mesmo jeito e quem escreve é a IA', async () => {
+    const r = await chamar(ctxBase(null));
+    expect(enviosDoPdf()).toBe(0);
+    expect(r).toMatchObject({ status: 'bloqueado', output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false,
+      pedido_de_valor: { estado: 'quebra', pedidos: 1, motivo: 'primeiro_pedido_pela_ia' } });
+    expect(falaProntaDoRetorno(r)).toBe('');
+    expect(String(r.resultado)).toContain(FALA_QUEBRA_DO_VALOR);
+    expect(String(r.instrucao)).toContain('tenho amanhã às 9h ou 15h. qual fica melhor pra vc?');
+    expect((r.slots_raw as unknown[]).length).toBe(2);
+    expect(estado.jornada.valor).toMatchObject({ pedidos: 1 });
+    expect(estado.jornada.valor?.quebra_em).toBeTruthy();
+    // o pedido curto seguinte já é o 2º: o cronograma sai, em vez de outra quebra
+    const depois = await chamar(ctxBase('valor', new Date(Date.now() + 1000).toISOString()));
+    expect(depois).toMatchObject({ cronograma_enviado: true, pedido_de_valor: { estado: 'liberado', pedidos: 2 } });
+    expect(enviosDoPdf()).toBe(1);
   });
 
   it('a mesma chamada de novo na mesma rodada devolve a mesma quebra, sem contar outro pedido', async () => {

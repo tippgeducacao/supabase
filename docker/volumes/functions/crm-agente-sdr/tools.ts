@@ -1560,6 +1560,9 @@ export async function executarTool(
             if (decisao.estado === 'quebra') {
               const quebra = await responderComAQuebra({
                 id, hojeIso: hojeBrasilia().iso, semHoje: ctx.fluxoDoValor.semHoje, pedidosAntes: ficha.entrada.jornada.valor?.pedidos ?? 0,
+                // O motor só lê pedido de valor em mensagem curta. Sem essa leitura, quem viu o pedido foi a IA
+                // (mensagem longa, com outros assuntos): ela escreve, com o texto aprovado do retorno.
+                leituraDaIa: ctx.fluxoDoValor.pedido !== 'valor',
                 consultarAgenda: () => dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido ?? '' }, ctx),
                 marcar: () => registrarNaJornada(supabase, ctx.telefone, (j) => registrarQuebraNaJornada(j)),
               });
