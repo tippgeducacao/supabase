@@ -3,6 +3,7 @@
 // As tools são RPCs Postgres (ped_copiloto_*) que retornam JSON pronto.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
+import { SONNET_ATUAL, modeloVigente, ehGeracao5, camposDoModelo, cabecalhosDoModelo } from "../_shared/claudeModelo.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,7 +13,8 @@ const corsHeaders = {
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const ANTHROPIC_MODEL = Deno.env.get("ANTHROPIC_MODEL_COPILOTO") ?? "claude-sonnet-4-5-20250929";
+// A env pode ainda apontar para um modelo aposentado (404): modeloVigente troca pelo substituto.
+const ANTHROPIC_MODEL = modeloVigente(Deno.env.get("ANTHROPIC_MODEL_COPILOTO"), SONNET_ATUAL);
 
 async function getAnthropicKey(sb: any): Promise<string> {
   const { data, error } = await sb
@@ -268,10 +270,15 @@ Deno.serve(async (req) => {
           "Content-Type": "application/json",
           "x-api-key": apiKey,
           "anthropic-version": "2023-06-01",
+          ...cabecalhosDoModelo(ANTHROPIC_MODEL, { fallback: false }),
         },
         body: JSON.stringify({
           model: ANTHROPIC_MODEL,
-          max_tokens: 2000,
+          // Na geração 5 o raciocínio também conta no max_tokens.
+          max_tokens: ehGeracao5(ANTHROPIC_MODEL) ? 8000 : 2000,
+          // medium: várias consultas encadeadas. Sem fallback: o turno volta inteiro
+          // para o modelo (conversation.push abaixo), e turno trocado de modelo tem regra própria.
+          ...camposDoModelo(ANTHROPIC_MODEL, { esforco: "medium", fallback: false }),
           system: SYSTEM_PROMPT,
           tools: TOOLS,
           messages: conversation,

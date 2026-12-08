@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.2";
+import { SONNET_ATUAL, modeloVigente, ehGeracao5, camposDoModelo, cabecalhosDoModelo, textoDaResposta } from "../_shared/claudeModelo.ts";
 import { ErroAcessoMimosa, bearerMimosa, usuarioMimosa, payloadMimosa, autorizarMimosa } from "./seguranca.ts";
 
 const corsHeaders = {
@@ -96,7 +97,7 @@ const DEFAULT_SYSTEM = 'Você é a Mimosa, inteligência comercial da PPGVET Edu
 const DEFAULT_CONFIG = {
   enabled: true,
   provider: "anthropic" as "anthropic" | "google",
-  model: "claude-sonnet-4-5-20250929",
+  model: SONNET_ATUAL,
   systemPrompt: DEFAULT_SYSTEM,
   prompts: {
     pre: DEFAULT_PROMPT_PRE,
@@ -106,7 +107,8 @@ const DEFAULT_CONFIG = {
 };
 
 // Defaults server-side (não são mais configuráveis pela UI)
-const DEFAULT_TEMPERATURE = 0.7;
+const DEFAULT_TEMPERATURE = 0.7; // só nos modelos anteriores à geração 5 (lá é 400)
+const MAX_TOKENS_GERACAO_5 = 8000;
 const DEFAULT_MAX_TOKENS = 2000;
 
 function adminClient() {
@@ -182,6 +184,8 @@ function errorResponse(code: string, message: string, status = 500, extras: Reco
 }
 
 async function callAnthropic(apiKey: string, config: any, userPrompt: string) {
+  // Id gravado na configuração pode ser de modelo aposentado (404): vira o substituto.
+  const modelo = modeloVigente(config.model, DEFAULT_CONFIG.model);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90_000);
   try {
@@ -192,11 +196,13 @@ async function callAnthropic(apiKey: string, config: any, userPrompt: string) {
         "x-api-key": apiKey,
         "anthropic-version": "2023-06-01",
         "Content-Type": "application/json",
+        ...cabecalhosDoModelo(modelo),
       },
       body: JSON.stringify({
-        model: config.model || DEFAULT_CONFIG.model,
-        max_tokens: DEFAULT_MAX_TOKENS,
-        temperature: DEFAULT_TEMPERATURE,
+        model: modelo,
+        // Na geração 5 o raciocínio também conta no max_tokens: folga para a resposta não sair cortada.
+        max_tokens: ehGeracao5(modelo) ? MAX_TOKENS_GERACAO_5 : DEFAULT_MAX_TOKENS,
+        ...camposDoModelo(modelo, { esforco: "low", temperatura: DEFAULT_TEMPERATURE }),
         system: config.systemPrompt || DEFAULT_SYSTEM,
         messages: [{ role: "user", content: userPrompt }],
       }),
@@ -472,7 +478,7 @@ serve(async (req) => {
       const data = await res.json();
       let conteudo = (provider === "google"
         ? (data?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text).filter(Boolean).join("\n") || "")
-        : (data?.content?.[0]?.text || "")
+        : textoDaResposta(data)
       ).trim();
 
       // Normaliza saída: se o modelo devolveu JSON (com ou sem fences ```json),
@@ -509,7 +515,7 @@ serve(async (req) => {
           tipo,
           versao: (versao_anterior || 0) + 1,
           conteudo_markdown: conteudo,
-          modelo: config.model,
+          modelo: provider === "anthropic" ? modeloVigente(config.model, DEFAULT_CONFIG.model) : config.model,
           prompt_usado: userPrompt,
           input_snapshot: { lead_snapshot, dados },
           status: "gerada",

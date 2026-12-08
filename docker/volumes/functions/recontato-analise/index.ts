@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.2";
+import { SONNET_ATUAL, modeloVigente, ehGeracao5, camposDoModelo, cabecalhosDoModelo, textoDaResposta } from "../_shared/claudeModelo.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 
 const corsHeaders = {
@@ -48,12 +49,13 @@ Regras:
 const DEFAULT_CONFIG = {
   enabled: true,
   provider: "anthropic" as "anthropic" | "google",
-  model: "claude-sonnet-4-5-20250929",
+  model: SONNET_ATUAL,
   systemPrompt: DEFAULT_SYSTEM,
   prompt: DEFAULT_PROMPT,
 };
 
-const DEFAULT_TEMPERATURE = 0.7;
+const DEFAULT_TEMPERATURE = 0.7; // só nos modelos anteriores à geração 5 (lá é 400)
+const MAX_TOKENS_GERACAO_5 = 8000;
 const DEFAULT_MAX_TOKENS = 1200;
 
 const ETAPA_LABEL: Record<number, string> = { 1: "D+1", 3: "D+3", 7: "D+7", 15: "D+15" };
@@ -147,6 +149,8 @@ async function getUserId(req: Request): Promise<string | null> {
 }
 
 async function callAnthropic(apiKey: string, config: any, userPrompt: string) {
+  // Id gravado na configuração pode ser de modelo aposentado (404): vira o substituto.
+  const modelo = modeloVigente(config.model, DEFAULT_CONFIG.model);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90_000);
   try {
@@ -157,11 +161,13 @@ async function callAnthropic(apiKey: string, config: any, userPrompt: string) {
         "x-api-key": apiKey,
         "anthropic-version": "2023-06-01",
         "Content-Type": "application/json",
+        ...cabecalhosDoModelo(modelo),
       },
       body: JSON.stringify({
-        model: config.model || DEFAULT_CONFIG.model,
-        max_tokens: DEFAULT_MAX_TOKENS,
-        temperature: DEFAULT_TEMPERATURE,
+        model: modelo,
+        // Na geração 5 o raciocínio também conta no max_tokens: folga para a resposta não sair cortada.
+        max_tokens: ehGeracao5(modelo) ? MAX_TOKENS_GERACAO_5 : DEFAULT_MAX_TOKENS,
+        ...camposDoModelo(modelo, { esforco: "low", temperatura: DEFAULT_TEMPERATURE }),
         system: config.systemPrompt || DEFAULT_SYSTEM,
         messages: [{ role: "user", content: userPrompt }],
       }),
@@ -320,7 +326,7 @@ serve(async (req) => {
       const data = await res.json();
       let conteudo = (provider === "google"
         ? (data?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text).filter(Boolean).join("\n") || "")
-        : (data?.content?.[0]?.text || "")
+        : textoDaResposta(data)
       ).trim();
 
       const stripFences = (s: string) => s
@@ -346,7 +352,7 @@ serve(async (req) => {
             etapa: Number(etapa),
             motivo_analisado: objecaoAtual.trim(),
             conteudo_markdown: conteudo,
-            modelo: config.model,
+            modelo: provider === "anthropic" ? modeloVigente(config.model, DEFAULT_CONFIG.model) : config.model,
             versao: (versao_anterior || 0) + 1,
             prompt_usado: userPrompt,
             status: "gerada",
