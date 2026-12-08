@@ -22,7 +22,8 @@ import { horarioDeSlot } from './horarioNoEnvio';
 import { opcoesDeAgenda } from './travasDeterministicas';
 import {
   cabePerguntaDaPos, candidatosDoToque, escolherHorarios, ESCOPO_TOQUE, falaDoHorario, horarioJaOfertadoNoCiclo, ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS,
-  FOLLOWUP_TOQUE_SYSTEM, lerPortao, listaDeHorarios, MOTIVOS_DO_PORTAO, toquesDeHorarioNoCiclo, parDaConsulta, passoDoMapaNoCiclo, PERGUNTA_TEM_POS, perguntasJaFeitas, prepararToqueDeHorario, ultimoTipoDoCiclo,
+  FOLLOWUP_TOQUE_SYSTEM, lerPortao, listaDeHorarios, MOTIVOS_DO_PORTAO, toquesDeHorarioNoCiclo, parDaConsulta, passoDoMapaNoCiclo, PERGUNTA_TEM_POS, perguntasJaFeitas,
+  prepararToqueDeHorario, ultimoTipoDoCiclo,
 } from './followupToques';
 
 // Sexta, 04/12/2026, 14h em Brasília.
@@ -104,33 +105,33 @@ describe('o toque de horário', () => {
 
   it('retoma o convite com horário quando a conversa já teve o convite', () => {
     const fala = falaDoHorario({ horarios: [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')], hojeIso: HOJE, nome: 'Ana',
-      pos: 'a pós em sanidade avícola', conviteFeito: true, pedirFormacao: false });
+      pos: 'a pós em sanidade avícola', conviteFeito: true });
     expect(fala).toBe('Ana, pra sua conversa com o monitor tenho hoje às 16h ou amanhã às 9h30. qual fica melhor pra vc?');
   });
 
-  it('faz o convite já com horário quando ainda não houve convite, e pede a formação na mesma mensagem', () => {
+  it('faz o convite já com horário quando ainda não houve convite, sem pedir formação', () => {
     const fala = falaDoHorario({ horarios: [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')], hojeIso: HOJE, nome: 'Ana',
-      pos: 'a pós em sanidade avícola', conviteFeito: false, pedirFormacao: true });
+      pos: 'a pós em sanidade avícola', conviteFeito: false });
     expect(fala).toBe('Ana, consigo te apresentar a pós em sanidade avícola numa conversa rápida no meet com o monitor. '
-      + 'tenho hoje às 16h ou amanhã às 9h30, qual fica melhor pra vc? só me confirma a sua formação também.');
+      + 'tenho hoje às 16h ou amanhã às 9h30, qual fica melhor pra vc?');
   });
 
   it('nunca pergunta período: toda mensagem de horário leva hora', () => {
     for (const [conviteFeito, reoferta] of [[true, false], [false, false], [true, true]]) {
       for (const horarios of [[slot(HOJE, '16:00')], [slot(HOJE, '16:00'), slot('2026-12-05', '09:30')]]) {
-        const fala = falaDoHorario({ horarios, hojeIso: HOJE, nome: '', pos: '', conviteFeito, pedirFormacao: false, reoferta });
+        const fala = falaDoHorario({ horarios, hojeIso: HOJE, nome: '', pos: '', conviteFeito, reoferta });
         expect(fala).toMatch(/\d{1,2}h/);
         // "amanhã" contém "manhã": só conta a palavra inteira.
         expect(fala).not.toMatch(/per[ií]odo|(?<![a-zà-ú])manh[ãa]|tarde|noite/i);
       }
     }
-    expect(falaDoHorario({ horarios: [], hojeIso: HOJE, nome: 'Ana', pos: '', conviteFeito: true, pedirFormacao: false })).toBe('');
+    expect(falaDoHorario({ horarios: [], hojeIso: HOJE, nome: 'Ana', pos: '', conviteFeito: true })).toBe('');
   });
 
   it('usa os horários já oferecidos que ainda valem, sem consultar a agenda de novo', async () => {
     const consultar = vi.fn();
     const historico = parDaConsulta('Sanidade Avícola', { slots_raw: [slot(HOJE, '17:00'), slot('2026-12-07', '10:00')] }, 'toolu_1');
-    const toque = await prepararToqueDeHorario({ historico, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar });
+    const toque = await prepararToqueDeHorario({ historico, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, consultar });
     expect(consultar).not.toHaveBeenCalled();
     expect(toque?.daAgenda).toBe(false);
     expect(toque?.fala).toContain('hoje às 17h ou segunda-feira, dia 07/12, às 10h');
@@ -141,20 +142,20 @@ describe('o toque de horário', () => {
   it('horário já oferecido que saiu da grade não é reoferecido', async () => {
     const consultar = vi.fn(async () => null);
     const comUmBom = parDaConsulta('Sanidade Avícola', { slots_raw: [slot('2026-12-07', '07:30'), slot('2026-12-07', '10:00')] }, 'toolu_1');
-    const toque = await prepararToqueDeHorario({ historico: comUmBom, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar });
+    const toque = await prepararToqueDeHorario({ historico: comUmBom, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, consultar });
     expect(toque?.fala).toContain('às 10h');
     expect(toque?.fala).not.toContain('7h30');
     expect(consultar).not.toHaveBeenCalled();
 
     const soForaDaGrade = parDaConsulta('Sanidade Avícola', { slots_raw: [slot('2026-12-07', '07:30'), slot('2026-12-07', '13:00'), slot('2026-12-05', '10:00')] }, 'toolu_1');
-    expect(await prepararToqueDeHorario({ historico: soForaDaGrade, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar })).toBeNull();
+    expect(await prepararToqueDeHorario({ historico: soForaDaGrade, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, consultar })).toBeNull();
     expect(consultar).toHaveBeenCalledTimes(1);
   });
 
   it('a mesma oferta não sai igual: a segunda vez muda a fala e a terceira não sai', async () => {
     const consultar = vi.fn();
     const historico = parDaConsulta('Sanidade Avícola', { slots_raw: [slot('2026-12-07', '10:00'), slot('2026-12-07', '14:30')] }, 'toolu_1');
-    const base = { historico, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false, consultar };
+    const base = { historico, agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, consultar };
     const primeira = await prepararToqueDeHorario({ ...base, ofertasNoCiclo: 0 });
     const segunda = await prepararToqueDeHorario({ ...base, ofertasNoCiclo: 1 });
     expect(primeira?.fala).toBe('Ana, pra sua conversa com o monitor tenho segunda-feira, dia 07/12, às 10h ou 14h30. qual fica melhor pra vc?');
@@ -164,7 +165,7 @@ describe('o toque de horário', () => {
     // Horário novo da agenda (os antigos passaram) é oferta nova: sai com a fala normal, mesmo depois de dois toques.
     const novo = await prepararToqueDeHorario({ ...base, historico: [], ofertasNoCiclo: 2, consultar: async () => ({ situacao: 'ok', horarios: [slot(HOJE, '16:00')] }) });
     expect(novo?.fala).toBe('Ana, pra sua conversa com o monitor tenho hoje às 16h. esse horário fica bom pra vc?');
-    expect(falaDoHorario({ horarios: [slot(HOJE, '16:00')], hojeIso: HOJE, nome: 'Ana', pos: '', conviteFeito: true, pedirFormacao: false, reoferta: true }))
+    expect(falaDoHorario({ horarios: [slot(HOJE, '16:00')], hojeIso: HOJE, nome: 'Ana', pos: '', conviteFeito: true, reoferta: true }))
       .toBe('Ana, ainda tenho hoje às 16h pra sua conversa com o monitor. consegue nesse horário?');
   });
 
@@ -193,7 +194,7 @@ describe('o toque de horário', () => {
 
   it('sem horário oferecido, consulta a agenda; agenda sem horário, fora do ar ou lead sem pós não vira toque', async () => {
     const agenda = { situacao: 'ok', horarios: [slot(HOJE, '16:00')] };
-    const base = { historico: [] as Msg[], agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, pedirFormacao: false };
+    const base = { historico: [] as Msg[], agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true };
     const toque = await prepararToqueDeHorario({ ...base, consultar: async () => agenda });
     expect(toque).toMatchObject({ daAgenda: true, fala: 'Ana, pra sua conversa com o monitor tenho hoje às 16h. esse horário fica bom pra vc?' });
     expect(await prepararToqueDeHorario({ ...base, consultar: async () => ({ situacao: 'sem_horario', horarios: [] }) })).toBeNull();
@@ -285,10 +286,15 @@ describe('os toques dentro do gerador do follow-up', () => {
     expect(pedido).toContain('Só decide se ela sai');
   });
 
-  it('pede a formação junto só quando ela ainda não foi dita', async () => {
-    expect((await gerar()).message).toMatch(/só me confirma a sua formação também\.$/);
+  // 08/12/2026: "só me confirma a sua formação também." saiu 203 vezes no dia, a 149 leads, 54 repetidas ao mesmo
+  // lead, inclusive a quem já tinha dito a formação. O toque não pede formação por conta própria: com a ficha vazia
+  // ou cheia, a fala termina no horário.
+  it('o toque de horário não pede formação por conta própria, com a ficha vazia ou cheia', async () => {
+    expect((await gerar()).message).toMatch(/fica (?:bom|melhor) pra vc\?$/);
     lead.jornada.coleta = { graduacao: 'Medicina Veterinária' };
     expect((await gerar()).message).toMatch(/fica (?:bom|melhor) pra vc\?$/);
+    expect(FOLLOWUP_TOQUE_SYSTEM + falaDoHorario({ horarios: [slot(HOJE, '16:00')], hojeIso: HOJE, nome: 'Ana', pos: '', conviteFeito: true }))
+      .not.toContain('formação também');
   });
 
   it('quando o modelo lê uma recusa, nada sai e nenhum outro tipo é tentado', async () => {

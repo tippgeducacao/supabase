@@ -18,6 +18,8 @@
 //
 // O CÓDIGO decide o tipo e o conteúdo (fato). O MODELO só decide se a mensagem sai: recusa, despedida,
 // irritação e retorno combinado são leitura de conversa, não fato que o código tenha.
+// O toque não pede formação por conta própria (08/12/2026): quem pergunta é o agente principal, depois que o
+// lead escolhe o horário.
 // deno-lint-ignore-file no-explicit-any
 import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
@@ -167,11 +169,9 @@ export type OfertaDeHorario = {
   pos: string;
   /** A conversa já teve o convite (ou o lead já pediu horário, ou um toque deste ciclo já ofereceu). */
   conviteFeito: boolean;
-  /** A formação ainda não foi dita: a mesma mensagem pede a formação, para não gastar outra volta. */
-  pedirFormacao: boolean;
   /**
    * A verificação de compatibilidade deixou uma pergunta sem resposta (etapa.ts, perguntaPendenteDaFormacao):
-   * a mensagem leva essa pergunta, como a função a escreveu. Vale mais que `pedirFormacao`.
+   * a mensagem leva essa pergunta, como a função a escreveu. Sem ela o toque não fala de formação.
    */
   perguntaFormacao?: string;
   /** Um toque deste ciclo já ofereceu estes mesmos horários: a fala muda, para não repetir a anterior. */
@@ -184,8 +184,7 @@ export function falaDoHorario(o: OfertaDeHorario): string {
   if (!lista) return '';
   const quem = o.nome ? `${o.nome}, ` : '';
   const pergunta = o.horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?';
-  const formacao = o.perguntaFormacao?.trim() ? ` e só me confirma: ${perguntaSemAbertura(o.perguntaFormacao)}`
-    : o.pedirFormacao ? ' só me confirma a sua formação também.' : '';
+  const formacao = o.perguntaFormacao?.trim() ? ` e só me confirma: ${perguntaSemAbertura(o.perguntaFormacao)}` : '';
   if (o.reoferta) {
     return `${quem}ainda tenho ${lista} pra sua conversa com o monitor. ${o.horarios.length === 1 ? 'consegue nesse horário?' : 'consegue em algum desses?'}${formacao}`;
   }
@@ -218,7 +217,7 @@ export async function prepararToqueDeHorario(o: {
   if (!o.temPos) return null;
   const hojeIso = isoDeBrasilia(o.agora);
   const montar = (horarios: HorarioDaAgenda[], daAgenda: boolean, reoferta = false): ToqueDeHorario | null => {
-    const fala = falaDoHorario({ horarios, hojeIso, nome: o.nome, pos: o.pos, conviteFeito: o.conviteFeito, pedirFormacao: o.pedirFormacao, perguntaFormacao: o.perguntaFormacao, reoferta });
+    const fala = falaDoHorario({ horarios, hojeIso, nome: o.nome, pos: o.pos, conviteFeito: o.conviteFeito, perguntaFormacao: o.perguntaFormacao, reoferta });
     return fala ? { fala, horarios, daAgenda } : null;
   };
   const jaOferecidos = escolherHorarios(horariosAindaValidos(o.historico, o.agora, 60).map(horarioDeSlot), o.agora);

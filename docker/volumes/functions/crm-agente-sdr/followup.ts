@@ -498,9 +498,8 @@ export async function gerarFollowup(
           pos: curso ? cursoDaConversa(curso).replace(/^d/, '') : '',
           conviteFeito: leitura.convite || leitura.lead_quer_horario || horarioJaOfertadoNoCiclo(lead.jornada, ciclo),
           ofertasNoCiclo: toquesDeHorarioNoCiclo(lead.jornada, ciclo),
-          pedirFormacao: leitura.formacao === 'pendente' && !String(lead.formacao_academica ?? '').trim()
-            && !String(lead.jornada?.coleta?.graduacao ?? '').trim(),
           // A verificação parou numa pergunta ao lead e ele não respondeu: o toque leva a mesma pergunta.
+          // Sem pergunta pendente o toque não pede formação (quem pergunta é o agente principal).
           perguntaFormacao: leitura.formacao === 'pendente' ? perguntaPendenteDaFormacao(history) : '',
           consultar: async () => {
             // Agenda fora do ar não derruba o toque: o tipo seguinte assume.

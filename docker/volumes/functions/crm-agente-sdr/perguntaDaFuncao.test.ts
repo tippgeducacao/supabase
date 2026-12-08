@@ -88,20 +88,16 @@ describe('2. o toque de horário leva a pergunta pendente', () => {
   const base = { horarios: [slot(HOJE, '16:00'), slot(HOJE, '17:30')], hojeIso: HOJE, nome: 'Ana', pos: 'a pós em sanidade avícola' };
 
   it.each([[true, false], [false, false], [true, true]])('conviteFeito=%s reoferta=%s: a fala termina na pergunta da função', (conviteFeito, reoferta) => {
-    const fala = falaDoHorario({ ...base, conviteFeito, pedirFormacao: false, perguntaFormacao: PERGUNTA, reoferta });
+    const fala = falaDoHorario({ ...base, conviteFeito, perguntaFormacao: PERGUNTA, reoferta });
     expect(fala.endsWith(` e só me confirma: ${PERGUNTA}`)).toBe(true);
     expect(fala).toMatch(/16h/);
   });
 
-  it('a pergunta da função vale mais que o pedido genérico de formação', () => {
-    const fala = falaDoHorario({ ...base, conviteFeito: true, pedirFormacao: true, perguntaFormacao: PERGUNTA });
-    expect(fala).toContain(PERGUNTA);
-    expect(fala).not.toContain('sua formação também');
-  });
-
-  it('sem pergunta pendente a fala é a de sempre', () => {
-    expect(falaDoHorario({ ...base, conviteFeito: true, pedirFormacao: true, perguntaFormacao: '' })).toMatch(/só me confirma a sua formação também\.$/);
-    expect(falaDoHorario({ ...base, conviteFeito: true, pedirFormacao: false })).not.toMatch(/confirma/);
+  // 08/12/2026: o pedido genérico ("só me confirma a sua formação também.") saiu do toque. Só a pergunta que já
+  // foi feita e está sem resposta acompanha o horário.
+  it('sem pergunta pendente o toque não fala de formação', () => {
+    expect(falaDoHorario({ ...base, conviteFeito: true, perguntaFormacao: '' })).not.toMatch(/confirma|forma/);
+    expect(falaDoHorario({ ...base, conviteFeito: true })).not.toMatch(/confirma|forma/);
   });
 });
 
