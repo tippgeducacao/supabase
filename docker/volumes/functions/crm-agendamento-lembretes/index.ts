@@ -26,6 +26,12 @@
 // lembrete em cima da hora; reunião marcada DEPOIS da banda do toque não recebe aquele
 // toque (igual ao comportamento histórico do T-2h).
 //
+// HORÁRIO FIXO DO DIA (horario_fixo, 2026-12-08 — pedido do comercial: 07h30 e 12h30):
+// o toque com horario_fixo (em vez de minutos_antes) dispara quando a hora de Brasília
+// está em [horario_fixo, horario_fixo + 30 min], para as reuniões do MESMO dia (Brasília)
+// que ainda faltam (piso de 10 min). É complementar aos toques por antecedência: o mesmo
+// lead recebe os dois (decisão do usuário: "mandar sempre").
+//
 // Dedup: claim atômico em crm_lembrete_envios (INSERT ON CONFLICT DO NOTHING por
 // reunião × toque) antes de enviar; falhou o envio → remove a linha e tenta no
 // próximo tick. (As colunas legadas agendamentos.lembrete_*_em viraram histórico.)
@@ -47,6 +53,7 @@
 //     conta padrão em reunião do agente) — o opt-in de reunião humana continua.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
+import { brMinutoEDia, fixoDevido } from './horarioFixo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -92,7 +99,8 @@ const linkDaReuniao = (raw: string | null | undefined): string => {
 type Ctx = { nome: string; dia: string; hora: string; link: string };
 type Toque = {
   id: string;
-  minutos_antes: number;
+  minutos_antes: number | null;
+  horario_fixo: string | null; // 'HH:MM:SS' (Brasília)
   rotulo: string | null;
   template_name: string | null;
   template_lang: string;
@@ -115,12 +123,14 @@ const resolverTextoLivre = (texto: string, c: Ctx) =>
 async function carregarToques(): Promise<Toque[]> {
   const { data, error } = await supabase
     .from('crm_lembrete_toques')
-    .select('id, minutos_antes, rotulo, template_name, template_lang, template_variaveis, texto_livre')
-    .eq('ativo', true)
-    .order('minutos_antes', { ascending: false });
+    .select('id, minutos_antes, horario_fixo, rotulo, template_name, template_lang, template_variaveis, texto_livre')
+    .eq('ativo', true);
   if (error) throw new Error(`select crm_lembrete_toques: ${error.message}`);
   return (data ?? []) as Toque[];
 }
+
+const nomeToque = (t: Toque) =>
+  t.horario_fixo ? `fixo ${t.horario_fixo.slice(0, 5)}` : `${t.minutos_antes}min`;
 
 // ── Template por NÚMERO (override toque × conta Meta) ───────────────────────
 type TplResolvido = { template_name: string; template_lang: string; template_variaveis: string[] };
@@ -331,8 +341,13 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
   const temLinha = (toque: Toque, accountId: string | null) =>
     !!accountId && overrides.has(`${toque.id}:${accountId}`);
 
-  // Busca reuniões até o MAIOR toque à frente (ex.: toque de 24h ⇒ janela de 24h).
-  const tetoMin = Math.max(...toques.map((t) => t.minutos_antes)) + FOLGA_MIN + 5;
+  // Busca reuniões até o MAIOR toque à frente (ex.: toque de 24h ⇒ janela de 24h); com
+  // toque de horário fixo, até o fim do dia de Brasília (as reuniões que ainda faltam hoje).
+  const porAntecedencia = toques.filter((t) => t.minutos_antes != null).map((t) => t.minutos_antes as number);
+  let tetoMin = porAntecedencia.length ? Math.max(...porAntecedencia) + FOLGA_MIN + 5 : 0;
+  if (toques.some((t) => t.horario_fixo)) {
+    tetoMin = Math.max(tetoMin, 24 * 60 - brMinutoEDia(Date.now()).minuto + 1);
+  }
 
   // TODAS as reuniões na janela (não só as da IA — a config por responsável pode
   // habilitar lembrete p/ reunião marcada por humano), não canceladas/realizadas/
@@ -376,6 +391,8 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
     // Só resolve a rota (RPC do espelho + config) quando há toque DEVIDO nesta reunião.
     const devidos = toques.filter((t) => {
       if (jaEnviado.has(`${ag.id}:${t.id}`)) return false;
+      if (t.horario_fixo) return fixoDevido(t.horario_fixo, agora, new Date(ag.data_agendamento).getTime());
+      if (t.minutos_antes == null) return false;
       const piso = Math.max(t.minutos_antes - BANDA_MIN, PISO_MIN);
       const teto = t.minutos_antes + FOLGA_MIN;
       return restaMin >= piso && restaMin <= teto;
@@ -402,7 +419,7 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
       if (!viaveis.length) {
         // Toque não vale pro número do lead / nenhuma rota com conteúdo: pula SEM
         // claim (se configurarem o template com a janela aberta, ainda sai num tick).
-        console.log(`[lembretes] toque ${toque.minutos_antes}min não vale pro número do lead — pulado p/ ${ag.id}`);
+        console.log(`[lembretes] toque ${nomeToque(toque)} não vale pro número do lead — pulado p/ ${ag.id}`);
         continue;
       }
       if (!(await claim(ag.id, toque.id))) continue; // outro tick pegou
@@ -419,7 +436,7 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
         }
         if (ok) {
           enviados++;
-          console.log(`[lembretes] toque ${toque.minutos_antes}min enviado p/ ${telefone} via ${rotaKey(rota)} (reunião ${dia} ${hora})`);
+          console.log(`[lembretes] toque ${nomeToque(toque)} enviado p/ ${telefone} via ${rotaKey(rota)} (reunião ${dia} ${hora})`);
           break;
         }
         console.warn(`[lembretes] rota ${rotaKey(rota)} falhou p/ ${ag.id}×${toque.id} — tentando próxima`);
