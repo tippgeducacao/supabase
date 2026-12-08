@@ -1,0 +1,60 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+// A IA retoma ao despausar (08/12/2026). A regra mora no banco (crm_agente_sdr_retomar_pausa, cron de 1 min);
+// este teste trava o que a função confere, lendo a migration que a cria. Decisão do Gustavo: despausou e a
+// última mensagem da conversa é do lead, sem nenhuma mensagem nossa depois, a IA volta e responde.
+const sql = readFileSync(new URL('../../migrations/20261208190000_sdr_retomar_ao_despausar.sql', import.meta.url), 'utf8');
+const corpo = sql.slice(sql.indexOf('create or replace function'), sql.indexOf('comment on function'));
+const semEspaco = (s: string) => s.replace(/\s+/g, ' ');
+
+describe('retomada ao despausar: o que a função do banco confere', () => {
+  it('parte de uma despausa registrada e recente, não do estado solto do lead', () => {
+    expect(corpo).toContain('from public.crm_agente_sdr_pausa_eventos e');
+    expect(corpo).toContain('e.pausada = false');
+    expect(corpo).toContain("e.criado_em > now() - interval '30 minutes'");
+  });
+
+  it('a mensagem é a última do lead, recebida na pausa, antes da despausa e dentro da janela da Meta', () => {
+    expect(corpo).toContain("mm.direcao = 'inbound'");
+    expect(corpo).toContain("mm.created_at > now() - interval '23 hours 30 minutes'");
+    expect(corpo).toContain('m.created_at <= d.criado_em');
+    expect(corpo).toContain("m.estado = 'pausa'");
+    expect(corpo).toContain('m.texto is not null');
+  });
+
+  it('não retoma se alguma mensagem nossa saiu depois da mensagem do lead (falha de envio não conta)', () => {
+    expect(semEspaco(corpo)).toContain(
+      "o.direcao = 'outbound' and coalesce(o.status_entrega, '') <> 'failed' and o.created_at > m.created_at",
+    );
+  });
+
+  it('o lead precisa seguir atendível: sem pausa, com atendimento iniciado e não finalizado, num número com IA', () => {
+    expect(corpo).toContain('coalesce(l.pausa_ia, false) = false');
+    expect(corpo).toContain('coalesce(l.iniciar_atendimento, false) = true');
+    expect(corpo).toContain('coalesce(l.atendimento_finalizado, false) = false');
+    expect(corpo).toContain('a.agente_ia_ativo = true');
+  });
+
+  it('não entra em laço: rodada fechada depois da despausa encerra, e são até 3 tentativas com 5 min entre elas', () => {
+    expect(corpo).toContain("f.tipo = 'rodada_fim' and f.criado_em > d.criado_em");
+    expect(corpo).toContain("r.tentativas >= 3 or r.reconciliado_em > now() - interval '5 minutes'");
+    expect(corpo).toContain("v_rec.wa_message_id || '#pausa'");
+    expect(corpo).toContain('lk.bloqueado_ate > now()');
+  });
+
+  it("libera só a mensagem escolhida (pausa -> nova) e a apresenta pelo caminho do reconciliador", () => {
+    expect(semEspaco(corpo)).toContain(
+      "set sdr_historico_entrada_estado = 'nova' where id = v_rec.mensagem_id and sdr_historico_entrada_estado = 'pausa'",
+    );
+    expect(corpo).toContain("'reconciliado', true, 'retomada_da_pausa', true");
+    expect(corpo).toContain("'retomada_da_pausa'");
+    expect(corpo).toContain('rodada_id');
+  });
+
+  it('nasce fechada para quem não é o serviço e roda a cada minuto', () => {
+    expect(sql).toContain('revoke execute on function public.crm_agente_sdr_retomar_pausa(integer) from anon, public, authenticated;');
+    expect(sql).toContain('grant execute on function public.crm_agente_sdr_retomar_pausa(integer) to service_role;');
+    expect(semEspaco(sql)).toContain("'crm-agente-sdr-retomar-pausa', '* * * * *'");
+  });
+});
