@@ -157,11 +157,11 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
     : perguntarPos
       // 09/10/2026: a pergunta "já possui pós?" depois do cronograma encerrava a conversa
       // (Luna: 22 aprovados e 1 agendamento em 08/10). Agora o envio já vem com horários.
-      ? 'O cronograma foi enviado: na mesma mensagem, se a compatibilidade está APROVADA, chame consulta_disponibilidade '
-        + 'e ofereça até três horários reais pra conversa com o monitor; sem APROVADO, pergunte se chegou e abriu.'
+      ? 'O cronograma foi enviado: na mesma mensagem, chame consulta_disponibilidade '
+        + 'e ofereça até três horários reais pra conversa com o monitor.'
       : falta.length === 0
         ? enviadoDepoisDoPedido
-          ? 'Cronograma já enviado. Se ainda não ofereceu horários e a compatibilidade está APROVADA, chame consulta_disponibilidade e ofereça até três horários reais.'
+          ? 'Cronograma já enviado. Se ainda não ofereceu horários, chame consulta_disponibilidade e ofereça até três horários reais.'
           : 'Nada falta: se ele pedir o cronograma, chame envia_informacoes.'
         : !pedidoPendente
           ? 'Sem pedido de material: siga a conversa normal (abordagem e convite). '
@@ -214,7 +214,7 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
     + `Objeções já tratadas: ${objecoes}\n`
     + `Elegibilidade: ${eleg} · Reunião: ${e.agendado ? 'marcada' : 'não marcada'}\n`
     + (a.perguntaConfirmacaoFormacao
-      ? `Se o lead pedir horários ou aceitar procurar um encaixe, confirme diretamente: ${JSON.stringify(a.perguntaConfirmacaoFormacao)}. Preserve o período pedido. Não pergunte qual é a graduação nem peça permissão para confirmá-la.\n`
+      ? `Formação a confirmar DEPOIS que o lead escolher o horário e ANTES de criar a reunião (primeiro os horários): ${JSON.stringify(a.perguntaConfirmacaoFormacao)}. Não pergunte qual é a graduação nem peça permissão para confirmá-la.\n`
       : '')
     // Com o envio liberado (já perguntou uma vez), a linha diz "nada": a Luna obedece a "FALTA
     // COLETAR" ao pé da letra e repetia a pergunta três vezes (harness, 18/09) se a lista ficasse.

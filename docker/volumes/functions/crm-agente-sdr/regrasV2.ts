@@ -24,13 +24,13 @@ export const ehV2 = (conjunto: ConjuntoPrompt | null | undefined): boolean => co
 // P3: "sem tempo" sem rotina de estudo é falta de tempo pra CONVERSA: oferecer outro período real.
 export const INSTRUCAO_TEMPO_V2 = 'Falta de tempo para a conversa agora (não para a pós): reconheça em poucas palavras, sem julgar, '
   + 'e ofereça 2 horários reais de consulta_disponibilidade em outro período (noite ou amanhã cedo), lembrando que a conversa '
-  + 'com o monitor é de uns 10 minutos. Sem compatibilidade APROVADA, resolva antes a elegibilidade. Se ele disser que não tem '
+  + 'com o monitor é de uns 10 minutos. Se ele disser que não tem '
   + 'tempo para FAZER a pós, use a rotina de estudo (online, aulas ao vivo de 2 a 3 horas por semana). Não ofereça material.';
 // P5: "tem desconto/bolsa?" sem dor de dinheiro: o mesmo vocabulário do lote e os horários.
 export const INSTRUCAO_CONDICAO_V2 = 'Pergunta sobre desconto, bolsa ou condição: diga que a condição do primeiro lote promocional tem '
   + 'valor mais em conta e parcelamento mais leve que o integral, e é apresentada só pelo monitor no meet, em 10 minutos. '
-  + 'Não cite número, não prometa bolsa ou desconto específico. Na mesma mensagem, com a compatibilidade APROVADA, ofereça 2 '
-  + 'horários reais; sem ela, resolva a elegibilidade.';
+  + 'Não cite número, não prometa bolsa ou desconto específico. Na mesma mensagem, ofereça 2 '
+  + 'horários reais.';
 // Base fora do ar, sem "condição especial" (C17).
 export const INSTRUCAO_BASE_FORA_V2 = 'A base de argumentos está indisponível agora (falha técnica, não cite ao lead). Não invente '
   + 'argumento nem característica do curso. Use só os fatos aprovados (online, aulas ao vivo de 2 a 3 horas por semana; conversa '
@@ -43,29 +43,22 @@ const TRECHO_C10 = 'que "dezembro está dentro do prazo" ou qualquer variação 
 const TRECHO_C10_V2 = 'que "dezembro está dentro do prazo" ou qualquer variação sem ele ter perguntado, inclusive logo\n'
   + 'depois de ele informar a graduação';
 
-// ── Agenda na v2 (02/12/2026): com APROVADO, o horário vai na fala ─────────────────────────────
+// ── Agenda na v2 (02/12/2026; 08/12: sem exigir APROVADO para mostrar horário) ──────────────────
 // Conflito K2 da auditoria de 02/12: o relógio de toda rodada e o retorno da agenda mandavam "só ofereça após
 // aceite específico", e o prompt da v2 manda oferecer 2 horários com a compatibilidade APROVADA. O retorno de
 // ferramenta vence o prompt, então a IA consultava a agenda e perguntava "quer conversar com o monitor?". Em
 // novembro, 159 de 660 leads aprovados com horário devolvido pela agenda ficaram sem horário na fala.
 // A ordem contrária sai da FONTE (os dois textos abaixo); a trava `agendaSemOferta` fica só de rede.
+// 08/12/2026 (decisão do Gustavo): horário primeiro, formação antes de criar a reunião, em todo o conjunto v2.
+// Os dois textos deixam de exigir APROVADO; os remendos que o prompt por etapa aplicava por cima saíram.
 const TRECHO_ACEITE = 'Para a conversa individual, primeiro obtenha o aceite específico do lead e consulte a agenda; '
   + 'ao apresentar opções reais, diga que são para a conversa com o monitor.';
-const TRECHO_ACEITE_V2 = 'Para a conversa individual: com a compatibilidade APROVADA, consulte a agenda e ofereça 2 '
-  + 'horários reais numa pergunta de escolha, dizendo que são para a conversa com o monitor; sem APROVADO, resolva antes a formação.';
+const TRECHO_ACEITE_V2 = 'Para a conversa individual: consulte a agenda e ofereça 2 horários reais numa pergunta de escolha, '
+  + 'dizendo que são para a conversa com o monitor.';
 /** O fim do retorno de consulta_disponibilidade quando há horário livre (tools.ts). */
 export const FRASE_AGENDA_V1 = 'Só ofereça após aceite específico para essa conversa.';
-export const FRASE_AGENDA_V2 = 'Com a compatibilidade APROVADA, ofereça agora, na mesma resposta, 2 destes horários numa '
-  + 'pergunta de escolha, sem pedir outro aceite. Sem APROVADO, resolva antes a formação.';
-
-/** Prompt por etapa (promptPorEtapa.ts): o horário pode ser mostrado antes de conferir a formação. */
-export const FRASE_AGENDA_ETAPA = 'Ofereça agora, na mesma resposta, 2 destes horários numa pergunta de escolha, sem pedir outro aceite.';
-const TRECHO_ACEITE_ETAPA = 'Para a conversa individual: consulte a agenda e ofereça 2 horários reais numa pergunta de escolha, '
-  + 'dizendo que são para a conversa com o monitor.';
-/** O contexto da rodada sem a exigência de APROVADO para mostrar horário. */
-export function contextoSemExigirAprovacao(contexto: string): string {
-  return contexto.replace(TRECHO_ACEITE_V2, TRECHO_ACEITE_ETAPA);
-}
+export const FRASE_AGENDA_V2 = 'Ofereça agora, na mesma resposta, 2 destes horários numa pergunta de escolha, sem pedir outro aceite. '
+  + 'A formação ainda não conferida se pergunta depois que ele escolher, antes de criar a reunião.';
 
 /**
  * O contexto temporal da v2: a régua de formatura sem a frase que proibia responder "dá sim" (C10) e a agenda
@@ -129,7 +122,7 @@ export function correcaoDaEspera(texto: string): string {
     + 'sem próximo passo. O texto barrado foi:\n"""\n' + texto.slice(0, 600) + '\n"""\n'
     + 'Uma objeção não é recusa. Refaça curto, terminando com UMA pergunta que avança: o que ele quer ver com mais calma '
     + '(rotina, investimento ou conteúdo); o prazo dele, se disse que vai ver depois (de 1 a 7 dias: agendar_retorno '
-    + 'tipo=analise); ou, com APROVADO, 2 horários reais de consulta_disponibilidade. Repita a mensagem como estava só se '
+    + 'tipo=analise); ou 2 horários reais de consulta_disponibilidade. Repita a mensagem como estava só se '
     + 'for a 2ª recusa clara dele nesta conversa, se ele pediu pra parar (aí use pausa_ia tipo=nao_perturbe) ou se a '
     + 'reunião já está marcada. Não mencione esta correção ao lead.';
 }

@@ -27,7 +27,7 @@ import { temDorFinanceira } from './objecaoFinanceira.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, falaDoValorVisto, respostaAprovada, respostaAprovadaV2, temRotinaDeEstudo } from './objecoesAprovadas.ts';
 import { carregarObjecao, CHAVE_OBJECOES_POR_TIPO, chaveDaObjecao, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
 import { lerEtapa } from './etapa.ts';
-import { FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
+import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { retornoComHorario, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
@@ -105,8 +105,6 @@ export type CtxConversa = ContextoElegibilidade & {
   leituraJev?: { dorFinanceira?: boolean };
   /** Regras v2 (regrasV2.ts, chave regras_v2): os textos devolvidos pelas ferramentas seguem a v2. */
   regrasV2?: boolean;
-  /** Prompt por etapa (promptPorEtapa.ts): a agenda devolve horário sem exigir formação aprovada para mostrar. */
-  horarioAntesDaFormacao?: boolean;
   /** Horário no envio (horarioNoEnvio.ts): o envio do cronograma consulta a agenda e devolve um horário com a pergunta. */
   horarioNoEnvio?: boolean;
   /**
@@ -420,7 +418,7 @@ export function textoDisponibilidadeSoFatos(d: DadosDisponibilidade): string {
   return `${avanco ? `${avanco}\n` : ''}Horários livres para a conversa com o monitor (Brasília; o dia da semana já está calculado):\n${linhas.join('\n')}${formacao}`;
 }
 
-/** `v2` (regrasV2.ts, 02/12/2026): com horário livre, o retorno manda oferecer com APROVADO, sem pedir outro aceite. */
+/** `v2` (regrasV2.ts): com horário livre, o retorno manda oferecer, sem pedir outro aceite nem exigir formação aprovada. */
 export function textoDisponibilidade(d: DadosDisponibilidade, v2 = false): string {
   if (d.situacao === 'data_passada') {
     return `⚠️ A data consultada (${d.data_pedida}) JÁ PASSOU. HOJE é ${d.hoje.display} (${d.hoje.iso}). ` +
@@ -504,7 +502,6 @@ async function consultaDisponibilidade(supabase: any, input: any, ctx: CtxConver
     };
   }
   const saida = saidaDisponibilidade(dados, toolUseId, ctx.soInformar === true, ctx.regrasV2 === true);
-  if (ctx.horarioAntesDaFormacao && typeof saida.resultado === 'string') saida.resultado = saida.resultado.replace(FRASE_AGENDA_V2, FRASE_AGENDA_ETAPA);
   return { ...saida, ...(comDados ? { dados } : {}) };
 }
 

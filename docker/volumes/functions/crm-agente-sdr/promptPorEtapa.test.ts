@@ -10,7 +10,7 @@ import {
 import { V2_SAIDAS } from './prompts-luna-v2';
 import { FERRAMENTAS, FERRAMENTAS_POR_AGENTE } from './tools-luna';
 import { comDescricaoV2 } from './tools-luna-v2';
-import { contextoSemExigirAprovacao, contextoTemporalV2, FRASE_AGENDA_ETAPA } from './regrasV2';
+import { contextoTemporalV2, FRASE_AGENDA_V2 } from './regrasV2';
 
 describe('fase 2: a etapa indica o agente no lugar do roteador', () => {
   it('quem quer horário ou já tem reunião está no fechamento; o resto, na abertura', () => {
@@ -139,13 +139,17 @@ describe('pedido de valor decidido em código: o prompt não ensina outra respos
 
 describe('o que é função de ferramenta vai na descrição dela', () => {
   const tools = ['consulta_disponibilidade', 'verificar_compatibilidade_curso', 'envia_informacoes', 'consulta_objecoes', 'pausa_ia', 'confirmar_agendamento']
-    .map((name) => ({ name, description: name === 'consulta_disponibilidade'
-      ? 'Horários da conversa. Com compatibilidade APROVADA, para oferecer opções ou conferir a escolha do lead; ausência não chama.' : `descrição de ${name}` }));
+    .map((name) => ({ name, description: `descrição de ${name}` }));
   const novas = Object.fromEntries(descricoesPorEtapa(tools).map((t) => [t.name, t.description]));
 
-  it('a agenda deixa de exigir formação aprovada para mostrar horário', () => {
-    expect(novas.consulta_disponibilidade).not.toContain('Com compatibilidade APROVADA');
-    expect(novas.consulta_disponibilidade).toContain('mesmo antes de conferir a formação');
+  // Desde 08/12/2026 a ordem (horário antes da formação) está na FONTE da v2: a descrição da agenda já nasce sem
+  // exigir APROVADO, e o prompt por etapa não a reescreve mais (só acrescenta a nota da objeção de tempo).
+  it('a agenda não exige formação aprovada para mostrar horário, e isso vem da fonte', () => {
+    const agenda = FERRAMENTAS_POR_AGENTE.agente_qualificador.map((a) => comDescricaoV2(FERRAMENTAS[a], 'agente_qualificador'))
+      .find((t) => t.name === 'consulta_disponibilidade')!.description!;
+    expect(agenda).not.toContain('Com compatibilidade APROVADA');
+    expect(agenda).toContain('mesmo antes de conferir a formação');
+    expect(novas.consulta_disponibilidade!.startsWith('descrição de consulta_disponibilidade\n\n')).toBe(true);
   });
 
   it('formação, material, objeção e saídas levam o texto que estava no prompt', () => {
@@ -164,13 +168,13 @@ describe('o que é função de ferramenta vai na descrição dela', () => {
 });
 
 describe('o contexto da rodada e o retorno da agenda não exigem APROVADO para mostrar horário', () => {
-  it('troca a frase da v2 e deixa o resto', () => {
+  it('a frase da v2 já nasce sem APROVADO (sem troca por cima) e o resto fica', () => {
     const v2 = contextoTemporalV2('A\nPara a conversa individual, primeiro obtenha o aceite específico do lead e consulte a agenda; ao apresentar opções reais, diga que são para a conversa com o monitor.\nB');
-    const livre = contextoSemExigirAprovacao(v2);
-    expect(livre).not.toContain('APROVADA');
-    expect(livre).toContain('ofereça 2 horários reais');
-    expect(livre.startsWith('A\n')).toBe(true);
-    expect(FRASE_AGENDA_ETAPA).not.toMatch(/APROVAD/);
+    expect(v2).not.toContain('APROVADA');
+    expect(v2).toContain('ofereça 2 horários reais');
+    expect(v2.startsWith('A\n')).toBe(true);
+    expect(FRASE_AGENDA_V2).not.toMatch(/APROVAD/);
+    expect(FRASE_AGENDA_V2).toContain('antes de criar a reunião');
   });
 });
 

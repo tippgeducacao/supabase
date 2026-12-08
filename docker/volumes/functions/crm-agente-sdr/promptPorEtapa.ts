@@ -181,12 +181,8 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
 
 // ── O que é função de ferramenta vai na descrição dela (texto que já existia, sem reescrever) ──────────
 const semTitulo = (bloco: string) => bloco.replace(/^## [^\n]*\n/, '');
-// "Quando checar" dizia que a elegibilidade vem antes de horário; pela decisão de 03/12 o horário pode vir antes.
-const ELEGIBILIDADE = semTitulo(V2_ELEGIBILIDADE)
-  .replace(/### Quando checar\n[^\n]*\n/, '### Quando usar\n- Ele informou a graduação, perguntou se pode fazer, pediu o cronograma, ou é hora de criar a reunião. '
-    + 'Horário pode ser mostrado antes; criar a reunião e enviar o cronograma, não. Fora disso, não puxe o assunto.\n')
-  .replace(' Espere o resultado antes da agenda.', '')
-  .replace('responda "dá sim" e siga para os horários.', 'responda "dá sim" e siga.');
+// A ordem de 03/12 (horário antes da formação) está na fonte desde 08/12: a ELEGIBILIDADE da v2 já diz "Quando usar".
+const ELEGIBILIDADE = semTitulo(V2_ELEGIBILIDADE);
 
 // Objeção antes de horário distante (04/12/2026, regra do comercial): quanto mais longe o horário oferecido, menos o
 // lead marca e menos comparece. "Sem tempo pra conversa" e "vou pensar" passam pela resposta aprovada da objeção
@@ -244,8 +240,6 @@ const ACRESCIMO: Record<string, string> = {
   agendar_retorno: 'Uma objeção não é recusa: só use com pedido de prazo do próprio lead ou depois de uma segunda recusa clara.',
   temporizador_proxima_turma: 'Uma objeção não é recusa: só use com pedido ou aceite explícito de próxima turma. Tempo ou dinheiro sozinhos não são aceite.',
 };
-const TROCA_NA_AGENDA = ['Com compatibilidade APROVADA, para oferecer opções ou conferir a escolha do lead;',
-  'Para oferecer opções ou conferir a escolha do lead, mesmo antes de conferir a formação;'] as const;
 
 /** As mesmas ferramentas, com a parte do prompt que era função de cada uma acrescentada à descrição. */
 export function descricoesPorEtapa<T extends { name: string; description?: string }>(tools: readonly T[], o: { valorNaFerramenta?: boolean } = {}): T[] {
@@ -253,10 +247,6 @@ export function descricoesPorEtapa<T extends { name: string; description?: strin
     const pares = TROCAS[original.name];
     const t = pares ? comTrocas(original, pares) : original;
     let description = t.description ?? '';
-    if (t.name === 'consulta_disponibilidade') {
-      description = description.includes(TROCA_NA_AGENDA[0]) ? description.replace(TROCA_NA_AGENDA[0], TROCA_NA_AGENDA[1])
-        : `Pode ser usada, e os horários mostrados, antes de conferir a formação. ${description}`;
-    }
     if (o.valorNaFerramenta && t.name === 'envia_informacoes') description = `${VALOR_NA_FERRAMENTA}\n\n${description}`;
     const extra = ACRESCIMO[t.name];
     return extra ? { ...t, description: `${description}\n\n${extra}` } : { ...t, description };

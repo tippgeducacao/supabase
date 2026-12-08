@@ -330,6 +330,8 @@ describe('regras v2: agenda consultada, horário na fala (conflito K2)', () => {
     expect(original).toContain('primeiro obtenha o aceite específico do lead e consulte a agenda');
     const ajustado = contextoTemporalV2(original);
     expect(ajustado).not.toMatch(/aceite específico/);
-    expect(ajustado).toContain('com a compatibilidade APROVADA, consulte a agenda e ofereça 2 horários reais');
+    // 08/12/2026: horário primeiro, formação antes de criar a reunião. O relógio não exige mais APROVADO.
+    expect(ajustado).toContain('Para a conversa individual: consulte a agenda e ofereça 2 horários reais');
+    expect(ajustado).not.toMatch(/APROVADA, consulte a agenda/);
   });
 });

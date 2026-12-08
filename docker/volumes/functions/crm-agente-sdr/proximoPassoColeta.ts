@@ -50,7 +50,7 @@ export function proximoPassoDaColeta(input: Record<string, unknown> | null | und
     }
     if (leitura?.veredito === 'apto' && dataLida) {
       return `PRÓXIMO PASSO: a conclusão informada cai em ${mesAno(dataLida)}, dentro do prazo. Nesta mesma resposta, `
-        + 'antes de convidar para a reunião ou oferecer horário, chame (se ainda não chamou) verificar_compatibilidade_curso com '
+        + 'antes de criar a reunião ou enviar material, chame (se ainda não chamou) verificar_compatibilidade_curso com '
         + `graduacao_concluida="cursando", conclusao_graduacao="${mesAno(dataLida)}"${bruta}.`;
     }
     if (antesDoConvite) {
@@ -66,7 +66,7 @@ export function proximoPassoDaColeta(input: Record<string, unknown> | null | und
       + 'pergunte só isso (uma vez).';
   }
 
-  return 'PRÓXIMO PASSO: nesta mesma resposta, antes de convidar para a reunião, oferecer horário ou enviar material, '
+  return 'PRÓXIMO PASSO: nesta mesma resposta, antes de criar a reunião ou enviar material (horário pode ser mostrado antes), '
     + `chame (se ainda não chamou) verificar_compatibilidade_curso${formacao ? ` com formacao_academica="${formacao}"` : ' com a graduação que ele informou'} `
     + 'e o curso de interesse, e siga o resultado.';
 }

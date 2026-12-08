@@ -37,7 +37,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
 import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
-import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, contextoSemExigirAprovacao, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
+import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, type PedidoDaRodada } from './pedidoDeValor.ts';
@@ -70,7 +70,7 @@ import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } f
 import { notaDasAnotacoes, reuniaoComAnotacao } from './anotacoesVendedor.ts';
 import { aberturaDaRodada, aberturaMapaLigada } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
-import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
+import { escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { cursoDaAbertura } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava, type VereditoDaFala } from './travasDaFala.ts';
 import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
@@ -785,11 +785,12 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     const routerFallback = !decisao?.agente;
     let proximo: AgenteRouter = decisao?.agente
       ?? (agenteAnterior === 'agente_qualificador' ? 'agente_qualificador' : 'agente_validacao');
-    // Escolheu um horário oferecido, com a formação aprovada (agendaEscolhida.ts, 17/10/2026, caso Manu): vai
-    // para o agente que agenda, mesmo que o router tenha mantido a abertura (que não tem a ferramenta).
+    // Escolheu um horário oferecido (agendaEscolhida.ts, 17/10/2026, caso Manu): vai para o agente que agenda,
+    // mesmo que o router tenha mantido a abertura (que não tem a ferramenta). Desde 08/12/2026 não exige formação
+    // aprovada: o horário vem primeiro e é o agente que agenda quem pergunta a formação antes de criar a reunião.
     if (proximo === 'agente_validacao' && persona !== 'aula' && await chaveDeEnsaioLigada(supabase, 'agenda_escolha_fechamento', pre.telefone)) {
       const historicoAgenda = await carregarHistorico(supabase, remotejid);
-      if (aprovadoNaConversa(historicoAgenda) && escolheuHorarioOfertado(historicoAgenda, pre.conteudo, Date.now())) {
+      if (escolheuHorarioOfertado(historicoAgenda, pre.conteudo, Date.now())) {
         proximo = 'agente_qualificador';
         tel.registrar('router_corrigido', { motivo: 'escolheu_horario_ofertado', router: decisao?.agente ?? null });
       }
@@ -1038,7 +1039,6 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     && !ctx.semPosDefinida && lead?.modo_recontato !== true && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
   const toolsPorEtapa = porEtapa
     ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt), { valorNaFerramenta }) : null;
-  if (porEtapa) ctx.horarioAntesDaFormacao = true;
   // Horário no envio (horarioNoEnvio.ts, chave horario_no_envio): só no SDR Pós. Depois de mandar o cronograma,
   // a ferramenta consulta a agenda e devolve um horário com a pergunta pronta, no lugar da explicação da condição.
   if (promptEnxuto && lead?.modo_recontato !== true && !ctx.semPosDefinida && !aulaDaCampanha
@@ -1358,8 +1358,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     // Corte do prompt: lido a cada volta, porque o assunto pode aparecer no retorno de uma ferramenta.
     const situacoes = promptEnxuto ? situacoesDaConversa(messages, { temAula: Boolean(aulaDaCampanha) }) : null;
     if (situacoes && rodada === 0) tel.registrar('prompt_enxuto', { ...situacoes, cortados: blocosCortados(situacoes) });
-    const contextoDaVolta = porEtapa ? contextoSemExigirAprovacao(contextoEfetivo) : contextoEfetivo;
-    const contextoComMateriais = situacoes && !situacoes.estudante ? semReguaDeFormatura(contextoDaVolta) : contextoDaVolta;
+    const contextoComMateriais = situacoes && !situacoes.estudante ? semReguaDeFormatura(contextoEfetivo) : contextoEfetivo;
     const instrucaoEncerramento = retornoPorFormatura ? INSTRUCAO_POS_RETORNO
       : encerramento?.tool === 'pausa_ia' && String(encerramento.input?.tipo ?? '') === 'pausa' ? INSTRUCAO_POS_PASSAGEM : INSTRUCAO_POS_PAUSA;
     const inicioLlm = Date.now();
