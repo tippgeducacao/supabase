@@ -49,6 +49,10 @@ describe('nome curto de uma pós só: é ela', () => {
     ['crédito rural', 'CRÉDITO RURAL, COOPERATIVISMO E VENDAS'],
     ['fitoterapia veterinária', 'FITOTERAPIA VETERINÁRIA COM ÊNFASE EM PLANTAS MEDICINAIS'],
     ['plantas medicinais', 'FITOTERAPIA VETERINÁRIA COM ÊNFASE EM PLANTAS MEDICINAIS'],
+    // A 3 em 1 é a pós que cobre reprodução (Gustavo, 08/12/2026): quem pede reprodução chega nela.
+    ['reprodução', 'REPRODUÇÃO, NUTRIÇÃO E GESTÃO DE BOVINOS (3EM1)'],
+    ['reprodução de bovinos', 'REPRODUÇÃO, NUTRIÇÃO E GESTÃO DE BOVINOS (3EM1)'],
+    ['pós em reprodução', 'REPRODUÇÃO, NUTRIÇÃO E GESTÃO DE BOVINOS (3EM1)'],
   ])('%s', (pedido, pos) => {
     expect(uma(pedido)).toBe(pos);
   });
