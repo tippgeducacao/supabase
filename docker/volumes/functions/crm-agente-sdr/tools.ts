@@ -37,6 +37,7 @@ import {
 } from './pedidoDeValor.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
+import { CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda, ultimoCursoLivreDeclarado } from './cursosLivresVenda.ts';
 import { falasDoLead } from './perguntasRecentes.ts';
@@ -1355,7 +1356,9 @@ async function consultaPosDisponiveis(supabase: any, input: any, ctx: CtxConvers
   const troca = String(input?.trocar_para ?? '').trim();
   if (consulta && troca) return { status: 'entrada_ambigua', id: toolUseId,
     instrucao: 'Use curso_consulta para uma dúvida OU trocar_para para escolha explícita; nunca ambos.' };
-  let resultado: any = await consultarCatalogo(supabase, consulta || troca);
+  // Nome curto do lead ("medicina integrativa") casa pelas palavras dentro do nome da pós (catalogoPorPalavras.ts).
+  const porPalavras = await chaveDeEnsaioLigada(supabase, CHAVE_CATALOGO_POR_PALAVRAS, ctx.telefone);
+  let resultado: any = await consultarCatalogo(supabase, consulta || troca, { porPalavras });
   // Toda lista que a IA pode oferecer como opção sai filtrada pela formação (26/10/2026, caso Jemima).
   if (resultado.status === 'catalogo_disponivel' || Array.isArray(resultado.alternativas_disponiveis)) {
     const campo = resultado.status === 'catalogo_disponivel' ? 'cursos' : 'alternativas_disponiveis';
@@ -1368,7 +1371,7 @@ async function consultaPosDisponiveis(supabase: any, input: any, ctx: CtxConvers
     && await assuntoDoCadastroLigado(supabase, ctx.telefone)) {
     try {
       const cadastro = String((await buscarLead(supabase, ctx.remotejid))?.curso_interesse_original ?? '').trim();
-      const doCadastro = cadastro ? await consultarCatalogo(supabase, cadastro) : null;
+      const doCadastro = cadastro ? await consultarCatalogo(supabase, cadastro, { porPalavras }) : null;
       if (doCadastro?.status === 'curso_confirmado' && 'curso' in doCadastro && doCadastro.curso) {
         return { ...resultado, pos_do_cadastro: doCadastro.curso, id: toolUseId,
           instrucao: `${notaDoAssunto(consulta, doCadastro.curso.nome)} ${'instrucao' in resultado ? resultado.instrucao : ''}`.trim() };
