@@ -6,9 +6,10 @@
 // Por que virou lápide (pedido do Rafael em 08/12: tirar o n8n do sistema):
 // - o n8n parou em 08/10 e a VPS dele foi excluída em 14/10. Desde então o cron levava,
 //   6 vezes por dia, 404 "The workflow must be active" — calado;
-// - o domínio auto.ppgeducacao.site passou a responder com o certificado de OUTRA empresa
-//   (achado de 19/10). Se o servidor dela ativasse um fluxo com esse nome, esta edge gravaria
-//   no nosso banco o que ele devolvesse.
+// - auto.ppgeducacao.site hoje é OUTRO n8n, o do Agente SDR (instância nova do Gustavo, 12/11,
+//   na nossa VPS), que não tem esse fluxo. Em 19/10, antes dele, o domínio chegou a responder
+//   com o certificado de outra empresa. E a versão antiga respondia a qualquer um, sem
+//   credencial, indo bater lá.
 // O cron saiu na migration 20261208231837_fin_retira_n8n_eduq.sql. alunos_ativos_cache FICA como
 // histórico congelado em 08/10: crm_aluno_recontato_e_aluno ainda a consulta como um dos
 // sinais de "este contato é aluno" no CRM (recontato e espelhamento).
