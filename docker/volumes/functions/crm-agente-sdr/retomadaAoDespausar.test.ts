@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 // A IA retoma ao despausar (08/12/2026). A regra mora no banco (crm_agente_sdr_retomar_pausa, cron de 1 min);
 // este teste trava o que a função confere, lendo a migration que a cria. Decisão do Gustavo: despausou e a
 // última mensagem da conversa é do lead, sem nenhuma mensagem nossa depois, a IA volta e responde.
-// A função em vigor é a da segunda migration (a janela virou parâmetro; o cron segue em 30 min).
-const sql = readFileSync(new URL('../../migrations/20261208200000_sdr_retomar_pausa_janela.sql', import.meta.url), 'utf8');
+// A função em vigor é a da terceira migration: a janela virou parâmetro (cron segue em 30 min) e a mensagem é
+// apresentada no número da conversa, não no número em que a despausa foi gravada (lead de final 5696).
+const sql = readFileSync(new URL('../../migrations/20261208210000_sdr_retomar_pausa_numero_da_conversa.sql', import.meta.url), 'utf8');
 const corpo = sql.slice(sql.indexOf('create or replace function'), sql.indexOf('comment on function'));
 const semEspaco = (s: string) => s.replace(/\s+/g, ' ');
 
@@ -54,12 +55,34 @@ describe('retomada ao despausar: o que a função do banco confere', () => {
     expect(corpo).toContain('rodada_id');
   });
 
+  // Lead de final 5696 (08/12/2026): a despausa foi gravada numa linha gêmea do lead, com o número sem o 55.
+  // A função apresentava a mensagem com esse número e a entrada do agente recusava (contato_invalido), sem evento.
+  it('usa o número da conversa (o lead achado pelo telefone da mensagem) em tudo', () => {
+    expect(corpo).toContain('cross join lateral (select public.crm_sdr_historico_remotejid(m.telefone) as alvo) c');
+    expect(corpo).toContain('join public.cliente_ppg_leads_sdr l on l.remotejid = c.alvo');
+    expect(corpo).not.toContain('l.remotejid = d.remotejid');
+    expect(corpo).toContain("where f.remotejid = c.alvo and f.tipo = 'rodada_fim'");
+    expect(corpo).toContain('where lk.remotejid = c.alvo and lk.bloqueado_ate > now()');
+    expect(corpo).toContain('select c.alvo as remotejid, d.remotejid as despausa_remotejid');
+    expect(corpo).toContain("'remotejid', v_rec.remotejid");
+  });
+
+  it('a despausa só vale para a conversa se o número dela for variante do telefone da mensagem, com ou sem o 55', () => {
+    expect(semEspaco(corpo)).toContain(
+      "exists (select 1 from unnest(public.sac_phone_variants(m.telefone)) v where v || '@s.whatsapp.net' = d.remotejid or (length(d.digitos) in (10, 11) and v = '55' || d.digitos))",
+    );
+  });
+
+  it('duas despausas da mesma conversa (linha certa e gêmea) apresentam a mensagem uma vez só por chamada', () => {
+    expect(corpo).toContain('if v_rec.remotejid = any(v_vistos) then continue; end if;');
+    expect(corpo).toContain("'despausa_gravada_em_outro_numero', true");
+  });
+
   it('nasce fechada para quem não é o serviço e roda a cada minuto', () => {
     expect(sql).toContain('revoke execute on function public.crm_agente_sdr_retomar_pausa(integer, integer) from anon, public, authenticated;');
     expect(sql).toContain('grant execute on function public.crm_agente_sdr_retomar_pausa(integer, integer) to service_role;');
     expect(semEspaco(sql)).toContain("'crm-agente-sdr-retomar-pausa', '* * * * *'");
     // O cron não passa janela: a de 30 min é o padrão. Janela maior só em chamada manual, com ok.
     expect(sql).toContain('select public.crm_agente_sdr_retomar_pausa(10); $cron$');
-    expect(sql).toContain('drop function if exists public.crm_agente_sdr_retomar_pausa(integer);');
   });
 });
