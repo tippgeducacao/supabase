@@ -1,3 +1,8 @@
+// Serviço principal do edge-runtime: recebe todo pedido e cria o worker da function pedida.
+// É carregado UMA vez, quando o container sobe. Mudou este arquivo: o deploy-edges.yml reinicia o
+// container sozinho e TODAS as edges ficam fora por alguns segundos. Só suba fora do horário de atendimento.
+// Veio da VPS para o repo em 08/12/2026, igual ao que rodava (md5 aef075b52d3683e715b65cd76a86a026),
+// mais os dois limites de CPU lá embaixo.
 import * as jose from 'https://deno.land/x/jose@v4.14.4/index.ts'
 
 console.log('main function started')
@@ -143,6 +148,13 @@ Deno.serve(async (req: Request) => {
 
   const memoryLimitMb = 256
   const workerTimeoutMs = 5 * 60 * 1000
+  // CPU do worker (08/12/2026). O limite é somado na vida inteira do worker e entre todos os pedidos que
+  // ele atende, inclusive o trabalho em segundo plano (EdgeRuntime.waitUntil). Sem estes dois valores vale
+  // o padrão do edge-runtime (1 s aposenta, 2 s mata) e o runtime matava o worker do Agente SDR com as
+  // rodadas dentro, sem evento ("CPU time hard limit reached"): 161 rodadas em 08/12. 10 s e 20 s são os
+  // valores do exemplo de main do próprio runtime. Ver docs/IA e Copilotos.md.
+  const cpuTimeSoftLimitMs = 10000
+  const cpuTimeHardLimitMs = 20000
   const noModuleCache = false
   const importMapPath = null
   const envVarsObj = Deno.env.toObject()
@@ -153,6 +165,8 @@ Deno.serve(async (req: Request) => {
       servicePath,
       memoryLimitMb,
       workerTimeoutMs,
+      cpuTimeSoftLimitMs,
+      cpuTimeHardLimitMs,
       noModuleCache,
       importMapPath,
       envVars,
