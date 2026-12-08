@@ -972,3 +972,165 @@ describe('troca de número: nota ao router e ao principal, ratchet e telemetria'
     expect(fronteiras.registrar.mock.calls.some(([tipo]) => tipo === 'troca_de_numero')).toBe(false);
   });
 });
+
+// 08/12/2026 (pedidoDeValor.ts): o lead pergunta o valor. O motor chama a ferramenta em código, a ferramenta
+// decide pela ficha, e a fala que ela devolve pronta sai sem passar pelo modelo. Antes o modelo mandava o
+// cronograma (com o valor integral) na primeira pergunta.
+describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
+  const curso = 'Sanidade Avícola';
+  const QUEBRA = 'o valor integral não é o que vc pagaria hoje.\n\ntenho hoje às 15h30 ou 16h30. qual fica melhor pra vc?';
+  const retornoDaQuebra = { status: 'bloqueado', output: 'QUEBRA_DO_VALOR', cronograma_enviado: false, fala_pronta: QUEBRA,
+    slots_raw: [{ data: '2026-12-08', horario: '15:30', vendedor_id: 'v1' }] };
+  let chaveLigada = true;
+  let jornada: Record<string, unknown> = {};
+  let agendado = false;
+
+  function preparar(mensagem: string, lead: Record<string, unknown> = {}) {
+    limparCacheContas();
+    fronteiras.buscarLead.mockResolvedValue({ ...leadAtivo, nome: 'Visitante', curso_interesse_original: curso, ...lead });
+    fronteiras.prepararMensagem.mockResolvedValue({ mensagem });
+    fronteiras.historico.mockResolvedValue([{ role: 'user', content: mensagem }]);
+    fronteiras.rpc.mockImplementation(async (nome: string) => {
+      if (nome === 'crm_sdr_registrar_entrada') return { data: { estado: 'ativa', gravada: true }, error: null };
+      if (nome === 'crm_agente_sdr_lock_claim') return { data: true, error: null };
+      if (['crm_e_aluno_telefone', 'crm_esta_na_escola', 'crm_agente_sdr_lock_renovar'].includes(nome)) return { data: false, error: null };
+      throw new Error(`RPC inesperada: ${nome}`);
+    });
+    fronteiras.tools.mockResolvedValue([{ name: 'envia_informacoes' }]);
+    fronteiras.humanizar.mockImplementation((t: string) => t);
+    fronteiras.horarios.mockReturnValue([]);
+    fronteiras.conversa.mockReturnValue('');
+    fronteiras.chamarRouter.mockResolvedValue('agente_validacao');
+    const base = fronteiras.from.getMockImplementation()!;
+    fronteiras.from.mockImplementation((tabela: string) => {
+      if (tabela === 'crm_agente_sdr_config') return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { teste_telefones: [], luna_telefones: [], luna_delay_segundos: 0,
+          quebra_do_valor: chaveLigada, quebra_do_valor_telefones: [] }, error: null }) }) }),
+      };
+      if (tabela === 'crm_whatsapp_accounts') return { select: async () => ({ data: [{ id: 'conta-sintetica', agente_ia_persona: 'qualificador' }], error: null }) };
+      if (tabela === 'cliente_ppg_leads_sdr') {
+        const leitura: Record<string, unknown> = {};
+        for (const m of ['eq', 'in', 'order', 'limit']) leitura[m] = () => leitura;
+        leitura.maybeSingle = async () => ({ data: { id: 7, pausa_ia: false, jornada, formacao_academica: 'Médico Veterinário (a)', agendado, curso_interesse_original: curso }, error: null });
+        return { select: () => leitura, update: () => ({ in: async () => ({ error: null }), eq: async () => ({ error: null }) }) };
+      }
+      if (tabela === 'crm_whatsapp_messages') {
+        const q: Record<string, unknown> = {};
+        for (const m of ['select', 'eq', 'in', 'not', 'order']) q[m] = () => q;
+        q.limit = async () => ({ data: [], error: null });
+        return q;
+      }
+      return base(tabela);
+    });
+  }
+  const rodar = () => chamar({ wa_account_id: 'conta-sintetica', agente_ia_persona: 'qualificador' });
+  const eventos = (tipo: string) => fronteiras.registrar.mock.calls.filter(([t]) => t === tipo).map(([, dados]) => dados);
+  const gravadas = () => fronteiras.gravar.mock.calls.map((c) => c[2]);
+
+  beforeEach(() => {
+    chaveLigada = true;
+    jornada = {};
+    agendado = false;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('1º pedido: o modelo não é chamado, a ferramenta roda em código e o lead recebe a fala que ela devolveu', async () => {
+    preparar('Qual o valor ?');
+    fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, ...retornoDaQuebra }));
+    expect((await rodar()).status).toBe(200);
+    expect(fronteiras.chamarPrincipal).not.toHaveBeenCalled();
+    expect(fronteiras.executar).toHaveBeenCalledOnce();
+    const [, chamada, ctx] = fronteiras.executar.mock.calls[0];
+    expect(chamada).toMatchObject({ name: 'envia_informacoes', input: { conteudo: 'valor', curso_escolhido: curso } });
+    expect(ctx.fluxoDoValor).toEqual({ pedido: 'valor', semHoje: false });
+    expect(fronteiras.enviar).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar.mock.calls[0][1]).toBe(QUEBRA);
+    // O histórico guarda a chamada, o retorno e a fala que o lead recebeu, nesta ordem.
+    const [uso, resultado, fala] = gravadas();
+    expect(uso).toMatchObject({ role: 'assistant', content: [{ type: 'tool_use', name: 'envia_informacoes' }] });
+    expect(resultado.role).toBe('user');
+    expect(resultado.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: uso.content[0].id });
+    expect(fala).toEqual({ role: 'assistant', content: [{ type: 'text', text: QUEBRA }] });
+    expect(eventos('pedido_de_valor')[0]).toMatchObject({ pedido: 'valor', estado: 'quebra', motivo: 'primeiro_pedido', em_codigo: true });
+    expect(eventos('fala_em_codigo')).toHaveLength(1);
+    expect(eventos('cronograma_pedido')).toHaveLength(0);
+  });
+
+  it('2º pedido, depois da quebra: a ferramenta é chamada de novo em código, também quando o pedido é do cronograma', async () => {
+    jornada = { valor: { pedidos: 1, pedido_em: '2026-12-01T12:00:00.000Z', quebra_em: '2026-12-01T12:00:00.000Z' } };
+    const FALA = 'te enviei o cronograma da pós por aqui, com os professores, os módulos e o valor integral.\n\npra eu ver um horário com o monitor, só me confirma: vc já se formou em Medicina Veterinária?';
+    preparar('pode me mandar o cronograma então?');
+    fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, cronograma_enviado: true, fala_pronta: FALA }));
+    await rodar();
+    expect(fronteiras.chamarPrincipal).not.toHaveBeenCalled();
+    expect(fronteiras.executar.mock.calls[0][2].fluxoDoValor.pedido).toBe('material');
+    expect(fronteiras.enviar.mock.calls[0][1]).toBe(FALA);
+    expect(eventos('pedido_de_valor')[0]).toMatchObject({ estado: 'liberado', motivo: 'segundo_pedido' });
+  });
+
+  it('retorno sem fala pronta (formação já confirmada): o modelo escreve a fala do envio, como antes', async () => {
+    jornada = { valor: { pedidos: 1, quebra_em: '2026-12-01T12:00:00.000Z' }, coleta: { graduacao_concluida: 'sim' } };
+    preparar('Mas qual o valor');
+    fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, cronograma_enviado: true, resultado: 'Cronograma enviado.' }));
+    fronteiras.chamarPrincipal.mockResolvedValue({ content: [{ type: 'text', text: 'te enviei o cronograma da pós por aqui. chegou certinho pra vc?' }] });
+    await rodar();
+    expect(fronteiras.executar).toHaveBeenCalledOnce();
+    expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar.mock.calls[0][1]).toContain('chegou certinho pra vc?');
+    expect(eventos('fala_em_codigo')).toHaveLength(0);
+  });
+
+  it('a IA chamou a ferramenta por conta dela e o retorno trouxe a fala pronta: sai a fala, sem outra volta do modelo', async () => {
+    preparar('Vê se está dentro do meu orçamento');
+    fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, ...retornoDaQuebra }));
+    fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'tool_use', content: [
+      { type: 'text', text: 'vou te mandar o cronograma com o valor.' },
+      { type: 'tool_use', id: 'envio', name: 'envia_informacoes', input: { conteudo: 'valor', curso_escolhido: curso } },
+    ] });
+    await rodar();
+    expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar.mock.calls[0][1]).toBe(QUEBRA);
+    expect(eventos('pedido_de_valor')).toHaveLength(0);
+  });
+
+  it('fica como era: reunião marcada, lead em recontato e chave desligada não chamam a ferramenta em código', async () => {
+    const comoAntes = async () => {
+      fronteiras.chamarPrincipal.mockResolvedValue({ content: [{ type: 'text', text: 'resposta do modelo' }] });
+      await rodar();
+      expect(fronteiras.executar).not.toHaveBeenCalled();
+      expect(fronteiras.chamarPrincipal).toHaveBeenCalled();
+      expect(fronteiras.enviar.mock.calls.at(-1)?.[1]).toBe('resposta do modelo');
+    };
+    chaveLigada = false;
+    preparar('Qual o valor ?');
+    await comoAntes();
+    expect(eventos('pedido_de_valor')).toHaveLength(0);
+
+    vi.clearAllMocks();
+    chaveLigada = true;
+    agendado = true;
+    preparar('Qual o valor ?');
+    await comoAntes();
+    expect(eventos('pedido_de_valor')[0]).toMatchObject({ estado: 'fora', motivo: 'reuniao_marcada', em_codigo: false });
+
+    vi.clearAllMocks();
+    agendado = false;
+    preparar('Qual o valor ?', { modo_recontato: true });
+    await comoAntes();
+    expect(eventos('pedido_de_valor')).toHaveLength(0);
+  });
+
+  it('pedido de valor não vira pedido de cronograma na ficha; com a chave desligada continua como era', async () => {
+    preparar('me manda os valores por aqui');
+    fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, ...retornoDaQuebra }));
+    await rodar();
+    expect(eventos('cronograma_pedido')).toHaveLength(0);
+    vi.clearAllMocks();
+    chaveLigada = false;
+    preparar('me manda os valores por aqui');
+    fronteiras.chamarPrincipal.mockResolvedValue({ content: [{ type: 'text', text: 'resposta do modelo' }] });
+    await rodar();
+    expect(eventos('cronograma_pedido')).toEqual([{ por: 'texto' }]);
+  });
+});

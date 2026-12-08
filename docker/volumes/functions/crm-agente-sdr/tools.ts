@@ -31,6 +31,10 @@ import { FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FO
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { retornoComHorario, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
+import {
+  decidirPedidoDeValor, type PedidoDaRodada, perguntaDeFormacaoQueFalta, registrarLiberacaoNaJornada, registrarQuebraNaJornada,
+  responderComAQuebra, retornoLiberadoComFormacao, SAIDA_QUEBRA_DO_VALOR,
+} from './pedidoDeValor.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
@@ -105,6 +109,11 @@ export type CtxConversa = ContextoElegibilidade & {
   horarioAntesDaFormacao?: boolean;
   /** Horário no envio (horarioNoEnvio.ts): o envio do cronograma consulta a agenda e devolve um horário com a pergunta. */
   horarioNoEnvio?: boolean;
+  /**
+   * Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): presente = a regra vale nesta rodada.
+   * `pedido` é o que a mensagem do lead trouxe; `semHoje` = ele disse que hoje não consegue.
+   */
+  fluxoDoValor?: { pedido: PedidoDaRodada; semHoje: boolean };
 };
 
 function sdrApi(path: string, init: RequestInit = {}): Promise<Response> {
@@ -1531,6 +1540,7 @@ export async function executarTool(
           : String(input?.curso_escolhido ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
         ctx.enviosMateriais ??= new Map();
         const anterior = ctx.enviosMateriais.get(chave);
+        if (anterior?.output === SAIDA_QUEBRA_DO_VALOR) return { ...anterior, id, reutilizado_nesta_rodada: true };
         if (anterior) return {
           ...anterior, id, reutilizado_nesta_rodada: true,
           resultado: `${anterior.resultado} Esta tentativa já ocorreu nesta rodada. Não houve novo envio. O valor integral está dentro do cronograma.`,
@@ -1540,9 +1550,25 @@ export async function executarTool(
         // pergunta uma vez, não segura o material). Ficha indisponível ⇒ envia como sempre.
         // A ficha como estava ANTES deste envio: o horário no envio lê dela reunião, formação e envio anterior.
         let fichaAntes: Awaited<ReturnType<typeof carregarFicha>> = null;
+        // Pedido de valor (pedidoDeValor.ts): a ficha decide. 1º pedido = a quebra, sem envio; 2º = o cronograma sai,
+        // e a formação por confirmar não o segura (a pergunta dela vai na mesma mensagem).
+        let valorLiberado = false;
         if (ctx.ficha && !(ehPortfolio && ctx.semPosDefinida)) {
           const ficha = fichaAntes = await carregarFicha(supabase, ctx);
-          if (ficha && !ficha.avaliacao.liberaCronograma) {
+          if (ficha && ctx.fluxoDoValor && !ehPortfolio && !ctx.soInformar) {
+            const decisao = decidirPedidoDeValor(ficha.entrada, { pedido: ctx.fluxoDoValor.pedido, conteudo: input?.conteudo, pedidoPendente: ficha.avaliacao.pedidoPendente });
+            if (decisao.estado === 'quebra') {
+              const quebra = await responderComAQuebra({
+                id, hojeIso: hojeBrasilia().iso, semHoje: ctx.fluxoDoValor.semHoje, pedidosAntes: ficha.entrada.jornada.valor?.pedidos ?? 0,
+                consultarAgenda: () => dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido ?? '' }, ctx),
+                marcar: () => registrarNaJornada(supabase, ctx.telefone, (j) => registrarQuebraNaJornada(j)),
+              });
+              ctx.enviosMateriais.set(chave, quebra);
+              return { ...quebra, pedido_de_valor: { ...(quebra.pedido_de_valor as Record<string, unknown>), motivo: decisao.motivo } };
+            }
+            valorLiberado = decisao.estado === 'liberado';
+          }
+          if (ficha && !ficha.avaliacao.liberaCronograma && !valorLiberado) {
             const jaBloqueouNestaRodada = (ficha.entrada.jornada.cronograma?.bloqueado_em ?? '') >= ctx.ficha.inicioRodada;
             if (!jaBloqueouNestaRodada) {
               try { await registrarNaJornada(supabase, ctx.telefone, (j) => registrarBloqueioNaJornada(j)); }
@@ -1564,7 +1590,16 @@ export async function executarTool(
         }
         // Horário no envio (horarioNoEnvio.ts): o passo depois do envio é decidido aqui, com a agenda consultada em
         // código. Falha na agenda não derruba o envio: o retorno fecha com a pergunta sem horário.
-        if (ctx.horarioNoEnvio && !ehPortfolio && !ctx.soInformar && retorno?.cronograma_enviado === true) {
+        if (valorLiberado && fichaAntes) {
+          try { await registrarNaJornada(supabase, ctx.telefone, (j) => registrarLiberacaoNaJornada(j)); }
+          catch (e) { console.error('[crm-agente-sdr] jornada (valor liberado):', (e as Error)?.message ?? e); }
+          const pedidos = (fichaAntes.entrada.jornada.valor?.pedidos ?? 0) + 1;
+          const pergunta = retorno?.cronograma_enviado === true
+            ? perguntaDeFormacaoQueFalta(fichaAntes, String(input?.curso_escolhido || retorno.curso || '')) : null;
+          retorno = pergunta ? retornoLiberadoComFormacao(retorno, pergunta, pedidos)
+            : { ...retorno, pedido_de_valor: { estado: 'liberado', pedidos, falta_formacao: false } };
+        }
+        if (ctx.horarioNoEnvio && !ehPortfolio && !ctx.soInformar && retorno?.cronograma_enviado === true && !retorno.fala_pronta) {
           const entrada = fichaAntes?.entrada;
           const situacao: SituacaoDoEnvio = {
             reuniaoMarcada: entrada?.agendado === true,

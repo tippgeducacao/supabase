@@ -40,6 +40,7 @@ import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, contextoSemExigirAprovacao, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
+import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, type PedidoDaRodada } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
@@ -71,7 +72,7 @@ import { aberturaDaRodada, aberturaMapaLigada } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { aprovadoNaConversa, escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { cursoDaAbertura } from './travaAbertura.ts';
-import { conferirFala, type CotaDaTrava } from './travasDaFala.ts';
+import { conferirFala, type CotaDaTrava, type VereditoDaFala } from './travasDaFala.ts';
 import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
@@ -444,8 +445,15 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   // anotado na jornada ANTES de o modelo falar — é o que a ficha usa para cobrar a coleta.
   // ▸ Ficha (só canário): se o lead clicou "Receber Cronograma" ou pediu em texto, anota o pedido.
   let pedidoPorPalavraChave: 'botao' | 'texto' | null = null;
+  // Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): preço sozinho ("qual o valor?", "me manda os
+  // valores por aqui") não conta como pedido de cronograma. É um pedido de valor, e a ficha dele é `jornada.valor`.
+  let quebraDoValor = false;
+  let pedidoDaRodada: PedidoDaRodada = null;
   if (ctx.ficha) {
-    const pedido = pedidoPorPalavraChave = detectarPedidoDeCronograma(itens);
+    const material = detectarPedidoDeCronograma(itens);
+    quebraDoValor = await chaveDeEnsaioLigada(supabase, CHAVE_QUEBRA_DO_VALOR, telefone);
+    if (quebraDoValor) pedidoDaRodada = classificarPedidoDaRodada(itens, material);
+    const pedido = pedidoPorPalavraChave = pedidoDaRodada === 'valor' ? null : material;
     if (pedido) {
       try {
         await registrarNaJornada(supabase, telefone, (j) => ({
@@ -660,7 +668,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     // JSON puro (nada de função/promessa): o agente no n8n guarda isto entre os passos.
     pre: {
       remotejid, telefone, inicioRodada, conteudo, itens, registrarFalaAposEnvio, conjuntoPrompt, ctx, lead,
-      pedidoPorPalavraChave, modoTroca, aberturaControlada, desdeLimpeza, sinalTroca, vars, campanha, aulaPiloto, aulaV2,
+      pedidoPorPalavraChave, quebraDoValor, pedidoDaRodada, modoTroca, aberturaControlada, desdeLimpeza, sinalTroca, vars, campanha, aulaPiloto, aulaV2,
       aulaDaCampanha, contextoTemporal, persona, ehCampanha, aplicarTroca, agenteAnterior, notaTroca, naListaDoCanario,
       configJev, configLeitura, coletaFeita, precisaRouter, reuniaoMarcadaNaAgenda: marcadaNaAgendaAgora, notaReunioes,
     },
@@ -1031,6 +1039,14 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     ctx.horarioNoEnvio = true;
     tel.registrar('horario_no_envio', { ligado: true });
   }
+  // Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): só no SDR Pós. O 1º pedido de valor recebe a fala
+  // da condição do lote com horários (a quebra); o 2º, o cronograma. Quem decide é a ferramenta, pela ficha do lead.
+  if (preparo.quebraDoValor && ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas && !ctx.semPosDefinida
+    && lead?.modo_recontato !== true && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador')) {
+    ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []) };
+  }
+  // A fala que uma ferramenta devolveu pronta (`fala_pronta`): a volta seguinte a entrega sem chamar o modelo.
+  let falaEmCodigo: string | null = null;
   let etapaDaVolta: string | null = null;
   // Agente no n8n: a Luna é chamada pelo webhook do n8n (o router, feito no preparo, não).
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);
@@ -1239,7 +1255,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       const leitura = await leituraPromessa;
       if (leitura) {
         const efeitos = efeitosDaLeitura(leitura, configLeitura.limiar, ficha?.entrada.jornada ?? {},
-          { pedidoMaterial: Boolean(pedidoPorPalavraChave) });
+          { pedidoMaterial: Boolean(pedidoPorPalavraChave) || ctx.fluxoDoValor?.pedido === 'valor' });
         const ativo = configLeitura.modo === 'ativo' && Boolean(ficha);
         if (ativo) {
           const coleta = efeitos.coleta as Record<string, unknown>;
@@ -1278,6 +1294,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           falta: ficha.avaliacao.faltaParaCronograma, libera_cronograma: ficha.avaliacao.liberaCronograma,
           ja_perguntou: ficha.avaliacao.jaPerguntou, coleta: ficha.entrada.jornada.coleta ?? null,
           objecoes: ficha.entrada.jornada.objecoes ?? null, cronograma: ficha.entrada.jornada.cronograma ?? null,
+          ...(ficha.entrada.jornada.valor ? { valor: ficha.entrada.jornada.valor } : {}),
           proximo_passo: ficha.avaliacao.proximoPasso,
         });
         // "Pergunta uma vez" é marcada DEPOIS do envio, pelo texto que saiu (marcarPerguntasDaFicha):
@@ -1314,6 +1331,28 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     }
     // Evidência vem das falas carregadas pelo servidor, nunca do motivo da tool.
     ctx.historicoConversa = historico;
+    // PEDIDO DE VALOR (pedidoDeValor.ts): a mensagem do lead pede o valor (ou pede de novo, depois da quebra).
+    // O motor chama a ferramenta aqui, em código: ela decide pela ficha (quebra ou cronograma), e a chamada fica
+    // no histórico como qualquer outra. Se o retorno trouxer a fala pronta, a volta seguinte a entrega.
+    if (rodada === 0 && ctx.fluxoDoValor?.pedido && ficha && !levaSoReacao) {
+      const decisao = decidirPedidoDeValor(ficha.entrada, { pedido: ctx.fluxoDoValor.pedido, pedidoPendente: ficha.avaliacao.pedidoPendente });
+      const cursoDoPedido = cursoDoCadastroParaFala(lead?.curso_interesse_original);
+      const emCodigo = decisao.estado !== 'fora' && Boolean(cursoDoPedido);
+      if (ctx.fluxoDoValor.pedido === 'valor' || emCodigo) {
+        tel.registrar('pedido_de_valor', { pedido: ctx.fluxoDoValor.pedido, estado: decisao.estado, motivo: decisao.motivo,
+          em_codigo: emCodigo, pedidos_antes: ficha.entrada.jornada.valor?.pedidos ?? 0 });
+      }
+      if (emCodigo) {
+        const chamada = { id: `valor_${tel.rodadaId}`, name: 'envia_informacoes', input: { conteudo: 'valor', curso_escolhido: cursoDoPedido } };
+        const inicioTool = Date.now();
+        const saida = await executarFerramenta(chamada, ctx);
+        tel.registrar('tool_exec', { tool: chamada.name, input: chamada.input, output: resumir(saida, 8000), em_codigo: true }, Date.now() - inicioTool);
+        await gravarMensagem(supabase, remotejid, { role: 'assistant', content: [{ type: 'tool_use', ...chamada }] });
+        await gravarMensagem(supabase, remotejid, { role: 'user', content: montarToolResults([{ ...saida, id: chamada.id }]) });
+        falaEmCodigo = falaProntaDoRetorno(saida) || null;
+        continue;
+      }
+    }
     // Corte do prompt: lido a cada volta, porque o assunto pode aparecer no retorno de uma ferramenta.
     const situacoes = promptEnxuto ? situacoesDaConversa(messages, { temAula: Boolean(aulaDaCampanha) }) : null;
     if (situacoes && rodada === 0) tel.registrar('prompt_enxuto', { ...situacoes, cortados: blocosCortados(situacoes) });
@@ -1367,7 +1406,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     };
     // ▸ Chama a IA (agente.ts). Se ela falhar, a rodada termina sem mensagem ao lead.
     let resp: any;
-    try {
+    if (falaEmCodigo && !encerrouPorTool) {
+      resp = { content: [{ type: 'text', text: falaEmCodigo }], stop_reason: 'end_turn', origem: 'fala_em_codigo', usage: { input_tokens: 0, output_tokens: 0 } };
+      tel.registrar('fala_em_codigo', { motivo: 'pedido_de_valor', texto: resumir(falaEmCodigo, 600) });
+      falaEmCodigo = null;
+    } else try {
       resp = await chamarAgentePrincipal({ ...pedidoPrincipal, provedor, observarModelo });
     } catch (e) {
       // Sem reserva no Claude desde 09/11/2026: em 08/11 a OpenAI devolveu 429 por 3 h, cada volta
@@ -1397,6 +1440,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       raciocinio_encadeado: resp.raciocinio_encadeado === true,
       raciocinios_reenviados: resp.raciocinios_reenviados ?? 0,
       stop_reason: resp.stop_reason ?? null,
+      ...(resp.origem ? { origem: resp.origem } : {}),
       canal_resposta: resp.canal_resposta ?? null,
       tokens_entrada: resp.usage?.input_tokens ?? null,
       tokens_saida: resp.usage?.output_tokens ?? null,
@@ -1469,6 +1513,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         outputs.push(output);
       }
       await gravarMensagem(supabase, remotejid, { role: 'user', content: montarToolResults(outputs) });
+      // A ferramenta devolveu a fala pronta (pedido de valor): a volta seguinte a entrega, sem o modelo.
+      falaEmCodigo = outputs.map(falaProntaDoRetorno).find(Boolean) ?? falaEmCodigo;
       // Reunião criada ou remarcada nesta volta: a confirmação já foi ao lead.
       if (confirmacoesDaVolta.length) {
         agendouNestaRodada = true;
@@ -1575,7 +1621,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       // Travas da fala (travasDaFala.ts): UMA lista, a mesma do simulador. Horário,
       // valor e reunião inventados, convite sem abertura e as três das regras v2. 1ª vez a fala volta para a
       // IA refazer; na reincidência, conforme a trava, a fala não sai ou sai como está.
-      const veredito = await conferirFala({
+      const veredito: VereditoDaFala = resp.origem === 'fala_em_codigo' ? { acao: 'passa' } : await conferirFala({
         texto, messages, comFicha: Boolean(ctx.ficha), v2: conjuntoPrompt === 'luna-v2', leadAgendado: lead?.agendado === true,
         marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em),
         abertura: {

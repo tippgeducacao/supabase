@@ -59,6 +59,8 @@ export type Jornada = {
   objecoes?: Record<string, number>;
   /** Regras v2 (regrasV2.ts): parcela que o lead disse caber, em reais. Só para o Resumo da IA do vendedor. */
   parcela_desejada?: { valor: string; em: string };
+  /** Pedido de valor (pedidoDeValor.ts): quantos pedidos, o 1º, a quebra (1º pedido) e a liberação do cronograma (2º). */
+  valor?: { pedidos?: number; pedido_em?: string; quebra_em?: string; liberado_em?: string };
   coleta?: ColetaJornada;
 };
 export type EntradaFicha = {
@@ -204,6 +206,10 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
     + `Registrado da conversa ("—" = ainda não registrado; confira o histórico): graduação ${ou(c.graduacao)} · concluiu ${ou(c.graduacao_concluida)}${texto(c.tempo_formacao) ? ` (${texto(c.tempo_formacao)})` : ''}`
     + ` · área de atuação ${ou(c.area_atuacao)} · atua na área da pós ${ou(c.atua_na_area)} · já tem pós-graduação ${pos}\n`
     + `Cronograma: ${cronograma}\n`
+    // Pedido de valor (pedidoDeValor.ts): estado, não instrução. A linha só existe depois do 1º pedido.
+    + (e.jornada.valor?.quebra_em && String(cr.enviado_em ?? '') < e.jornada.valor.quebra_em
+      ? `Valor: pediu o valor${horaBr(e.jornada.valor.pedido_em)} e recebeu a explicação da condição do lote com horários · se pedir o valor ou o material de novo, o cronograma sai\n`
+      : '')
     + `Objeções já tratadas: ${objecoes}\n`
     + `Elegibilidade: ${eleg} · Reunião: ${e.agendado ? 'marcada' : 'não marcada'}\n`
     + (a.perguntaConfirmacaoFormacao
