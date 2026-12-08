@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 // A IA retoma ao despausar (08/12/2026). A regra mora no banco (crm_agente_sdr_retomar_pausa, cron de 1 min);
 // este teste trava o que a função confere, lendo a migration que a cria. Decisão do Gustavo: despausou e a
 // última mensagem da conversa é do lead, sem nenhuma mensagem nossa depois, a IA volta e responde.
-const sql = readFileSync(new URL('../../migrations/20261208190000_sdr_retomar_ao_despausar.sql', import.meta.url), 'utf8');
+// A função em vigor é a da segunda migration (a janela virou parâmetro; o cron segue em 30 min).
+const sql = readFileSync(new URL('../../migrations/20261208200000_sdr_retomar_pausa_janela.sql', import.meta.url), 'utf8');
 const corpo = sql.slice(sql.indexOf('create or replace function'), sql.indexOf('comment on function'));
 const semEspaco = (s: string) => s.replace(/\s+/g, ' ');
 
@@ -12,7 +13,8 @@ describe('retomada ao despausar: o que a função do banco confere', () => {
   it('parte de uma despausa registrada e recente, não do estado solto do lead', () => {
     expect(corpo).toContain('from public.crm_agente_sdr_pausa_eventos e');
     expect(corpo).toContain('e.pausada = false');
-    expect(corpo).toContain("e.criado_em > now() - interval '30 minutes'");
+    expect(corpo).toContain('p_janela_minutos integer default 30');
+    expect(corpo).toContain('e.criado_em > now() - make_interval(mins => greatest(coalesce(p_janela_minutos, 30), 1))');
   });
 
   it('a mensagem é a última do lead, recebida na pausa, antes da despausa e dentro da janela da Meta', () => {
@@ -53,8 +55,11 @@ describe('retomada ao despausar: o que a função do banco confere', () => {
   });
 
   it('nasce fechada para quem não é o serviço e roda a cada minuto', () => {
-    expect(sql).toContain('revoke execute on function public.crm_agente_sdr_retomar_pausa(integer) from anon, public, authenticated;');
-    expect(sql).toContain('grant execute on function public.crm_agente_sdr_retomar_pausa(integer) to service_role;');
+    expect(sql).toContain('revoke execute on function public.crm_agente_sdr_retomar_pausa(integer, integer) from anon, public, authenticated;');
+    expect(sql).toContain('grant execute on function public.crm_agente_sdr_retomar_pausa(integer, integer) to service_role;');
     expect(semEspaco(sql)).toContain("'crm-agente-sdr-retomar-pausa', '* * * * *'");
+    // O cron não passa janela: a de 30 min é o padrão. Janela maior só em chamada manual, com ok.
+    expect(sql).toContain('select public.crm_agente_sdr_retomar_pausa(10); $cron$');
+    expect(sql).toContain('drop function if exists public.crm_agente_sdr_retomar_pausa(integer);');
   });
 });

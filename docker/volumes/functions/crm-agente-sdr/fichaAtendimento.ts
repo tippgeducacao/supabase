@@ -468,17 +468,32 @@ export async function elegibilidadeDoCurso(
 export type ContextoFicha = { telefone: string; leadId?: string | null; ficha?: { inicioRodada: string } | null };
 export type FichaCarregada = { texto: string; avaliacao: AvaliacaoFicha; entrada: EntradaFicha };
 
+/**
+ * A resposta do formulário de um lead do CRM. Ela mora em `profissao`; nos leads antigos (carga "Lead Antigo" e
+ * os criados até jul/2026) a mesma resposta ficou em `area_interesse`, com `profissao` vazia. Em outros leads
+ * `area_interesse` guarda o nome de um curso, por isso ela só vale quando é uma resposta que a ficha reconhece
+ * (profissão, estudante ou formação vaga). Caso de 08/12/2026 (final 7872): "Médico Veterinário (a)" estava só
+ * em `area_interesse`, a ficha saiu "sem cadastro" e a IA perguntou a graduação que o CRM já tinha.
+ */
+export function cadastroDoLead(lead: { profissao?: unknown; area_interesse?: unknown } | null | undefined): string | null {
+  const profissao = texto(lead?.profissao);
+  const area = texto(lead?.area_interesse);
+  const reconhecido = [profissao, area].find((c) => c && grupoDoCadastro(c).grupo !== 'desconhecido');
+  return reconhecido || profissao || null;
+}
+
 async function cadastroDoCrm(supabase: Banco, ctx: ContextoFicha): Promise<string | null> {
   try {
     if (ctx.leadId) {
-      const { data } = await supabase.from('leads').select('profissao').eq('id', ctx.leadId).maybeSingle();
-      if (texto(data?.profissao)) return texto(data.profissao);
+      const { data } = await supabase.from('leads').select('profissao, area_interesse').eq('id', ctx.leadId).maybeSingle();
+      const doLead = cadastroDoLead(data);
+      if (doLead) return doLead;
     }
     const variantes = phoneVariants(ctx.telefone);
     if (!variantes.length) return null;
-    const { data } = await supabase.from('leads').select('profissao, created_at')
+    const { data } = await supabase.from('leads').select('profissao, area_interesse, created_at')
       .in('whatsapp', variantes).order('created_at', { ascending: false }).limit(1).maybeSingle();
-    return texto(data?.profissao) || null;
+    return cadastroDoLead(data);
   } catch {
     return null;
   }
