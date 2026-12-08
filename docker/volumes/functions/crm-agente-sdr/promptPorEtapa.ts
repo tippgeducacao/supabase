@@ -136,7 +136,7 @@ Objetivo desta resposta: a reunião criada.
 - Primeiro os horários: consulte a agenda e ofereça, mesmo com a formação ainda não conferida.
 - A formação só entra depois que ele escolher o horário, porque criar a reunião exige formação aprovada. Se a SITUAÇÃO mostra formação ainda não conferida, pergunte então qual é a graduação dele e se já concluiu, numa pergunta só, e crie em seguida.
 - Formação incompatível: mensagem padrão e encerre; não crie a reunião.
-- O horário que ele quer não está na agenda: diga que esse horário já foi preenchido ("o horário das 17h foi preenchido já.") e ofereça os dois mais próximos.
+- O horário que ele quer não está na agenda: siga a fala que a ferramenta da agenda indica e ofereça os dois mais próximos.
 - A agenda voltou sem horário nenhum: não invente; siga o que o retorno da agenda mandar.
 - Não diga que está marcado antes de a ferramenta confirmar.
 - Criada a reunião, o sistema envia ao lead a confirmação com data, monitor e link. Essa mensagem não é sua.`,

@@ -35,16 +35,27 @@ describe('pergunta de conclusão da graduação', () => {
 
 // Texto do Gustavo (08/12/2026): horário pedido que não está na agenda é "o horário das 17h foi preenchido já.",
 // seguido das opções. Antes a IA escrevia "às 17h não tenho horário disponível".
+// A fala mora na ferramenta da agenda, que todo caminho do conjunto lê (abertura, fechamento, recontato, aula,
+// campanha direta e prompt por etapa). Em 08/12 ela estava só em duas personas e no bloco de agendamento: no
+// teste real o recontato respondeu "às 17h não tenho hj".
 describe('horário pedido que não está na agenda', () => {
-  it('o prompt por etapa e as personas do conjunto ensinam a mesma fala', async () => {
-    const { blocoDaEtapa } = await import('./promptPorEtapa.ts');
-    const { V2_PERSONA_ABERTURA, V2_PERSONA_FECHAMENTO, V2_FICHA } = await import('./prompts-luna-v2.ts');
-    const FALA = '"o horário das 17h foi preenchido já."';
-    expect(blocoDaEtapa('agendamento', 'da pós')).toContain(FALA);
-    expect(V2_PERSONA_ABERTURA).toContain(FALA);
-    expect(V2_PERSONA_FECHAMENTO).toContain(FALA);
-    expect(`${V2_PERSONA_ABERTURA}${V2_PERSONA_FECHAMENTO}`).not.toContain('não aparece disponível agora');
-    expect(V2_FICHA).toContain('só me confirma, sua graduação em medicina veterinária está concluída?');
-    expect(V2_FICHA).not.toContain('aí eu já procuro um horário');
+  const FALA = 'o horário das 17h foi preenchido já.';
+  it('a ferramenta da agenda ensina a fala, com e sem o prompt por etapa', async () => {
+    const { DESCRICOES_V2 } = await import('./tools-luna-v2.ts');
+    const { descricoesPorEtapa } = await import('./promptPorEtapa.ts');
+    const descricao = DESCRICOES_V2.consulta_disponibilidade.descricao;
+    expect(descricao).toContain(FALA);
+    const [porEtapa] = descricoesPorEtapa([{ name: 'consulta_disponibilidade', description: descricao }]);
+    expect(porEtapa.description).toContain(FALA);
+  });
+  it('nenhum prompt do conjunto repete a fala: a fonte é uma só', async () => {
+    const v2 = await import('./prompts-luna-v2.ts');
+    const { blocoDaEtapa, PROMPT_FIXO } = await import('./promptPorEtapa.ts');
+    const prompts = Object.values(v2).filter((x) => typeof x === 'string').join('\n');
+    expect(prompts).not.toContain('foi preenchido já');
+    expect(`${PROMPT_FIXO}${blocoDaEtapa('agendamento', 'da pós')}`).not.toContain('foi preenchido já');
+    expect(prompts).not.toContain('não aparece disponível agora');
+    expect(v2.V2_FICHA).toContain('só me confirma, sua graduação em medicina veterinária está concluída?');
+    expect(v2.V2_FICHA).not.toContain('aí eu já procuro um horário');
   });
 });
