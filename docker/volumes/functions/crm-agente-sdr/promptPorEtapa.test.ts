@@ -129,6 +129,12 @@ describe('pedido de valor decidido em código: o prompt não ensina outra respos
     expect(com[1].description).toBe(sem[1].description);
     expect(VALOR_NA_FERRAMENTA).toContain("chame esta ferramenta com conteudo 'valor' antes de responder");
   });
+
+  it('a mesma abertura separa objeção de dinheiro de pergunta de valor (orçamento não libera o cronograma)', () => {
+    expect(VALOR_NA_FERRAMENTA).toContain(
+      'Falar de orçamento, achar caro ou dizer que não tem dinheiro não é pergunta de valor: é consulta_objecoes.',
+    );
+  });
 });
 
 describe('o que é função de ferramenta vai na descrição dela', () => {

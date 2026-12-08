@@ -98,7 +98,8 @@ const SO_A_OFERTA = `### Oferta
 export const PROMPT_FIXO_VALOR_NA_FERRAMENTA = PROMPT_FIXO.replace(DESVIO_DE_PRECO, () => SO_A_OFERTA);
 export const VALOR_NA_FERRAMENTA = 'Pergunta de valor, preço, mensalidade ou investimento, em qualquer parte da mensagem e mesmo junto de '
   + "outros assuntos: chame esta ferramenta com conteudo 'valor' antes de responder. É ela que sabe se este lead já pediu o valor "
-  + 'antes e devolve o que dizer.';
+  + 'antes e devolve o que dizer. Falar de orçamento, achar caro ou dizer que não tem dinheiro não é pergunta de valor: é '
+  + 'consulta_objecoes.';
 
 const ABERTURA_DO_LOTE = 'a gente tá fechando o primeiro lote promocional %CURSO%, e eu queria te mostrar a condição, como funcionam as aulas, '
   + 'o cronograma e quem são os professores. é uma conversa rápida no meet com um monitor especialista, uns 10 minutos, e vc já tira suas dúvidas.';
