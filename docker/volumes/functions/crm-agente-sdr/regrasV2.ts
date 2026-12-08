@@ -4,6 +4,7 @@
 // ensaio (chaveDeEnsaioLigada). Desligada = conjunto 'luna' e tudo como antes. Ligada = conjunto 'luna-v2'
 // (prompts-luna-v2.ts + tools-luna-v2.ts) e os textos de rodada abaixo, nos dois motores (index.ts e
 // antes também no motor por passos do n8n, apagado em 03/12/2026) e no simulador (prompt: 'luna-v2').
+import { cortar } from './textoSeguro.ts';
 import type { ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';
@@ -119,7 +120,7 @@ export function soEsperaOLead(resposta: string): boolean {
 /** Correção interna (não vai ao lead). */
 export function correcaoDaEspera(texto: string): string {
   return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela só se despede ou espera ele voltar, '
-    + 'sem próximo passo. O texto barrado foi:\n"""\n' + texto.slice(0, 600) + '\n"""\n'
+    + 'sem próximo passo. O texto barrado foi:\n"""\n' + cortar(texto, 600) + '\n"""\n'
     + 'Uma objeção não é recusa. Refaça curto, terminando com UMA pergunta que avança: o que ele quer ver com mais calma '
     + '(rotina, investimento ou conteúdo); o prazo dele, se disse que vai ver depois (de 1 a 7 dias: agendar_retorno '
     + 'tipo=analise); ou 2 horários reais de consulta_disponibilidade. Repita a mensagem como estava só se '
@@ -154,7 +155,7 @@ export function rebateSemHorario(resposta: string, historico: readonly Msg[]): b
 /** Correção interna (não vai ao lead). */
 export function correcaoDoRebateSemHorario(texto: string): string {
   return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela rebate a objeção, o lead já está '
-    + 'APROVADO e ela termina sem horário. O texto barrado foi:\n"""\n' + texto.slice(0, 600) + '\n"""\n'
+    + 'APROVADO e ela termina sem horário. O texto barrado foi:\n"""\n' + cortar(texto, 600) + '\n"""\n'
     + 'Refaça PRESERVANDO o acolhimento e o argumento. Troque só a pergunta final pela escolha entre 2 horários reais de '
     + 'consulta_disponibilidade (chame a ferramenta se ainda não chamou nesta conversa): "pra ver isso com o monitor, tenho '
     + '18h ou 19h. qual fica melhor?", com os horários que ela devolver. Repita a mensagem como estava só se ele pediu pra '
@@ -195,7 +196,7 @@ export function agendaSemOferta(resposta: string, historico: readonly Msg[]): bo
 export function correcaoDaAgendaSemOferta(texto: string): string {
   return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ele já está APROVADO, a agenda '
     + 'devolveu horários livres nesta rodada e a mensagem termina sem oferecer nenhum. O texto barrado foi:\n"""\n'
-    + texto.slice(0, 600) + '\n"""\n'
+    + cortar(texto, 600) + '\n"""\n'
     + 'Refaça PRESERVANDO o que você respondeu. Troque só o final pela escolha entre 2 dos horários que a agenda devolveu: '
     + '"pra conversa com o monitor, tenho 18h ou 19h. qual fica melhor?", com os horários dela. Não pergunte se ele quer '
     + 'conversar. Repita a mensagem como estava só se ele pediu pra parar, se recusou a conversa nesta mensagem ou se é a '

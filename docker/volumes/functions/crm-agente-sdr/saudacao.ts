@@ -6,6 +6,7 @@
 // nem sempre segue. Duas camadas: o alerta no bloco da ficha (o modelo retribui com as palavras dele)
 // e, se ainda assim a fala sair sem cumprimento, o código põe o cumprimento na frente antes do envio.
 
+import { cortar } from './textoSeguro.ts';
 export type SaudacaoDoLead = {
   /** Cumprimento a devolver, no mesmo período que o lead usou. */
   cumprimento: 'bom dia' | 'boa tarde' | 'boa noite' | 'oi' | null;
@@ -17,7 +18,7 @@ const normalizar = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 
 /** Lê o cumprimento só no começo da fala (primeiros 80 caracteres), sem a citação do WhatsApp. */
 export function saudacaoDoLead(fala: string | null | undefined): SaudacaoDoLead {
-  const t = normalizar(String(fala ?? '').replace(/^\[Em resposta à mensagem: "[\s\S]*?"\]\s*/, '')).trim().slice(0, 80);
+  const t = cortar(normalizar(String(fala ?? '').replace(/^\[Em resposta à mensagem: "[\s\S]*?"\]\s*/, '')).trim(), 80);
   // Letra repetida é comum ("bom diaa", "boa tardee"): conta como o mesmo cumprimento.
   const periodo = t.match(/\b(?:bom\s*dia+|boa\s*tarde+|boa\s*noite+)\b/)?.[0];
   const oi = /^(?:oi+|ola+|opa|e ai)\b/.test(t);
@@ -50,7 +51,7 @@ export function alertaSaudacao(fala: string | null | undefined): string | null {
 export function garantirSaudacao(texto: string, fala: string | null | undefined): { texto: string; acrescentou: string | null } {
   const s = saudacaoDoLead(fala);
   if (!texto.trim() || (!s.cumprimento && !s.perguntouComoEsta)) return { texto, acrescentou: null };
-  const inicio = normalizar(texto).trimStart().slice(0, 80);
+  const inicio = cortar(normalizar(texto).trimStart(), 80);
   const jaCumprimentou = /\b(?:bom dia|boa tarde|boa noite|oi+|ola|opa)\b/.test(inicio);
   const jaRespondeu = /\btudo (?:bem|bom|certo|otimo|tranquilo|joia)\b|\b(?:to|tô|estou) bem\b/.test(inicio);
   const partes = [

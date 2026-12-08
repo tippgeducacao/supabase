@@ -7,6 +7,7 @@
 // ⚠️ O contexto temporal carrega TAMBÉM a data-limite de elegibilidade do estudante que
 // ainda cursa a graduação (elegibilidadeFormatura.ts) — pelo mesmo motivo do calendário
 // dos próximos dias: o modelo erra conta de calendário, então recebe a data pronta.
+import { cortar } from './textoSeguro.ts';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';
 // Reexportado por conveniência: quem monta contexto quer o lembrete de nome junto.
 export { notaDoNome } from './nomeDoLead.ts';
@@ -302,7 +303,7 @@ const hojeIsoBrasilia = () => isoDe(new Date(Date.now() - 3 * 60 * 60 * 1000));
 const dataDoIso = (iso: string) => { const [a, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d)); };
 export const isoMaisDias = (iso: string, n: number) => { const d = dataDoIso(iso); d.setUTCDate(d.getUTCDate() + n); return isoDe(d); };
 const ddmmaaaa = (iso: string) => { const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; };
-const rotuloMotivo = (motivo: string | null | undefined) => String(motivo ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'sem atendimento';
+const rotuloMotivo = (motivo: string | null | undefined) => cortar(String(motivo ?? '').replace(/\s+/g, ' ').trim(), 40) || 'sem atendimento';
 const diaFechado = (fechados: DiaSemAtendimento[], iso: string) => fechados.find((f) => f.data === iso) ?? null;
 
 /** Até onde a lista de dias fechados e a busca do próximo atendimento enxergam (têm de ser iguais). */

@@ -10,6 +10,7 @@
 //   lead_quer_horario   o lead já pediu, escolheu ou propôs horário?
 // A etapa sai desses fatos por código (`etapaDoRoteador`), e o que é dado do sistema vence o modelo: reunião de
 // pé na agenda é reunião marcada, não importa o que a conversa pareça.
+import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 import type { Etapa } from './etapa.ts';
 import { agenteDaRespostaRouter, chamarAnthropic, pedidoRouter, type MetadadosRespostaRouter, type ProvedorIA } from './agente.ts';
@@ -162,7 +163,7 @@ export type FatosDaEtapa = { convite_feito: boolean; lead_quer_horario: boolean 
 export function fatosDaResposta(resp: any): FatosDaEtapa {
   const entrada = (resp?.content ?? []).find((b: any) => b.type === 'tool_use')?.input;
   if (typeof entrada?.convite_feito !== 'boolean' || typeof entrada?.lead_quer_horario !== 'boolean') {
-    throw new Error(`Fatos da etapa fora do contrato: ${JSON.stringify(entrada ?? null).slice(0, 120)}`);
+    throw new Error(`Fatos da etapa fora do contrato: ${cortar(JSON.stringify(entrada ?? null), 120)}`);
   }
   return { convite_feito: entrada.convite_feito, lead_quer_horario: entrada.lead_quer_horario };
 }

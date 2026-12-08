@@ -5,6 +5,7 @@
 // Autorização: a mesma do resto das rotas do n8n (segredo do desvio + telefone na lista de teste),
 // feita no index.ts antes de chegar aqui. Lead de verdade não passa por estas rotas.
 
+import { cortar as cortarSemPartirEmoji } from './textoSeguro.ts';
 import { atualizarAgenteComRatchet, atualizarLead, buscarLead, carregarHistorico, criarLead, jidsDoTelefone, limparParaRouter, sanitizarHistorico } from './historico.ts';
 import { pausaVigente } from './pausa.ts';
 import {
@@ -84,7 +85,7 @@ async function ctxDoLead(supabase: any, corpo: any, lead: any): Promise<CtxConve
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const cortar = (texto: string, max: number) => (texto.length > max ? texto.slice(0, max) + '…' : texto);
+const cortar = (texto: string, max: number) => (texto.length > max ? cortarSemPartirEmoji(texto, max) + '…' : texto);
 
 /** A rodada do n8n: o fluxo pai gera um id por mensagem do lead e manda em todas as chamadas. */
 export function rodadaDoN8n(corpo: any): string | undefined {

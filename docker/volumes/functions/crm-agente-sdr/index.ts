@@ -33,6 +33,7 @@
 // docs/aprender-typescript-com-o-agente.md.
 // ─────────────────────────────────────────────────────────────────────────────
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { exigirAcesso, iguaisEmTempoConstante, respostaAcessoNegado } from '../_shared/acesso.ts';
 import { pausaVigente } from './pausa.ts';
@@ -515,7 +516,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     ctx.semPosDefinida = true;
     vars.curso_interesse_original = '';
     vars.curso_com_artigo = 'da pós';
-    tel.registrar('lead_sem_pos_definida', { cadastro: String(lead?.curso_interesse_original ?? '').slice(0, 80) });
+    tel.registrar('lead_sem_pos_definida', { cadastro: cortar(String(lead?.curso_interesse_original ?? ''), 80) });
   }
   // Instruções iguais para todos os leads (prefixoFixo.ts, 30/11/2026): com a chave, nome e curso
   // viram marcador nas instruções e o valor vai no bloco do fim, para o cache valer entre leads.
@@ -1073,7 +1074,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   //   oferta de "te chamo na próxima turma" (desliga o follow-up). Cada um com o incidente que o criou.
   // Reação sem texto (caso Peterson) e a instrução dela: regrasDaRodada.ts.
   const levaSoReacao = ehLevaSoReacao(conteudo);
-  if (levaSoReacao) tel.registrar('leva_so_reacao', { conteudo: conteudo.slice(0, 40) });
+  if (levaSoReacao) tel.registrar('leva_so_reacao', { conteudo: cortar(conteudo, 40) });
   const corrigiuTrava = new Set<CotaDaTrava>(); // travas da fala já corrigidas nesta rodada (travasDaFala.ts)
   let corrigiuVazio = false;   // resposta 100% bastidor: pede de novo 1x antes de calar
   let corrigiuSilencio = false; // silêncio explícito com pergunta do lead no ar: pede a fala 1x
@@ -1420,7 +1421,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       // Sem frase de "não consegui concluir" também (09/11/2026, pedido do Gustavo: 50 leads a
       // receberam em 08/11): a rodada termina com erro e nada vai ao lead.
       tel.registrar('modelo_indisponivel', { volta: rodada + 1, provedor: provedor?.nome ?? 'anthropic',
-        motivo: String((e as Error)?.message ?? e).slice(0, 500) });
+        motivo: cortar(String((e as Error)?.message ?? e), 500) });
       await gravarConfirmacoesEntregues(); // o lead já recebeu a confirmação: ela fica no histórico
       throw e;
     }

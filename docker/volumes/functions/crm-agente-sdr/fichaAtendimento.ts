@@ -20,6 +20,7 @@
 // Os scripts abaixo são copiados quase ao pé da letra pela Luna (teste real de 18/09, 16:54:
 // "claro, te envio aqui" saiu sem dizer O QUE seria enviado). Por isso cada frase nomeia o
 // material e já traz a pergunta inteira.
+import { cortar } from './textoSeguro.ts';
 import { encontrarFormacao, FORMACOES_OFICIAIS } from './contexto.ts';
 import { declaracaoProfissionalDeConclusao } from './formacaoProfissional.ts';
 import { jidsDoTelefone } from './historico.ts';
@@ -200,7 +201,7 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
       : 'não pedido';
   const objecoes = Object.entries(e.jornada.objecoes ?? {})
     .map(([tipo, n]) => `${tipo.replace(/^objecao_|^pergunta_/, '')} ${n}x`).join(', ') || 'nenhuma';
-  const eleg = e.elegibilidade?.decisao ? `${e.elegibilidade.decisao}${e.elegibilidade.motivo ? ` (${texto(e.elegibilidade.motivo).slice(0, 80)})` : ''}` : 'não avaliada';
+  const eleg = e.elegibilidade?.decisao ? `${e.elegibilidade.decisao}${e.elegibilidade.motivo ? ` (${cortar(texto(e.elegibilidade.motivo), 80)})` : ''}` : 'não avaliada';
   const pos = c.possui_pos ? `${c.possui_pos}${texto(c.qual_pos) ? ` (${texto(c.qual_pos)})` : ''}` : '—';
   return '[FICHA DO ATENDIMENTO — estado que o sistema já sabe; não é fala do lead, não é assunto de conversa e nunca deve ser citada]\n'
     + `Cadastro do formulário: ${e.cadastro ? JSON.stringify(e.cadastro) : 'vazio'} → grupo: ${NOME_GRUPO[a.grupo]}\n`
@@ -347,7 +348,7 @@ export function declaracaoDeConclusao(falas: readonly string[]): string | null {
     const t = fala.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     for (const re of RE_DECLARA_CONCLUSAO) {
       const m = re.exec(t);
-      if (m && !RE_ANTES_NEGA.test(t.slice(Math.max(0, m.index - 30), m.index))) return fala.slice(0, 160);
+      if (m && !RE_ANTES_NEGA.test(t.slice(Math.max(0, m.index - 30), m.index))) return cortar(fala, 160);
     }
   }
   return null;

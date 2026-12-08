@@ -24,6 +24,7 @@
 // Molde: continuidadeWebchat.ts (fronteira de canal) + evidenciaFormacao.ts (função pura).
 
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 import { type DadosConta, mapaDeContas, phoneVariants } from './conta.ts';
 
@@ -182,7 +183,7 @@ function descreverConta(dados: DadosConta | null | undefined): string | null {
 function resumirTemplate(conteudo: string | null | undefined, max = 220): string | null {
   const t = String(conteudo ?? '').replace(/\s+/g, ' ').trim();
   if (!t) return null;
-  return t.length > max ? `${t.slice(0, max)}…` : t;
+  return t.length > max ? `${cortar(t, max)}…` : t;
 }
 
 /**

@@ -11,6 +11,7 @@
 //             ou sem chave, chama o router de sempre — ele segue sendo a rede de proteção.
 // Promover ao qualificador é o erro caro (o ratchet não deixa voltar), por isso o limiar vale
 // para os dois lados e o meio do caminho nunca é decidido pelo Jev.
+import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 import { chamarJev, conversaParaJev, corpoJev, PRAZO_JEV_MS, type RespostaJev } from './jev.ts';
 
@@ -117,7 +118,7 @@ export function leituraDoRouter(r: RespostaJev | null, config: ConfigRouterJev, 
       decidiu_sozinho: modo === 'ativo' && decisao !== 'incerto', modelo: x.modelo, tokens_entrada: x.tokens_entrada, ms };
   } catch (e) {
     return { modo, limiar, p: null, confianca: null, decisao: 'erro', decidiu_sozinho: false, modelo: null,
-      tokens_entrada: null, ms, erro: String((e as Error)?.message ?? e).slice(0, 200) };
+      tokens_entrada: null, ms, erro: cortar(String((e as Error)?.message ?? e), 200) };
   }
 }
 
@@ -143,7 +144,7 @@ export async function rotearComJev(
         modelo: r.modelo, tokens_entrada: r.tokens_entrada, ms: Date.now() - inicio };
     } catch (e) {
       return { modo, limiar, p: null, confianca: null, decisao: 'erro', decidiu_sozinho: false, modelo: null,
-        tokens_entrada: null, ms: Date.now() - inicio, erro: String((e as Error)?.message ?? e).slice(0, 200) };
+        tokens_entrada: null, ms: Date.now() - inicio, erro: cortar(String((e as Error)?.message ?? e), 200) };
     }
   };
 

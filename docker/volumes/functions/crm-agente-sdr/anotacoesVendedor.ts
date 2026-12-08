@@ -7,6 +7,7 @@
 // Vai no bloco do fim (fora do cache), só com a chave `anotacoes_vendedor`, só da última reunião em que o
 // lead COMPARECEU sem comprar, nos últimos 60 dias. Valores saem: preço e condição são do vendedor.
 
+import { cortar } from './textoSeguro.ts';
 import type { ReuniaoDoLead } from './reunioesDoLead.ts';
 
 export type AnotacaoReuniao = { data_agendamento: string | null; resumo_reuniao: string | null; objecoes_apresentadas: string | null };
@@ -23,10 +24,10 @@ export function reuniaoComAnotacao(lista: readonly ReuniaoDoLead[] | null, agora
 
 /** Texto limpo: uma linha, curto e sem valor (R$, números de 3+ dígitos). */
 export function semValores(texto: string | null | undefined, max = 500): string {
-  return String(texto ?? '')
+  return cortar(String(texto ?? '')
     .replace(/R\$\s*[\d.,]+/gi, '[valor]')
     .replace(/\b\d[\d.,]{2,}\b/g, '[valor]')
-    .replace(/\s+/g, ' ').trim().slice(0, max);
+    .replace(/\s+/g, ' ').trim(), max);
 }
 
 function dataBr(iso: string | null): string {

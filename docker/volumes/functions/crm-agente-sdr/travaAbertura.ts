@@ -8,6 +8,7 @@
 //
 // Conferência na fala, como as de valor e de reunião (travasDeterministicas.ts): convite pro meet ou horário
 // sem a abertura feita nesta conversa volta UMA vez para a IA refazer começando por ela.
+import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 import { resultadosDeFerramenta } from './travasDeterministicas.ts';
 import { cursoDaConversa } from './ganchoLote.ts';
@@ -41,5 +42,5 @@ export function correcaoDaAbertura(texto: string, curso: string): string {
   return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela convida pra conversa com o monitor (ou '
     + 'oferece horário) sem a abertura do lote, que ainda não foi feita nesta conversa. O lead precisa saber POR QUE ir ao meet. '
     + `Refaça começando pela abertura, com estas palavras: "${abertura}" e depois o resto (os horários, se você já tinha). `
-    + 'Não use "conversa individual". O texto barrado foi:\n"""\n' + texto.slice(0, 600) + '\n"""\nNão mencione esta correção ao lead.';
+    + 'Não use "conversa individual". O texto barrado foi:\n"""\n' + cortar(texto, 600) + '\n"""\nNão mencione esta correção ao lead.';
 }

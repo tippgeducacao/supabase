@@ -1,5 +1,6 @@
 // 05/09/2026: formação preenchida não comprova aprovação. A avaliação tem seu
 // próprio estado e só o backend produz a autorização usada ao criar a reunião.
+import { cortar } from './textoSeguro.ts';
 export const VERSAO_REGRA_ELEGIBILIDADE = '2026-08-28:v1';
 export type DecisaoElegibilidade = 'pendente' | 'aprovado' | 'reprovado';
 export type EstadoElegibilidade = {
@@ -79,7 +80,7 @@ export async function finalizarAvaliacao(
     && resultado.pode_cursar === true && resultado.compativel === true;
   const decisao: DecisaoElegibilidade = aprovada ? 'aprovado'
     : resultado.pode_cursar === false || resultado.compativel === false ? 'reprovado' : 'pendente';
-  const motivo = String(resultado.output ?? 'PENDENTE').slice(0, 100);
+  const motivo = cortar(String(resultado.output ?? 'PENDENTE'), 100);
   if (ctx.modoTeste) {
     // Mesmo critério da produção (crm_agente_elegibilidade_finalizar): os dois nomes viram o id do
     // curso pelo resolvedor. Comparar o texto reprovava no ensaio quem a produção aprova — a matriz

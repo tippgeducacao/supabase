@@ -7,6 +7,7 @@
 // código puro. O modo padrão continua sendo o modelo para os demais chamadores.
 
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 import { trocarMarcadores } from './prefixoFixo.ts';
 import { CHUNKING_SYSTEM } from './prompts.ts';
 import type { CtxConversa } from './tools.ts';
@@ -480,7 +481,7 @@ async function enviarChunk(ctx: CtxConversa, conteudo: string, confirmarAceite =
   if (!res.ok) {
     const corpo = await res.text();
     console.error(`[crm-agente-sdr] crm-whatsapp-send HTTP ${res.status}: ${corpo}`);
-    return { ok: false, status: res.status, erro: `HTTP ${res.status}: ${corpo.slice(0, 500)}` };
+    return { ok: false, status: res.status, erro: `HTTP ${res.status}: ${cortar(corpo, 500)}` };
   }
   if (confirmarAceite) {
     const retorno = await res.json().catch(() => null);
@@ -573,7 +574,7 @@ export async function enviarResposta(
     }
     tel?.registrar(
       'chunk_enviado',
-      { texto: chunk.length > 300 ? chunk.slice(0, 300) + '…' : chunk, delay_s: delay, ok: env.ok, status: env.status },
+      { texto: chunk.length > 300 ? cortar(chunk, 300) + '…' : chunk, delay_s: delay, ok: env.ok, status: env.status },
       undefined,
       env.ok ? undefined : env.erro,
     );

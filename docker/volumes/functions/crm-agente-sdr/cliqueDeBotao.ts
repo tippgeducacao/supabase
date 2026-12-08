@@ -10,6 +10,7 @@
 // texto inteiro, o template e a hora, lidos do CRM). Nenhuma regra nova: o que fazer com um aceite
 // da conversa com o monitor, ou com uma confirmação de aula, o prompt já sabe.
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 import { phoneVariants } from './conta.ts';
 
 export type Clique = { botao: string; citadoId: string | null; citadoTexto: string | null };
@@ -83,7 +84,7 @@ export async function notaDosCliques(supabase: Banco, telefone: string, cliques:
   const linhas: string[] = [];
   for (const c of cliques.slice(-2)) {
     const m = c.citadoId ? await mensagemClicada(supabase, telefone, c.citadoId) : null;
-    const texto = String(m?.conteudo ?? c.citadoTexto ?? '').trim().slice(0, 900);
+    const texto = cortar(String(m?.conteudo ?? c.citadoTexto ?? '').trim(), 900);
     if (!texto) continue;
     const quando = m?.created_at ? quandoEmBrasilia(m.created_at, agora) : null;
     const origem = [quando ? `enviada ${quando}` : null, m?.template_name ? `template ${m.template_name}` : null].filter(Boolean).join(', ');

@@ -1,6 +1,7 @@
 // Ensaio do follow-up no telefone de teste, SEM envio. O teste com envio real (followup-teste) saiu em
 // 03/12/2026 junto com o envio por áudio (ElevenLabs), de que dependia.
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 import { buscarLead, MARCADOR_FOLLOWUP } from './historico.ts';
 import { gerarFollowup, historicoDoFollowup } from './followup.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
@@ -61,7 +62,7 @@ export async function ensaiarFollowupSemEnvio(supabase: any, body: unknown) {
   // Onde a conversa parou no ensaio: a última fala antes do primeiro toque (só do telefone de teste).
   const mensagensNoEnsaio = history.length;
   const ultima = history[history.length - 1]?.content;
-  const parouEm = String(typeof ultima === 'string' ? ultima : (Array.isArray(ultima) ? ultima.map((b: any) => b?.text ?? '').join(' ') : '')).slice(0, 200);
+  const parouEm = cortar(String(typeof ultima === 'string' ? ultima : (Array.isArray(ultima) ? ultima.map((b: any) => b?.text ?? '').join(' ') : '')), 200);
   const local = { ...lead, jornada: { ...(lead.jornada ?? {}) } };
   const resultados: Record<string, unknown>[] = [];
   for (let passo = 1; passo <= passos; passo++) {

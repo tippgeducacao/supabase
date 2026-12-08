@@ -2,6 +2,7 @@
 // e "Anthropic Claude Sonnet 4.5" do n8n (mesmos modelos, parâmetros e retries).
 
 // deno-lint-ignore-file no-explicit-any
+import { jsonBemFormado } from './textoSeguro.ts';
 import { PROMPT_ROUTER } from './prompts.ts';
 import { INSTRUCAO_CATTLE_CLINIC, mencionaCattleClinic } from './cattleClinic.ts';
 import { INSTRUCAO_CURSOS_LIVRES_VENDA } from './cursosLivresVenda.ts';
@@ -138,7 +139,7 @@ export async function chamarAnthropic(
       ? await fetch(`${base}/v1/responses`, {
         method: 'POST', ...(sinal ? { signal: sinal } : {}),
         headers: { authorization: `Bearer ${chave}`, 'content-type': 'application/json', ...(openai.cabecalhos ?? {}) },
-        body: JSON.stringify(pedidoOpenai),
+        body: jsonBemFormado(pedidoOpenai),
       })
       : await fetch(`${base}/v1/messages`, {
         method: 'POST', ...(sinal ? { signal: sinal } : {}),
@@ -148,7 +149,7 @@ export async function chamarAnthropic(
           'content-type': 'application/json',
           ...traduzido.cabecalhos,
         },
-        body: JSON.stringify(traduzido.corpo),
+        body: jsonBemFormado(traduzido.corpo),
       });
     sinal?.throwIfAborted();
     if (res.ok) {

@@ -6,6 +6,7 @@
 // upload resumable + waits — mais simples e suficiente pros tamanhos do WhatsApp.
 
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 import { GEMINI_ANALISE_SCHEMA, GEMINI_ANALISE_SYSTEM } from './prompts.ts';
 import { urlBaixavel } from '../_shared/midiaRecebida.ts';
 import { resumir, type Telemetria } from './eventos.ts';
@@ -117,7 +118,7 @@ function formatarAnalise(analysis: any, messageType: string, legendaTexto: strin
   const textoExtraido = analysis.conteudo_texto_audio?.transcricao_audio ||
     analysis.conteudo_texto_audio?.texto_visivel_ocr || '';
   if (textoExtraido.length > 0) {
-    descricaoArquivo += `📄 TEXTO DETECTADO:\n${textoExtraido.substring(0, 400)}`;
+    descricaoArquivo += `📄 TEXTO DETECTADO:\n${cortar(textoExtraido, 400)}`;
     if (textoExtraido.length > 400) descricaoArquivo += `\n... (texto truncado)`;
     descricaoArquivo += `\n\n`;
   }

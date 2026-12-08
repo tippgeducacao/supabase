@@ -6,6 +6,7 @@
 // (cliente_ppg_leads_sdr). O vendedor repetia as perguntas. Montado em CÓDIGO, a partir do que já
 // está gravado, sem depender do modelo lembrar e sem chamada de IA a mais.
 
+import { cortar } from './textoSeguro.ts';
 export type LeadSdrParaResumo = {
   objetivos_profissionais?: string | null;
   situacao_trabalho_atual?: string | null;
@@ -22,7 +23,7 @@ export type LeadSdrParaResumo = {
 
 export type ResumoParaVendedor = { principal_dor_objetivo: string | null; local_trabalho: string | null; observacoes: string | null };
 
-const limpo = (v: unknown, max = 200): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const limpo = (v: unknown, max = 200): string => cortar(String(v ?? '').replace(/\s+/g, ' ').trim(), max);
 const dataBr = (iso: string): string => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';

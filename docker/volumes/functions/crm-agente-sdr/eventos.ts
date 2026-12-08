@@ -3,6 +3,7 @@
 // Fire-and-forget: telemetria NUNCA derruba nem atrasa a rodada.
 
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 export type Telemetria = {
   rodadaId: string;
   // Só existe durante uma captura opt-in. Guarda o corpo integral, sem ampliar
@@ -55,5 +56,5 @@ export function criarTelemetria(supabase: any, remotejid: string, rodadaExistent
 export function resumir(v: unknown, max = 1500): unknown {
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   if (s == null) return v;
-  return s.length > max ? `${s.slice(0, max)}… [truncado ${s.length} chars]` : v;
+  return s.length > max ? `${cortar(s, max)}… [truncado ${s.length} chars]` : v;
 }

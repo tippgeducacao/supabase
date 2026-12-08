@@ -19,6 +19,7 @@
 // O CÓDIGO decide o tipo e o conteúdo (fato). O MODELO só decide se a mensagem sai: recusa, despedida,
 // irritação e retorno combinado são leitura de conversa, não fato que o código tenha.
 // deno-lint-ignore-file no-explicit-any
+import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 import type { MapaCarreira } from './carreiraPos.ts';
 import { jaPerguntou } from './aberturaMapa.ts';
@@ -282,5 +283,5 @@ export function lerPortao(texto: string): { enviar: boolean; motivo: string } {
   if (!o || typeof o.enviar !== 'boolean') return { enviar: false, motivo: 'resposta_ilegivel' };
   if (o.enviar) return { enviar: true, motivo: 'ok' };
   const motivo = String(o.motivo ?? '').trim().toLowerCase();
-  return { enviar: false, motivo: (MOTIVOS_DO_PORTAO as readonly string[]).includes(motivo) ? motivo : `fora_da_lista:${motivo.slice(0, 40) || 'sem_motivo'}` };
+  return { enviar: false, motivo: (MOTIVOS_DO_PORTAO as readonly string[]).includes(motivo) ? motivo : `fora_da_lista:${cortar(motivo, 40) || 'sem_motivo'}` };
 }

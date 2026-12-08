@@ -8,6 +8,7 @@
 //  · horariosNaoOfertados, valoresInventados, afirmaReuniaoSemCriar → na FALA, antes do envio
 //    (index.ts): 1ª vez volta para a IA corrigir; reincidência não é enviada.
 // Tudo lê o histórico da rodada (os tool_result guardam o JSON da saída de cada ferramenta).
+import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 
 export type OpcaoAgenda = { data: string; horario: string; vendedor_id: string; vendedor_nome?: string };
@@ -286,7 +287,7 @@ export function correcaoDaFala(motivo: 'valor' | 'reuniao', texto: string, detal
     ? `cita valor(es) (${detalhe}) que não vieram de nenhuma ferramenta nesta conversa. Valor não se escreve na conversa: o integral está no cronograma e a condição é com o monitor. Fale sem citar número`
     : 'diz que a reunião está marcada/confirmada (ou manda link), mas nenhum agendamento foi criado. Reunião só existe depois que confirmar_agendamento retorna sucesso: se o lead escolheu horário, confira elegibilidade e agende; senão, não afirme que está marcado';
   return '[CORRECAO_INTERNA_AUTO_IGNORE] Sua última mensagem NÃO foi enviada ao lead: ela ' + porque + '. O texto barrado foi:\n'
-    + `"""\n${texto.slice(0, 600)}\n"""\n`
+    + `"""\n${cortar(texto, 600)}\n"""\n`
     + 'Refaça agora PRESERVANDO todo o resto do conteúdo (acolhimento, quebra de objeção, argumento). '
     + 'Mude só o trecho barrado e não mencione esta correção ao lead.';
 }

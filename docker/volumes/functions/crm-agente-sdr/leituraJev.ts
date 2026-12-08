@@ -14,6 +14,7 @@
 //    leva ao encerramento — o erro é caro);
 //  · a DATA de conclusão não é lida pelo Jev (erra datas): ele só avisa que o lead a informou.
 // Modos em crm_agente_sdr_config.ficha_jev_modo: off | sombra (só registra) | ativo.
+import { cortar } from './textoSeguro.ts';
 import { FORMACOES_OFICIAIS } from './contexto.ts';
 import type { ColetaJornada, Jornada } from './fichaAtendimento.ts';
 import type { Msg } from './historico.ts';
@@ -121,7 +122,7 @@ export function estadoDaLeitura(historicoLimpo: readonly Msg[], novas: readonly 
   while (conversa.length && conversa[conversa.length - 1].de === 'lead') conversa.pop();
   return {
     conversa_anterior: conversa.slice(-JANELA_LEITURA),
-    mensagens_novas_do_lead: novas.map((m) => mascarar(String(m ?? '')).trim().slice(0, 1500)).filter(Boolean),
+    mensagens_novas_do_lead: novas.map((m) => cortar(mascarar(String(m ?? '')).trim(), 1500)).filter(Boolean),
   };
 }
 
@@ -135,7 +136,7 @@ export function leituraDasRespostas(r: RespostaJev | null, ms: number, erro?: st
   if (!r) {
     return {
       conclusao: null, graduacao: null, informou_data: null, pediu_material: null, dois_assuntos: null, dor_financeira: null,
-      modelo: null, tokens_entrada: null, ms, erro: String(erro ?? 'Jev: sem resposta').slice(0, 200),
+      modelo: null, tokens_entrada: null, ms, erro: cortar(String(erro ?? 'Jev: sem resposta'), 200),
     };
   }
   const a = r.answers;

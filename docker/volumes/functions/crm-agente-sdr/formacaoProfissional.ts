@@ -1,5 +1,6 @@
 // 14/11/2026: a regra comercial vale para as demais áreas, não só veterinária.
 // Reconhecer a formação evita repetir a entrevista; não aprova a pós nem verifica diploma.
+import { cortar } from './textoSeguro.ts';
 const normalizar = (fala: string) => fala
   .replace(/"[^"]*"|“[^”]*”|'[^']*'/g, '')
   .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -17,7 +18,7 @@ export function declaracaoProfissionalDeConclusao(falas: readonly string[]): str
     const t = textos[i];
     const m = TITULOS.exec(t);
     const antes = m ? t.slice(Math.max(0, m.index - 35), m.index) : '';
-    if ((m && !/\b(?:nao|nunca|quero|pretendo|se|quando)\s+(?:\S+\s+){0,2}$/.test(antes)) || TITULO_RESPOSTA.test(t)) return falas[i].slice(0, 160);
+    if ((m && !/\b(?:nao|nunca|quero|pretendo|se|quando)\s+(?:\S+\s+){0,2}$/.test(antes)) || TITULO_RESPOSTA.test(t)) return cortar(falas[i], 160);
   }
   // Exemplo que motivou a correção: curso próprio + exercício clínico, inclusive
   // em respostas separadas. Não combina campos do CRM nem profissão de terceiros.
@@ -28,5 +29,5 @@ export function declaracaoProfissionalDeConclusao(falas: readonly string[]): str
   if (textos.some(t => apoio.test(t) || negaAtuacao.test(t))) return null;
   const c = textos.findIndex(t => cursoProprio.test(t));
   const a = textos.findIndex(t => clinica.test(t));
-  return c >= 0 && a >= 0 ? [...new Set([falas[c], falas[a]])].join(' / ').slice(0, 320) : null;
+  return c >= 0 && a >= 0 ? cortar([...new Set([falas[c], falas[a]])].join(' / '), 320) : null;
 }

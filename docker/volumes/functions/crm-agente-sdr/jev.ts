@@ -2,6 +2,7 @@
 // para a ficha (leituraJev.ts). O Jev é um classificador: recebe um estado e perguntas fechadas
 // (choice / score / noul) e devolve probabilidades, nunca texto. ~0,4 s e US$ 0,042 por milhão
 // de tokens de entrada (saída não é cobrada).
+import { cortar, jsonBemFormado } from './textoSeguro.ts';
 import { INICIO_HISTORICO_HUMANO, MARCADOR_ATENDIMENTO_HUMANO, MARCADOR_FOLLOWUP, type Msg } from './historico.ts';
 
 export const URL_JEV = 'https://api.typesafe.ai/v1/systemone';
@@ -33,7 +34,7 @@ export function conversaParaJev(historicoLimpo: readonly Msg[], opts: { nota?: s
     // O cabeçalho da fala humana ("[ATENDIMENTO_HUMANO] Nome · data") já está no rótulo `de`.
     texto = texto.replace(RE_CABECALHO_HUMANO, '').trim();
     if (!texto) continue;
-    conversa.push({ de, texto: mascarar(texto).slice(0, 1500) });
+    conversa.push({ de, texto: cortar(mascarar(texto), 1500) });
   }
   return conversa.slice(-opts.janela);
 }
@@ -69,7 +70,7 @@ export async function chamarJev(
       method: 'POST',
       signal: controle.signal,
       headers: { authorization: `Bearer ${chave}`, 'content-type': 'application/json' },
-      body: JSON.stringify(corpoJev(estado, perguntas)),
+      body: jsonBemFormado(corpoJev(estado, perguntas)),
     });
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
