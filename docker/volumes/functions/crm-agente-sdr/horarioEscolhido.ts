@@ -64,14 +64,16 @@ export function slotEscolhidoNaFala(historico: readonly Msg[], fala: string, ago
 const PALAVRAS_DA_ESCOLHA = new Set(('pode ser as a o e de da do das dos no na em pra para mim me eu vc voce hoje hj amanha dia '
   + 'segunda terca quarta quinta sexta sabado domingo feira manha tarde noite cedo entao ok okay sim fica ficaria bom boa melhor otimo '
   + 'perfeito show beleza blz fechado combinado certo prefiro quero queria vamos vou consigo da esse essa horario hora horas hrs hs h '
-  + 'oi ola opa obrigado obrigada por favor pf tudo bem la pelas umas mesmo so ai ta esta marcar agendar marca agenda').split(' '));
+  + 'oi ola opa obrigado obrigada por favor pf tudo bem la pelas umas mesmo so ai ta esta marcar agendar marca agenda '
+  + 'ser ent hr tb tambem').split(' '));
 
-/** O lead perguntou outra coisa junto com a escolha? Aí a resposta é da IA: a frase fixa não responde pergunta. */
-export function leadPerguntouOutraCoisa(fala: string): boolean {
-  const texto = semCitacao(fala);
-  if (!texto.includes('?')) return false;
-  const resto = semAcento(texto).replace(/\d{1,2}\s*(?:[:h]\s*\d{0,2})?/g, ' ').split(/[^a-z]+/).filter((p) => p && !PALAVRAS_DA_ESCOLHA.has(p));
-  return resto.length > 0;
+/**
+ * O lead falou de outra coisa junto com a escolha? Aí a resposta é da IA: a frase fixa só serve a quem só escolheu.
+ * Não depende de "?": em 09/12 um lead escreveu "15h" e "Manda localização pra mim", sem interrogação, e a frase
+ * fixa apagaria a resposta da IA ("é online, pelo meet"). Qualquer palavra que sobra além da escolha é outro assunto.
+ */
+export function leadFalouDeOutraCoisa(fala: string): boolean {
+  return semAcento(semCitacao(fala)).replace(/[\d:]+/g, ' ').split(/[^a-z]+/).some((p) => p && !PALAVRAS_DA_ESCOLHA.has(p));
 }
 
 /** "pra eu fechar o agendamento da reunião das 17h30 de hoje, só me confirma: sua graduação em … está concluída?" */
@@ -86,7 +88,7 @@ export type DecisaoDoHorarioEscolhido =
 /**
  * A fala deste momento é a do código? Só quando: não há reunião de pé; a fala do lead escolhe um horário
  * oferecido; a IA perguntou a formação (ou a verificação devolveu a pergunta); a ficha tem a pergunta que
- * falta; e o lead não perguntou outra coisa junto.
+ * falta; e o lead não falou de outra coisa junto.
  */
 export function decidirFalaDoHorarioEscolhido(o: {
   historico: readonly Msg[];
@@ -107,6 +109,7 @@ export function decidirFalaDoHorarioEscolhido(o: {
   if (!daFuncao && !perguntaSobreAGraduacao(o.falaDaIa)) return { cabe: false, motivo: 'ia_nao_perguntou_formacao', slot };
   const pergunta = daFuncao || String(o.perguntaDaFicha() ?? '').trim();
   if (!pergunta) return { cabe: false, motivo: 'ficha_sem_pergunta', slot };
-  if (leadPerguntouOutraCoisa(o.falaDoLead)) return { cabe: false, motivo: 'lead_perguntou', slot };
+  // O motivo segue com o nome antigo para a medição dos eventos não quebrar em duas séries.
+  if (leadFalouDeOutraCoisa(o.falaDoLead)) return { cabe: false, motivo: 'lead_perguntou', slot };
   return { cabe: true, slot, pergunta, fala: falaDoHorarioEscolhido(slot, isoDeBrasilia(o.agora), pergunta) };
 }

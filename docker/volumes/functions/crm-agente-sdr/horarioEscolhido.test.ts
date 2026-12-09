@@ -127,10 +127,18 @@ describe('não é este o momento: a fala continua sendo a da IA', () => {
       expect(decidir(fala)).toMatchObject({ cabe: false, motivo: 'lead_perguntou' });
     });
 
-  it('afirmação junto da escolha não é pergunta', () => {
-    expect(m.leadPerguntouOutraCoisa('17h30, saio do trabalho às 17')).toBe(false);
-    expect(decidir('15h, que saio cedo hoje')).toMatchObject({ cabe: true });
-  });
+  // Caso real de 09/12: o pedido veio sem "?", e a frase fixa apagaria a resposta da IA ("é online, pelo meet").
+  it.each(['15h\nManda localização pra mim', '17h30, me passa o endereço', '15h, que saio cedo hoje'])(
+    'outro assunto junto da escolha, mesmo sem interrogação: quem responde é a IA (%s)', (fala) => {
+      expect(decidir(fala)).toMatchObject({ cabe: false, motivo: 'lead_perguntou' });
+    });
+
+  // As 27 falas reais de 08 e 09/12 em que a frase do código serviu: nenhuma pode sair com a regra nova.
+  it.each(['17:30', 'Pode ser as 19:30', 'As 17h', 'Boa noite\nPode ser de 17h', '17 horas', 'Pode ser às 10:30', '20:00 ent',
+    '19:30 perfeito', '10hs', 'Às 11h.', 'As 15hrs pode ser', '19h30 fica melhor', 'as 17:00', '11hs.', 'Pode ser às 20'])(
+    'só a escolha, do jeito que o lead escreve: não é outro assunto (%s)', (fala) => {
+      expect(m.leadFalouDeOutraCoisa(fala)).toBe(false);
+    });
 });
 
 describe('o motor', () => {
