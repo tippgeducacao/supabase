@@ -26,11 +26,17 @@
 // lembrete em cima da hora; reunião marcada DEPOIS da banda do toque não recebe aquele
 // toque (igual ao comportamento histórico do T-2h).
 //
-// HORÁRIO FIXO DO DIA (horario_fixo, 2026-12-08 — pedido do comercial: 07h30 e 12h30):
-// o toque com horario_fixo (em vez de minutos_antes) dispara quando a hora de Brasília
-// está em [horario_fixo, horario_fixo + 30 min], para as reuniões do MESMO dia (Brasília)
-// que ainda faltam (piso de 10 min). É complementar aos toques por antecedência: o mesmo
-// lead recebe os dois (decisão do usuário: "mandar sempre").
+// HORÁRIO FIXO DO DIA (horario_fixo, 2026-12-08 — pedido do comercial; desde 09/12/2026
+// 08h30 e 13h30): o toque com horario_fixo (em vez de minutos_antes) dispara quando a hora
+// de Brasília está em [horario_fixo, horario_fixo + 30 min], para as reuniões do MESMO dia
+// (Brasília) que ainda faltam (piso de 10 min) e que estão a pelo menos 2 h do horário do
+// toque (reunião às 10h não recebe o de 08h30: o de 2 h antes já serve). Fora isso é
+// complementar aos toques por antecedência.
+//
+// LINHA WEB ESCOLHIDA NA AGENDA (agendamentos.lembrete_wa_conexao_id, 09/12/2026): quando o
+// SDR escolhe uma linha WhatsApp Web ao marcar, ela é a 1ª rota e o lembrete sai como o
+// texto livre de cada toque ativo (o espelho do template). Linha desconectada na hora do
+// envio → cai para as rotas Meta (conversa → responsável), cada uma com o seu template.
 //
 // Dedup: claim atômico em crm_lembrete_envios (INSERT ON CONFLICT DO NOTHING por
 // reunião × toque) antes de enviar; falhou o envio → remove a linha e tenta no
@@ -181,8 +187,8 @@ function tplParaConta(
 }
 
 // ── Roteamento do número que envia ──────────────────────────────────────────
-// PRIORIDADE: 1) conta que o SDR ESCOLHEU no agendamento
-// (agendamentos.lembrete_wa_account_id); 2) NÚMERO DA CONVERSA (conta do último inbound
+// PRIORIDADE: 1) número que o SDR ESCOLHEU no agendamento — linha Web
+// (agendamentos.lembrete_wa_conexao_id) ou conta Meta (agendamentos.lembrete_wa_account_id); 2) NÚMERO DA CONVERSA (conta do último inbound
 // do lead = "o número que foi agendado"); 3) config do responsável (crm_lembrete_numeros);
 // 4) conta padrão (só reunião do agente 'API SDR'). O fallback em cadeia (tenta a
 // próxima se o envio falhar) vale SÓ entre números com linha no toque — e o toque em
@@ -249,13 +255,20 @@ async function configResponsavel(ag: { id: string; origem: string | null; sdr_id
 }
 
 async function resolverRotas(
-  ag: { id: string; origem: string | null; sdr_id: string | null; lembrete_wa_account_id: string | null },
+  ag: {
+    id: string;
+    origem: string | null;
+    sdr_id: string | null;
+    lembrete_wa_account_id: string | null;
+    lembrete_wa_conexao_id: string | null;
+  },
   contaConv: string | null,
 ): Promise<Rota[]> {
   const rotas: Rota[] = [];
   const push = (r: Rota | null) => { if (r && !rotas.some((x) => rotaKey(x) === rotaKey(r))) rotas.push(r); };
 
-  // 1) Conta escolhida pelo SDR no agendamento.
+  // 1) Número escolhido pelo SDR no agendamento: linha Web ou conta Meta.
+  if (ag.lembrete_wa_conexao_id) push({ via: 'web', wa_conexao_id: ag.lembrete_wa_conexao_id });
   if (ag.lembrete_wa_account_id) push({ via: 'meta', wa_account_id: ag.lembrete_wa_account_id });
   // 2) Número da conversa (o número agendado) — resolvido pelo chamador.
   if (contaConv) push({ via: 'meta', wa_account_id: contaConv });
@@ -355,7 +368,7 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
   // é pulado em resolverRota().
   const { data, error } = await supabase
     .from('agendamentos')
-    .select('id, data_agendamento, status, origem, sdr_id, link_reuniao, lembrete_wa_account_id, lead:leads!agendamentos_lead_id_fkey(nome, whatsapp)')
+    .select('id, data_agendamento, status, origem, sdr_id, link_reuniao, lembrete_wa_account_id, lembrete_wa_conexao_id, lead:leads!agendamentos_lead_id_fkey(nome, whatsapp)')
     .gt('data_agendamento', new Date().toISOString())
     .lt('data_agendamento', new Date(Date.now() + tetoMin * 60_000).toISOString())
     .not('status', 'in', '(cancelado,realizado,finalizado_venda)');
@@ -401,8 +414,13 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
 
     // Número DO LEAD = conta escolhida no agendamento ?? conta da conversa. É ele
     // que decide QUAIS toques valem pra esta reunião (cada número tem seu conjunto).
+    // Linha Web escolhida na agenda: o número do lead É a linha — todos os toques ativos
+    // valem (texto livre); a conta da conversa só decide o fallback Meta, pela linha dela.
     const contaConv = await contaDaConversa(telefone);
-    const contaLead = ((ag as any).lembrete_wa_account_id as string | null) ?? contaConv;
+    const linhaWebEscolhida = ((ag as any).lembrete_wa_conexao_id as string | null) ?? null;
+    const contaLead = linhaWebEscolhida
+      ? null
+      : (((ag as any).lembrete_wa_account_id as string | null) ?? contaConv);
     const rotas = await resolverRotas(ag as any, contaConv);
     if (!rotas.length) continue; // sem número configurado e fora do padrão da IA → não lembra
 
