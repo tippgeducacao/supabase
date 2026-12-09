@@ -98,6 +98,7 @@ export const PRAZO_TOTAL_MS = 50_000;
 type Acao = { action_type?: string; value?: string | number };
 type LinhaInsight = Record<string, unknown> & { actions?: Acao[]; video_thruplay_watched_actions?: Acao[] };
 export interface CriativoMeta {
+  id?: string;
   thumbnail_url?: string;
   image_url?: string;
   object_story_spec?: { link_data?: { picture?: string }; video_data?: { image_url?: string } };
@@ -286,12 +287,18 @@ async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string
   const saida: T[] = [];
   let url: string | null = primeira;
   let voltas = 0;
-  while (url && voltas++ < MAX_PAGINAS) {
+  let maxVoltas = MAX_PAGINAS;
+  while (url && voltas++ < maxVoltas) {
     if (deps.prazo && Date.now() > deps.prazo) {
       throw new ErroGerenciador(504, `A Meta está demorando para mandar os números da conta ${conta}. Tente um período menor ou uma conta por vez.`);
     }
     const r = await buscar(deps, url, { headers: { Authorization: `Bearer ${token}` } }, conta);
     const pagina = (await r.json().catch(() => ({}))) as { data?: T[]; paging?: { next?: string }; error?: { message?: string; code?: number } };
+    // "Please reduce the amount of data you're asking for" (code 1): a MESMA página pela metade, até
+    // 50 por vez, e o teto de páginas dobra junto (o total que cabe não muda). Visto na BM 03 em
+    // 09/12/2026, com os campos da peça na lista de 496 anúncios ativos.
+    const menor = pagina.error ? paginaMenor(url, pagina.error) : null;
+    if (menor) { url = menor; voltas--; maxVoltas *= 2; continue; }
     if (pagina.error) throw new ErroGerenciador(502, mensagemDaMeta(pagina.error, conta));
     if (!r.ok) throw new ErroGerenciador(502, `A Meta respondeu ${r.status}.`);
     if (pagina.data) saida.push(...pagina.data);
@@ -300,10 +307,28 @@ async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string
   return saida;
 }
 
+/** A mesma URL com `limit` pela metade, se a Meta pediu menos dados e ainda dá para diminuir. */
+export function paginaMenor(url: string, erro: { message?: string; code?: number }): string | null {
+  if (erro.code !== 1 || !/reduce the amount of data/i.test(erro.message ?? "")) return null;
+  const m = url.match(/([?&]limit=)(\d+)/);
+  const atual = m ? Number(m[2]) : 25; // sem limit na URL, a Meta usa 25
+  if (atual <= PAGINA_MINIMA) return null;
+  const novo = Math.max(PAGINA_MINIMA, Math.floor(atual / 2));
+  return m ? url.replace(/([?&]limit=)\d+/, `$1${novo}`) : `${url}${url.includes("?") ? "&" : "?"}limit=${novo}`;
+}
+const PAGINA_MINIMA = 50;
+
 const CAMPOS_BASE = "spend,impressions,reach,frequency,inline_link_clicks,actions";
-const CAMPOS_ANUNCIO =
-  "creative.thumbnail_width(160).thumbnail_height(160){thumbnail_url,image_url," +
-  "object_story_spec{link_data{picture},video_data{image_url}},asset_feed_spec{images{url},videos{thumbnail_url}}}";
+/**
+ * Na LISTA, só o leve do criativo. Os campos de onde sai a peça quando a miniatura é a foto do
+ * perfil (object_story_spec, asset_feed_spec) pesam demais em 500 anúncios: na BM 03 (09/12/2026,
+ * 496 ativos) a Meta recusou a lista inteira ("Please reduce the amount of data") e a conta sumiu da
+ * aba Campanhas. Eles vêm depois, só para quem precisa (`completarPecas`: 82 de 496 na BM 03).
+ */
+const CAMPOS_ANUNCIO = "creative.thumbnail_width(160).thumbnail_height(160){id,thumbnail_url,image_url}";
+const CAMPOS_PECA = "object_story_spec{link_data{picture},video_data{image_url}},asset_feed_spec{images{url},videos{thumbnail_url}}";
+/** Teto de criativos completados por conta e leitura (2 lotes). */
+const MAX_PECAS_COMPLETAR = 100;
 const CAMPOS_OBJETO: Record<Nivel, string> = {
   campanha: "id,name,status,effective_status,daily_budget,lifetime_budget,objective,stop_time",
   conjunto: "id,name,status,effective_status,daily_budget,lifetime_budget,campaign_id,end_time",
@@ -339,9 +364,39 @@ const urlLista = (conta: string, nivel: Nivel) =>
  * fica de fora: a linha sai com o nome do insight.
  */
 async function lerPorIds(deps: Dependencias, ids: string[], nivel: Nivel, token: string, conta: string): Promise<ObjetoMeta[]> {
+  return lerEmLote(deps, ids, CAMPOS_OBJETO[nivel], token, conta);
+}
+
+/**
+ * A peça de quem a lista leve deixou sem `image_url` (foto do perfil no lugar da peça, vídeo cuja capa
+ * grande só vem no object_story_spec, criativo dinâmico): os campos pesados do criativo, pelo id dele,
+ * em lote. Na BM 03 (09/12/2026) foram 82 de 496. Falhar aqui não derruba a conta: o anúncio fica sem a peça.
+ * Quem veiculou no período vem primeiro (é o que aparece na tabela sem o "mostrar também").
+ */
+async function completarPecas(deps: Dependencias, anuncios: ObjetoMeta[], veicularam: Set<string>, token: string, conta: string) {
+  const precisam = anuncios.filter((o) => {
+    const cr = o.creative;
+    return !!cr?.id && !cr.image_url;
+  });
+  precisam.sort((a, b) => Number(veicularam.has(String(b.id))) - Number(veicularam.has(String(a.id))));
+  const alvo = precisam.slice(0, MAX_PECAS_COMPLETAR);
+  if (!alvo.length) return;
+  try {
+    const achados = await lerEmLote(deps, [...new Set(alvo.map((o) => String(o.creative!.id)))], CAMPOS_PECA, token, conta);
+    const porId = new Map(achados.map((c) => [String(c.id), c as CriativoMeta]));
+    for (const o of alvo) {
+      const extra = porId.get(String(o.creative!.id));
+      if (extra) o.creative = { ...o.creative, ...extra, thumbnail_url: o.creative!.thumbnail_url, image_url: o.creative!.image_url };
+    }
+  } catch {
+    /* sem a peça desses: a tabela mostra o quadro vazio, os números não dependem disso */
+  }
+}
+
+async function lerEmLote(deps: Dependencias, ids: string[], camposBrutos: string, token: string, conta: string): Promise<ObjetoMeta[]> {
   const lotes: string[][] = [];
   for (let i = 0; i < ids.length; i += LOTE_IDS) lotes.push(ids.slice(i, i + LOTE_IDS));
-  const campos = encodeURIComponent(CAMPOS_OBJETO[nivel]);
+  const campos = encodeURIComponent(camposBrutos);
   const partes = await Promise.all(lotes.map(async (lote) => {
     const pedidos = lote.map((id) => ({ method: "GET", relative_url: `${id}?fields=${campos}` }));
     const r = await buscar(deps, `${API}/`, {
@@ -426,6 +481,7 @@ async function lerConta(deps: Dependencias, conta: ContaMeta, inicio: string, fi
   const objC = [...listaC, ...extraC], objS = [...listaS, ...extraS];
   // reprovado que não veiculou fica de fora mesmo se a Meta mandar (ver ATIVOS)
   const objA = [...listaA.filter((o) => o.effective_status !== "DISAPPROVED"), ...extraA];
+  await completarPecas(deps, objA, new Set(insA.map((l) => String(l.ad_id ?? ""))), conta.token, c);
 
   const nomes = new Map<string, string>();
   for (const o of [...objC, ...objS]) nomes.set(String(o.id), String(o.name ?? ""));

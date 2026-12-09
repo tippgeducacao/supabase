@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, periodoAnterior, periodoAteHoje,
+  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
   validarPedidoStatus, validarPeriodo,
   type ContaMeta,
 } from "./handler";
@@ -272,5 +272,51 @@ describe("a peça do anúncio (07/12/2026: o thumbnail era a foto do perfil da p
     expect(imagensDoCriativo({ thumbnail_url: PERFIL, asset_feed_spec: { images: [{}, { url: "https://cdn/i2.jpg" }] } }).imagem).toBe("https://cdn/i2.jpg");
     expect(imagensDoCriativo({ thumbnail_url: PERFIL })).toEqual({ miniatura: null, imagem: null });
     expect(imagensDoCriativo(undefined)).toEqual({ miniatura: null, imagem: null });
+  });
+});
+
+describe("a BM 03 recusou a lista (09/12/2026: \"Please reduce the amount of data\")", () => {
+  const PERFIL = "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/625583060_n.jpg?x=1";
+  const MENOS = { code: 1, message: "Please reduce the amount of data you're asking for, then retry your request" };
+
+  it("paginaMenor: só para esse erro, pela metade, até 50", () => {
+    expect(paginaMenor("https://g/act_1/ads?fields=x&limit=500&after=abc", MENOS)).toBe("https://g/act_1/ads?fields=x&limit=250&after=abc");
+    expect(paginaMenor("https://g/act_1/ads?limit=80", MENOS)).toBe("https://g/act_1/ads?limit=50");
+    expect(paginaMenor("https://g/act_1/ads?limit=50", MENOS)).toBeNull();
+    expect(paginaMenor("https://g/act_1/ads?limit=500", { code: 17, message: "User request limit reached" })).toBeNull();
+  });
+
+  it("lista leve; a peça vem depois só para quem ficou sem image_url; a página que a Meta recusa é lida pela metade", async () => {
+    const lotes: string[][] = [];
+    const { f, chamadas } = falsoFetch([
+      [/act_111\/insights\?level=campaign/, () => ({ data: [] })],
+      [/act_111\/insights\?level=adset/, () => ({ data: [] })],
+      [/act_111\/insights\?level=ad.*"since":"2026-11-27"/, () => ({ data: [{ campaign_id: "c1", adset_id: "s1", ad_id: "a5", ad_name: "ad05090_NGB", spend: "10", impressions: "100", inline_link_clicks: "5", actions: [] }] })],
+      [/act_111\/insights\?level=ad/, () => ({ data: [] })],
+      [/act_111\/campaigns\?/, () => ({ data: [] })],
+      [/act_111\/adsets\?/, () => ({ data: [] })],
+      [/act_111\/ads\?.*limit=500/, () => ({ error: MENOS })],
+      [/act_111\/ads\?.*limit=250/, () => ({ data: [
+        { id: "a5", name: "ad05090_NGB", status: "ACTIVE", effective_status: "ACTIVE", adset_id: "s1", campaign_id: "c1", creative: { id: "cr5", thumbnail_url: PERFIL } },
+        { id: "a6", name: "ad05091_NGB", status: "ACTIVE", effective_status: "ACTIVE", adset_id: "s1", campaign_id: "c1", creative: { id: "cr6", thumbnail_url: PERFIL, image_url: "https://cdn/peca6.png" } },
+      ] })],
+      [/v26\.0\/$/, (_url, init) => {
+        const pedidos = JSON.parse(new URLSearchParams(String(init?.body)).get("batch") ?? "[]") as { relative_url: string }[];
+        lotes.push(pedidos.map((p) => p.relative_url.split("?")[0]));
+        return pedidos.map((p) => p.relative_url.startsWith("cr5?")
+          ? { code: 200, body: JSON.stringify({ id: "cr5", asset_feed_spec: { images: [{ url: "https://cdn/peca5.jpg" }] } }) }
+          : { code: 404, body: "{}" });
+      }],
+    ]);
+    const r = await lerMetricas({ fetch: f, agora: () => new Date("2026-12-04T12:00:00Z") }, [CONTA], { inicio: "2026-11-27", fim: "2026-12-03" });
+    expect(r.contas[0].erro).toBeUndefined();
+    // a lista não pede mais os campos pesados do criativo
+    const listas = chamadas.filter((c) => c.url.includes("/ads?")).map((c) => decodeURIComponent(c.url));
+    expect(listas.every((u) => !u.includes("asset_feed_spec") && !u.includes("object_story_spec"))).toBe(true);
+    expect(listas.some((u) => u.includes("limit=250"))).toBe(true);
+    // só o criativo sem image_url foi completado
+    expect(lotes.flat()).toEqual(["cr5"]);
+    expect(r.anuncios.find((a) => a.id === "a5")).toMatchObject({ miniatura: "https://cdn/peca5.jpg", imagem: "https://cdn/peca5.jpg" });
+    expect(r.anuncios.find((a) => a.id === "a6")).toMatchObject({ miniatura: "https://cdn/peca6.png", imagem: "https://cdn/peca6.png" });
   });
 });
