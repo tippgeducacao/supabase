@@ -191,8 +191,8 @@ const ELEGIBILIDADE = semTitulo(V2_ELEGIBILIDADE);
 export const LINHA_VOU_PENSAR_V2 = /\| "vou pensar\/ler\/ver com alguém" sem outro motivo \|[^\n]*/;
 const LINHA_VOU_PENSAR = '| "vou pensar", "depois te falo", "vou ver com alguém" | Sem prazo dito: consulta_objecoes com a fala dele '
   + '(objecao_adiamento; "ver com alguém" é objecao_terceiro); a resposta aprovada traz a pergunta. Não invente data nem prazo para a '
-  + 'condição. Com prazo de 1 a 7 dias, agendar_retorno tipo=analise. Acima de 7: proponha dentro da semana; não aceitou, ofereça '
-  + 'próxima turma e aguarde. |';
+  + 'condição. Com prazo de 1 a 7 dias, agendar_retorno tipo=analise. Prazo maior já dito ("ano que vem") ou adiamento por motivo '
+  + 'pessoal: também consulta_objecoes (adiamento_com_prazo, adiamento_motivo_pessoal); a resposta aprovada diz o que fazer. |';
 const SAIDAS = semTitulo(V2_SAIDAS).replace(LINHA_VOU_PENSAR_V2, () => LINHA_VOU_PENSAR);
 
 /** Trechos da descrição da v2 que diziam o contrário da regra acima. Valem na descrição e nos parâmetros. */
