@@ -113,7 +113,7 @@ function rotuloDoTipo(item: ItemDrive): string {
   return "outro";
 }
 
-async function tokenDeAcesso(deps: Dependencias, refreshToken: string): Promise<string> {
+export async function tokenDeAcesso(deps: Dependencias, refreshToken: string): Promise<string> {
   const r = await deps.fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },

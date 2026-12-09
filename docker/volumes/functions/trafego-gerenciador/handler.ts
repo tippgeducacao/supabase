@@ -297,7 +297,7 @@ async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string
     // "Please reduce the amount of data you're asking for" (code 1): a MESMA página pela metade, até
     // 50 por vez, e o teto de páginas dobra junto (o total que cabe não muda). Visto na BM 03 em
     // 09/12/2026, com os campos da peça na lista de 496 anúncios ativos.
-    const menor = pagina.error ? paginaMenor(url, pagina.error) : null;
+    const menor: string | null = pagina.error ? paginaMenor(url, pagina.error) : null;
     if (menor) { url = menor; voltas--; maxVoltas *= 2; continue; }
     if (pagina.error) throw new ErroGerenciador(502, mensagemDaMeta(pagina.error, conta));
     if (!r.ok) throw new ErroGerenciador(502, `A Meta respondeu ${r.status}.`);
