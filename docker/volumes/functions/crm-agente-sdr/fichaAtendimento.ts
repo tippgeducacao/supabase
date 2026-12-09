@@ -81,6 +81,8 @@ export type AvaliacaoFicha = {
   faltaParaCronograma: string[];
   semGraduacao: boolean;
   graduacaoConcluida: boolean;
+  /** Ele já compareceu a uma reunião desta pós: a formação está conferida e não se pergunta de novo. */
+  formacaoConferidaNaReuniao: boolean;
   /** Pergunta direta quando o cadastro nomeia a graduação, mas o lead não confirmou a conclusão. */
   perguntaConfirmacaoFormacao: string | null;
   jaPerguntou: boolean;
@@ -115,20 +117,30 @@ export function grupoDoCadastro(cadastro: string | null | undefined): { grupo: G
 
 const texto = (v: unknown) => String(v ?? '').trim();
 
+/** Motivo do registro de formação conferida pelo comparecimento a uma reunião da pós (RPC `crm_agente_elegibilidade_por_comparecimento`). */
+export const MOTIVO_COMPARECEU_REUNIAO = 'COMPARECEU_REUNIAO';
+export const ehConferidaPorComparecimento = (e: EntradaFicha['elegibilidade']): boolean =>
+  e?.decisao === 'aprovado' && e.motivo === MOTIVO_COMPARECEU_REUNIAO;
+
 export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
   const { grupo, profissao } = grupoDoCadastro(e.cadastro);
   const c = e.jornada.coleta ?? {};
   const semGraduacao = c.graduacao_concluida === 'nao';
   // 22/09/2026: "atuo com formulação de dietas" não confirma a graduação do
   // cadastro. Conclusão vem da declaração registrada, não da área de trabalho.
-  const disseFormado = c.graduacao_concluida === 'sim' || (c.graduacao_concluida !== 'cursando'
+  // 09/12/2026: quem já compareceu a uma reunião desta pós tem a formação conferida (registro COMPARECEU_REUNIAO
+  // em crm_agente_elegibilidade). Vale enquanto ele não disser o contrário: "não tenho graduação" ou "estou
+  // cursando" registrados na ficha voltam para a conferência de sempre.
+  const formacaoConferidaNaReuniao = ehConferidaPorComparecimento(e.elegibilidade)
+    && !semGraduacao && c.graduacao_concluida !== 'cursando';
+  const disseFormado = formacaoConferidaNaReuniao || c.graduacao_concluida === 'sim' || (c.graduacao_concluida !== 'cursando'
     && !/\b(?:n[ãa]o|ainda)\b/i.test(texto(c.tempo_formacao)) && /\bformad[oa]\b/i.test(texto(c.tempo_formacao)));
   const graduacaoConcluida = !semGraduacao && disseFormado;
   const perguntaConfirmacaoFormacao = grupo === 'profissao' && !graduacaoConcluida
     && !semGraduacao && c.graduacao_concluida !== 'cursando'
     ? perguntaDeConclusao(String(profissao)) : null;
   const falta: string[] = [];
-  if (!semGraduacao) {
+  if (!semGraduacao && !formacaoConferidaNaReuniao) {
     if (grupo === 'vago' || grupo === 'desconhecido') {
       if (!texto(c.graduacao)) falta.push('qual é a graduação dele');
       if (!texto(c.area_atuacao) && c.atua_na_area !== 'sim') falta.push('em que área ele atua hoje');
@@ -173,7 +185,7 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
               + 'se ele responder, registre com atualizar_dados_lead antes de enviar.'
             : `Antes de enviar o cronograma, diga "${SCRIPT_ANTES_DO_CRONOGRAMA}" e pergunte, numa frase só: ${falta.join(' e ')}. `
               + 'Só depois da resposta chame envia_informacoes.';
-  return { grupo, profissao, faltaParaCronograma: falta, semGraduacao, graduacaoConcluida, perguntaConfirmacaoFormacao, jaPerguntou, liberaCronograma, pedidoPendente, perguntarPos, proximoPasso };
+  return { grupo, profissao, faltaParaCronograma: falta, semGraduacao, graduacaoConcluida, formacaoConferidaNaReuniao, perguntaConfirmacaoFormacao, jaPerguntou, liberaCronograma, pedidoPendente, perguntarPos, proximoPasso };
 }
 
 const NOME_GRUPO: Record<GrupoCadastro, string> = {
@@ -202,7 +214,8 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
       : 'não pedido';
   const objecoes = Object.entries(e.jornada.objecoes ?? {})
     .map(([tipo, n]) => `${tipo.replace(/^objecao_|^pergunta_/, '')} ${n}x`).join(', ') || 'nenhuma';
-  const eleg = e.elegibilidade?.decisao ? `${e.elegibilidade.decisao}${e.elegibilidade.motivo ? ` (${cortar(texto(e.elegibilidade.motivo), 80)})` : ''}` : 'não avaliada';
+  const eleg = ehConferidaPorComparecimento(e.elegibilidade) ? 'aprovado (formação já conferida: ele participou de uma reunião desta pós)'
+    : e.elegibilidade?.decisao ?`${e.elegibilidade.decisao}${e.elegibilidade.motivo ? ` (${cortar(texto(e.elegibilidade.motivo), 80)})` : ''}` : 'não avaliada';
   const pos = c.possui_pos ? `${c.possui_pos}${texto(c.qual_pos) ? ` (${texto(c.qual_pos)})` : ''}` : '—';
   return '[FICHA DO ATENDIMENTO — estado que o sistema já sabe; não é fala do lead, não é assunto de conversa e nunca deve ser citada]\n'
     + `Cadastro do formulário: ${e.cadastro ? JSON.stringify(e.cadastro) : 'vazio'} → grupo: ${NOME_GRUPO[a.grupo]}\n`
@@ -465,7 +478,14 @@ export async function elegibilidadeDoCurso(
   const { data: e } = await supabase.from('crm_agente_elegibilidade').select('decisao, motivo, atualizada_em')
     .in('telefone_canonico', phoneVariants(telefone)).eq('curso_id', cursoId)
     .order('atualizada_em', { ascending: false }).limit(1).maybeSingle();
-  return e?.decisao ? { decisao: String(e.decisao), motivo: e.motivo ?? null } : null;
+  if (e?.decisao) return { decisao: String(e.decisao), motivo: e.motivo ?? null };
+  // Nenhuma verificação desta pós: se ele já compareceu a uma reunião dela, o banco grava a formação como
+  // conferida (chave de ensaio `comparecimento_confere_formacao`, lida dentro da função). A versão da regra é a
+  // mesma de elegibilidadeAgendamento.ts (VERSAO_REGRA_ELEGIBILIDADE); a função recusa outra.
+  const { data: r } = await supabase.rpc('crm_agente_elegibilidade_por_comparecimento', {
+    p_telefone: telefone, p_curso: nome, p_regra_versao: '2026-08-28:v1',
+  });
+  return r?.criada === true ? { decisao: 'aprovado', motivo: MOTIVO_COMPARECEU_REUNIAO } : null;
 }
 export type ContextoFicha = { telefone: string; leadId?: string | null; ficha?: { inicioRodada: string } | null };
 export type FichaCarregada = { texto: string; avaliacao: AvaliacaoFicha; entrada: EntradaFicha };

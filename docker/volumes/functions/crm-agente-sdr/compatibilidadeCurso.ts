@@ -220,6 +220,20 @@ async function exclusivaParaOutraFormacao(supabase: any, input: any, cadastro: u
   } catch { return false; }
 }
 
+/**
+ * Retorno da verificação para quem já compareceu a uma reunião desta pós. Não cria avaliação nova: a trava do
+ * confirmar_agendamento lê o registro que já está no banco (ctx.ultimaElegibilidade fica como estava).
+ */
+function aprovadoPorComparecimento(ctx: CtxConversa, input: any, toolUseId: string): Record<string, unknown> {
+  ctx.perguntaFormacaoPendente = '';
+  return {
+    id: toolUseId, output: 'APROVADO', compativel: true, pode_cursar: true,
+    curso_solicitado: input?.curso_interesse ?? null,
+    elegibilidade_status: 'aprovado', elegibilidade_registrada: true, origem: 'comparecimento',
+    resultado: 'Formação já conferida: este lead já participou de uma reunião desta pós. Não pergunte a graduação de novo.',
+  };
+}
+
 export async function verificarCompatibilidade(
   supabase: any, input: any, ctx: CtxConversa, toolUseId: string,
   opcoes: {
@@ -270,7 +284,11 @@ export async function verificarCompatibilidade(
       }
       const lida = memoria ? fichaDaMemoria(memoria, ctx.ficha?.inicioRodada) : await carregarFicha(supabase, ctx);
       if (!lida) throw new Error('ficha do atendimento indisponível');
-      const dados = prepararAvaliacao(lida, null, String(input?.curso_interesse ?? ''));
+      // 09/12/2026: ele já compareceu a uma reunião desta pós. A formação foi conferida ali e o registro já
+      // existe (crm_agente_elegibilidade, COMPARECEU_REUNIAO): nada a perguntar e nada a reavaliar. Se ele
+      // acabou de dizer "não tenho graduação" ou "estou cursando", a ficha desliga o atalho e segue o normal.
+      if (!memoria && lida.avaliacao.formacaoConferidaNaReuniao) return aprovadoPorComparecimento(ctx, input, toolUseId);
+      const dados =prepararAvaliacao(lida, null, String(input?.curso_interesse ?? ''));
       const falta = oQueFalta(dados, lida.entrada.jornada.coleta?.graduacao);
       if (falta || !dados.input) return confirmar(falta?.falta ?? FALTA_CONCLUSAO, falta?.pergunta ?? '');
       // "Sem graduação" que já estava na ficha passa pela mesma conferência do histórico.

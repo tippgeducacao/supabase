@@ -172,8 +172,9 @@ const OBJETIVO: Record<Etapa, string> = {
 const NOME_DA_ETAPA: Record<Etapa, string> = { abordagem: 'abordagem', convite: 'convite', agendamento: 'agendamento', reuniao_marcada: 'reunião marcada' };
 
 /** A SITUAÇÃO DO ATENDIMENTO: só fatos, gerados pelo código a cada volta. */
-export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null): string {
-  const formacao = l.formacao === 'aprovada' ? 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
+export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false): string {
+  const formacao = l.formacao === 'aprovada'
+    ? conferidaNaReuniao ? 'aprovada para esta pós (já conferida: ele participou de uma reunião desta pós)' : 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
     : perguntaDeFormacao
       ? `ainda não conferida. O cadastro já traz a graduação (${perguntaDeFormacao.graduacao}); falta saber só se ele concluiu. Pergunta pronta: "${perguntaDeFormacao.pergunta}"`
       : 'ainda não conferida';
@@ -271,7 +272,11 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   valorNaFerramenta?: boolean;
   /** Cadastro já nomeia a graduação e falta só a conclusão: a pergunta pronta vai na SITUAÇÃO. */
   perguntaDeFormacao?: PerguntaDeFormacao | null;
+  /** A ficha traz a formação conferida pelo comparecimento a uma reunião desta pós (fichaAtendimento.ts). */
+  formacaoConferida?: boolean;
 }): VoltaPorEtapa {
-  const leitura = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada });
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao) };
+  const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada });
+  // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
+  const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida) };
 }
