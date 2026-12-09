@@ -1375,6 +1375,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         ? { graduacao: ficha.avaliacao.profissao, pergunta: ficha.avaliacao.perguntaConfirmacaoFormacao } : null,
       formacaoConferida: ficha?.avaliacao.formacaoConferidaNaReuniao === true,
       conclusaoConferida: ficha?.avaliacao.conclusaoConferidaNaReuniao === true,
+      graduacaoGuardada: String(ficha?.entrada.jornada.coleta?.graduacao || ficha?.avaliacao.profissao || ficha?.entrada.graduacaoSalva || ''),
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;

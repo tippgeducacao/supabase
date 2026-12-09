@@ -172,13 +172,14 @@ const OBJETIVO: Record<Etapa, string> = {
 const NOME_DA_ETAPA: Record<Etapa, string> = { abordagem: 'abordagem', convite: 'convite', agendamento: 'agendamento', reuniao_marcada: 'reunião marcada' };
 
 /** A SITUAÇÃO DO ATENDIMENTO: só fatos, gerados pelo código a cada volta. */
-export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false): string {
+export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false, graduacaoGuardada = ''): string {
   const formacao = l.formacao === 'aprovada'
     ? conferidaNaReuniao ? 'aprovada para esta pós (já conferida: ele participou de uma reunião desta pós)' : 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
     : perguntaDeFormacao
       ? `ainda não conferida. O cadastro já traz a graduação (${perguntaDeFormacao.graduacao}); falta saber só se ele concluiu. Pergunta pronta: "${perguntaDeFormacao.pergunta}"`
       : conclusaoConferida
         ? 'ainda não conferida para esta pós. A conclusão da graduação já foi conferida (ele compareceu a uma reunião de outra pós): não pergunte se ele concluiu'
+          + (graduacaoGuardada ? `. A graduação dele já está guardada (${graduacaoGuardada}): não pergunte qual é, a verificação de compatibilidade usa esse dado` : '')
         : 'ainda não conferida';
   const reuniao = l.reuniao_marcada === true ? 'há reunião marcada' : l.reuniao_marcada === false ? 'não há reunião marcada' : 'não foi possível ler a agenda agora';
   const dados = dadosColetados && Object.keys(dadosColetados).length ? `\nDados coletados (não são um roteiro): ${JSON.stringify(dadosColetados)}` : '';
@@ -276,11 +277,13 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   perguntaDeFormacao?: PerguntaDeFormacao | null;
   /** A ficha traz a formação conferida pelo comparecimento a uma reunião desta pós (fichaAtendimento.ts). */
   formacaoConferida?: boolean;
+  /** O nome da graduação que o sistema já tem (cadastro, conversa ou atendimento anterior), para quem já compareceu a uma reunião. */
+  graduacaoGuardada?: string;
   /** Ele compareceu a uma reunião de outra pós: a conclusão não se pergunta; a compatibilidade ainda se confere. */
   conclusaoConferida?: boolean;
 }): VoltaPorEtapa {
   const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada });
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true) };
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '') };
 }

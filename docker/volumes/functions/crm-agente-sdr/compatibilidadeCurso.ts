@@ -289,7 +289,7 @@ export async function verificarCompatibilidade(
       // acabou de dizer "não tenho graduação" ou "estou cursando", a ficha desliga o atalho e segue o normal.
       if (!memoria && lida.avaliacao.formacaoConferidaNaReuniao) return aprovadoPorComparecimento(ctx, input, toolUseId);
       const dados =prepararAvaliacao(lida, null, String(input?.curso_interesse ?? ''));
-      const falta = oQueFalta(dados, lida.entrada.jornada.coleta?.graduacao);
+      const falta = oQueFalta(dados, lida.entrada.jornada.coleta?.graduacao || lida.entrada.graduacaoSalva);
       if (falta || !dados.input) return confirmar(falta?.falta ?? FALTA_CONCLUSAO, falta?.pergunta ?? '');
       // "Sem graduação" que já estava na ficha passa pela mesma conferência do histórico.
       if (dados.input.contexto_qualificacao === 'sem_graduacao' && await semGraduacaoNaoComprovada()) {

@@ -74,6 +74,11 @@ export type EntradaFicha = {
   elegibilidade?: { decisao: string; motivo?: string | null } | null;
   /** Ele já compareceu a uma reunião, de qualquer pós: não se pergunta de novo se a graduação está concluída. */
   compareceuAReuniao?: boolean;
+  /**
+   * O nome da graduação que o sistema já tem guardado de um atendimento anterior (graduacaoSalvaDoLead). Só é
+   * lido para quem já compareceu a uma reunião: a verificação da pós nova roda com ele, sem perguntar ao lead.
+   */
+  graduacaoSalva?: string | null;
   /** Início desta rodada (ISO). Marca ANTERIOR a ele = "já perguntou e o lead insistiu". */
   inicioRodada?: string | null;
 };
@@ -139,7 +144,9 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
     && !semGraduacao && c.graduacao_concluida !== 'cursando';
   // Reunião de OUTRA pós (decisão de 09/12, tarde: vale para qualquer pós): a conclusão da graduação não se
   // pergunta de novo. A compatibilidade da graduação com a pós de agora continua com a matriz, que precisa
-  // saber QUAL é a graduação: se o cadastro não diz, essa pergunta segue.
+  // saber QUAL é a graduação. Decisão de 09/12 (noite): "a gente não precisa pedir para a pessoa, porque eu já
+  // tenho salvo; só confiro novamente, verificando a tool". O nome sai do que já está guardado (graduacaoSalva);
+  // só quando nada foi guardado em lugar nenhum a pergunta do nome segue.
   const conclusaoConferidaNaReuniao = formacaoConferidaNaReuniao
     || (e.compareceuAReuniao === true && !semGraduacao && c.graduacao_concluida !== 'cursando');
   const disseFormado = conclusaoConferidaNaReuniao || c.graduacao_concluida === 'sim' || (c.graduacao_concluida !== 'cursando'
@@ -151,7 +158,7 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
   const falta: string[] = [];
   if (!semGraduacao && !formacaoConferidaNaReuniao) {
     if (grupo === 'vago' || grupo === 'desconhecido') {
-      if (!texto(c.graduacao)) falta.push('qual é a graduação dele');
+      if (!texto(c.graduacao) && !texto(e.graduacaoSalva)) falta.push('qual é a graduação dele');
       if (!texto(c.area_atuacao) && c.atua_na_area !== 'sim') falta.push('em que área ele atua hoje');
     } else if (grupo === 'profissao') {
       if (c.graduacao_concluida === 'cursando') {
@@ -228,7 +235,7 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
   const pos = c.possui_pos ? `${c.possui_pos}${texto(c.qual_pos) ? ` (${texto(c.qual_pos)})` : ''}` : '—';
   return '[FICHA DO ATENDIMENTO — estado que o sistema já sabe; não é fala do lead, não é assunto de conversa e nunca deve ser citada]\n'
     + `Cadastro do formulário: ${e.cadastro ? JSON.stringify(e.cadastro) : 'vazio'} → grupo: ${NOME_GRUPO[a.grupo]}\n`
-    + `Registrado da conversa ("—" = ainda não registrado; confira o histórico): graduação ${ou(c.graduacao)} · concluiu ${ou(c.graduacao_concluida)}${texto(c.tempo_formacao) ? ` (${texto(c.tempo_formacao)})` : ''}`
+    + `Registrado da conversa ("—" = ainda não registrado; confira o histórico): graduação ${ou(texto(c.graduacao) || e.graduacaoSalva)} · concluiu ${ou(c.graduacao_concluida)}${texto(c.tempo_formacao) ? ` (${texto(c.tempo_formacao)})` : ''}`
     + ` · área de atuação ${ou(c.area_atuacao)} · atua na área da pós ${ou(c.atua_na_area)} · já tem pós-graduação ${pos}\n`
     + `Cronograma: ${cronograma}\n`
     // Pedido de valor (pedidoDeValor.ts): estado, não instrução. A linha só existe depois do 1º pedido.
@@ -239,6 +246,9 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
     + `Elegibilidade: ${eleg} · Reunião: ${e.agendado ? 'marcada' : 'não marcada'}\n`
     + (a.conclusaoConferidaNaReuniao && !a.formacaoConferidaNaReuniao
       ? 'Graduação concluída: já conferida (ele compareceu a uma reunião de outra pós). Não pergunte se ele concluiu; a compatibilidade com esta pós sai da verificação.\n'
+        + (texto(e.graduacaoSalva) && !texto(c.graduacao)
+          ? `Graduação já guardada de um atendimento anterior: ${texto(e.graduacaoSalva)}. Não pergunte qual é a graduação: a verificação de compatibilidade usa esse dado.\n`
+          : '')
       : '')
     + (a.perguntaConfirmacaoFormacao
       ? `Formação a confirmar DEPOIS que o lead escolher o horário e ANTES de criar a reunião (primeiro os horários): ${JSON.stringify(a.perguntaConfirmacaoFormacao)}. Não pergunte qual é a graduação nem peça permissão para confirmá-la.\n`
@@ -507,6 +517,26 @@ export async function comparecimentoDoLead(
   });
   return { compareceu: r?.compareceu === true, criada: r?.criada === true };
 }
+/**
+ * O nome da graduação que já está guardado fora desta conversa, para quem já compareceu a uma reunião:
+ * 1º a graduação com que uma verificação anterior aprovou este telefone, em qualquer pós (é o que a matriz
+ *    recebeu, dito pelo próprio lead);
+ * 2º a formação que o agente gravou no lead, quando ela nomeia uma graduação da lista oficial (resposta vaga
+ *    como "sou formado em outra área" e período de faculdade não são nome de graduação).
+ * null = nada guardado: aí a IA pergunta o nome, porque a matriz não avalia sem ele.
+ */
+export async function graduacaoSalvaDoLead(supabase: Banco, telefone: string, formacaoDoAgente: unknown): Promise<string | null> {
+  const { data } = await supabase.from('crm_agente_elegibilidade').select('dados, atualizada_em')
+    .in('telefone_canonico', phoneVariants(telefone)).eq('decisao', 'aprovado')
+    .order('atualizada_em', { ascending: false }).limit(5);
+  for (const linha of Array.isArray(data) ? data : []) {
+    const nome = texto(linha?.dados?.formacao_academica);
+    const lida = grupoDoCadastro(nome);
+    if (nome && lida.grupo !== 'estudante' && lida.grupo !== 'vago' && !/^n[ãa]o informad[oa]$/i.test(nome)) return lida.profissao ?? nome;
+  }
+  const doAgente = grupoDoCadastro(texto(formacaoDoAgente));
+  return doAgente.grupo === 'profissao' ? doAgente.profissao : null;
+}
 export type ContextoFicha = { telefone: string; leadId?: string | null; ficha?: { inicioRodada: string } | null };
 export type FichaCarregada = { texto: string; avaliacao: AvaliacaoFicha; entrada: EntradaFicha };
 
@@ -561,7 +591,12 @@ export async function carregarFicha(supabase: Banco, ctx: ContextoFicha): Promis
       compareceuAReuniao = c.compareceu;
       if (c.criada && !elegibilidade) elegibilidade = { decisao: 'aprovado', motivo: MOTIVO_COMPARECEU_REUNIAO };
     } catch { /* sem o fato do comparecimento, a ficha segue com a pergunta de sempre */ }
-    const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, compareceuAReuniao, inicioRodada: ctx.ficha?.inicioRodada ?? null };
+    let graduacaoSalva: string | null = null;
+    if (compareceuAReuniao && !texto(jornada.coleta?.graduacao) && grupoDoCadastro(cadastro).grupo !== 'profissao') {
+      try { graduacaoSalva = await graduacaoSalvaDoLead(supabase, ctx.telefone, lead?.formacao_academica); }
+      catch { /* sem o dado guardado, a pergunta do nome da graduação segue */ }
+    }
+    const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, compareceuAReuniao, graduacaoSalva, inicioRodada: ctx.ficha?.inicioRodada ?? null };
     const avaliacao = avaliarFicha(entrada);
     return { texto: montarBlocoFicha(entrada, avaliacao), avaliacao, entrada };
   } catch (e) {

@@ -4,7 +4,8 @@
 // (motivo COMPARECEU_REUNIAO); a ficha, a verificação e a situação do prompt leem o mesmo fato.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { avaliarFicha, comparecimentoDoLead, elegibilidadeDoCurso, MOTIVO_COMPARECEU_REUNIAO, type EntradaFicha } from './fichaAtendimento';
+import { oQueFalta, prepararAvaliacao } from './avaliacaoPelaFicha';
+import { avaliarFicha, comparecimentoDoLead, elegibilidadeDoCurso, graduacaoSalvaDoLead, montarBlocoFicha, MOTIVO_COMPARECEU_REUNIAO, type EntradaFicha } from './fichaAtendimento';
 import type { Msg } from './historico';
 import { voltaPorEtapa } from './promptPorEtapa';
 
@@ -165,5 +166,56 @@ describe('agenda: o aviso de graduação não verificada', () => {
   it('lê a ficha antes de avisar', () => {
     const fonte = readFileSync(new URL('./tools.ts', import.meta.url), 'utf8');
     expect(fonte).toContain('formacaoChecada = ctx.modoTeste ? false : (await carregarFicha(supabase, ctx))?.avaliacao.formacaoConferidaNaReuniao === true;');
+  });
+});
+
+// Decisão de 09/12 (noite): "a formação tem que passar pela verificação de compatibilidade de novo, mas a gente
+// não precisa pedir para a pessoa, porque eu já tenho salvo. Só confiro novamente, verificando a tool."
+// Medido em 10 dias: 381 leads que compareceram voltaram a falar; em 297 o cadastro ou a conversa já nomeava a
+// graduação, em 18 o nome estava guardado onde a ficha não lia e em 66 não havia nome guardado em lugar nenhum.
+describe('compareceu a uma reunião de OUTRA pós: a verificação usa a graduação já guardada', () => {
+  const aprovacoes = (linhas: Record<string, unknown>[]) => {
+    const consulta: any = { select: () => consulta, in: () => consulta, eq: () => consulta, order: () => consulta, limit: () => consulta,
+      then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: linhas }).then(ok) };
+    return { from: () => consulta };
+  };
+
+  it('o nome vem da verificação que já aprovou o lead em qualquer pós', async () => {
+    expect(await graduacaoSalvaDoLead(aprovacoes([{ dados: { formacao_academica: 'Relações Públicas' } }]), '5511999990000', null)).toBe('Relações Públicas');
+    expect(await graduacaoSalvaDoLead(aprovacoes([{ dados: { origem: 'comparecimento' } }, { dados: { formacao_academica: 'medicina veterinária' } }]), '5511999990000', null)).toBe('Medicina Veterinária');
+  });
+
+  it('senão, da formação que o agente gravou, só quando ela nomeia uma graduação', async () => {
+    expect(await graduacaoSalvaDoLead(aprovacoes([]), '5511999990000', 'Medicina Veterinária')).toBe('Medicina Veterinária');
+    for (const vago of ['Sou formado em outra área', 'Na faculdade entre o 9º e 10º período', 'Não informado', 'Administrador / Contador', '', null]) {
+      expect(await graduacaoSalvaDoLead(aprovacoes([]), '5511999990000', vago)).toBeNull();
+    }
+    expect(await graduacaoSalvaDoLead(aprovacoes([{ dados: { formacao_academica: 'Sou formado em outra área' } }]), '5511999990000', null)).toBeNull();
+  });
+
+  it('com o nome guardado, nada falta e a verificação roda sem pergunta, como formado', () => {
+    const entrada = ficha({ cadastro: 'Sou formado em outra área', compareceuAReuniao: true, graduacaoSalva: 'Relações Públicas' });
+    const avaliacao = avaliarFicha(entrada);
+    expect(avaliacao.faltaParaCronograma.join(' ')).not.toContain('qual é a graduação');
+    const dados = prepararAvaliacao({ entrada, avaliacao, texto: '' }, null, 'Pós B');
+    expect(dados.input).toMatchObject({ curso_interesse: 'Pós B', formacao_academica: 'Relações Públicas', contexto_qualificacao: 'normal' });
+    expect(oQueFalta(dados, entrada.graduacaoSalva)).toBeNull();
+    expect(montarBlocoFicha(entrada, avaliacao)).toContain('Graduação já guardada de um atendimento anterior: Relações Públicas. Não pergunte qual é a graduação');
+  });
+
+  it('sem nome guardado em lugar nenhum, a pergunta é só QUAL é a graduação', () => {
+    const entrada = ficha({ cadastro: 'Sou formado em outra área', compareceuAReuniao: true, graduacaoSalva: null });
+    const dados = prepararAvaliacao({ entrada, avaliacao: avaliarFicha(entrada), texto: '' }, null, 'Pós B');
+    expect(oQueFalta(dados, null)).toEqual({ falta: ['qual é o curso de graduação dele'], pergunta: 'qual é a sua graduação?' });
+  });
+
+  it('a situação diz que a graduação já está guardada', () => {
+    const v = voltaPorEtapa([{ role: 'user', content: 'oi' }], { reuniaoMarcada: false, cursoComArtigo: 'da pós', conclusaoConferida: true, graduacaoGuardada: 'Zootecnia' });
+    expect(v.checkpoint).toContain('A graduação dele já está guardada (Zootecnia): não pergunte qual é, a verificação de compatibilidade usa esse dado');
+  });
+
+  it('o nome guardado só é lido para quem compareceu', () => {
+    const fonte = readFileSync(new URL('./fichaAtendimento.ts', import.meta.url), 'utf8');
+    expect(fonte).toContain("if (compareceuAReuniao && !texto(jornada.coleta?.graduacao) && grupoDoCadastro(cadastro).grupo !== 'profissao')");
   });
 });
