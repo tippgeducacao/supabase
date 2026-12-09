@@ -280,3 +280,40 @@ export async function listarDoDrive(link: string, deps: Dependencias): Promise<R
     throw e;
   }
 }
+
+// Miniatura das peças que JÁ ESTÃO no pedido (09/12/2026, pedido do diretor: "quero que apareça o
+// preview do criativo"). A peça do Drive é gravada só com o link, e a miniatura do Drive só abre com
+// o token da conexão da casa: sem isto, a lista do pedido e a Esteira mostravam um ícone de disco.
+// Uma chamada para a tela inteira (o front junta os ids); o que falhar volta null e a tela fica no
+// ícone, sem erro: miniatura é enfeite, não pode travar o pedido.
+export const LIMITE_MINIATURAS_POR_CHAMADA = 40;
+
+export async function miniaturasDoDrive(ids: string[], deps: Dependencias): Promise<Record<string, string | null>> {
+  const validos = [...new Set((ids ?? []).filter((id) => typeof id === "string" && /^[\w-]{10,}$/.test(id)))]
+    .slice(0, LIMITE_MINIATURAS_POR_CHAMADA);
+  const saida: Record<string, string | null> = {};
+  if (!validos.length) return saida;
+  const conexao = await deps.lerConexao();
+  if (!conexao) throw new ErroDrive(412, "O Google Drive ainda não está conectado ao sistema.");
+  const token = await tokenDeAcesso(deps, conexao.refresh_token);
+  const pecas: ArquivoDrive[] = [];
+  for (let i = 0; i < validos.length; i += 8) {
+    await Promise.all(validos.slice(i, i + 8).map(async (id) => {
+      try {
+        const meta = await chamarDrive<ItemDrive>(
+          deps, token, `/files/${id}?fields=${encodeURIComponent("id,mimeType,thumbnailLink")}&supportsAllDrives=true`,
+        );
+        if (!meta.thumbnailLink) { saida[id] = null; return; }
+        pecas.push({
+          id, nome: "", mime: meta.mimeType, tipo: MIMES_ACEITOS[meta.mimeType] ?? "imagem", largura: null, altura: null,
+          duracao_s: null, tamanho: null, subpasta: null, miniatura: meta.thumbnailLink, url: "",
+        });
+      } catch {
+        saida[id] = null;
+      }
+    }));
+  }
+  await embutirMiniaturas(deps, token, pecas);
+  for (const p of pecas) saida[p.id] = p.miniatura;
+  return saida;
+}

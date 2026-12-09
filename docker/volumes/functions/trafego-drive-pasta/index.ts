@@ -2,7 +2,7 @@
 // Quem chama: o bloco "Tráfego pago" da tarefa (Link do Drive). Regra e porquês em ./handler.ts.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
-import { ErroDrive, listarDoDrive } from "./handler.ts";
+import { ErroDrive, listarDoDrive, miniaturasDoDrive, type Dependencias } from "./handler.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -24,9 +24,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const corpo = (await req.json().catch(() => ({}))) as { link?: string };
+    const corpo = (await req.json().catch(() => ({}))) as { link?: string; miniaturas?: unknown };
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const resultado = await listarDoDrive(String(corpo.link ?? ""), {
+    const deps: Dependencias = {
       fetch,
       clientId: Deno.env.get("GOOGLE_CALENDAR_CLIENT_ID") ?? "",
       clientSecret: Deno.env.get("GOOGLE_CALENDAR_CLIENT_SECRET") ?? "",
@@ -45,8 +45,12 @@ Deno.serve(async (req) => {
           .update({ ultimo_uso_em: new Date().toISOString(), ultimo_erro: erro })
           .eq("id", 1);
       },
-    });
-    return json(resultado);
+    };
+    // Miniaturas das peças já no pedido (lista do pedido e Esteira): { miniaturas: [ids do Drive] }.
+    if (Array.isArray(corpo.miniaturas)) {
+      return json({ miniaturas: await miniaturasDoDrive(corpo.miniaturas as string[], deps) });
+    }
+    return json(await listarDoDrive(String(corpo.link ?? ""), deps));
   } catch (e) {
     if (e instanceof ErroDrive) return json({ error: e.message }, e.status);
     console.error("[trafego-drive-pasta]", e);

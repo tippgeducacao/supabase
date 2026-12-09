@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ErroDrive, lerLinkDoDrive, listarDoDrive, type Dependencias } from "./handler";
+import { ErroDrive, LIMITE_MINIATURAS_POR_CHAMADA, lerLinkDoDrive, listarDoDrive, miniaturasDoDrive, type Dependencias } from "./handler";
 
 const PASTA = "application/vnd.google-apps.folder";
 const RAIZ = "1AbCdEfGhIjKlMnOpQrStUv";
@@ -108,5 +108,40 @@ describe("listarDoDrive", () => {
     const f = driveFalso({});
     await expect(listarDoDrive("https://exemplo.com/pasta", deps(f).d)).rejects.toBeInstanceOf(ErroDrive);
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("miniaturasDoDrive", () => {
+  it("devolve a miniatura de cada peça já no pedido; a que falha ou não tem miniatura volta null", async () => {
+    const f = driveFalso({
+      "/files/1PecaComMiniatura01?": () => resposta({ id: "1PecaComMiniatura01", mimeType: "image/png", thumbnailLink: "https://lh3.googleusercontent.com/m1=s220" }),
+      "/files/1PecaSemMiniatura02?": () => resposta({ id: "1PecaSemMiniatura02", mimeType: "video/mp4" }),
+      "/files/1PecaQueSumiu00003?": () => resposta({ error: { message: "File not found" } }, 404),
+      "lh3.googleusercontent.com/m1=s240": () => resposta("IMG", 200, "image/png"),
+    });
+    const r = await miniaturasDoDrive(["1PecaComMiniatura01", "1PecaSemMiniatura02", "1PecaQueSumiu00003", "1PecaComMiniatura01", "x"], deps(f).d);
+    expect(r).toEqual({
+      "1PecaComMiniatura01": `data:image/png;base64,${btoa("IMG")}`,
+      "1PecaSemMiniatura02": null,
+      "1PecaQueSumiu00003": null,
+    });
+  });
+
+  it("lista vazia ou só id inválido: nem fala com o Google", async () => {
+    const f = driveFalso({});
+    expect(await miniaturasDoDrive(["x", ""], deps(f).d)).toEqual({});
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("sem conexão: 412 (a tela fica no ícone)", async () => {
+    const f = driveFalso({});
+    await expect(miniaturasDoDrive(["1PecaComMiniatura01"], deps(f, null).d)).rejects.toMatchObject({ status: 412 });
+  });
+
+  it("passa do teto por chamada: corta em 40", async () => {
+    const ids = Array.from({ length: 45 }, (_, i) => `1PecaNumero${String(i).padStart(4, "0")}`);
+    const f = driveFalso({ "/files/1PecaNumero": () => resposta({ mimeType: "image/png" }) });
+    const r = await miniaturasDoDrive(ids, deps(f).d);
+    expect(Object.keys(r)).toHaveLength(LIMITE_MINIATURAS_POR_CHAMADA);
   });
 });
