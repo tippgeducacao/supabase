@@ -288,7 +288,12 @@ export async function listarDoDrive(link: string, deps: Dependencias): Promise<R
 // ícone, sem erro: miniatura é enfeite, não pode travar o pedido.
 export const LIMITE_MINIATURAS_POR_CHAMADA = 40;
 
-export async function miniaturasDoDrive(ids: string[], deps: Dependencias): Promise<Record<string, string | null>> {
+export async function miniaturasDoDrive(
+  ids: string[],
+  deps: Dependencias,
+  /** Opcional: conta o motivo de cada peça que voltou sem miniatura (vai para o log da edge). */
+  motivos: Record<string, number> = {},
+): Promise<Record<string, string | null>> {
   const validos = [...new Set((ids ?? []).filter((id) => typeof id === "string" && /^[\w-]{10,}$/.test(id)))]
     .slice(0, LIMITE_MINIATURAS_POR_CHAMADA);
   const saida: Record<string, string | null> = {};
@@ -296,24 +301,32 @@ export async function miniaturasDoDrive(ids: string[], deps: Dependencias): Prom
   const conexao = await deps.lerConexao();
   if (!conexao) throw new ErroDrive(412, "O Google Drive ainda não está conectado ao sistema.");
   const token = await tokenDeAcesso(deps, conexao.refresh_token);
-  const pecas: ArquivoDrive[] = [];
+  const falhou = (id: string, motivo: string) => {
+    saida[id] = null;
+    motivos[motivo] = (motivos[motivo] ?? 0) + 1;
+  };
   for (let i = 0; i < validos.length; i += 8) {
     await Promise.all(validos.slice(i, i + 8).map(async (id) => {
+      let link: string | undefined;
       try {
         const meta = await chamarDrive<ItemDrive>(
           deps, token, `/files/${id}?fields=${encodeURIComponent("id,mimeType,thumbnailLink")}&supportsAllDrives=true`,
         );
-        if (!meta.thumbnailLink) { saida[id] = null; return; }
-        pecas.push({
-          id, nome: "", mime: meta.mimeType, tipo: MIMES_ACEITOS[meta.mimeType] ?? "imagem", largura: null, altura: null,
-          duracao_s: null, tamanho: null, subpasta: null, miniatura: meta.thumbnailLink, url: "",
-        });
+        link = meta.thumbnailLink;
+      } catch (e) {
+        const f = e as FalhaDrive;
+        return falhou(id, f?.falhaDrive ? `arquivo_${f.status}_${f.motivo || "sem_motivo"}` : "arquivo_excecao");
+      }
+      if (!link) return falhou(id, "drive_sem_miniatura");
+      try {
+        const r = await deps.fetch(link.replace(/=s\d+$/, "=s240"), { headers: { Authorization: `Bearer ${token}` } });
+        if (!r.ok) return falhou(id, `miniatura_${r.status}`);
+        const tipo = r.headers.get("content-type") ?? "image/jpeg";
+        saida[id] = `data:${tipo};base64,${base64(new Uint8Array(await r.arrayBuffer()))}`;
       } catch {
-        saida[id] = null;
+        falhou(id, "miniatura_excecao");
       }
     }));
   }
-  await embutirMiniaturas(deps, token, pecas);
-  for (const p of pecas) saida[p.id] = p.miniatura;
   return saida;
 }

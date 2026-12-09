@@ -119,12 +119,15 @@ describe("miniaturasDoDrive", () => {
       "/files/1PecaQueSumiu00003?": () => resposta({ error: { message: "File not found" } }, 404),
       "lh3.googleusercontent.com/m1=s240": () => resposta("IMG", 200, "image/png"),
     });
-    const r = await miniaturasDoDrive(["1PecaComMiniatura01", "1PecaSemMiniatura02", "1PecaQueSumiu00003", "1PecaComMiniatura01", "x"], deps(f).d);
+    const motivos: Record<string, number> = {};
+    const r = await miniaturasDoDrive(["1PecaComMiniatura01", "1PecaSemMiniatura02", "1PecaQueSumiu00003", "1PecaComMiniatura01", "x"], deps(f).d, motivos);
     expect(r).toEqual({
       "1PecaComMiniatura01": `data:image/png;base64,${btoa("IMG")}`,
       "1PecaSemMiniatura02": null,
       "1PecaQueSumiu00003": null,
     });
+    // o motivo de cada uma que voltou sem (vai para o log da edge)
+    expect(motivos).toEqual({ drive_sem_miniatura: 1, arquivo_404_sem_motivo: 1 });
   });
 
   it("lista vazia ou só id inválido: nem fala com o Google", async () => {

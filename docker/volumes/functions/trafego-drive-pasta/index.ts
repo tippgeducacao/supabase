@@ -48,7 +48,12 @@ Deno.serve(async (req) => {
     };
     // Miniaturas das peças já no pedido (lista do pedido e Esteira): { miniaturas: [ids do Drive] }.
     if (Array.isArray(corpo.miniaturas)) {
-      return json({ miniaturas: await miniaturasDoDrive(corpo.miniaturas as string[], deps) });
+      const motivos: Record<string, number> = {};
+      const miniaturas = await miniaturasDoDrive(corpo.miniaturas as string[], deps, motivos);
+      const ok = Object.values(miniaturas).filter(Boolean).length;
+      // Só contagem e motivo (status do Drive), nunca id de arquivo nem token: é o que explica o ícone na tela.
+      console.log("[trafego-drive-pasta] miniaturas", JSON.stringify({ pedidas: Object.keys(miniaturas).length, ok, motivos }));
+      return json({ miniaturas, motivos });
     }
     return json(await listarDoDrive(String(corpo.link ?? ""), deps));
   } catch (e) {
