@@ -492,3 +492,36 @@ describe('fim do curso vale, colação de grau não', () => {
     expect(blocoElegibilidadeFormatura(dezembro)).not.toContain('cola grau');
   });
 });
+
+// Bateria de 09/12/2026 (pedido do Gustavo: "tudo que você alterou, você vai ter que testar, vários cenários").
+// Cada frase é o que um estudante responde à pergunta do fim da graduação; o veredito é o que a ferramenta decide.
+describe('bateria de respostas de estudante: fim do curso x colação', () => {
+  const hoje = new Date('2026-12-09T15:00:00Z'); // limite: 09/03/2027
+  it.each([
+    ['termino em dezembro', 'apto'],
+    ['me formo agora em dezembro', 'apto'],
+    ['termino em fevereiro de 2027', 'apto'],
+    ['Termino as aulas agora em dezembro, mas a colação de grau é só em março', 'apto'],
+    ['termino em dezembro, mas só colo grau em março de 2029', 'apto'],
+    ['a colação é em abril, mas já terminei as aulas', 'apto'],
+    ['já terminei, só falta colar grau', 'apto'],
+    ['aguardando a colação', 'apto'],
+    ['terminei as aulas semana passada e a colação é em maio', 'apto'],
+    ['falta só a colação, que é em fevereiro', 'apto'],
+    ['colo grau em março', 'indeterminado'],
+    ['colo grau em março de 2027', 'indeterminado'],
+    ['colação em julho de 2027', 'indeterminado'],
+    ['acabo o curso mês que vem, colação em maio', 'indeterminado'],
+    ['ainda não terminei, a colação é em abril de 2027', 'indeterminado'],
+    ['não terminei as aulas ainda, colo grau em abril', 'indeterminado'],
+    ['estou no último período', 'indeterminado'],
+    ['estou no 9º período', 'indeterminado'],
+    ['não sei ainda', 'indeterminado'],
+    ['formo em julho de 2027', 'fora_do_prazo'],
+    ['termino em junho de 2027 e colo grau em agosto', 'fora_do_prazo'],
+    ['colo grau em dezembro de 2028', 'fora_do_prazo'],
+    ['me formo em 2027', 'fora_do_prazo'],
+  ])('"%s" → %s', (frase, veredito) => {
+    expect(avaliarConclusao(frase, null, hoje).veredito).toBe(veredito);
+  });
+});

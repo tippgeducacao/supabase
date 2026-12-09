@@ -143,6 +143,14 @@ function normalizar(v: unknown): string {
 // colar grau só em março". A pergunta era "em que mês e ano vc cola grau" e a data lida era a da colação, o que
 // descartava quem já tinha terminado as aulas. Agora o que vale é o fim do curso.
 const RE_TRECHO_DA_COLACAO = /\b(?:(?:a|minha|nossa)\s+)?(?:colacao|colo|cola|colar|colando)\b[^.;\n]*?(?=[.;\n]|\s(?:mas|porem|so que|todavia)\s|$)/g;
+// O lead diz que o curso já acabou e só a colação está por vir (texto já sem acento e em minúsculas).
+const RE_CURSO_JA_TERMINOU = new RegExp([
+  '(?<!nao\\s)(?<!ainda\\s)\\bja\\s+(?:terminei|conclui|acabei|finalizei|encerrei)\\b',
+  '(?<!nao\\s)\\b(?:terminei|conclui|acabei|finalizei)\\s+(?:as\\s+aulas|o\\s+curso|a\\s+faculdade|a\\s+graduacao|tudo)\\b',
+  '\\b(?:so|apenas)\\s+falta\\s+(?:a\\s+)?(?:colacao|colar)',
+  '\\bfalta\\s+(?:so|apenas)\\s+(?:a\\s+)?(?:colacao|colar)',
+  '\\baguardando\\s+(?:a\\s+)?colacao',
+].join('|'));
 /** Quantos meses, no máximo, a colação fica depois do fim do curso. Acima disso a data da colação já basta para reprovar. */
 export const MESES_ENTRE_FIM_E_COLACAO = 6;
 
@@ -153,6 +161,8 @@ export const MESES_ENTRE_FIM_E_COLACAO = 6;
 export function lerConclusao(bruto: unknown, agora: Date = new Date()): LeituraConclusao {
   const texto = normalizar(bruto);
   if (!/\b(?:colacao|colo|cola|colar|colando)\b/.test(texto)) return lerConclusaoDoTexto(texto, agora);
+  // "já terminei as aulas, só falta colar grau": o curso acabou, a conclusão é hoje.
+  if (RE_CURSO_JA_TERMINOU.test(texto)) return { tipo: 'data', data: agora, via: 'curso_terminado_falta_colacao' };
   const semColacao = texto.replace(RE_TRECHO_DA_COLACAO, ' ').trim();
   if (semColacao) {
     const doCurso = lerConclusaoDoTexto(semColacao, agora);
