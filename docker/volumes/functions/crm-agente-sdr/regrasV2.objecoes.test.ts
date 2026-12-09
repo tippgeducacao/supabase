@@ -173,3 +173,56 @@ describe('consulta_objecoes: outra pós pela situação do lead', () => {
     expect(rotina).toMatchObject({ objecao: 'objecao_rotina_estudo' });
   });
 });
+
+// Adiamento pela situação (09/12/2026, chave adiamento_por_situacao). "Não garanto que essa condição dure… retorno até
+// quando?" saiu 75 vezes em 50h: serve ao "vou pensar" sem prazo, e não a quem já disse o prazo ou contou um problema.
+describe('consulta_objecoes: adiamento pela situação do lead', () => {
+  const LINHAS: Record<string, unknown> = {
+    objecao_adiamento: { chave: 'objecao_adiamento', argumento: 'beleza. eu não garanto que essa condição dure muito tempo.', sobre_a_reuniao: null, cta: 'vc consegue me dar um retorno até quando, mais ou menos?', fecho: 'convite' },
+    adiamento_com_prazo: { chave: 'adiamento_com_prazo', argumento: '{{nome}}, combinado, sem pressa.', sobre_a_reuniao: null, cta: 'quer que eu te chame quando abrir a próxima turma?', fecho: 'pergunta' },
+    adiamento_motivo_pessoal: { chave: 'adiamento_motivo_pessoal', argumento: '{{nome}}, imagina, sem problema nenhum. espero que fique tudo bem por aí.', sobre_a_reuniao: null, cta: 'posso te chamar de novo mais pra frente?', fecho: 'pergunta' },
+  };
+  const bancoAdiamento = (ligada: boolean) => ({
+    rpc: vi.fn(async () => ({ data: [], error: null })),
+    from: vi.fn((tabela: string) => {
+      let chave = '';
+      const dado = () => tabela === 'crm_agente_sdr_config' ? { objecoes_por_tipo: true, objecoes_por_tipo_telefones: [], adiamento_por_situacao: ligada, adiamento_por_situacao_telefones: [] }
+        : tabela === 'sdr_objecoes' ? (LINHAS[chave] ?? null) : tabela === 'cliente_ppg_leads_sdr' ? { id: 1, jornada: {}, agendado: false } : null;
+      const cadeia: any = {
+        select: () => cadeia, in: () => cadeia, order: () => cadeia, limit: () => cadeia,
+        eq: (coluna: string, valor: string) => { if (coluna === 'chave') chave = valor; return cadeia; },
+        update: () => ({ eq: async () => ({ error: null }) }),
+        maybeSingle: async () => ({ data: dado(), error: null }),
+      };
+      return cadeia;
+    }),
+  });
+  const pedir = (db: any, mensagem: string, tipo: string) => executarTool(db,
+    { id: 't', name: 'consulta_objecoes', input: { mensagem_lead: mensagem, tipo_objecao: tipo } }, { ...V2, historicoConversa: [] });
+
+  it('motivo pessoal: acolhe, sem "condição" e sem cobrar prazo (caso real)', async () => {
+    const r = await pedir(bancoAdiamento(true), 'Bom dia, infelizmente vou ter que adiar por motivos pessoais. Agradeço.', 'adiamento_motivo_pessoal');
+    expect(r.resposta_objecao).toBe('Gustavo, imagina, sem problema nenhum. espero que fique tudo bem por aí. posso te chamar de novo mais pra frente?');
+    expect(String(r.resposta_objecao)).not.toMatch(/condição|até quando/);
+    expect(r).toMatchObject({ objecao: 'adiamento_motivo_pessoal', origem_cta: 'pergunta_da_linha', situacao: 'adiamento_motivo_pessoal' });
+  });
+
+  it('já disse o prazo: não pergunta de novo; até 7 dias a instrução manda para agendar_retorno (caso real)', async () => {
+    const r = await pedir(bancoAdiamento(true), 'Vou deixar pra 2027', 'adiamento_com_prazo');
+    expect(r.resposta_objecao).toBe('Gustavo, combinado, sem pressa. quer que eu te chame quando abrir a próxima turma?');
+    expect(String(r.resposta_objecao)).not.toMatch(/condição|até quando/);
+    expect(String(r.instrucao)).toMatch(/não pergunte o prazo de novo/);
+    expect(String(r.instrucao)).toMatch(/até 7 dias: em vez do texto abaixo, chame agendar_retorno/);
+  });
+
+  it('"vou pensar" sem prazo nem motivo continua com o texto do Gustavo', async () => {
+    const r = await pedir(bancoAdiamento(true), 'Vou ver aqui, te aviso', 'objecao_adiamento');
+    expect(r.resposta_objecao).toBe('beleza. eu não garanto que essa condição dure muito tempo. vc consegue me dar um retorno até quando, mais ou menos?');
+  });
+
+  it('chave desligada: as duas situações seguem pela linha única do adiamento', async () => {
+    for (const tipo of ['adiamento_com_prazo', 'adiamento_motivo_pessoal']) {
+      expect(await pedir(bancoAdiamento(false), 'Vou deixar pra 2027', tipo)).toMatchObject({ objecao: 'objecao_adiamento' });
+    }
+  });
+});

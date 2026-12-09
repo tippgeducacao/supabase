@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { chaveDaObjecao, chaveDaOutraPos, ehOutraPos, instrucaoDaObjecao, respostaDaObjecao, TIPOS_OUTRA_POS, type LinhaDaObjecao } from './objecoesPorTipo';
+import { chaveDaObjecao, chaveDaOutraPos, ehAdiamentoPorSituacao, ehOutraPos, TIPOS_ADIAMENTO_POR_SITUACAO, instrucaoDaObjecao, respostaDaObjecao, TIPOS_OUTRA_POS, type LinhaDaObjecao } from './objecoesPorTipo';
 
 // Sexta 04/12/2026, 14:00 em Brasília.
 const AGORA = Date.parse('2026-12-04T17:00:00Z');
@@ -144,5 +144,22 @@ describe('outra pós: a linha de cada situação e o fecho', () => {
     expect(v2).not.toMatch(/'objecao_duvida' \([^)]*outra pós/);
     const v1 = readFileSync(new URL('./tools-luna.ts', import.meta.url), 'utf8');
     for (const t of TIPOS_OUTRA_POS) expect(v1.split(`"${t}",`).length - 1).toBe(5);
+  });
+});
+
+describe('adiamento pela situação: contrato com a IA e com a tabela', () => {
+  it('as duas situações estão no enum das 5 cópias, na descrição da v2 e na migration', () => {
+    const v1 = readFileSync(new URL('./tools-luna.ts', import.meta.url), 'utf8');
+    const v2 = readFileSync(new URL('./tools-luna-v2.ts', import.meta.url), 'utf8');
+    const sql = readFileSync(new URL('../../migrations/20261209150000_sdr_adiamento_por_situacao.sql', import.meta.url), 'utf8');
+    for (const t of TIPOS_ADIAMENTO_POR_SITUACAO) {
+      expect(v1.split(`"${t}",`).length - 1).toBe(5);
+      expect(v2).toContain(`'${t}'`);
+      expect(sql.split(`('${t}',`)[1] ?? '').toContain("'pergunta'");
+    }
+    // Nenhuma das duas linhas fala que a condição pode acabar nem cobra prazo.
+    const novas = sql.slice(sql.indexOf('insert into'), sql.indexOf('on conflict'));
+    expect(novas).not.toMatch(/condição|até quando/);
+    expect(ehAdiamentoPorSituacao('objecao_adiamento')).toBe(false);
   });
 });

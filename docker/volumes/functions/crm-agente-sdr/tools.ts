@@ -25,7 +25,7 @@ import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidad
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, falaDoValorVisto, respostaAprovada, respostaAprovadaV2, temRotinaDeEstudo } from './objecoesAprovadas.ts';
-import { carregarObjecao, CHAVE_OBJECAO_OUTRA_POS, CHAVE_OBJECOES_POR_TIPO, chaveDaObjecao, chaveDaOutraPos, ehOutraPos, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
+import { carregarObjecao, CHAVE_ADIAMENTO_POR_SITUACAO, CHAVE_OBJECAO_OUTRA_POS, CHAVE_OBJECOES_POR_TIPO, chaveDaObjecao, chaveDaOutraPos, ehAdiamentoPorSituacao, ehOutraPos, INSTRUCAO_PRAZO_CURTO, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
 import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
@@ -992,6 +992,20 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
       }
       // Chave desligada (ou linha ausente): o caminho de antes, em que "outra pós" entrava como dúvida.
       input = { ...input, tipo_objecao: 'objecao_duvida' };
+    }
+    // Adiamento pela situação (09/12/2026, objecoesPorTipo.ts): quem já disse o prazo não ouve "até quando?", e quem
+    // adiou por motivo pessoal não ouve "não garanto que essa condição dure".
+    if (ehAdiamentoPorSituacao(tipoLido)) {
+      if (ctx && !ctx.soInformar && ctx.regrasV2 && await chaveDeEnsaioLigada(supabase, CHAVE_OBJECOES_POR_TIPO, ctx.telefone)
+        && await chaveDeEnsaioLigada(supabase, CHAVE_ADIAMENTO_POR_SITUACAO, ctx.telefone)) {
+        const adiamento = await objecaoPorTipo(supabase, input, tipoLido, ctx, tipoLido);
+        if (adiamento) {
+          const instrucao = tipoLido === 'adiamento_com_prazo' ? INSTRUCAO_PRAZO_CURTO + ' ' + String(adiamento.instrucao) : adiamento.instrucao;
+          return { ...adiamento, instrucao, situacao: tipoLido, id: toolUseId };
+        }
+      }
+      // Chave desligada (ou linha ausente): o caminho de antes, a linha única do adiamento.
+      input = { ...input, tipo_objecao: 'objecao_adiamento' };
     }
     const filtro = filtroDaObjecao(input, ctx);
     // Ficha (canário): a objeção tratada fica contada na jornada — a ficha mostra "tempo 1x",

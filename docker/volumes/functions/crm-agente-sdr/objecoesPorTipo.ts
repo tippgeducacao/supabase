@@ -56,6 +56,21 @@ export type SituacaoDaObjecao = {
   agora: number;
 };
 
+/**
+ * Adiamento pela situação (09/12/2026, desenho aprovado pelo Gustavo). A linha única ("não garanto que essa condição
+ * dure muito tempo. vc consegue me dar um retorno até quando?") saiu 75 vezes em 50h e rendeu 9 reuniões: serve a
+ * quem disse "vou pensar" sem prazo. Em cerca de 15 o lead já tinha dito o prazo ("vou deixar pra 2027") e em cerca
+ * de 5 tinha contado um problema ("estou grávida e quase tendo meu bebê", "cidade sob alagamento").
+ * objecao_adiamento segue sendo o "vou pensar" sem prazo nem motivo; estas duas são as outras situações.
+ */
+export const CHAVE_ADIAMENTO_POR_SITUACAO = 'adiamento_por_situacao';
+export const TIPOS_ADIAMENTO_POR_SITUACAO = ['adiamento_com_prazo', 'adiamento_motivo_pessoal'] as const;
+export const ehAdiamentoPorSituacao = (tipo: string) => (TIPOS_ADIAMENTO_POR_SITUACAO as readonly string[]).includes(tipo);
+/** Vai na frente da instrução de adiamento_com_prazo: o retorno em dias tem ferramenta própria. */
+export const INSTRUCAO_PRAZO_CURTO = 'Ele já disse quando volta a falar: não pergunte o prazo de novo e não fale que a condição pode acabar. '
+  + 'Prazo de até 7 dias: em vez do texto abaixo, chame agendar_retorno tipo=analise com os dias dele e confirme a data que a ferramenta devolver. '
+  + 'Prazo maior que 7 dias (mês que vem, ano que vem):';
+
 export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_marcada' | 'pergunta_da_linha' | 'despedida';
 
 /**
