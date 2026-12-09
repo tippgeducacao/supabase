@@ -321,7 +321,7 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
   reaction_message_id?: string | null;
   enviadoPorId?: string | null; enviadoPorNome?: string | null;
   fluxoId?: string | null; sacV2AutomacaoId?: string | null;
-  textoVozIa?: string;
+  textoVozIa?: string; emLote?: boolean;
 }): Promise<Response> {
   const { data: conex } = await admin
     .from("wa_conexoes")
@@ -387,6 +387,7 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
   const metadataSaida = {
     provider: conex.provider,
     origem: p.origemFinal,
+    ...(p.emLote ? { em_lote: true } : {}),
     ...(p.fluxoId ? { fluxo_id: p.fluxoId } : {}),
     ...(p.sacV2AutomacaoId ? { sac_v2_automacao_id: p.sacV2AutomacaoId } : {}),
     enviado_por_id: p.enviadoPorId ?? null,
@@ -482,6 +483,9 @@ Deno.serve(async (req) => {
       // Quem disparou: 'humano' (composer/atendente). Ausente = IA/automação (o
       // espelho trata template à parte). Guardado em metadata.origem p/ colorir o chat.
       origem,
+      // Envio em lote do SAC (09/12/2026): vai para metadata.em_lote. A "vez da equipe" do agente SDR só vale
+      // para mensagem mandada à mão na conversa; sem esta marca o lote era igual à mensagem à mão no banco.
+      em_lote,
       // O dispatcher informa só o id; autoria é conferida no registro real abaixo.
       mensagem_agendada_id,
       // Só o crm-agendadas-dispatch manda (23/09/2026): recusa 130429 ("Rate limit hit",
@@ -719,7 +723,7 @@ Deno.serve(async (req) => {
       return await enviarViaConexao(midia, admin, {
         conexaoId: conexaoIdRota, to, tipo, conteudo, anexo_url, filename, mime_type,
         lead_id, oportunidade_id, origemFinal, reaction_message_id, enviadoPorId, enviadoPorNome,
-        textoVozIa,
+        textoVozIa, emLote: em_lote === true,
         fluxoId: fluxo_id ? String(fluxo_id) : null,
         sacV2AutomacaoId: sac_v2_automacao_id ? String(sac_v2_automacao_id) : null,
       });
@@ -1348,6 +1352,7 @@ Deno.serve(async (req) => {
       metadata: {
         payload_enviado: waPayload,
         ...(origemFinal ? { origem: origemFinal } : {}),
+        ...(em_lote === true ? { em_lote: true } : {}),
         ...(fluxo_id ? { fluxo_id: String(fluxo_id) } : {}),
         ...(mensagem_agendada_id ? { mensagem_agendada_id: String(mensagem_agendada_id) } : {}),
         ...(sac_v2_automacao_id ? { sac_v2_automacao_id: String(sac_v2_automacao_id) } : {}),
