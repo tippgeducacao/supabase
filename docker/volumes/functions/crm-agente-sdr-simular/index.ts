@@ -40,7 +40,7 @@ import { gerarFollowup } from '../crm-agente-sdr/followup.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA_V2, respostaAprovadaV2 } from '../crm-agente-sdr/objecoesAprovadas.ts';
 import { temDorFinanceira } from '../crm-agente-sdr/objecaoFinanceira.ts';
-import { contextoSemExigirAprovacao, contextoTemporalV2, FRASE_AGENDA_ETAPA, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
+import { contextoTemporalV2, FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_TEMPO_V2 } from '../crm-agente-sdr/regrasV2.ts';
 import { descricoesPorEtapa, voltaPorEtapa } from '../crm-agente-sdr/promptPorEtapa.ts';
 import { chamarFatosDaEtapa, chamarRoteadorDeEtapa, etapaDoRoteador, leituraDoHibrido } from '../crm-agente-sdr/roteadorDeEtapa.ts';
 import { modeloOpenaiPermitido } from '../crm-agente-sdr/modelosOpenai.ts';
@@ -657,13 +657,13 @@ Deno.serve(async (req) => {
       chamarPrincipal: (opts: Parameters<typeof chamarAgentePrincipal>[0]) => {
         // Prompt por etapa: o mesmo caminho da produção (index.ts), relido a cada volta.
         if (porEtapaSim && opts.tools.length) {
-          // A agenda simulada devolve a frase da v2; no prompt por etapa o horário não exige formação aprovada.
-          const messages = JSON.parse(JSON.stringify(opts.messages).split(JSON.stringify(FRASE_AGENDA_V2).slice(1, -1)).join(JSON.stringify(FRASE_AGENDA_ETAPA).slice(1, -1)));
+          // Desde 08/12/2026 a frase da agenda e o relógio da v2 já não exigem formação aprovada: a simulação usa
+          // os mesmos textos da produção, sem troca.
+          const messages = opts.messages;
           const volta = voltaPorEtapa(messages, {
             reuniaoMarcada: JSON.stringify(messages).includes('agendamento_id'), cursoComArtigo: cursoDaConversa(entrada.curso) });
           etapasDaSimulacao.push(volta.leitura.etapa);
-          opts = { ...opts, messages, promptAgente: volta.promptAgente, porEtapa: { bloco: volta.bloco }, tools: descricoesPorEtapa(opts.tools),
-            contextoTemporal: contextoSemExigirAprovacao(opts.contextoTemporal),
+          opts = { ...opts, promptAgente: volta.promptAgente, porEtapa: { bloco: volta.bloco }, tools: descricoesPorEtapa(opts.tools),
             contextoFicha: [volta.checkpoint, opts.contextoFicha?.includes('[PERGUNTAS') ? opts.contextoFicha.slice(opts.contextoFicha.indexOf('[PERGUNTAS')) : ''].filter(Boolean).join('\n\n') };
         }
         return chamarAgentePrincipal({ ...opts, provedor: provedorAlternativo, conjunto: entrada.prompt,
