@@ -41,7 +41,7 @@ import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
-import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
+import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
@@ -1048,7 +1048,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     ctx.horarioNoEnvio = true;
     tel.registrar('horario_no_envio', { ligado: true });
   }
-  if (valorNaFerramenta) ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []) };
+  // A fala fixa só sai quando a leva é só o pedido: com outra pergunta junto, a IA escreve (levaTemMaisQueOPedido).
+  if (valorNaFerramenta) {
+    ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []),
+      falaFixa: Boolean(preparo.pedidoDaRodada) && !levaTemMaisQueOPedido(preparo.itens ?? []) };
+  }
   // A fala que uma ferramenta devolveu pronta (`fala_pronta`): a volta seguinte a entrega sem chamar o modelo.
   let falaEmCodigo: string | null = null;
   let etapaDaVolta: string | null = null;
@@ -1344,7 +1348,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       const emCodigo = decisao.estado !== 'fora' && Boolean(cursoDoPedido);
       if (ctx.fluxoDoValor.pedido === 'valor' || emCodigo) {
         tel.registrar('pedido_de_valor', { pedido: ctx.fluxoDoValor.pedido, estado: decisao.estado, motivo: decisao.motivo,
-          em_codigo: emCodigo, pedidos_antes: ficha.entrada.jornada.valor?.pedidos ?? 0 });
+          em_codigo: emCodigo, fala_fixa: ctx.fluxoDoValor.falaFixa, pedidos_antes: ficha.entrada.jornada.valor?.pedidos ?? 0 });
       }
       if (emCodigo) {
         const chamada = { id: `valor_${tel.rodadaId}`, name: 'envia_informacoes', input: { conteudo: 'valor', curso_escolhido: cursoDoPedido } };

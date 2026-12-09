@@ -13,10 +13,11 @@
 //
 // Quem decide é o CÓDIGO, pela ficha do lead (`jornada.valor`), em um lugar só: a ferramenta
 // envia_informacoes (tools.ts). Ela é chamada pelo motor, quando a mensagem do lead é um pedido de valor
-// (index.ts), ou pela IA. Pedido de valor lido pelo motor (mensagem curta): a fala vem pronta daqui
-// (`fala_pronta`) e o motor a entrega sem passar pelo modelo. Pedido de valor que só a IA leu (mensagem longa,
-// com outros assuntos): a ferramenta decide e marca do mesmo jeito, mas quem escreve é a IA, com o texto
-// aprovado da quebra inteiro e os horários do retorno, porque a mensagem tem mais o que responder.
+// (index.ts), ou pela IA. A leva é só o pedido ("qual o valor?"): a fala vem pronta daqui (`fala_pronta`) e o
+// motor a entrega sem passar pelo modelo. A leva tem mais do que o pedido (outra pergunta, um relato, mensagem
+// longa que só a IA leu): a ferramenta decide e marca do mesmo jeito, mas quem escreve é a IA, com o texto
+// aprovado da quebra inteiro e os horários do retorno, porque a leva tem mais o que responder
+// (`levaTemMaisQueOPedido`, 08/12/2026).
 // Com a regra ligada, o prompt por etapa não ensina outra resposta de preço (promptPorEtapa.ts).
 //
 // Quem já tinha o cronograma de antes (sem nunca ter recebido a quebra) também recebe a quebra no 1º pedido de
@@ -86,6 +87,26 @@ export function classificarPedidoDaRodada(itens: readonly Item[], material: 'bot
   const falas = falasDosItens(itens);
   if (falas.some(pedeValor)) return falas.some((f) => RE_MATERIAL_EXPLICITO.test(f) || RE_REENVIO.test(f)) ? 'material' : 'valor';
   return material ? 'material' : null;
+}
+
+// Palavras de quem só pede o valor ou o material. O que sobra da leva, tiradas elas, é outro assunto.
+const PALAVRAS_DO_PEDIDO = new Set(('oi oii oie ola opa bom boa dia tarde noite tudo td bem blz por favor pf pfv gentileza obrigado obrigada obg '
+  + 'qual quais quanto quantos eh os as um uma de da do das dos no na em pra para que me mim meu minha eu vc voce voces '
+  + 'gostaria queria quero preciso saber sabe passa passar manda mandar envia enviar diz dizer fala falar informa informar pode poderia '
+  + 'consegue tem teria seria fica ficaria sai sairia custa custaria ta esta vai custar ficar sair so apenas mas tb tambem ai entao antes '
+  + 'sobre algum mais ou menos ter ideia valor valores valo preco precos mensalidade mensalidades investimento parcela parcelas '
+  + 'parcelamento forma formas pagamento condicao condicoes pos graduacao curso bolsa dela dele disso isso matricula total integral mensal mes '
+  + 'cronograma grade curricular material materiais pdf ementa programacao conteudo conteudos disciplinas modulos informacoes info detalhes '
+  + 'aqui novo novamente receber').split(' '));
+
+/**
+ * A leva traz mais do que o pedido (outra pergunta, um relato, o nome de outra pós)? Aí quem escreve é a IA, com o
+ * texto aprovado do retorno: a fala fixa não responde o resto. Caso de 08/12/2026: "Qual valor?" e, na mensagem
+ * seguinte, "É voltada para grandes ou pequenos animais?". A fala fixa sairia sozinha e a pergunta ficaria no ar.
+ * Na dúvida sobra palavra, e a IA escreve.
+ */
+export function levaTemMaisQueOPedido(itens: readonly Item[]): boolean {
+  return falasDosItens(itens).some((f) => f.split(/[^a-z]+/).some((p) => p.length > 1 && !PALAVRAS_DO_PEDIDO.has(p)));
 }
 
 /** O lead disse que hoje não consegue: os horários da quebra começam amanhã. */
@@ -222,8 +243,21 @@ export function retornoDaQuebra(id: string, horarios: readonly HorarioDaAgenda[]
   };
 }
 
-/** 2º pedido com a formação por confirmar: o envio saiu e a fala leva a pergunta. Sem oferta de horário. */
-export function retornoLiberadoComFormacao(retorno: Record<string, unknown>, pergunta: string, pedidos: number): Record<string, unknown> {
+/**
+ * 2º pedido com a formação por confirmar: o envio saiu e a fala leva a pergunta. Sem oferta de horário.
+ * `leituraDaIa` = a leva tem mais do que o pedido: sem fala pronta, a IA responde o resto e usa as mesmas palavras.
+ */
+export function retornoLiberadoComFormacao(retorno: Record<string, unknown>, pergunta: string, pedidos: number, leituraDaIa = false): Record<string, unknown> {
+  if (leituraDaIa) {
+    return {
+      ...retorno,
+      pedido_de_valor: { estado: 'liberado', pedidos, falta_formacao: true },
+      resultado: 'Segundo pedido: o cronograma com o valor integral foi enviado. A formação do lead ainda não foi confirmada.',
+      instrucao: `Responda em uma frase o que mais o lead trouxe na mensagem. Depois diga, com estas palavras: "${FALA_CRONOGRAMA_ENVIADO}" `
+        + `Feche com esta pergunta, sem oferecer horário: "pra eu ver um horário com o monitor, só me confirma: ${perguntaSemAbertura(pergunta)}" `
+        + 'Quando ele responder, registre a formação e chame verificar_compatibilidade_curso antes de oferecer horário.',
+    };
+  }
   return {
     ...retorno,
     pedido_de_valor: { estado: 'liberado', pedidos, falta_formacao: true },

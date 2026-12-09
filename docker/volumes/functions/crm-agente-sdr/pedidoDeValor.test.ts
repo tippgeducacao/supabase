@@ -5,7 +5,7 @@ import { avaliarFicha, montarBlocoFicha, type EntradaFicha, type FichaCarregada,
 import type { HorarioDaAgenda } from './horarioNoEnvio';
 import {
   classificarPedidoDaRodada, decidirPedidoDeValor, detectarPedidoDeValor, FALA_QUEBRA_DO_VALOR, falaDaQuebra, falaDoEnvioComFormacao,
-  falaProntaDoRetorno, fechoDaQuebra, horariosDaQuebra, leadDescartouHoje, PERGUNTA_DATA_DE_CONCLUSAO, PERGUNTA_DO_PERIODO, perguntaDeFormacaoQueFalta,
+  falaProntaDoRetorno, fechoDaQuebra, horariosDaQuebra, leadDescartouHoje, levaTemMaisQueOPedido, PERGUNTA_DATA_DE_CONCLUSAO, PERGUNTA_DO_PERIODO, perguntaDeFormacaoQueFalta,
   registrarLiberacaoNaJornada, registrarQuebraNaJornada, responderComAQuebra, retornoDaQuebra, SAIDA_QUEBRA_DO_VALOR,
 } from './pedidoDeValor';
 import { opcoesDeAgenda } from './travasDeterministicas';
@@ -74,6 +74,34 @@ describe('o pedido de valor, lido da mensagem do lead', () => {
 
   it('a citação embutida pelo webhook não conta: o template citado fala em valor, o lead só disse sim', () => {
     expect(detectarPedidoDeValor(lote('[Em resposta à mensagem: condição com valor promocional do lote] Sim'))).toBe(false);
+  });
+
+  // 08/12/2026, conversa real: "Qual valor?" e, na mesma leva, a pergunta sobre o conteúdo da pós. Com a fala
+  // fixa a pergunta ficaria sem resposta. A leva com mais do que o pedido é escrita pela IA.
+  it('a leva com outra pergunta junto do valor tem mais do que o pedido', () => {
+    expect(classificarPedidoDaRodada(lote('Qual valor?', 'É voltada para grandes ou pequenos animais?', 'Ou engloba os dois'), null)).toBe('valor');
+    expect(levaTemMaisQueOPedido(lote('Qual valor?', 'É voltada para grandes ou pequenos animais?', 'Ou engloba os dois'))).toBe(true);
+    for (const fala of ['Qual o valor e como funciona?', 'qual o valor? é presencial?', 'Qual o valor da pós de clínica médica?',
+      'Me manda os valores não estou podendo falar agora', 'Pode ser agora. Eu preciso saber quanto seria o valor da mensalidade.',
+      'Oii tudo bem? Hoje não consigo mesmo, queria saber dos valores e condições de pagamentos', 'como funciona o parcelamento?',
+      'Bom dia! Poderia me dar mais informações sobre turmas e valores?']) {
+      expect(levaTemMaisQueOPedido(lote(fala)), fala).toBe(true);
+    }
+  });
+
+  it.each([
+    'Qual o valor ???', 'Qual valor ?', 'Valor?', 'Quais os valores ?', 'Os valores', 'E valor curso', 'Qual o valor da pos?', 'Qual o valor da bolsa?',
+    'Mas qual o valor', 'Tem algum valor', 'Gostaria de saber os valores', 'Eu só gostaria de saber qual o valor da pós', 'Quanto fica o curso',
+    'Quero saber o valor da mensalidade', 'QUAL O VALO DAS MENSALIDADES', 'Qual seria o valor do meu investimento?',
+    'Apenas quero saber valor e formas de pagamento.', 'M passa tb os valores, por gentileza?', 'quanto custa?', 'qual o preço?',
+    'me manda os valores por aqui', 'pode me mandar o cronograma então?', 'Receber Cronograma',
+  ])('a leva é só o pedido, e a fala sai pronta: %s', (fala) => {
+    expect(levaTemMaisQueOPedido(lote(fala))).toBe(false);
+  });
+
+  it('saudação em mensagem separada e a citação do webhook não contam como outro assunto', () => {
+    expect(levaTemMaisQueOPedido(lote('Oi, boa tarde', 'qual o valor?'))).toBe(false);
+    expect(levaTemMaisQueOPedido(lote('[Em resposta à mensagem: condição especial do primeiro lote] Qual o valor?'))).toBe(false);
   });
 
   it('"hoje não consigo" tira os horários de hoje da quebra', () => {
@@ -270,9 +298,10 @@ describe('ferramenta envia_informacoes com a regra do valor', () => {
   };
   const amanha = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() + 86_400_000));
   const enviosDoPdf = () => mocks.fetch.mock.calls.filter(([url]) => !String(url).includes('disponibilidade')).length;
-  const ctxBase = (pedido: 'valor' | 'material' | null, inicioRodada = new Date().toISOString()): CtxConversa => ({
+  // `falaFixa`: a leva é só o pedido (padrão dos casos abaixo). Pedido que só a IA leu nunca tem fala fixa.
+  const ctxBase = (pedido: 'valor' | 'material' | null, inicioRodada = new Date().toISOString(), falaFixa = pedido !== null): CtxConversa => ({
     telefone: '5500000000000', remotejid: '5500000000000@s.whatsapp.net', waAccountId: 'conta-teste', leadId: null, oportunidadeId: null,
-    ficha: { inicioRodada }, horarioNoEnvio: true, fluxoDoValor: { pedido, semHoje: false },
+    ficha: { inicioRodada }, horarioNoEnvio: true, fluxoDoValor: { pedido, semHoje: false, falaFixa },
   });
   const chamar = (ctx: CtxConversa, conteudo = 'valor') => executarTool(supabase, {
     id: 'tool-valor', name: 'envia_informacoes', input: { curso_escolhido: 'Sanidade Avícola', conteudo },
@@ -327,6 +356,33 @@ describe('ferramenta envia_informacoes com a regra do valor', () => {
     const depois = await chamar(ctxBase('valor', new Date(Date.now() + 1000).toISOString()));
     expect(depois).toMatchObject({ cronograma_enviado: true, pedido_de_valor: { estado: 'liberado', pedidos: 2 } });
     expect(enviosDoPdf()).toBe(1);
+  });
+
+  // 08/12/2026, conversa real: "Qual valor?" + "É voltada para grandes ou pequenos animais?" na mesma leva.
+  it('1º pedido com outra pergunta na leva: a decisão e a marca são as mesmas, e quem escreve é a IA, com o texto aprovado', async () => {
+    const r = await chamar(ctxBase('valor', undefined, false));
+    expect(enviosDoPdf()).toBe(0);
+    expect(r).toMatchObject({ status: 'bloqueado', output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false,
+      pedido_de_valor: { estado: 'quebra', pedidos: 1, motivo: 'primeiro_pedido' } });
+    expect(falaProntaDoRetorno(r)).toBe('');
+    expect(String(r.resultado)).toContain(FALA_QUEBRA_DO_VALOR);
+    expect(String(r.instrucao)).toContain('Antes dele, responda em uma frase o que mais o lead trouxe na mensagem.');
+    expect(String(r.instrucao)).toContain('tenho amanhã às 9h ou 15h. qual fica melhor pra vc?');
+    expect((r.slots_raw as unknown[]).length).toBe(2);
+    expect(estado.jornada.valor?.quebra_em).toBeTruthy();
+  });
+
+  it('2º pedido com outra pergunta na leva e a formação por confirmar: o PDF sai e a IA escreve, com a fala do envio e a pergunta', async () => {
+    await chamar(ctxBase('valor', '2026-12-08T10:00:00.000Z'));
+    const r = await chamar(ctxBase('valor', new Date(Date.now() + 1000).toISOString(), false));
+    expect(enviosDoPdf()).toBe(1);
+    expect(r).toMatchObject({ cronograma_enviado: true, pedido_de_valor: { estado: 'liberado', pedidos: 2, falta_formacao: true } });
+    expect(falaProntaDoRetorno(r)).toBe('');
+    expect(String(r.instrucao)).toContain('Responda em uma frase o que mais o lead trouxe na mensagem.');
+    expect(String(r.instrucao)).toContain('te enviei o cronograma da pós por aqui, com os professores, os módulos e o valor integral.');
+    expect(String(r.instrucao)).toContain('só me confirma: sua graduação em Medicina Veterinária está concluída?');
+    expect(r.slots_raw).toBeUndefined();
+    expect(estado.jornada.valor?.liberado_em).toBeTruthy();
   });
 
   it('a mesma chamada de novo na mesma rodada devolve a mesma quebra, sem contar outro pedido', async () => {

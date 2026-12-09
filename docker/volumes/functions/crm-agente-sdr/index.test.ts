@@ -1042,7 +1042,7 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
     expect(fronteiras.executar).toHaveBeenCalledOnce();
     const [, chamada, ctx] = fronteiras.executar.mock.calls[0];
     expect(chamada).toMatchObject({ name: 'envia_informacoes', input: { conteudo: 'valor', curso_escolhido: curso } });
-    expect(ctx.fluxoDoValor).toEqual({ pedido: 'valor', semHoje: false });
+    expect(ctx.fluxoDoValor).toEqual({ pedido: 'valor', semHoje: false, falaFixa: true });
     expect(fronteiras.enviar).toHaveBeenCalledOnce();
     expect(fronteiras.enviar.mock.calls[0][1]).toBe(QUEBRA);
     // O histórico guarda a chamada, o retorno e a fala que o lead recebeu, nesta ordem.
@@ -1054,6 +1054,28 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
     expect(eventos('pedido_de_valor')[0]).toMatchObject({ pedido: 'valor', estado: 'quebra', motivo: 'primeiro_pedido', em_codigo: true });
     expect(eventos('fala_em_codigo')).toHaveLength(1);
     expect(eventos('cronograma_pedido')).toHaveLength(0);
+  });
+
+  // 08/12/2026, conversa real: "Qual valor?" e a pergunta sobre o conteúdo da pós na mesma leva. A fala fixa
+  // sairia sozinha e a pergunta ficaria no ar. A ferramenta roda em código do mesmo jeito; quem escreve é a IA.
+  it('1º pedido com outra pergunta na leva: a ferramenta roda em código e a fala é do modelo, não a fixa', async () => {
+    const leva = 'Qual valor?\nÉ voltada para grandes ou pequenos animais?';
+    preparar(leva);
+    // Como em produção: a volta do modelo lê o histórico já com a chamada e o retorno da ferramenta (os horários).
+    fronteiras.historico.mockImplementation(async () => [{ role: 'user', content: leva }, ...gravadas()]);
+    const { fala_pronta: _fixa, ...semFalaPronta } = retornoDaQuebra;
+    fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, ...semFalaPronta, resultado: 'Texto aprovado, use inteiro.' }));
+    const DO_MODELO = 'ela engloba os dois. o valor integral não é o que vc veria no meet hoje.\n\ntenho hoje às 15h30. esse horário fica bom pra vc?';
+    fronteiras.chamarPrincipal.mockResolvedValue({ content: [{ type: 'text', text: DO_MODELO }] });
+    await rodar();
+    expect(fronteiras.executar).toHaveBeenCalledOnce();
+    const [, chamada, ctx] = fronteiras.executar.mock.calls[0];
+    expect(chamada).toMatchObject({ name: 'envia_informacoes', input: { conteudo: 'valor', curso_escolhido: curso } });
+    expect(ctx.fluxoDoValor).toEqual({ pedido: 'valor', semHoje: false, falaFixa: false });
+    expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar.mock.calls.map((c) => c[1]).join('\n')).toContain('ela engloba os dois');
+    expect(eventos('pedido_de_valor')[0]).toMatchObject({ pedido: 'valor', estado: 'quebra', em_codigo: true, fala_fixa: false });
+    expect(eventos('fala_em_codigo')).toHaveLength(0);
   });
 
   it('2º pedido, depois da quebra: a ferramenta é chamada de novo em código, também quando o pedido é do cronograma', async () => {

@@ -110,9 +110,10 @@ export type CtxConversa = ContextoElegibilidade & {
   horarioNoEnvio?: boolean;
   /**
    * Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): presente = a regra vale nesta rodada.
-   * `pedido` é o que a mensagem do lead trouxe; `semHoje` = ele disse que hoje não consegue.
+   * `pedido` é o que a mensagem do lead trouxe; `semHoje` = ele disse que hoje não consegue;
+   * `falaFixa` = a leva é só o pedido, e a fala sai pronta do retorno (com mais assunto, a IA escreve).
    */
-  fluxoDoValor?: { pedido: PedidoDaRodada; semHoje: boolean };
+  fluxoDoValor?: { pedido: PedidoDaRodada; semHoje: boolean; falaFixa: boolean };
 };
 
 function sdrApi(path: string, init: RequestInit = {}): Promise<Response> {
@@ -1564,9 +1565,9 @@ export async function executarTool(
             if (decisao.estado === 'quebra') {
               const quebra = await responderComAQuebra({
                 id, hojeIso: hojeBrasilia().iso, semHoje: ctx.fluxoDoValor.semHoje, pedidosAntes: ficha.entrada.jornada.valor?.pedidos ?? 0,
-                // O motor só lê pedido de valor em mensagem curta. Sem essa leitura, quem viu o pedido foi a IA
-                // (mensagem longa, com outros assuntos): ela escreve, com o texto aprovado do retorno.
-                leituraDaIa: ctx.fluxoDoValor.pedido !== 'valor',
+                // A fala fixa só sai quando a leva é só o pedido. Com mais assunto (outra pergunta, mensagem longa
+                // que só a IA leu), ela escreve, com o texto aprovado do retorno.
+                leituraDaIa: !ctx.fluxoDoValor.falaFixa,
                 consultarAgenda: () => dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido ?? '' }, ctx),
                 marcar: () => registrarNaJornada(supabase, ctx.telefone, (j) => registrarQuebraNaJornada(j)),
               });
@@ -1597,16 +1598,19 @@ export async function executarTool(
         }
         // Horário no envio (horarioNoEnvio.ts): o passo depois do envio é decidido aqui, com a agenda consultada em
         // código. Falha na agenda não derruba o envio: o retorno fecha com a pergunta sem horário.
+        // 2º pedido de valor com a formação por confirmar: a resposta fecha com a pergunta dela, sem horário.
+        let fechaComAFormacao = false;
         if (valorLiberado && fichaAntes) {
           try { await registrarNaJornada(supabase, ctx.telefone, (j) => registrarLiberacaoNaJornada(j)); }
           catch (e) { console.error('[crm-agente-sdr] jornada (valor liberado):', (e as Error)?.message ?? e); }
           const pedidos = (fichaAntes.entrada.jornada.valor?.pedidos ?? 0) + 1;
           const pergunta = retorno?.cronograma_enviado === true
             ? perguntaDeFormacaoQueFalta(fichaAntes, String(input?.curso_escolhido || retorno.curso || '')) : null;
-          retorno = pergunta ? retornoLiberadoComFormacao(retorno, pergunta, pedidos)
+          fechaComAFormacao = Boolean(pergunta);
+          retorno = pergunta ? retornoLiberadoComFormacao(retorno, pergunta, pedidos, !ctx.fluxoDoValor?.falaFixa)
             : { ...retorno, pedido_de_valor: { estado: 'liberado', pedidos, falta_formacao: false } };
         }
-        if (ctx.horarioNoEnvio && !ehPortfolio && !ctx.soInformar && retorno?.cronograma_enviado === true && !retorno.fala_pronta) {
+        if (ctx.horarioNoEnvio && !ehPortfolio && !ctx.soInformar && retorno?.cronograma_enviado === true && !retorno.fala_pronta && !fechaComAFormacao) {
           const entrada = fichaAntes?.entrada;
           const situacao: SituacaoDoEnvio = {
             reuniaoMarcada: entrada?.agendado === true,
