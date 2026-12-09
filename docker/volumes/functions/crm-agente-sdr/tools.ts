@@ -382,7 +382,10 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
   let formacaoChecada = true;
   try {
     const lead = await buscarLead(supabase, ctx.remotejid);
-    if (lead && !String(lead.formacao_academica ?? '').trim()) formacaoChecada = false;
+    // 09/12/2026: quem já compareceu a uma reunião desta pós tem a formação conferida (ficha), mesmo sem o campo.
+    if (lead && !String(lead.formacao_academica ?? '').trim()) {
+      formacaoChecada = ctx.modoTeste ? false : (await carregarFicha(supabase, ctx))?.avaliacao.formacaoConferidaNaReuniao === true;
+    }
   } catch (e) {
     console.log(`[crm-agente-sdr] aviso de formação na disponibilidade falhou (segue): ${(e as Error).message}`);
   }

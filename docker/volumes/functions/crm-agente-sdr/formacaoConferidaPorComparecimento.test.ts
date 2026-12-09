@@ -125,3 +125,12 @@ describe('migration do registro por comparecimento', () => {
     expect(sql).toContain("fn_sdr_api_resolver_pos_graduacao(a.pos_graduacao_interesse)->>'id', '')::uuid = v_curso_id");
   });
 });
+
+describe('agenda: o aviso de graduação não verificada', () => {
+  // Teste real de 09/12: com a formação conferida pela reunião, a agenda ainda devolvia "a graduação deste lead
+  // ainda NÃO foi verificada", porque olhava só o campo formacao_academica (vazio em quem o vendedor agendou).
+  it('lê a ficha antes de avisar', () => {
+    const fonte = readFileSync(new URL('./tools.ts', import.meta.url), 'utf8');
+    expect(fonte).toContain('formacaoChecada = ctx.modoTeste ? false : (await carregarFicha(supabase, ctx))?.avaliacao.formacaoConferidaNaReuniao === true;');
+  });
+});
