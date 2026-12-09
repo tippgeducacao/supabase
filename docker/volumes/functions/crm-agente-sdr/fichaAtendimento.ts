@@ -41,7 +41,8 @@ export type ColetaJornada = {
 };
 export type Jornada = {
   /** Cada troca efetiva tem uma abertura própria, mesmo quando volta a uma conta antiga. */
-  aberturas_numero?: import('./aberturaTrocaNumero.ts').MemoriaAberturasNumero;
+  /** Legado: reserva do aviso de troca de número, removido em 09/12/2026. Nada mais lê nem grava. */
+  aberturas_numero?: unknown;
   /** Perguntas de carreira efetivamente enviadas no piloto, por curso. Não conta geração falha. */
   // Nome preservado: registra também os IDs retomada:* de agenda/perguntas gerais.
   followup_carreira?: { escopo: string; pergunta_id: string; enviado_em: string }[];

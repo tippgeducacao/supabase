@@ -46,7 +46,7 @@ import { chamarFatosDaEtapa, chamarRoteadorDeEtapa, etapaDoRoteador, leituraDoHi
 import { modeloOpenaiPermitido } from '../crm-agente-sdr/modelosOpenai.ts';
 import { blocoCarreira, carregarCarreiraPorNome } from '../crm-agente-sdr/carreiraPos.ts';
 import { contextoEspecialidadeCannabis } from '../crm-agente-sdr/especialidadeCannabis.ts';
-import { comAberturaNumero, NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/aberturaTrocaNumero.ts';
+import { NOTA_ABERTURA_CONTROLADA } from '../crm-agente-sdr/aberturaTrocaNumero.ts';
 import { VERSAO_MEMORIA_HUMANA } from '../crm-agente-sdr/memoriaHumana.ts';
 import { fatoDaColeta, proximoPassoDaColeta } from '../crm-agente-sdr/proximoPassoColeta.ts';
 import { instrucaoResultadoMaterial } from '../_shared/resultadoEnvioMaterial.ts';
@@ -489,7 +489,6 @@ Deno.serve(async (req) => {
     }
   };
   const aberturaControlada = provedorAlternativo?.nome === 'openai';
-  let aberturaPendente = aberturaControlada && Boolean(entrada.troca_de_numero);
   // Espelho do index.ts (canário): o cumprimento da fala do lead é retribuído, uma vez por turno.
   let falaDoTurno: string | undefined;
   let saudouNoTurno = false;
@@ -553,7 +552,7 @@ Deno.serve(async (req) => {
             templateAtual: troca.template ? { nome: null, conteudo: troca.template, em: new Date().toISOString() } : null },
           { atual: troca.conta_atual ? { id: 'conta-atual-simulada', persona: 'qualificador', nome: troca.conta_atual, numero_display: null } : null,
             anterior: troca.conta_anterior ? { id: 'conta-anterior-simulada', persona: 'qualificador', nome: troca.conta_anterior, numero_display: null } : null },
-          { agendado: troca.agendado, aberturaControlada },
+          { agendado: troca.agendado },
         ) : null;
         const ratchetIgnorado = Boolean(notaTroca) && !troca?.agendado;
         if (entrada.usar_router) {
@@ -672,10 +671,6 @@ Deno.serve(async (req) => {
       },
       humanizar: humanizarTexto,
       prepararFala: texto => {
-        if (aberturaPendente) {
-          aberturaPendente = false;
-          return comAberturaNumero(texto, 0);
-        }
         if (!fichaSim || saudouNoTurno) return texto;
         saudouNoTurno = true;
         return garantirSaudacao(texto, falaDoTurno).texto;

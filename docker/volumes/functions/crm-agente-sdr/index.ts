@@ -91,6 +91,7 @@ import { prepararMensagem } from './midia.ts';
 import { persistirEntradasDoLote, registrarEntrada } from './historicoEntradaPausa.ts';
 import { aguardarAudiosDoHistorico, contarAudiosPendentes } from './sincronizacaoAudio.ts';
 import { conversaTexto, enviarResposta, humanizarTexto, removerRaciocinioVazado } from './saida.ts';
+import { enviarFala } from './enviarFala.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
 import { cliqueDoPayload, notaCliqueLigada, notaConviteLigada, notaDosCliques, type Clique } from './cliqueDeBotao.ts';
@@ -114,7 +115,7 @@ import { capturarEtapa, observadorDaRodada, observarSemInterromper, type Observa
 import { type AgenteRouter, carregarConfigRouterJev, type LeituraJev, leituraDoRouter, pedidoJevRouter, rotearComJev } from './routerJev.ts';
 import { blocoDaLeitura, carregarConfigLeituraJev, efeitosDaLeitura, leituraDasRespostas, lerLeadComJev, type LeituraLead, pedidoJevLeitura } from './leituraJev.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, comNotaNoContexto, comNotaParaRouter, notaTrocaDeNumero, resumoDoSinal, sinalInerte, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
-import { enviarComAberturaNumero, NOTA_ABERTURA_CONTROLADA, sinalDoAvisoNestaFala } from './aberturaTrocaNumero.ts';
+import { NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
 import { horarioDaAula } from './travasDeterministicas.ts';
 import {
   carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda, reunioesAgora, trocarNotaDasReunioes,
@@ -632,7 +633,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
       dadosDaConta(supabase, sinalTroca.contaAtual),
       dadosDaConta(supabase, sinalTroca.contaAnterior),
     ]);
-    notaTroca = notaTrocaDeNumero(sinalTroca, { atual: contaAtual, anterior: contaAnterior }, { agendado: lead?.agendado === true, aberturaControlada });
+    notaTroca = notaTrocaDeNumero(sinalTroca, { atual: contaAtual, anterior: contaAnterior }, { agendado: lead?.agendado === true });
   }
   if (modoTroca !== 'off' && (sinalTroca.trocou || sinalTroca.contasNoLote > 1)) {
     tel.registrar('troca_de_numero', {
@@ -1103,13 +1104,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     const textoConfirmacao = textoConfirmacaoAgendamento(confirmacao);
     const motivo = ferramenta === 'remarcar_agendamento' ? 'reuniao_remarcada' : 'reuniao_criada';
     try {
-      const enviada = await enviarComAberturaNumero({
-        banco: supabase, telefone, interacaoId: tel.rodadaId, texto: humanizarTexto(textoConfirmacao),
-        sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
-        registrar: (tipo, dados) => tel.registrar(tipo, dados),
-        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, undefined,
-          aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
-      });
+      const enviada = await enviarFala(humanizarTexto(textoConfirmacao),
+        (fala) => enviarResposta(ctx, fala, renovar, tel, undefined,
+          aberturaControlada ? 'codigo' : fracionamentoAtual()));
       const entregue = enviada.envio.aceitos > 0;
       tel.registrar('confirmacao_agendamento_em_codigo', { motivo, com_link: Boolean(confirmacao.link), entregue });
       if (entregue) return aberturaControlada ? enviada.texto : textoConfirmacao;
@@ -1164,13 +1161,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     tel.registrar('resposta_automatica_do_lead', { respondeu: !jaAguardando });
     if (!jaAguardando) {
       if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: FALA_PARA_ROBO });
-      const enviada = await enviarComAberturaNumero({
-        banco: supabase, telefone, interacaoId: tel.rodadaId, texto: FALA_PARA_ROBO,
-        sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
-        registrar: (tipo, dados) => tel.registrar(tipo, dados),
-        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
-          aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
-      });
+      const enviada = await enviarFala(FALA_PARA_ROBO,
+        (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
+          aberturaControlada ? 'codigo' : fracionamentoAtual()));
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
     }
     tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: !jaAguardando, motivo: 'resposta_automatica' }, Date.now() - inicioRodada);
@@ -1184,13 +1177,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     tel.registrar('portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
     if (envio.portfolio_enviado === true) {
       if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: FALA_DEPOIS_DO_PORTFOLIO_INDICACAO });
-      const enviada = await enviarComAberturaNumero({
-        banco: supabase, telefone, interacaoId: tel.rodadaId, texto: FALA_DEPOIS_DO_PORTFOLIO_INDICACAO,
-        sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
-        registrar: (tipo, dados) => tel.registrar(tipo, dados),
-        enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
-          aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
-      });
+      const enviada = await enviarFala(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO,
+        (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
+          aberturaControlada ? 'codigo' : fracionamentoAtual()));
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
       tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: true, motivo: 'portfolio_indicacao' }, Date.now() - inicioRodada);
       return;
@@ -1619,14 +1608,10 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           if (comPresente.anexou) tel.registrar('presente_escola_anexado', { onde: 'despedida_com_tool' });
           tel.registrar('despedida_deterministica', { tool: encerramento?.tool, motivo: encerramento ? motivoDoEncerramento(encerramento) : null, formacao: formacaoDaConversa });
           if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: comPresente.texto });
-          const despedidaEnviada = await enviarComAberturaNumero({
-            banco: supabase, telefone, interacaoId: tel.rodadaId, texto: humanizarTexto(comPresente.texto),
-            sinal: sinalDoAvisoNestaFala({ controlada: aberturaControlada, aplicarTroca, pausouPorTool, sinal: sinalTroca }),
-            registrar: (tipo, dados) => tel.registrar(tipo, dados),
-            enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel,
+          const despedidaEnviada = await enviarFala(humanizarTexto(comPresente.texto),
+            (fala) => enviarResposta(ctx, fala, renovar, tel,
               pausouPorTool ? undefined : () => iaPausada(remotejid),
-              aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
-          });
+              aberturaControlada ? 'codigo' : fracionamentoAtual()));
           if (aberturaControlada && despedidaEnviada.envio.aceitos) {
             await gravarMensagem(supabase, remotejid, { role: 'assistant', content: despedidaEnviada.texto });
           }
@@ -1730,13 +1715,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           ? garantirSaudacao(humanizarTexto(semCertificado.texto), conteudo)
           : { texto: humanizarTexto(semCertificado.texto), acrescentou: null };
         if (fala.acrescentou) tel.registrar('saudacao_garantida', { prefixo: fala.acrescentou });
-        const { envio, texto: textoEnviado } = await enviarComAberturaNumero({
-          banco: supabase, telefone, interacaoId: tel.rodadaId, texto: fala.texto,
-          sinal: sinalDoAvisoNestaFala({ controlada: aberturaControlada, aplicarTroca, pausouPorTool, sinal: sinalTroca }),
-          registrar: (tipo, dados) => tel.registrar(tipo, dados),
-          enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, pausouPorTool ? undefined : () => iaPausada(remotejid),
-          aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),
-        });
+        const { envio, texto: textoEnviado } = await enviarFala(fala.texto,
+          (fala) => enviarResposta(ctx, fala, renovar, tel, pausouPorTool ? undefined : () => iaPausada(remotejid),
+          aberturaControlada ? 'codigo' : fracionamentoAtual()));
         if (registrarFalaAposEnvio && envio?.aceitos) {
           await gravarMensagem(supabase, remotejid, { role: 'assistant', content: textoEnviado });
         }

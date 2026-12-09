@@ -50,8 +50,8 @@ import {
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
-import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
-import { enviarComAberturaNumero, NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
+import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal } from './trocaDeNumero.ts';
+import { NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
 import { carregarDiasSemAtendimento, extrairPrimeiroNome, montarContextoTemporal, quandoFalarComVoce } from './contexto.ts';
 import { INSTRUCAO_MEMORIA_HUMANA } from './memoriaHumana.ts';
 import { carregarStatusMateriais } from './envioMateriais.ts';
@@ -67,6 +67,7 @@ import {
   type Msg,
 } from './historico.ts';
 import { enviarResposta } from './saida.ts';
+import { enviarFala } from './enviarFala.ts';
 // Só os tipos: a consulta de agenda entra por import dinâmico (tools.ts lê o ambiente ao carregar).
 import type { CtxConversa, DadosDisponibilidade } from './tools.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
@@ -747,7 +748,6 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     const contextoMateriais = await carregarStatusMateriais(supabase, { telefone, waAccountId: contaLead });
     const provedor = await selecionarProvedorDoLead(supabase, telefone);
     let contextoPiloto = '';
-    let sinalAbertura: SinalTrocaDeNumero | null = null;
     let leadGeracao = lead;
     let aulaDoLead: AulaParaPrompt | null = null;
     if (provedor) {
@@ -770,9 +770,8 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
         if (aberturaControlada) contextoPiloto += '\n\n' + NOTA_ABERTURA_CONTROLADA;
         const sinal = await carregarSinalTrocaDeNumero(supabase, { telefone, contaAtual: contaLead, itens: [], contasNoLote: 1, somenteSaidas: true });
         if (sinal.trocou) {
-          if (aberturaControlada) sinalAbertura = sinal;
           const [atual, anterior] = await Promise.all([dadosDaConta(supabase, contaLead), dadosDaConta(supabase, sinal.contaAnterior)]);
-          contextoPiloto += '\n\n' + notaTrocaDeNumero(sinal, { atual, anterior }, { agendado: lead.agendado, iniciativa: 'followup', aberturaControlada });
+          contextoPiloto += '\n\n' + notaTrocaDeNumero(sinal, { atual, anterior }, { agendado: lead.agendado, iniciativa: 'followup' });
           tel.registrar('troca_de_numero', { ...resumoDoSinal(sinal), origem: 'followup', aplicado: true });
         }
       }
@@ -822,12 +821,9 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     const semCertificado = semCertificadoAntesDoFim(message, aulaDoLead);
     if (semCertificado.removido) tel.registrar('certificado_retido', { motivo: 'aula_nao_terminou', origem: 'followup' });
     // Envia pelo MESMO pipeline (fraciona + delay + crm-whatsapp-send).
-    const { envio, texto: textoEnviado } = await enviarComAberturaNumero({
-      banco: supabase, telefone, interacaoId: tel.rodadaId, texto: semCertificado.texto, sinal: sinalAbertura,
-      registrar: (tipo, dados) => tel.registrar(tipo, dados),
-      enviar: (fala, controle) => enviarResposta(ctx, fala, lockRenovar(supabase, remotejid), tel, interrompido,
-        provedorResposta === 'openai' || sinalAbertura ? 'codigo' : 'modelo', controle),
-    });
+    const { envio, texto: textoEnviado } = await enviarFala(semCertificado.texto,
+      (fala) => enviarResposta(ctx, fala, lockRenovar(supabase, remotejid), tel, interrompido,
+        provedorResposta === 'openai' ? 'codigo' : 'modelo'));
     if (!envio.aceitos) {
       tel.registrar('followup_pulado', { motivo: 'nenhuma_parte_aceita', stage });
       return false;

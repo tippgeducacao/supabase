@@ -15,7 +15,6 @@ import type { Telemetria } from './eventos.ts';
 import { contemArtefatoAntml, contemAvaliacaoInterna } from './bastidorEditorial.ts';
 import { limparTagsDoCanal } from './canalResposta.ts';
 import { contemLinkCritico, contemLinkReuniao, fracionarTextoDeterministico, prepararQuebras } from './fracionamentoTexto.ts';
-import type { ControleAceiteAbertura } from './aberturaTrocaNumero.ts';
 export { contemLinkCritico, contemLinkReuniao } from './fracionamentoTexto.ts';
 
 export type ModoFracionamento = 'modelo' | 'codigo';
@@ -464,7 +463,7 @@ export function calcularDelaySegundos(mensagem: string): number {
   return Math.round(delay * 10) / 10;
 }
 
-async function enviarChunk(ctx: CtxConversa, conteudo: string, confirmarAceite = false): Promise<{ ok: boolean; status: number; erro?: string; desconhecido?: boolean; waMessageId?: string }> {
+async function enviarChunk(ctx: CtxConversa, conteudo: string): Promise<{ ok: boolean; status: number; erro?: string; desconhecido?: boolean }> {
   const res = await fetch(SEND_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${SERVICE_ROLE}`, 'Content-Type': 'application/json' },
@@ -483,13 +482,6 @@ async function enviarChunk(ctx: CtxConversa, conteudo: string, confirmarAceite =
     console.error(`[crm-agente-sdr] crm-whatsapp-send HTTP ${res.status}: ${corpo}`);
     return { ok: false, status: res.status, erro: `HTTP ${res.status}: ${cortar(corpo, 500)}` };
   }
-  if (confirmarAceite) {
-    const retorno = await res.json().catch(() => null);
-    if (retorno?.success !== true || typeof retorno.wa_message_id !== 'string' || !retorno.wa_message_id) {
-      return { ok: false, status: res.status, desconhecido: true, erro: 'aceite_nao_comprovado' };
-    }
-    return { ok: true, status: res.status, waMessageId: retorno.wa_message_id };
-  }
   return { ok: true, status: res.status };
 }
 
@@ -506,7 +498,6 @@ export async function enviarResposta(
   tel?: Pick<Telemetria, 'registrar' | 'capturarEtapa'>,
   pausada?: () => Promise<boolean>,
   modoFracionamento: ModoFracionamento = 'modelo',
-  abertura?: ControleAceiteAbertura,
 ): Promise<ResultadoEnvioResposta> {
   // Marcador das instruções fixas (prefixoFixo.ts) que escapou vira o valor antes de tudo.
   texto = trocarMarcadores(texto, ctx.marcadores);
@@ -564,13 +555,10 @@ export async function enviarResposta(
       });
       break;
     }
-    const env = await enviarChunk(ctx, chunk, Boolean(abertura));
+    const env = await enviarChunk(ctx, chunk);
     await tel?.capturarEtapa?.('envio_whatsapp', { texto: chunk, delay_s: delay }, { ok: env.ok, status: env.status, desconhecido: env.desconhecido === true });
     if (env.ok) {
       enviados++;
-      if (enviados === 1) {
-        await abertura?.primeiroAceite();
-      }
     }
     tel?.registrar(
       'chunk_enviado',
@@ -579,8 +567,6 @@ export async function enviarResposta(
       env.ok ? undefined : env.erro,
     );
     if (env.desconhecido) { desconhecido = true; break; }
-    // Se a abertura falhou, não entregar só o corpo nem registrar o aviso como enviado.
-    if (abertura && !env.ok) break;
     await renovarLock(); // rodada longa não pode perder o lock pro TTL
   }
   return { aceitos: enviados, canal: 'texto', estado: enviados ? 'aceito' : cancelado ? 'cancelado' : desconhecido ? 'desconhecido' : 'falhou' };

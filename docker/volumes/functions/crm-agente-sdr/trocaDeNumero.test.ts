@@ -141,7 +141,10 @@ describe('nota interna e encaixe no router/contexto', () => {
     expect(nota).toContain('por OUTRO número da PPGVET, «IA SDR» (final 8477), há 3 dias.');
     expect(nota).toContain('há 3 dias');
     expect(nota).toContain('Foi prorrogado o acesso da Escola por mais 30 dias.');
-    expect(nota).toContain('já tinha conversado com ele por outro número');
+    // 09/12/2026: o aviso ao lead foi removido; a nota não manda mais dizer que a conversa era em outro número.
+    expect(nota).toContain('Não avise que o atendimento mudou de número');
+    expect(nota).not.toContain('já tinha conversado com ele por outro número');
+    expect(nota).not.toContain('frases de abertura');
     expect(nota).toContain('NÃO estão pendentes aqui');
     expect(nota).toContain('Não há reunião confirmada');
     expect(nota).not.toContain('\n\n');

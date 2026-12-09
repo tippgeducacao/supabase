@@ -196,7 +196,7 @@ function resumirTemplate(conteudo: string | null | undefined, max = 220): string
 export function notaTrocaDeNumero(
   sinal: SinalTrocaDeNumero,
   contas: { atual?: DadosConta | null; anterior?: DadosConta | null },
-  lead: { agendado?: boolean | null; iniciativa?: 'followup'; aberturaControlada?: boolean },
+  lead: { agendado?: boolean | null; iniciativa?: 'followup' },
 ): string {
   const atual = descreverConta(contas.atual);
   const anterior = descreverConta(contas.anterior);
@@ -213,9 +213,7 @@ export function notaTrocaDeNumero(
     `${PREFIXO_NOTA_INTERNA} TROCA DE NÚMERO. ${lead.iniciativa === 'followup' ? 'Esta retomada ocorre' : 'Esta mensagem chegou'} ${porEsteNumero}, e é por ele que você responde agora. `
       + `A conversa anterior com esta pessoa aconteceu ${porOutroNumero} ${humanizarGap(sinal.gapMin)}. ${origem}`,
     'Como agir nesta resposta:',
-    lead.aberturaControlada
-      ? '- O sistema acrescenta uma das três frases de abertura antes da sua resposta. Não escreva outro aviso de troca de número e não repita uma abertura que aparece no histórico. Não se reapresente espontaneamente; se ele perguntar com quem fala, identifique-se e retome o motivo conhecido do contato.'
-      : '- Diga, em UMA frase curta e natural, que a PPGVET já tinha conversado com ele por outro número (ex.: "vi aqui que a gente já tinha se falado por outro número da PPG"). Não cite horários, nome de atendente nem detalhes daquele atendimento — ele pode ter sido com um vendedor humano.',
+    '- Não avise que o atendimento mudou de número e não se reapresente espontaneamente; se ele perguntar com quem fala, identifique-se e retome o motivo conhecido do contato.',
     '- Horários propostos ou discutidos no outro número que NÃO viraram reunião confirmada NÃO estão pendentes aqui: não peça confirmação, não diga "ficou faltando", "aquele horário" nem "como combinamos". Se fizer sentido avançar para a reunião, recomece pela consulta de disponibilidade ou espere o lead trazer o assunto.',
     `- ${reuniao}`,
     '- Nome, curso de interesse, formação e materiais já enviados continuam valendo: não se reapresente sem ele perguntar quem fala nem pergunte de novo o que ele já respondeu.',
