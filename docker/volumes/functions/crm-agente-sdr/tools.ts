@@ -25,7 +25,7 @@ import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidad
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, falaDoValorVisto, respostaAprovada, respostaAprovadaV2, temRotinaDeEstudo } from './objecoesAprovadas.ts';
-import { carregarObjecao, CHAVE_OBJECOES_POR_TIPO, chaveDaObjecao, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
+import { carregarObjecao, CHAVE_OBJECAO_OUTRA_POS, CHAVE_OBJECOES_POR_TIPO, chaveDaObjecao, chaveDaOutraPos, ehOutraPos, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
 import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
@@ -946,11 +946,11 @@ export function comNomeDoLead(texto: string, nome: string | null | undefined): s
  * `sdr_objecoes` e fecha sempre com um CTA. null = sem linha para a chave, ou falha na leitura: a consulta
  * segue pelo caminho antigo (falha aqui não deixa o lead sem resposta).
  */
-export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ctx: CtxConversa): Promise<Record<string, unknown> | null> {
+export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ctx: CtxConversa, chaveFixa?: string): Promise<Record<string, unknown> | null> {
   try {
     const mensagem = String(input?.mensagem_lead ?? '');
     const ficha = await carregarFicha(supabase, ctx);
-    const chave = chaveDaObjecao(tipo, {
+    const chave = chaveFixa ?? chaveDaObjecao(tipo, {
       dorFinanceira: ctx.leituraJev?.dorFinanceira === true || temDorFinanceira(mensagem),
       falaDeValor: falaDoValorVisto(mensagem),
       // O valor integral chega pelo cronograma. Sem ficha não dá para saber: vale a leitura antiga, pela fala.
@@ -973,6 +973,26 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
 
 async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ctx?: CtxConversa) {
   try {
+    // "Outra pós" (09/12/2026, objecoesPorTipo.ts): a situação vem lida pela IA e escolhe a linha. Quem cursa outra
+    // pós ouve o argumento da rotina uma vez; na segunda, a despedida. A contagem fica na jornada do lead.
+    const tipoLido = String(input?.tipo_objecao ?? '');
+    if (ehOutraPos(tipoLido)) {
+      if (ctx && !ctx.soInformar && ctx.regrasV2 && await chaveDeEnsaioLigada(supabase, CHAVE_OBJECOES_POR_TIPO, ctx.telefone)
+        && await chaveDeEnsaioLigada(supabase, CHAVE_OBJECAO_OUTRA_POS, ctx.telefone)) {
+        let vezes = 1;
+        try {
+          await registrarNaJornada(supabase, ctx.telefone, (j) => {
+            const nova = contarObjecaoNaJornada(j, tipoLido);
+            vezes = Number(nova.objecoes?.[tipoLido] ?? 1);
+            return nova;
+          });
+        } catch (e) { console.error('[crm-agente-sdr] jornada (outra pós):', (e as Error)?.message ?? e); }
+        const outraPos = await objecaoPorTipo(supabase, input, tipoLido, ctx, chaveDaOutraPos(tipoLido, vezes));
+        if (outraPos) return { ...outraPos, situacao: tipoLido, id: toolUseId };
+      }
+      // Chave desligada (ou linha ausente): o caminho de antes, em que "outra pós" entrava como dúvida.
+      input = { ...input, tipo_objecao: 'objecao_duvida' };
+    }
     const filtro = filtroDaObjecao(input, ctx);
     // Ficha (canário): a objeção tratada fica contada na jornada — a ficha mostra "tempo 1x",
     // e o modelo não repete a mesma quebra. Falha aqui não derruba a consulta.

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { chaveDaObjecao, instrucaoDaObjecao, respostaDaObjecao, type LinhaDaObjecao } from './objecoesPorTipo';
+import { chaveDaObjecao, chaveDaOutraPos, ehOutraPos, instrucaoDaObjecao, respostaDaObjecao, TIPOS_OUTRA_POS, type LinhaDaObjecao } from './objecoesPorTipo';
 
 // Sexta 04/12/2026, 14:00 em Brasília.
 const AGORA = Date.parse('2026-12-04T17:00:00Z');
@@ -105,5 +105,44 @@ describe('linhas gravadas em sdr_objecoes', () => {
     expect(l.cta).not.toMatch(/amanh[ãa]|consegue hoje|hoje ainda|ainda hoje/i);
     expect(l.argumento).not.toContain('?');
     expect(l.sobre).not.toContain('?');
+  });
+});
+
+// "Outra pós" (09/12/2026): tipo próprio, com a situação lida pela IA. O fecho da linha diz como ela termina.
+describe('outra pós: a linha de cada situação e o fecho', () => {
+  const DESPEDIDA: LinhaDaObjecao = { chave: 'outra_pos_fechou_em_outra', argumento: '{{nome}}, entendi, sem problema. sucesso na sua pós!',
+    sobre_a_reuniao: null, cta: 'se mais pra frente quiser conhecer outra área, é só me chamar por aqui.', fecho: 'despedida' };
+  const PERGUNTA: LinhaDaObjecao = { chave: 'outra_pos_ja_concluiu', argumento: '{{nome}}, que bom que vc já tem uma pós.',
+    sobre_a_reuniao: null, cta: 'vc tá buscando se especializar em outra área agora?', fecho: 'pergunta' };
+
+  it('cursando: rotina na 1ª vez, despedida depois; as outras duas são a própria chave', () => {
+    expect(chaveDaOutraPos('outra_pos_cursando', 1)).toBe('objecao_rotina_estudo');
+    expect(chaveDaOutraPos('outra_pos_cursando', 2)).toBe('outra_pos_fechou_em_outra');
+    expect(chaveDaOutraPos('outra_pos_fechou_em_outra', 1)).toBe('outra_pos_fechou_em_outra');
+    expect(chaveDaOutraPos('outra_pos_ja_concluiu', 3)).toBe('outra_pos_ja_concluiu');
+    expect(ehOutraPos('objecao_duvida')).toBe(false);
+  });
+
+  it('despedida e pergunta não viram o horário oferecido, mesmo com um que ainda vale', () => {
+    const historico = [consulta(['18:30'])] as any;
+    const d = respostaDaObjecao(DESPEDIDA, situacao({ historico }));
+    expect(d).toMatchObject({ origem_cta: 'despedida', explicou_reuniao: false });
+    expect(d.texto).not.toMatch(/18h30|\?/);
+    const p = respostaDaObjecao(PERGUNTA, situacao({ historico }));
+    expect(p.origem_cta).toBe('pergunta_da_linha');
+    expect(p.texto.endsWith('vc tá buscando se especializar em outra área agora?')).toBe(true);
+    expect(instrucaoDaObjecao('despedida')).toMatch(/sem argumento, sem pergunta e sem oferecer horário/);
+    expect(instrucaoDaObjecao('pergunta_da_linha')).toMatch(/sem oferecer horário/);
+  });
+
+  it('a migration grava as duas linhas com o fecho certo, e a IA recebe as três situações fora da dúvida', () => {
+    const sql = readFileSync(new URL('../../migrations/20261209140000_sdr_objecao_outra_pos.sql', import.meta.url), 'utf8');
+    expect(sql).toMatch(/'outra_pos_fechou_em_outra',[\s\S]*?'despedida'/);
+    expect(sql).toMatch(/'outra_pos_ja_concluiu',[\s\S]*?'pergunta'/);
+    const v2 = readFileSync(new URL('./tools-luna-v2.ts', import.meta.url), 'utf8');
+    for (const t of TIPOS_OUTRA_POS) expect(v2).toContain(`'${t}'`);
+    expect(v2).not.toMatch(/'objecao_duvida' \([^)]*outra pós/);
+    const v1 = readFileSync(new URL('./tools-luna.ts', import.meta.url), 'utf8');
+    for (const t of TIPOS_OUTRA_POS) expect(v1.split(`"${t}",`).length - 1).toBe(5);
   });
 });

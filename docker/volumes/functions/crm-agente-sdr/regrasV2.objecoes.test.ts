@@ -107,3 +107,69 @@ describe('consulta_objecoes com a chave objecoes_por_tipo', () => {
     expect(r.resposta_objecao).toBe('Resposta da base.');
   });
 });
+
+// "Outra pós" (09/12/2026, chave objecao_outra_pos): a situação vem lida pela IA e escolhe a linha. Em 48h a linha
+// de dúvida ("vou ser sincero…") saiu 26 vezes, as 26 para quem já fazia, já tinha feito ou já tinha fechado outra pós.
+describe('consulta_objecoes: outra pós pela situação do lead', () => {
+  const LINHAS: Record<string, unknown> = {
+    objecao_rotina_estudo: { chave: 'objecao_rotina_estudo', argumento: '{{nome}}, dá pra encaixar na rotina.', sobre_a_reuniao: null, cta: 'quer que o monitor te mostre?', fecho: 'convite' },
+    outra_pos_fechou_em_outra: { chave: 'outra_pos_fechou_em_outra', argumento: '{{nome}}, entendi, sem problema. sucesso na sua pós!', sobre_a_reuniao: null, cta: 'se mais pra frente quiser conhecer outra área, é só me chamar por aqui.', fecho: 'despedida' },
+    outra_pos_ja_concluiu: { chave: 'outra_pos_ja_concluiu', argumento: '{{nome}}, que bom que vc já tem uma pós.', sobre_a_reuniao: null, cta: 'vc tá buscando se especializar em outra área agora?', fecho: 'pergunta' },
+    objecao_duvida: { chave: 'objecao_duvida', argumento: '{{nome}}, vou ser sincero: o quanto vale depende.', sobre_a_reuniao: null, cta: 'bora tirar essa dúvida?', fecho: 'convite' },
+  };
+  const bancoOutraPos = (ligada: boolean, jornada: Record<string, unknown> = {}) => {
+    const gravadas: unknown[] = [];
+    const db = {
+      gravadas,
+      rpc: vi.fn(async () => ({ data: [], error: null })),
+      from: vi.fn((tabela: string) => {
+        let chave = '';
+        const dado = () => tabela === 'crm_agente_sdr_config' ? { objecoes_por_tipo: true, objecoes_por_tipo_telefones: [], objecao_outra_pos: ligada, objecao_outra_pos_telefones: [] }
+          : tabela === 'sdr_objecoes' ? (LINHAS[chave] ?? null) : tabela === 'cliente_ppg_leads_sdr' ? { id: 1, jornada, agendado: false } : null;
+        const cadeia: any = {
+          select: () => cadeia, in: () => cadeia, order: () => cadeia, limit: () => cadeia,
+          eq: (coluna: string, valor: string) => { if (coluna === 'chave') chave = valor; return cadeia; },
+          update: (linha: unknown) => { gravadas.push(linha); return { eq: async () => ({ error: null }) }; },
+          maybeSingle: async () => ({ data: dado(), error: null }),
+        };
+        return cadeia;
+      }),
+    };
+    return db;
+  };
+  const pedir = (db: any, mensagem: string, tipo: string) => executarTool(db,
+    { id: 't', name: 'consulta_objecoes', input: { mensagem_lead: mensagem, tipo_objecao: tipo } }, { ...V2, historicoConversa: [] });
+
+  it('fechou a mesma pós em outro lugar: despedida, sem argumento e sem convite (caso real)', async () => {
+    const r = await pedir(bancoOutraPos(true), 'Bom dia Já assinei com outra instituição Obrigado', 'outra_pos_fechou_em_outra');
+    expect(r.resposta_objecao).toBe('Gustavo, entendi, sem problema. sucesso na sua pós! se mais pra frente quiser conhecer outra área, é só me chamar por aqui.');
+    expect(r).toMatchObject({ objecao: 'outra_pos_fechou_em_outra', origem_cta: 'despedida', situacao: 'outra_pos_fechou_em_outra' });
+    expect(String(r.instrucao)).toMatch(/sem argumento, sem pergunta e sem oferecer horário/);
+    expect(String(r.resposta_objecao)).not.toMatch(/vou ser sincero|\?/);
+  });
+
+  it('já concluiu uma pós: pergunta se busca outra área (decisão do Gustavo)', async () => {
+    const r = await pedir(bancoOutraPos(true), 'Eu já fiz pós de avicultura moderna Obrigada', 'outra_pos_ja_concluiu');
+    expect(r.resposta_objecao).toBe('Gustavo, que bom que vc já tem uma pós. vc tá buscando se especializar em outra área agora?');
+    expect(r).toMatchObject({ objecao: 'outra_pos_ja_concluiu', origem_cta: 'pergunta_da_linha' });
+  });
+
+  it('cursando outra pós: na 1ª vez o argumento da rotina, e a contagem fica na jornada', async () => {
+    const db = bancoOutraPos(true);
+    const r = await pedir(db, 'Já estou fazendo no Ifope, obrigada', 'outra_pos_cursando');
+    expect(r).toMatchObject({ objecao: 'objecao_rotina_estudo', origem_cta: 'da_objecao' });
+    expect(db.gravadas).toEqual([{ jornada: { objecoes: { outra_pos_cursando: 1 } } }]);
+  });
+
+  it('cursando outra pós, e já ouviu o argumento: despedida, não repete', async () => {
+    const r = await pedir(bancoOutraPos(true, { objecoes: { outra_pos_cursando: 1 } }), 'Já disse acima que estou fazendo', 'outra_pos_cursando');
+    expect(r).toMatchObject({ objecao: 'outra_pos_fechou_em_outra', origem_cta: 'despedida' });
+  });
+
+  it('chave desligada: as três situações seguem como antes (dúvida, com a troca por palavras)', async () => {
+    const r = await pedir(bancoOutraPos(false), 'Bom dia Já assinei com outra instituição Obrigado', 'outra_pos_fechou_em_outra');
+    expect(r).toMatchObject({ objecao: 'objecao_duvida' });
+    const rotina = await pedir(bancoOutraPos(false), 'já estou fazendo outra pós', 'outra_pos_cursando');
+    expect(rotina).toMatchObject({ objecao: 'objecao_rotina_estudo' });
+  });
+});

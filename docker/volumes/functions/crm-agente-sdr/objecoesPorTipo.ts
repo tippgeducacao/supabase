@@ -19,7 +19,33 @@ import type { Msg } from './historico.ts';
 export const CHAVE_OBJECOES_POR_TIPO = 'objecoes_por_tipo';
 export const TABELA_OBJECOES = 'sdr_objecoes';
 
-export type LinhaDaObjecao = { chave: string; argumento: string; sobre_a_reuniao: string | null; cta: string };
+/**
+ * Como a linha termina. 'convite' (padrão): o CTA chama para a reunião e vira o horário oferecido quando há um.
+ * 'pergunta': a pergunta da linha vai sempre, sem horário nem explicação da reunião (ex.: "vc busca outra área?").
+ * 'despedida': não há convite; a última frase só deixa a porta aberta.
+ */
+export type FechoDaObjecao = 'convite' | 'pergunta' | 'despedida';
+export type LinhaDaObjecao = { chave: string; argumento: string; sobre_a_reuniao: string | null; cta: string; fecho?: FechoDaObjecao };
+
+export const CHAVE_OBJECAO_OUTRA_POS = 'objecao_outra_pos';
+
+/**
+ * "Outra pós" é um tipo próprio, com a situação lida pela IA na conversa (09/12/2026, desenho aprovado pelo Gustavo).
+ * Antes a IA rotulava "já faço outra pós" como dúvida e o código trocava a resposta procurando frases exatas na
+ * fala: em 48h a linha de dúvida ("vou ser sincero: o quanto vale depende…") saiu 26 vezes, as 26 para quem tinha
+ * dito que já faz, já fez ou já fechou outra pós ("já assinei com outra instituição").
+ */
+export const TIPOS_OUTRA_POS = ['outra_pos_cursando', 'outra_pos_fechou_em_outra', 'outra_pos_ja_concluiu'] as const;
+export const ehOutraPos = (tipo: string) => (TIPOS_OUTRA_POS as readonly string[]).includes(tipo);
+
+/**
+ * A linha de cada situação. Cursando: uma tentativa com o argumento da rotina; se ele já ouviu e recusou, despedida.
+ * Fechou a mesma pós em outro lugar: despedida, sem argumento. Já concluiu uma pós: pergunta se busca outra área.
+ */
+export function chaveDaOutraPos(tipo: string, vezesCursando: number): string {
+  if (tipo === 'outra_pos_cursando') return vezesCursando > 1 ? 'outra_pos_fechou_em_outra' : 'objecao_rotina_estudo';
+  return tipo;
+}
 
 export type SituacaoDaObjecao = {
   /** O convite para a conversa com o monitor já foi feito nesta conversa (etapa.ts). */
@@ -30,7 +56,7 @@ export type SituacaoDaObjecao = {
   agora: number;
 };
 
-export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_marcada';
+export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_marcada' | 'pergunta_da_linha' | 'despedida';
 
 /**
  * A chave da linha: o tipo da objeção, com as variações que dependem do que o lead escreveu e, no dinheiro, do
@@ -62,6 +88,10 @@ const junta = (...partes: Array<string | null | undefined>) => partes.map((p) =>
 
 /** A resposta montada: argumento, explicação da reunião quando cabe, e um CTA no fim. */
 export function respostaDaObjecao(linha: LinhaDaObjecao, s: SituacaoDaObjecao): { texto: string; cta: string; origem_cta: OrigemDoCta; explicou_reuniao: boolean } {
+  if (linha.fecho === 'despedida' || linha.fecho === 'pergunta') {
+    const cta = linha.cta.trim();
+    return { texto: junta(linha.argumento, cta), cta, origem_cta: linha.fecho === 'despedida' ? 'despedida' : 'pergunta_da_linha', explicou_reuniao: false };
+  }
   const explicou = !s.conviteFeito && !s.reuniaoMarcada && Boolean(linha.sobre_a_reuniao?.trim());
   const corpo = junta(linha.argumento, explicou ? linha.sobre_a_reuniao : null);
   if (s.reuniaoMarcada) return { texto: corpo, cta: '', origem_cta: 'sem_cta_reuniao_marcada', explicou_reuniao: explicou };
@@ -74,6 +104,8 @@ export function respostaDaObjecao(linha: LinhaDaObjecao, s: SituacaoDaObjecao): 
 export function instrucaoDaObjecao(origem: OrigemDoCta): string {
   const base = 'Resposta aprovada pelo comercial para esta objeção: responda ao lead com este texto e as mesmas informações. '
     + 'Pode abrir com uma reação curta ao que ele acabou de dizer, mas não tire o argumento e não acrescente valor ou condição que o texto não traz.';
+  if (origem === 'despedida') return 'Ele já decidiu por outra pós: despeça-se com este texto, sem argumento, sem pergunta e sem oferecer horário ou material.';
+  if (origem === 'pergunta_da_linha') return `${base} A última frase do texto é a pergunta desta resposta: termine nela, sem oferecer horário e sem fazer uma segunda pergunta.`;
   if (origem === 'sem_cta_reuniao_marcada') return `${base} A reunião dele já está marcada: não ofereça horário nem convide de novo.`;
   return `${base} A última frase do texto é a pergunta desta resposta: termine nela, sem trocar por outra e sem fazer uma segunda pergunta.`
     + (origem === 'horario_oferecido' ? ' O horário citado já foi conferido na agenda: não chame consulta_disponibilidade para repetir a oferta.' : '');
@@ -81,7 +113,7 @@ export function instrucaoDaObjecao(origem: OrigemDoCta): string {
 
 /** Lê a linha da objeção. null = não há linha ativa para a chave (a consulta segue pelo caminho antigo). */
 export async function carregarObjecao(supabase: { from: (t: string) => any }, chave: string): Promise<LinhaDaObjecao | null> {
-  const { data, error } = await supabase.from(TABELA_OBJECOES).select('chave, argumento, sobre_a_reuniao, cta')
+  const { data, error } = await supabase.from(TABELA_OBJECOES).select('chave, argumento, sobre_a_reuniao, cta, fecho')
     .eq('chave', chave).eq('ativo', true).maybeSingle();
   if (error) throw new Error(`${TABELA_OBJECOES}: ${error.message}`);
   if (!data?.argumento || !data?.cta) return null;
