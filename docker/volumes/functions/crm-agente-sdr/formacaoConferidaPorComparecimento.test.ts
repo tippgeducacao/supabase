@@ -4,7 +4,7 @@
 // (motivo COMPARECEU_REUNIAO); a ficha, a verificação e a situação do prompt leem o mesmo fato.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { avaliarFicha, elegibilidadeDoCurso, MOTIVO_COMPARECEU_REUNIAO, type EntradaFicha } from './fichaAtendimento';
+import { avaliarFicha, comparecimentoDoLead, elegibilidadeDoCurso, MOTIVO_COMPARECEU_REUNIAO, type EntradaFicha } from './fichaAtendimento';
 import type { Msg } from './historico';
 import { voltaPorEtapa } from './promptPorEtapa';
 
@@ -65,26 +65,56 @@ function banco(linha: Record<string, unknown> | null, retornoDaRpc: Record<strin
 }
 const pediuComparecimento = (b: ReturnType<typeof banco>) => b.chamadas.filter((c) => c.nome === 'crm_agente_elegibilidade_por_comparecimento');
 
-describe('ficha: de onde vem o registro', () => {
-  it('sem verificação desta pós, pergunta ao banco se ele compareceu, com o telefone, a pós e a versão da regra', async () => {
-    const b = banco(null, { criada: true });
-    expect(await elegibilidadeDoCurso(b, '5511999990000', 'Pós A')).toEqual(CONFERIDA);
+describe('ficha: de onde vem o fato do comparecimento', () => {
+  it('pergunta ao banco com o telefone, a pós e a versão da regra', async () => {
+    const b = banco(null, { compareceu: true, criada: true });
+    expect(await comparecimentoDoLead(b, '5511999990000', 'Pós A')).toEqual({ compareceu: true, criada: true });
     expect(pediuComparecimento(b)).toEqual([{ nome: 'crm_agente_elegibilidade_por_comparecimento',
       params: { p_telefone: '5511999990000', p_curso: 'Pós A', p_regra_versao: '2026-08-28:v1' } }]);
   });
 
-  it('chave desligada ou sem reunião comparecida: segue sem verificação', async () => {
+  it('chave desligada ou sem reunião comparecida: nada muda', async () => {
     for (const code of ['chave_desligada', 'sem_comparecimento']) {
-      expect(await elegibilidadeDoCurso(banco(null, { criada: false, code }), '5511999990000', 'Pós A')).toBeNull();
+      expect(await comparecimentoDoLead(banco(null, { compareceu: false, criada: false, code }), '5511999990000', 'Pós A')).toEqual({ compareceu: false, criada: false });
     }
   });
 
-  it('verificação que já existe nunca é trocada: reprovação, pendência e aprovação ficam como estão', async () => {
-    for (const decisao of ['reprovado', 'pendente', 'aprovado']) {
-      const b = banco({ decisao, motivo: 'X' }, { criada: true });
-      expect(await elegibilidadeDoCurso(b, '5511999990000', 'Pós A')).toEqual({ decisao, motivo: 'X' });
-      expect(pediuComparecimento(b)).toHaveLength(0);
-    }
+  it('a leitura da verificação da pós não cria nada: quem grava é só a função do comparecimento', async () => {
+    const b = banco(null, { compareceu: true, criada: true });
+    expect(await elegibilidadeDoCurso(b, '5511999990000', 'Pós A')).toBeNull();
+    expect(pediuComparecimento(b)).toHaveLength(0);
+  });
+});
+
+// Decisão de 09/12 (tarde): o comparecimento vale para qualquer pós. Para outra pós, o que some é a pergunta de
+// conclusão; a compatibilidade da graduação com a pós de agora continua com a matriz.
+describe('ficha: compareceu a uma reunião de OUTRA pós', () => {
+  it('cadastro com a profissão: não pergunta a conclusão, e a pós de agora não fica aprovada sem a matriz', () => {
+    const a = avaliarFicha(ficha({ compareceuAReuniao: true }));
+    expect(a.conclusaoConferidaNaReuniao).toBe(true);
+    expect(a.formacaoConferidaNaReuniao).toBe(false);
+    expect(a.graduacaoConcluida).toBe(true);
+    expect(a.perguntaConfirmacaoFormacao).toBeNull();
+    expect(a.faltaParaCronograma).toEqual([]);
+  });
+
+  it('cadastro que não diz a graduação: ainda pergunta QUAL é (a matriz precisa), nunca se concluiu', () => {
+    const a = avaliarFicha(ficha({ cadastro: 'Outra área', compareceuAReuniao: true }));
+    expect(a.faltaParaCronograma.join(' ')).toContain('qual é a graduação dele');
+    expect(a.faltaParaCronograma.join(' ')).not.toContain('conclui');
+    const estudante = avaliarFicha(ficha({ cadastro: 'Estudante', compareceuAReuniao: true }));
+    expect(estudante.faltaParaCronograma).toEqual([]);
+  });
+
+  it('o que o lead disser depois vale mais: sem graduação ou cursando', () => {
+    expect(avaliarFicha(ficha({ compareceuAReuniao: true, jornada: { coleta: { graduacao_concluida: 'cursando' } } })).conclusaoConferidaNaReuniao).toBe(false);
+    expect(avaliarFicha(ficha({ compareceuAReuniao: true, jornada: { coleta: { graduacao_concluida: 'nao' } } })).semGraduacao).toBe(true);
+  });
+
+  it('a situação diz que a conclusão já foi conferida, sem aprovar a pós', () => {
+    const v = voltaPorEtapa([{ role: 'user', content: 'oi' }], { reuniaoMarcada: false, cursoComArtigo: 'da pós', conclusaoConferida: true });
+    expect(v.leitura.formacao).toBe('pendente');
+    expect(v.checkpoint).toContain('A conclusão da graduação já foi conferida (ele compareceu a uma reunião de outra pós): não pergunte se ele concluiu');
   });
 });
 
@@ -113,13 +143,16 @@ describe('situação do prompt: formação conferida pelo comparecimento', () =>
 });
 
 describe('migration do registro por comparecimento', () => {
-  const sql = readFileSync(new URL('../../migrations/20261209200000_sdr_formacao_conferida_por_comparecimento.sql', import.meta.url), 'utf8');
-  it('só o serviço executa', () => {
+  const ler = (nome: string) => readFileSync(new URL('../../migrations/' + nome, import.meta.url), 'utf8');
+  const chave = ler('20261209200000_sdr_formacao_conferida_por_comparecimento.sql');
+  const sql = ler('20261209210000_sdr_comparecimento_vale_para_qualquer_pos.sql');
+  it('só o serviço executa e a chave nasce desligada', () => {
     expect(sql).toContain('revoke execute on function public.crm_agente_elegibilidade_por_comparecimento(text, text, text) from anon, public, authenticated');
+    expect(chave).toContain('comparecimento_confere_formacao boolean not null default false');
   });
-  it('nasce desligada, não sobrescreve registro e não conta reunião B2B nem de outra pós', () => {
-    expect(sql).toContain('comparecimento_confere_formacao boolean not null default false');
+  it('não sobrescreve registro, não conta reunião B2B e só grava aprovação para a mesma pós', () => {
     expect(sql.indexOf("'ja_existe'")).toBeLessThan(sql.indexOf('insert into public.crm_agente_elegibilidade'));
+    expect(sql.indexOf("'compareceu_outra_pos'")).toBeLessThan(sql.indexOf('insert into public.crm_agente_elegibilidade'));
     expect(sql).toContain("a.resultado_reuniao in ('comprou', 'compareceu_nao_comprou')");
     expect(sql).toContain('not public.agendamento_eh_b2b(a.*)');
     expect(sql).toContain("fn_sdr_api_resolver_pos_graduacao(a.pos_graduacao_interesse)->>'id', '')::uuid = v_curso_id");

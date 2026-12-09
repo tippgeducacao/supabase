@@ -72,6 +72,8 @@ export type EntradaFicha = {
   jornada: Jornada;
   agendado?: boolean;
   elegibilidade?: { decisao: string; motivo?: string | null } | null;
+  /** Ele já compareceu a uma reunião, de qualquer pós: não se pergunta de novo se a graduação está concluída. */
+  compareceuAReuniao?: boolean;
   /** Início desta rodada (ISO). Marca ANTERIOR a ele = "já perguntou e o lead insistiu". */
   inicioRodada?: string | null;
 };
@@ -81,8 +83,10 @@ export type AvaliacaoFicha = {
   faltaParaCronograma: string[];
   semGraduacao: boolean;
   graduacaoConcluida: boolean;
-  /** Ele já compareceu a uma reunião desta pós: a formação está conferida e não se pergunta de novo. */
+  /** Ele já compareceu a uma reunião DESTA pós: formação aprovada para ela, nada a perguntar nem a reavaliar. */
   formacaoConferidaNaReuniao: boolean;
+  /** Ele já compareceu a uma reunião, desta ou de outra pós: a conclusão da graduação não se pergunta de novo. */
+  conclusaoConferidaNaReuniao: boolean;
   /** Pergunta direta quando o cadastro nomeia a graduação, mas o lead não confirmou a conclusão. */
   perguntaConfirmacaoFormacao: string | null;
   jaPerguntou: boolean;
@@ -133,7 +137,12 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
   // cursando" registrados na ficha voltam para a conferência de sempre.
   const formacaoConferidaNaReuniao = ehConferidaPorComparecimento(e.elegibilidade)
     && !semGraduacao && c.graduacao_concluida !== 'cursando';
-  const disseFormado = formacaoConferidaNaReuniao || c.graduacao_concluida === 'sim' || (c.graduacao_concluida !== 'cursando'
+  // Reunião de OUTRA pós (decisão de 09/12, tarde: vale para qualquer pós): a conclusão da graduação não se
+  // pergunta de novo. A compatibilidade da graduação com a pós de agora continua com a matriz, que precisa
+  // saber QUAL é a graduação: se o cadastro não diz, essa pergunta segue.
+  const conclusaoConferidaNaReuniao = formacaoConferidaNaReuniao
+    || (e.compareceuAReuniao === true && !semGraduacao && c.graduacao_concluida !== 'cursando');
+  const disseFormado = conclusaoConferidaNaReuniao || c.graduacao_concluida === 'sim' || (c.graduacao_concluida !== 'cursando'
     && !/\b(?:n[ãa]o|ainda)\b/i.test(texto(c.tempo_formacao)) && /\bformad[oa]\b/i.test(texto(c.tempo_formacao)));
   const graduacaoConcluida = !semGraduacao && disseFormado;
   const perguntaConfirmacaoFormacao = grupo === 'profissao' && !graduacaoConcluida
@@ -149,7 +158,7 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
         if (!texto(c.tempo_formacao)) falta.push('quando ele conclui a graduação (mês e ano)');
       } else if (!disseFormado) falta.push(`se ele já se formou em ${profissao} (graduação concluída)`);
     } else if (grupo === 'estudante') {
-      if (!texto(c.tempo_formacao) && c.graduacao_concluida !== 'sim') falta.push('quando ele conclui a graduação (mês e ano)');
+      if (!texto(c.tempo_formacao) && !disseFormado) falta.push('quando ele conclui a graduação (mês e ano)');
     }
   }
   const cr = e.jornada.cronograma ?? {};
@@ -185,7 +194,7 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
               + 'se ele responder, registre com atualizar_dados_lead antes de enviar.'
             : `Antes de enviar o cronograma, diga "${SCRIPT_ANTES_DO_CRONOGRAMA}" e pergunte, numa frase só: ${falta.join(' e ')}. `
               + 'Só depois da resposta chame envia_informacoes.';
-  return { grupo, profissao, faltaParaCronograma: falta, semGraduacao, graduacaoConcluida, formacaoConferidaNaReuniao, perguntaConfirmacaoFormacao, jaPerguntou, liberaCronograma, pedidoPendente, perguntarPos, proximoPasso };
+  return { grupo, profissao, faltaParaCronograma: falta, semGraduacao, graduacaoConcluida, formacaoConferidaNaReuniao, conclusaoConferidaNaReuniao, perguntaConfirmacaoFormacao, jaPerguntou, liberaCronograma, pedidoPendente, perguntarPos, proximoPasso };
 }
 
 const NOME_GRUPO: Record<GrupoCadastro, string> = {
@@ -228,6 +237,9 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
       : '')
     + `Objeções já tratadas: ${objecoes}\n`
     + `Elegibilidade: ${eleg} · Reunião: ${e.agendado ? 'marcada' : 'não marcada'}\n`
+    + (a.conclusaoConferidaNaReuniao && !a.formacaoConferidaNaReuniao
+      ? 'Graduação concluída: já conferida (ele compareceu a uma reunião de outra pós). Não pergunte se ele concluiu; a compatibilidade com esta pós sai da verificação.\n'
+      : '')
     + (a.perguntaConfirmacaoFormacao
       ? `Formação a confirmar DEPOIS que o lead escolher o horário e ANTES de criar a reunião (primeiro os horários): ${JSON.stringify(a.perguntaConfirmacaoFormacao)}. Não pergunte qual é a graduação nem peça permissão para confirmá-la.\n`
       : '')
@@ -478,14 +490,22 @@ export async function elegibilidadeDoCurso(
   const { data: e } = await supabase.from('crm_agente_elegibilidade').select('decisao, motivo, atualizada_em')
     .in('telefone_canonico', phoneVariants(telefone)).eq('curso_id', cursoId)
     .order('atualizada_em', { ascending: false }).limit(1).maybeSingle();
-  if (e?.decisao) return { decisao: String(e.decisao), motivo: e.motivo ?? null };
-  // Nenhuma verificação desta pós: se ele já compareceu a uma reunião dela, o banco grava a formação como
-  // conferida (chave de ensaio `comparecimento_confere_formacao`, lida dentro da função). A versão da regra é a
-  // mesma de elegibilidadeAgendamento.ts (VERSAO_REGRA_ELEGIBILIDADE); a função recusa outra.
+  return e?.decisao ? { decisao: String(e.decisao), motivo: e.motivo ?? null } : null;
+}
+
+/**
+ * O que o banco sabe do comparecimento dele (chave `comparecimento_confere_formacao`, lida dentro da função).
+ * `compareceu`: já compareceu a alguma reunião, de qualquer pós. `criada`: a reunião foi da pós de agora e a
+ * função gravou o registro aprovado (COMPARECEU_REUNIAO). A versão da regra é a de elegibilidadeAgendamento.ts.
+ */
+export async function comparecimentoDoLead(
+  supabase: Banco, telefone: string, curso: unknown,
+): Promise<{ compareceu: boolean; criada: boolean }> {
+  if (!supabase.rpc) return { compareceu: false, criada: false };
   const { data: r } = await supabase.rpc('crm_agente_elegibilidade_por_comparecimento', {
-    p_telefone: telefone, p_curso: nome, p_regra_versao: '2026-08-28:v1',
+    p_telefone: telefone, p_curso: texto(curso), p_regra_versao: '2026-08-28:v1',
   });
-  return r?.criada === true ? { decisao: 'aprovado', motivo: MOTIVO_COMPARECEU_REUNIAO } : null;
+  return { compareceu: r?.compareceu === true, criada: r?.criada === true };
 }
 export type ContextoFicha = { telefone: string; leadId?: string | null; ficha?: { inicioRodada: string } | null };
 export type FichaCarregada = { texto: string; avaliacao: AvaliacaoFicha; entrada: EntradaFicha };
@@ -535,7 +555,13 @@ export async function carregarFicha(supabase: Banco, ctx: ContextoFicha): Promis
     try {
       elegibilidade = await elegibilidadeDoCurso(supabase, ctx.telefone, lead?.curso_interesse_original);
     } catch { /* elegibilidade é informativa na ficha; a trava dela vive no confirmar_agendamento */ }
-    const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, inicioRodada: ctx.ficha?.inicioRodada ?? null };
+    let compareceuAReuniao = false;
+    try {
+      const c = await comparecimentoDoLead(supabase, ctx.telefone, lead?.curso_interesse_original);
+      compareceuAReuniao = c.compareceu;
+      if (c.criada && !elegibilidade) elegibilidade = { decisao: 'aprovado', motivo: MOTIVO_COMPARECEU_REUNIAO };
+    } catch { /* sem o fato do comparecimento, a ficha segue com a pergunta de sempre */ }
+    const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, compareceuAReuniao, inicioRodada: ctx.ficha?.inicioRodada ?? null };
     const avaliacao = avaliarFicha(entrada);
     return { texto: montarBlocoFicha(entrada, avaliacao), avaliacao, entrada };
   } catch (e) {
