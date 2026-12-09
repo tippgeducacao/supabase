@@ -49,6 +49,7 @@ import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDo
 import { AULA_V2_ABERTURA, AULA_V2_REGRAS, varsAulaV2 } from './prompts-aula-v2.ts';
 import { aulaV2Ligada, contextoAulaV2, toolsDaAulaV2 } from './aulaV2.ts';
 import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente, LINK_ESCOLA_GRATUITA } from './escolaGratuita.ts';
+import { CHAVE_DESPEDIDA_COM_PLATAFORMAS, comPlataformasNaDespedida } from './despedidaComPlataformas.ts';
 import { encerramentoDeclarado, incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento,
@@ -1078,6 +1079,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   let encerramento: Encerramento | null = null;
 
   const INSTRUCAO_POS_PAUSA = instrucaoPosPausa(estaNaEscola, ctx.regrasV2 === true);
+  // Despedida com a Central de Talentos e a Academy (despedidaComPlataformas.ts), pela chave de ensaio.
+  const despedidaComPlataformas = await chaveDeEnsaioLigada(supabase, CHAVE_DESPEDIDA_COM_PLATAFORMAS, telefone);
   // ▸ Casos especiais preparados antes do loop: lead que só reagiu com emoji, IA que ficou calada,
   //   oferta de "te chamo na próxima turma" (desliga o follow-up). Cada um com o incidente que o criou.
   // Reação sem texto (caso Peterson) e a instrução dela: regrasDaRodada.ts.
@@ -1606,8 +1609,10 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         }
         const despedida = respostaDoEncerramento(encerramento, { posExclusiva: posExclusivaDaConversa(messages), posReprovada: posReprovadaDaConversa(messages), regrasV2: ctx.regrasV2 === true, formacao: formacaoDaConversa });
         if (despedida) {
-          const comPresente = comPresenteNaDespedida(despedida, encerramento, conversaTexto(messages), estaNaEscola);
-          if (comPresente.anexou) tel.registrar('presente_escola_anexado', { onde: 'despedida_com_tool' });
+          const comEscola = comPresenteNaDespedida(despedida, encerramento, conversaTexto(messages), estaNaEscola);
+          if (comEscola.anexou) tel.registrar('presente_escola_anexado', { onde: 'despedida_com_tool' });
+          const comPresente = comPlataformasNaDespedida(comEscola.texto, encerramento, conversaTexto(messages), despedidaComPlataformas);
+          if (comPresente.anexou) tel.registrar('despedida_com_plataformas', { onde: 'despedida_com_tool' });
           tel.registrar('despedida_deterministica', { tool: encerramento?.tool, motivo: encerramento ? motivoDoEncerramento(encerramento) : null, formacao: formacaoDaConversa });
           if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: comPresente.texto });
           const despedidaEnviada = await enviarFala(humanizarTexto(comPresente.texto),
@@ -1694,8 +1699,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         await suspenderEsteirasSeRetencao(texto);
         // É AQUI que a maioria das despedidas nasce: a esmagadora maioria das pausas vem
         // sem texto junto, então o loop dá mais uma volta só pra escrever o adeus.
-        const comPresente = comPresenteNaDespedida(texto, encerramento, conversaTexto(messages), estaNaEscola);
-        if (comPresente.anexou) tel.registrar('presente_escola_anexado', { onde: 'despedida_pos_pausa' });
+        const comEscola = comPresenteNaDespedida(texto, encerramento, conversaTexto(messages), estaNaEscola);
+        if (comEscola.anexou) tel.registrar('presente_escola_anexado', { onde: 'despedida_pos_pausa' });
+        // A frase de formação incompatível sem reprovação registrada não é despedida reconhecida (incompativelSemFato).
+        const fimReconhecido = encerramento && incompativelSemFato(encerramento, formacaoNaConversa(messages)) ? null : encerramento;
+        const comPresente = comPlataformasNaDespedida(comEscola.texto, fimReconhecido, conversaTexto(messages), despedidaComPlataformas);
+        if (comPresente.anexou) tel.registrar('despedida_com_plataformas', { onde: 'despedida_pos_pausa' });
         // Quem PEDE o link da Escola recebe o link (caso Leandro, 2026-09-11): o bloco de
         // quem já está dentro proibia mandar, e o modelo respondia "continua ativo" sem o
         // endereço. O prompt abriu a exceção; aqui é a garantia. Só acrescenta.
