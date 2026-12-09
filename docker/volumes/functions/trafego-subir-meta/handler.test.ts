@@ -293,6 +293,93 @@ describe("subir uma peça", () => {
     expect(b.acoes.map((a) => `${a.nivel}:${a.acao}`)).toEqual(["conjunto:criar", "anuncio:criar", "anuncio:criar"]);
   });
 
+  describe("campanha nova", () => {
+    const PED_NOVA: Partial<PedidoDaPeca> = {
+      campanha_modo: "nova", meta_campaign_id: null, campanha_nome: "LP_LEAD_POS-NUTRICAO-EBOOK",
+      meta_campanha_modelo_id: "campmodelo", conjunto_modo: "novo", meta_adset_id: null,
+      meta_adset_modelo_id: "modelo1", conjunto_nome: "12.26_PUBLICO-AMPLO", orcamento_diario: "15.00",
+    };
+    const rotasDaNova = (campanha: Record<string, unknown>, conjunto: Record<string, unknown>): Rota[] => [
+      ["GET", /^campmodelo$/, () => ({ id: "campmodelo", ...campanha })],
+      ["GET", /^act_1187337038878748\/campaigns$/, () => ({ data: [] })],
+      ["POST", /^campmodelo\/copies$/, () => ({ copied_campaign_id: "camp-nova" })],
+      ["POST", /^camp-nova$/, () => ({ success: true })],
+      ["GET", /^modelo1$/, () => ({ id: "modelo1", campaign_id: "campmodelo", ...conjunto })],
+      ["GET", /^camp-nova\/adsets$/, () => ({ data: [] })],
+      ["POST", /^modelo1\/copies$/, () => ({ copied_adset_id: "adset-novo" })],
+      ["POST", /^adset-novo$/, () => ({ success: true })],
+      ["GET", /^modelo1\/ads$/, () => ({ data: [REF_IMAGEM] })],
+      ["GET", /^adset-novo\/ads$/, () => ({ data: [] })],
+      ...ROTAS_BASE.slice(1),
+    ];
+
+    it("verba na campanha: copia a campanha modelo UMA vez sem os conjuntos, com o nome e a verba; o conjunto novo nasce dentro dela", async () => {
+      const { f, chamadas } = metaFalsa(rotasDaNova({ daily_budget: "8000" }, {}));
+      const b = bancoFalso(f, [peca({}, PED_NOVA), peca({ criativo_id: "c2", nome_final: "ad05091_NGB_v01_c01_e03_ATMP" }, PED_NOVA)]);
+      const r = await rodar(b.deps);
+      expect(r.pecas.criados).toBe(2);
+      const copiasCampanha = chamadas.filter((c) => c.caminho === "campmodelo/copies");
+      expect(copiasCampanha).toHaveLength(1);
+      expect(copiasCampanha[0].corpo).toEqual({ deep_copy: "false", status_option: "ACTIVE" });
+      expect(chamadas.find((c) => c.metodo === "POST" && c.caminho === "camp-nova")!.corpo).toEqual({ name: "LP_LEAD_POS-NUTRICAO-EBOOK", daily_budget: "1500" });
+      // procurou pelo nome na conta antes de copiar (tentativa anterior que caiu antes de gravar)
+      expect(JSON.parse(chamadas.find((c) => c.caminho === "act_1187337038878748/campaigns")!.url.searchParams.get("filtering")!))
+        .toEqual([{ field: "name", operator: "EQUAL", value: "LP_LEAD_POS-NUTRICAO-EBOOK" }]);
+      expect(chamadas.find((c) => c.caminho === "modelo1/copies")!.corpo).toMatchObject({ deep_copy: "false", campaign_id: "camp-nova" });
+      // com a verba na campanha, o conjunto só ganha o nome
+      expect(chamadas.find((c) => c.metodo === "POST" && c.caminho === "adset-novo")!.corpo).toEqual({ name: "12.26_PUBLICO-AMPLO" });
+      expect(b.pedidos.p1).toEqual([{ meta_campanha_criada_id: "camp-nova" }, { meta_adset_criado_id: "adset-novo", conjunto_criando_em: null }]);
+      expect(b.acoes.map((a) => `${a.nivel}:${a.acao}:${a.objeto_id}`)).toEqual([
+        "campanha:criar:camp-nova", "conjunto:criar:adset-novo", "anuncio:criar:ad-novo", "anuncio:criar:ad-novo",
+      ]);
+      expect(b.eventos.map((e) => e.tipo)).toEqual(["campanha_criada", "conjunto_criado"]);
+    });
+
+    it("campanha já criada numa rodada anterior (o conjunto falhou depois): usa a gravada e a verba vai no conjunto", async () => {
+      const { f, chamadas } = metaFalsa(rotasDaNova({}, { daily_budget: "5000" }));
+      const b = bancoFalso(f, [peca({}, { ...PED_NOVA, meta_campanha_criada_id: "camp-nova" })]);
+      const r = await rodar(b.deps);
+      expect(r.pecas.criados).toBe(1);
+      expect(chamadas.some((c) => c.caminho.startsWith("campmodelo") || c.caminho === "camp-nova")).toBe(false);
+      expect(chamadas.find((c) => c.caminho === "modelo1/copies")!.corpo).toMatchObject({ campaign_id: "camp-nova" });
+      expect(chamadas.find((c) => c.metodo === "POST" && c.caminho === "adset-novo")!.corpo).toEqual({ name: "12.26_PUBLICO-AMPLO", daily_budget: "1500" });
+      expect(b.acoes.map((a) => a.nivel)).toEqual(["conjunto", "anuncio"]);
+    });
+
+    it("sem anúncio no conjunto modelo: a referência vem da campanha modelo", async () => {
+      const { f } = metaFalsa([
+        ["GET", /^modelo1\/ads$/, () => ({ data: [] })],
+        ["GET", /^campmodelo\/ads$/, () => ({ data: [REF_IMAGEM] })],
+        ...rotasDaNova({ daily_budget: "8000" }, {}),
+      ]);
+      const b = bancoFalso(f, [peca({}, PED_NOVA)]);
+      const r = await rodar(b.deps);
+      expect(r.pecas.criados).toBe(1);
+    });
+
+    it("campanha modelo com verba total: para com a explicação, sem copiar nada", async () => {
+      const { f, chamadas } = metaFalsa(rotasDaNova({ lifetime_budget: "300000" }, {}));
+      const b = bancoFalso(f, [peca({}, PED_NOVA)]);
+      await rodar(b.deps);
+      expect(b.ultima("c1")).toMatchObject({ subida_status: "erro", subida_erro: expect.stringContaining("verba total") });
+      expect(chamadas.some((c) => c.caminho.endsWith("/copies"))).toBe(false);
+      expect(b.pedidos.p1).toEqual([{ conjunto_criando_em: null }]);
+    });
+
+    it("conjunto modelo de outra campanha: não copia o conjunto e pede a troca no pedido", async () => {
+      const { f, chamadas } = metaFalsa([
+        ["GET", /^modelo1$/, () => ({ id: "modelo1", campaign_id: "outra" })],
+        ...rotasDaNova({ daily_budget: "8000" }, {}),
+      ]);
+      const b = bancoFalso(f, [peca({}, PED_NOVA)]);
+      await rodar(b.deps);
+      expect(b.ultima("c1")).toMatchObject({ subida_status: "erro", subida_erro: expect.stringContaining("precisa ser da campanha modelo") });
+      expect(chamadas.some((c) => c.caminho === "modelo1/copies")).toBe(false);
+      // a campanha já nasceu e ficou gravada: a próxima tentativa não copia de novo
+      expect(b.pedidos.p1[0]).toEqual({ meta_campanha_criada_id: "camp-nova" });
+    });
+  });
+
   it("conjunto novo sendo criado por outra rodada: a peça espera (segue travada), sem gastar tentativa", async () => {
     const { f, chamadas } = metaFalsa(ROTAS_BASE);
     const b = bancoFalso(f, [peca({}, { conjunto_modo: "novo", meta_adset_modelo_id: "modelo1", conjunto_nome: "X" })], { pegarConjunto: async () => false });

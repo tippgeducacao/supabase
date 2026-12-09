@@ -5,7 +5,9 @@
 // Para cada peça na fila (a fila é do banco: `trafego_pedir_subida` põe, `trafego_subida_pegar` tira
 // com trava de 4 min por peça):
 //   1. o CONJUNTO: o do pedido; se o pedido é de conjunto novo, uma cópia do conjunto modelo (público,
-//      otimização e posicionamentos) com o nome e a verba do pedido, criada UMA vez por pedido;
+//      otimização e posicionamentos) com o nome e a verba do pedido, criada UMA vez por pedido. Se o
+//      pedido é de CAMPANHA NOVA, antes vem a campanha: cópia da campanha modelo sem os conjuntos e os
+//      anúncios dela, com o nome e a verba do pedido, e o conjunto novo é copiado para dentro dela;
 //   2. o ANÚNCIO DE REFERÊNCIA: um anúncio de imagem ou vídeo do conjunto (no conjunto novo, do
 //      modelo). Dele vêm a página, o Instagram, o link, o botão, os UTMs e os ajustes de Advantage+
 //      (os nossos estão quase todos desligados, e um criativo novo nasceria com eles LIGADOS);
@@ -43,6 +45,10 @@ export interface PedidoDaPeca {
   campanha_modo: string | null;
   conjunto_modo: string | null;
   meta_campaign_id: string | null;
+  /** Campanha nova: o nome do pedido, a campanha que vai ser copiada e a que a subida já criou. */
+  campanha_nome?: string | null;
+  meta_campanha_modelo_id?: string | null;
+  meta_campanha_criada_id?: string | null;
   meta_adset_id: string | null;
   meta_adset_modelo_id: string | null;
   meta_adset_criado_id: string | null;
@@ -111,7 +117,7 @@ export interface Dependencias {
   agora?: () => number;
   tokenDaConta: (conta: string) => Promise<string | null>;
   pegarFila: (pedidoId: string | null, limite: number) => Promise<PecaNaFila[]>;
-  /** true = esta rodada cria o conjunto novo do pedido (as outras esperam). */
+  /** true = esta rodada cria o conjunto novo do pedido, e antes a campanha nova se houver (as outras esperam). */
   pegarConjunto: (pedidoId: string) => Promise<boolean>;
   gravarPeca: (criativoId: string, campos: Record<string, unknown>) => Promise<void>;
   gravarPedido: (pedidoId: string, campos: Record<string, unknown>) => Promise<void>;
@@ -418,11 +424,12 @@ export function ajustesCitados(erro: ErroDaMeta | undefined, criativo: Record<st
 
 interface Rodada {
   tokens: Map<string, string | null>;
+  campanhas: Map<string, string>;
   conjuntos: Map<string, string>;
   anunciosDoConjunto: Map<string, AnuncioDaMeta[]>;
 }
 
-const novaRodada = (): Rodada => ({ tokens: new Map(), conjuntos: new Map(), anunciosDoConjunto: new Map() });
+const novaRodada = (): Rodada => ({ tokens: new Map(), campanhas: new Map(), conjuntos: new Map(), anunciosDoConjunto: new Map() });
 
 const CAMPOS_REFERENCIA = "id,name,effective_status,creative{id,object_story_spec,url_tags,degrees_of_freedom_spec}";
 
@@ -439,7 +446,9 @@ async function referenciaDaPeca(deps: Dependencias, r: Rodada, token: string, co
   const p = peca.pedido;
   const conjuntoDeReferencia = p.conjunto_modo === "novo" ? (p.meta_adset_modelo_id ?? alvo) : alvo;
   let ref = escolherReferencia(await anunciosDe(deps, r, token, conta, conjuntoDeReferencia), peca.tipo);
-  if (!ref && p.meta_campaign_id) ref = escolherReferencia(await anunciosDe(deps, r, token, conta, p.meta_campaign_id), peca.tipo);
+  // sem anúncio que sirva no conjunto: um da campanha (na campanha nova, da campanha modelo, que tem os anúncios)
+  const campanhaDeReferencia = limpo(p.campanha_modo === "nova" ? p.meta_campanha_modelo_id : p.meta_campaign_id);
+  if (!ref && campanhaDeReferencia) ref = escolherReferencia(await anunciosDe(deps, r, token, conta, campanhaDeReferencia), peca.tipo);
   if (!ref) {
     throw new ErroSubida(
       "O conjunto não tem um anúncio de imagem ou de vídeo para servir de modelo (página, Instagram, link e botão vêm dele). Suba um anúncio à mão nele e tente de novo.",
@@ -449,7 +458,7 @@ async function referenciaDaPeca(deps: Dependencias, r: Rodada, token: string, co
   return ref;
 }
 
-/** Acha pelo nome exato numa lista da Meta (ads ou adsets de um objeto). */
+/** Acha pelo nome exato numa lista da Meta (campanhas da conta, conjuntos da campanha, anúncios do conjunto). */
 async function acharPorNome(deps: Dependencias, token: string, conta: string, caminho: string, nome: string): Promise<string | null> {
   const j = await chamarMeta<{ data?: { id: string; name?: string }[] }>(
     deps, token, "GET", caminho,
@@ -459,7 +468,63 @@ async function acharPorNome(deps: Dependencias, token: string, conta: string, ca
   return (j.data ?? []).find((o) => o.name === nome)?.id ?? null;
 }
 
-async function criarConjunto(deps: Dependencias, token: string, conta: string, p: PedidoDaPeca, agora: number): Promise<string> {
+/** A verba por dia do pedido em centavos (a Meta conta na menor unidade da moeda). null = sem verba. */
+function verbaEmCentavos(p: PedidoDaPeca): number | null {
+  const verba = Number(p.orcamento_diario);
+  return Number.isFinite(verba) && verba > 0 ? Math.round(verba * 100) : null;
+}
+
+/**
+ * A campanha nova: cópia da campanha modelo SEM os conjuntos e os anúncios dela (objetivo, categoria
+ * especial, lance e o jeito da verba vêm do modelo), com o nome do pedido e, se a verba é da campanha,
+ * a verba por dia do pedido.
+ */
+async function criarCampanha(deps: Dependencias, token: string, conta: string, p: PedidoDaPeca): Promise<string> {
+  const modelo = limpo(p.meta_campanha_modelo_id);
+  const nome = limpo(p.campanha_nome);
+  if (!modelo) throw new ErroSubida("Escolha no pedido de qual campanha copiar a campanha nova.", false);
+  if (!nome) throw new ErroSubida("O pedido está sem o nome da campanha nova.", false);
+
+  const m = await chamarMeta<{ id: string; daily_budget?: string; lifetime_budget?: string }>(
+    deps, token, "GET", modelo, { fields: "id,daily_budget,lifetime_budget" }, conta,
+  );
+  if (Number(m.lifetime_budget) > 0) {
+    throw new ErroSubida("A campanha modelo usa verba total, e o pedido é de verba por dia. Escolha no pedido uma campanha com verba por dia.", false);
+  }
+  // Uma rodada anterior criou e caiu antes de gravar? Usa a que já está lá.
+  const ja = await acharPorNome(deps, token, conta, `act_${conta}/campaigns`, nome);
+  if (ja) return ja;
+  const copia = await chamarMeta<{ copied_campaign_id?: string }>(
+    deps, token, "POST", `${modelo}/copies`, { deep_copy: false, status_option: "ACTIVE" }, conta,
+  );
+  const id = copia.copied_campaign_id;
+  if (!id) throw new ErroSubida("A Meta copiou a campanha mas não devolveu o código dela. Confira no Gerenciador antes de tentar de novo.", false);
+  const ajuste: Params = { name: nome };
+  // Verba na campanha só quando o modelo tem verba na campanha (sem ela, a verba vai no conjunto).
+  const centavos = verbaEmCentavos(p);
+  if (Number(m.daily_budget) > 0 && centavos) ajuste.daily_budget = centavos;
+  await chamarMeta(deps, token, "POST", id, ajuste, conta);
+  return id;
+}
+
+/** A campanha nova do pedido: a já criada (nesta rodada ou gravada) ou uma cópia nova do modelo. */
+async function campanhaNova(deps: Dependencias, r: Rodada, token: string, conta: string, peca: PecaNaFila): Promise<string> {
+  const p = peca.pedido;
+  const conhecida = r.campanhas.get(peca.pedido_id) ?? limpo(p.meta_campanha_criada_id);
+  if (conhecida) return conhecida;
+  const id = await criarCampanha(deps, token, conta, p);
+  await deps.gravarPedido(peca.pedido_id, { meta_campanha_criada_id: id });
+  r.campanhas.set(peca.pedido_id, id);
+  await deps.registrarAcao({
+    ad_account_id: conta, nivel: "campanha", objeto_id: id, acao: "criar",
+    objeto_nome: p.campanha_nome ?? null, status_depois: "ACTIVE", feito_por: p.subida_pedida_por ?? null,
+  });
+  await deps.registrarEvento(peca.pedido_id, peca.task_id, "campanha_criada", { campaign_id: id, nome: p.campanha_nome, modelo: p.meta_campanha_modelo_id });
+  return id;
+}
+
+/** O conjunto novo: cópia do conjunto modelo. `destino` = a campanha nova (senão fica na campanha do modelo). */
+async function criarConjunto(deps: Dependencias, token: string, conta: string, p: PedidoDaPeca, agora: number, destino?: string): Promise<string> {
   const modelo = limpo(p.meta_adset_modelo_id);
   const nome = limpo(p.conjunto_nome);
   if (!modelo) throw new ErroSubida("Escolha no pedido o conjunto de onde copiar o público.", false);
@@ -468,7 +533,13 @@ async function criarConjunto(deps: Dependencias, token: string, conta: string, p
   const m = await chamarMeta<{ id: string; campaign_id?: string; daily_budget?: string; lifetime_budget?: string }>(
     deps, token, "GET", modelo, { fields: "id,campaign_id,daily_budget,lifetime_budget" }, conta,
   );
-  const campanha = m.campaign_id ?? p.meta_campaign_id;
+  // Na campanha nova o conjunto tem de ser da campanha modelo: a cópia segue as regras de verba e de
+  // objetivo da campanha onde entra, e só a campanha modelo garante que são as mesmas do conjunto.
+  const campanhaModelo = limpo(p.meta_campanha_modelo_id);
+  if (destino && campanhaModelo && m.campaign_id && m.campaign_id !== campanhaModelo) {
+    throw new ErroSubida("O conjunto de onde copiar o público precisa ser da campanha modelo. Troque no pedido (ele volta para a aprovação).", false);
+  }
+  const campanha = destino ?? m.campaign_id ?? p.meta_campaign_id;
   // Uma rodada anterior criou e caiu antes de gravar? Usa o que já está lá.
   if (campanha) {
     const ja = await acharPorNome(deps, token, conta, `${campanha}/adsets`, nome);
@@ -476,15 +547,15 @@ async function criarConjunto(deps: Dependencias, token: string, conta: string, p
   }
   const copia = await chamarMeta<{ copied_adset_id?: string }>(
     deps, token, "POST", `${modelo}/copies`,
-    { deep_copy: false, status_option: "ACTIVE", ...agendaDoConjunto(p, agora) },
+    { deep_copy: false, status_option: "ACTIVE", ...agendaDoConjunto(p, agora), ...(destino ? { campaign_id: destino } : {}) },
     conta,
   );
   const id = copia.copied_adset_id;
   if (!id) throw new ErroSubida("A Meta copiou o conjunto mas não devolveu o código dele. Confira no Gerenciador antes de tentar de novo.", false);
   const ajuste: Params = { name: nome };
   // Verba no conjunto só quando o modelo tem verba no conjunto (com verba na campanha, quem manda é ela).
-  const verba = Number(p.orcamento_diario);
-  if (m.daily_budget && Number.isFinite(verba) && verba > 0) ajuste.daily_budget = Math.round(verba * 100);
+  const centavos = verbaEmCentavos(p);
+  if (Number(m.daily_budget) > 0 && centavos) ajuste.daily_budget = centavos;
   await chamarMeta(deps, token, "POST", id, ajuste, conta);
   return id;
 }
@@ -501,7 +572,9 @@ async function conjuntoAlvo(deps: Dependencias, r: Rodada, token: string, conta:
   if (conhecido) return conhecido;
   if (!(await deps.pegarConjunto(peca.pedido_id))) return null;
   try {
-    const id = await criarConjunto(deps, token, conta, p, agora);
+    // Campanha nova: criada debaixo da mesma trava do conjunto, antes dele.
+    const destino = p.campanha_modo === "nova" ? await campanhaNova(deps, r, token, conta, peca) : undefined;
+    const id = await criarConjunto(deps, token, conta, p, agora, destino);
     await deps.gravarPedido(peca.pedido_id, { meta_adset_criado_id: id, conjunto_criando_em: null });
     r.conjuntos.set(peca.pedido_id, id);
     await deps.registrarAcao({
