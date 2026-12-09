@@ -93,7 +93,7 @@ As pós são lato sensu e pedem graduação compatível. Formação informada n�
 ### O que você precisa saber
 1. **Nome da graduação.** Sem ele, pergunte "qual é a sua graduação?" e não chame a função. "formado", "estudante" ou a área de atuação não servem.
 2. **Se concluiu.** Conta como concluída: "me formei", "já concluí", "sim" à pergunta de conclusão, quem já tem pós, mestrado ou doutorado, ou a autodeclaração profissional abaixo. Nome do curso ou trabalho na área isolados, cargo genérico e título preenchido no formulário não confirmam conclusão. A combinação de graduação própria com exercício profissional correspondente é a exceção abaixo.
-3. **Se ainda cursa, mês e ano da conclusão.** "fim do ano", "este ano" e "esse semestre" já são data. Posição no curso não é data ("2 semestre", "5º período", "último ano"): pergunte "e em que mês e ano vc cola grau, mais ou menos?".
+3. **Se ainda cursa, mês e ano da conclusão.** "fim do ano", "este ano" e "esse semestre" já são data. Posição no curso não é data ("2 semestre", "5º período", "último ano"): pergunte "e em que mês e ano vc termina a graduação, mais ou menos?".
 
 Pergunte só o que falta, nunca o que ele já disse (inclusive no histórico com vendedor).
 

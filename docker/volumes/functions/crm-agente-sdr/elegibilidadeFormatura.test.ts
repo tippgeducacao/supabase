@@ -449,8 +449,46 @@ describe('ano/semestre corrente sem número (25/09/2026)', () => {
     expect(lerConclusao('estou no 5 semestre', agora).tipo).toBe('posicao_no_curso');
   });
   it('com mês na frase, o mês manda (regressão de 30 dias, casos reais)', () => {
-    const colacao = lerConclusao('Termino no final do ano. Todavia, a colação só deve acontecer em fevereiro de 27', agora) as { data: Date };
+    const colacao = lerConclusao('Termino no final do ano. Todavia, as provas finais só devem acontecer em fevereiro de 27', agora) as { data: Date };
     expect(colacao.data.getUTCMonth() + 1).toBe(2);
     expect(decidirPrazoEstudante({ contexto_qualificacao: 'estudante_fora_do_prazo', conclusao_graduacao: '12/2027', conclusao_graduacao_bruta: 'Fim do ano q vem' }, agora).acao).toBe('reprova');
+  });
+});
+
+// 09/12/2026 (Gustavo): "muita gente pode se formar agora em dezembro, mas colar grau só em março. Então a pergunta
+// está sendo errada." A data que vale é o fim do curso; a colação sozinha só reprova quando está muito além do prazo.
+describe('fim do curso vale, colação de grau não', () => {
+  const dezembro = new Date('2026-12-09T15:00:00Z'); // limite: 09/03/2027
+
+  it('fim do curso e colação na mesma resposta: vale o fim do curso', () => {
+    const l = lerConclusao('Termino agora em dezembro, mas a colação de grau é só em março de 2027', dezembro) as { tipo: string; data: Date; soColacao?: boolean };
+    expect(l.tipo).toBe('data');
+    expect(l.data.getUTCMonth() + 1).toBe(12);
+    expect(l.soColacao).toBeUndefined();
+    expect(avaliarConclusao('Termino agora em dezembro, mas a colação de grau é só em março de 2027', null, dezembro).veredito).toBe('apto');
+  });
+
+  it('caso real de 20/11: termina em duas semanas e cola grau em abril ou julho', () => {
+    expect(avaliarConclusao('vai finalizar em 2 semanas, aí nossa colação de grau só ano que vem, lá para o mês de abril', null, dezembro).veredito).not.toBe('fora_do_prazo');
+  });
+
+  it('só a colação, pouco depois do prazo: não reprova, pergunta o fim do curso', () => {
+    const r = avaliarConclusao('Colo grau em abril de 2027', null, dezembro);
+    expect(r.veredito).toBe('indeterminado');
+    expect((r.leitura as { soColacao?: boolean }).soColacao).toBe(true);
+  });
+
+  it('só a colação, dentro do prazo: apto', () => {
+    expect(avaliarConclusao('colo grau em fevereiro de 2027', null, dezembro).veredito).toBe('apto');
+  });
+
+  it('só a colação, muito além do prazo: reprova sem perguntar de novo', () => {
+    expect(avaliarConclusao('vou colar grau em dezembro de 2028', null, dezembro).veredito).toBe('fora_do_prazo');
+  });
+
+  it('a pergunta ao lead fala do fim da graduação, não da colação', () => {
+    expect(instrucaoPerguntarConclusao('sem_data')).toContain('e em que mês e ano vc termina a graduação, mais ou menos?');
+    expect(instrucaoPerguntarConclusao('sem_data')).not.toContain('cola grau');
+    expect(blocoElegibilidadeFormatura(dezembro)).not.toContain('cola grau');
   });
 });

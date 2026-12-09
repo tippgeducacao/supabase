@@ -73,7 +73,7 @@ export function limiteFormaturaFormatado(agora: Date = new Date()): string {
 
 export type LeituraConclusao =
   /** Deu pra cravar um instante-limite de conclusão (fim do mês/semestre/ano citado). */
-  | { tipo: 'data'; data: Date; via: string }
+  | { tipo: 'data'; data: Date; via: string; /** A única data dita foi a da colação de grau, não a do fim do curso. */ soColacao?: true }
   /** Disse em que ponto do curso está ("2 semestre", "no 5º período") — NÃO é data. */
   | { tipo: 'posicao_no_curso'; via: string }
   /** Não deu pra entender ("ano que vem", "logo", vazio). */
@@ -139,7 +139,30 @@ function normalizar(v: unknown): string {
  * "segundo semestre deste ano" quanto "estou no 2º semestre do curso", e nenhuma das duas
  * leituras é obviamente a certa — então não se escolhe uma: pergunta-se o mês e o ano.
  */
+// Colação de grau não é o fim do curso (09/12/2026, Gustavo): "muita gente pode se formar agora em dezembro, mas
+// colar grau só em março". A pergunta era "em que mês e ano vc cola grau" e a data lida era a da colação, o que
+// descartava quem já tinha terminado as aulas. Agora o que vale é o fim do curso.
+const RE_TRECHO_DA_COLACAO = /\b(?:(?:a|minha|nossa)\s+)?(?:colacao|colo|cola|colar|colando)\b[^.;\n]*?(?=[.;\n]|\s(?:mas|porem|so que|todavia)\s|$)/g;
+/** Quantos meses, no máximo, a colação fica depois do fim do curso. Acima disso a data da colação já basta para reprovar. */
+export const MESES_ENTRE_FIM_E_COLACAO = 6;
+
+/**
+ * Lê quando o lead termina a graduação. Se a resposta traz o fim do curso e a colação, o trecho da colação sai e
+ * vale o fim do curso. Se só traz a colação, a data volta marcada (`soColacao`) e quem decide é avaliarConclusao.
+ */
 export function lerConclusao(bruto: unknown, agora: Date = new Date()): LeituraConclusao {
+  const texto = normalizar(bruto);
+  if (!/\b(?:colacao|colo|cola|colar|colando)\b/.test(texto)) return lerConclusaoDoTexto(texto, agora);
+  const semColacao = texto.replace(RE_TRECHO_DA_COLACAO, ' ').trim();
+  if (semColacao) {
+    const doCurso = lerConclusaoDoTexto(semColacao, agora);
+    if (doCurso.tipo === 'data') return doCurso;
+  }
+  const daColacao = lerConclusaoDoTexto(texto, agora);
+  return daColacao.tipo === 'data' ? { ...daColacao, soColacao: true } : daColacao;
+}
+
+function lerConclusaoDoTexto(bruto: unknown, agora: Date): LeituraConclusao {
   // 0. Data de INÍCIO do curso não é conclusão (24/09/2026): "iniciei a faculdade no segundo
   //    semestre de 2024, a faculdade finaliza em 2028" lia o PRIMEIRO ano (2024) como fim, o
   //    estudante de 2028 saiu apto e a reunião foi marcada. O trecho do verbo de início sai
@@ -233,7 +256,8 @@ export function lerConclusao(bruto: unknown, agora: Date = new Date()): LeituraC
   //     o calendário de agora. Antes era ilegível e o João perguntava o mês a quem já tinha dito.
   //     "ano que vem"/"q vem"/"próximo" fica de fora (falta o mês) e vem antes da posição no curso:
   //     "último período, me formo no fim do ano" é conclusão. Com MÊS na frase, o mês manda
-  //     ("termino no final do ano, mas a colação é em fevereiro" = fevereiro): a regra não se aplica.
+  //     ("termino no final do ano, e as provas vão até fevereiro" = fevereiro): a regra não se aplica. O trecho
+  //     da colação de grau já saiu antes de chegar aqui (lerConclusao).
   if (!/\b(?:que|q)\s+vem\b|\bproxim[oa]\b/.test(t) && !new RegExp(`\\b(?:${RE_MES})\\b`).test(t)) {
     const RE_CORRENTE = (unidade: string) =>
       new RegExp(`\\b(?:fim|final|finalzinho)\\s+d[eo]\\s+${unidade}\\b|\\b[nd]?(?:est|ess)e\\s+${unidade}\\b`);
@@ -298,6 +322,13 @@ export function avaliarConclusao(
     }
   }
   if (leitura.tipo !== 'data') return { veredito: 'indeterminado', leitura, limite, anoAssumido: false };
+  // Só a colação foi dita: ela é sempre depois do fim do curso. Dentro do prazo, aprova; muito além dele, reprova;
+  // no intervalo (até ${MESES_ENTRE_FIM_E_COLACAO} meses depois do limite) o curso pode terminar a tempo, então pergunta o fim do curso.
+  if (leitura.soColacao && leitura.data > limite) {
+    const teto = new Date(limite.getTime());
+    teto.setUTCMonth(teto.getUTCMonth() + MESES_ENTRE_FIM_E_COLACAO);
+    if (leitura.data <= teto) return { veredito: 'indeterminado', leitura, limite, anoAssumido: false };
+  }
   return { veredito: leitura.data <= limite ? 'apto' : 'fora_do_prazo', leitura, limite, anoAssumido };
 }
 
@@ -355,8 +386,8 @@ export function instrucaoPerguntarConclusao(porque: 'posicao_no_curso' | 'sem_da
       ? 'Ele disse em que ponto do curso está ("2º semestre", "5º período"), e isso NÃO é uma '
         + 'data de conclusão — pode faltar anos. NÃO deduza. '
       : '')
-    + 'Pergunte agora, curto e no seu tom, o MÊS e o ANO em que ele cola grau '
-    + '("e em que mês e ano vc cola grau, mais ou menos?") e só chame esta função de novo '
+    + 'Pergunte agora, curto e no seu tom, o MÊS e o ANO em que ele termina a graduação (o fim do curso, não a '
+    + 'colação de grau, que pode ser meses depois) ("e em que mês e ano vc termina a graduação, mais ou menos?") e só chame esta função de novo '
     + 'quando ele responder. Até lá é PROIBIDO oferecer horário, tratar o lead como apto ou '
     + 'dizer que a formação dele atende. Nunca cite "prazo", "elegibilidade" ou data-limite.';
 }
@@ -376,7 +407,7 @@ POSIÇÃO dele no curso — "2 semestre", "tô no 5º período", "primeiro ano",
 AINDA NÃO SABE quando ele termina, e é PROIBIDO deduzir. "2 semestre" pode ser "segundo
 semestre deste ano" ou "estou no 2º semestre da faculdade" (ou seja, faltam anos), e as duas
 leituras são possíveis. Nesse caso, pergunte o **mês e o ano** antes de decidir qualquer coisa:
-> "e em que mês e ano vc cola grau, mais ou menos?"
+> "e em que mês e ano vc termina a graduação, mais ou menos?"
 Só conta como data uma resposta com ANO ("2027.1", "dezembro de 2026", "12/2026", "só me formo
 em 2028") ou com prazo explícito ("conclui em uns 2 anos", "faltam 6 meses"). Enquanto vc não
 tiver isso, NÃO ofereça horário e NÃO trate o lead como apto.
