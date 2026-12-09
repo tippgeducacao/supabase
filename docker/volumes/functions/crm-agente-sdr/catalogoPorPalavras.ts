@@ -20,11 +20,12 @@ type CursoDoCatalogo = { id: string; nome: string };
 
 const semAcento = (t: string) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-// Palavras que não distinguem uma pós da outra.
-const VAZIAS = new Set(('de da do das dos em com na no nas nos para pra por e a o as os um uma que sobre area areas enfase foco focada voltada '
+// Palavras que não distinguem uma pós da outra. As duas listas têm espelho no banco (fn_curso_palavras e o
+// resolvedor único, migration 20261209110000): mudou aqui, muda lá. O teste compara as duas.
+export const VAZIAS = new Set(('de da do das dos em com na no nas nos para pra por e a o as os um uma que sobre area areas enfase foco focada voltada '
   + 'pos posgraduacao graduacao mba curso cursos especializacao ppg ppgvet').split(' '));
 // Sozinhas, não dizem qual pós é: "gestão", "produção", "veterinária".
-const GENERICAS = new Set('veterinaria veterinario animal animai gestao producao agronegocio agro saude medicina'.split(' '));
+export const GENERICAS = new Set('veterinaria veterinario animal animai gestao producao agronegocio agro saude medicina'.split(' '));
 const MAX_OPCOES = 4;
 
 /** "cães" e "cão", "tilápias" e "tilápia", "bovinos" e "bovino" contam como a mesma palavra. */

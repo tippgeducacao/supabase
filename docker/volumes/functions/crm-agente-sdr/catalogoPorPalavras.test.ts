@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { consultarCatalogo, type ConsultaCatalogo } from './catalogoCursos';
-import { buscarPorPalavras, palavrasDoNome, semPrefixoDePos } from './catalogoPorPalavras';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { buscarPorPalavras, GENERICAS, palavrasDoNome, semPrefixoDePos, VAZIAS } from './catalogoPorPalavras';
 
 // Trava da busca da pós pelas palavras do lead (08/12/2026). O catálogo é o real de 08/12 (24 pós) e os pedidos
 // são os que a ferramenta não achou em 7 dias (174 respostas de "não achei" ou "não confirmei", 155 leads).
@@ -155,5 +157,19 @@ describe('dentro do catálogo (consultarCatalogo)', () => {
   it('com a chave: pedido que não é nosso continua "não temos"; semelhança sem palavra continua "é essa?"', async () => {
     expect((await consultarCatalogo(banco(), 'Fisioterapia Veterinária', { porPalavras: true }) as any).status).toBe('curso_nao_encontrado');
     expect((await consultarCatalogo(banco({ id: 'c18', via: 'fuzzy' }), 'psicultura', { porPalavras: true }) as any).status).toBe('curso_nao_confirmado');
+  });
+});
+
+// 09/12/2026: a mesma regra vive no banco (resolvedor único da pós). As listas de palavras não podem se separar.
+describe('o resolvedor único do banco usa as mesmas listas de palavras', () => {
+  const sql = readFileSync(fileURLToPath(new URL('../../migrations/20261209110000_sdr_resolvedor_por_palavras.sql', import.meta.url)), 'utf8');
+  const lista = (trecho: string) => [...trecho.matchAll(/'([a-z0-9]+)'/g)].map((m) => m[1]).sort();
+  it('palavras vazias', () => {
+    const trecho = sql.split('w <> all (array[')[1].split('])')[0];
+    expect(lista(trecho)).toEqual([...VAZIAS].sort());
+  });
+  it('palavras genéricas', () => {
+    const trecho = sql.split('NOT (palavras <@ array[')[1].split('])')[0];
+    expect(lista(trecho)).toEqual([...GENERICAS].sort());
   });
 });
