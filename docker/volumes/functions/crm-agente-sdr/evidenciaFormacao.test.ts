@@ -184,6 +184,7 @@ describe('pausa_ia no executor real, com banco e rede isolados', () => {
     const banco = bancoIsolado();
     const resultado = await executarTool(banco, pedido('nao_perturbe'), contexto([lead('Não quero mais mensagens.')]));
     expect(resultado).toMatchObject({ status: 'pausado', motivo_saida: 'opt_out', opt_out: true });
-    expect(banco.rpc).toHaveBeenCalledTimes(2);
+    // Pausa, arquivamento e o card do SAC na etapa "Sem interesse" (09/12/2026).
+    expect(banco.rpc.mock.calls.map(([nome]) => nome)).toEqual(['crm_set_pausa_ia', 'crm_agente_arquivar_desinteresse', 'crm_agente_sac_sem_interesse']);
   });
 });

@@ -20,6 +20,7 @@ import { assuntoDoCadastroLigado, notaDoAssunto } from './assuntoDaPos.ts';
 import { VINCULOS_TRABALHO } from './carreiraPos.ts';
 import type { Msg } from './historico.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao, respostaCurtaLigada } from './evidenciaFormacao.ts';
+import { moverCardParaSemInteresse } from './semInteresseNoSac.ts';
 import { bloquearPausaSemVinculoPpg } from './evidenciaAlunoPpg.ts';
 import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidadeCurso.ts';
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
@@ -1272,8 +1273,10 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
       });
       if (eArq) throw new Error(eArq.message);
       const d = (data ?? {}) as Record<string, any>;
+      const cardSemInteresse = input.tipo === 'nao_perturbe' ? await moverCardParaSemInteresse(supabase, ctx.telefone) : 0;
       return {
         ...fim,
+        card_sem_interesse: cardSemInteresse > 0,
         mensagem: 'Atendimento em Pausa',
         status: 'pausado',
         motivo_saida: input.tipo === 'sem_graduacao' ? 'sem_graduacao' : 'opt_out',
