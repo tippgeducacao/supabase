@@ -42,7 +42,7 @@ import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeForm
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
-import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
+import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -114,7 +114,7 @@ import { capturarEtapa, observadorDaRodada, observarSemInterromper, type Observa
 import { type AgenteRouter, carregarConfigRouterJev, type LeituraJev, leituraDoRouter, pedidoJevRouter, rotearComJev } from './routerJev.ts';
 import { blocoDaLeitura, carregarConfigLeituraJev, efeitosDaLeitura, leituraDasRespostas, lerLeadComJev, type LeituraLead, pedidoJevLeitura } from './leituraJev.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, comNotaNoContexto, comNotaParaRouter, notaTrocaDeNumero, resumoDoSinal, sinalInerte, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
-import { enviarComAberturaNumero, NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
+import { enviarComAberturaNumero, NOTA_ABERTURA_CONTROLADA, sinalDoAvisoNestaFala } from './aberturaTrocaNumero.ts';
 import { horarioDaAula } from './travasDeterministicas.ts';
 import {
   carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda, reunioesAgora, trocarNotaDasReunioes,
@@ -1033,6 +1033,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // roda (a fase 2 o tira), mas o que a IA lê e as ferramentas que ela tem deixam de depender dele.
   const porEtapa = promptEnxuto && lead?.modo_recontato !== true && !ctx.semPosDefinida
     && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_POR_ETAPA, telefone);
+  // Cadastro com a graduação: a pergunta de conclusão pronta entra na SITUAÇÃO (promptPorEtapa.ts).
+  const perguntaDeFormacaoPronta = porEtapa && await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DE_FORMACAO, telefone);
   // Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): só no SDR Pós. O 1º pedido de valor recebe a fala
   // da condição do lote com horários (a quebra); o 2º, o cronograma. Quem decide é a ferramenta, pela ficha do lead.
   // Com a regra valendo, o prompt por etapa vai sem o desvio de preço e a descrição da ferramenta diz que o pedido
@@ -1377,6 +1379,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       cursoComArtigo: cursoDaConversa(cursoDoCadastroParaFala(lead?.curso_interesse_original)),
       dadosColetados: entradaSemParcela(ficha?.entrada ?? {}),
       valorNaFerramenta,
+      perguntaDeFormacao: perguntaDeFormacaoPronta && ficha?.avaliacao.perguntaConfirmacaoFormacao && ficha.avaliacao.profissao
+        ? { graduacao: ficha.avaliacao.profissao, pergunta: ficha.avaliacao.perguntaConfirmacaoFormacao } : null,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;
@@ -1617,7 +1621,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: comPresente.texto });
           const despedidaEnviada = await enviarComAberturaNumero({
             banco: supabase, telefone, interacaoId: tel.rodadaId, texto: humanizarTexto(comPresente.texto),
-            sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
+            sinal: sinalDoAvisoNestaFala({ controlada: aberturaControlada, aplicarTroca, pausouPorTool, sinal: sinalTroca }),
             registrar: (tipo, dados) => tel.registrar(tipo, dados),
             enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel,
               pausouPorTool ? undefined : () => iaPausada(remotejid),
@@ -1728,7 +1732,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         if (fala.acrescentou) tel.registrar('saudacao_garantida', { prefixo: fala.acrescentou });
         const { envio, texto: textoEnviado } = await enviarComAberturaNumero({
           banco: supabase, telefone, interacaoId: tel.rodadaId, texto: fala.texto,
-          sinal: aberturaControlada && aplicarTroca ? sinalTroca : null,
+          sinal: sinalDoAvisoNestaFala({ controlada: aberturaControlada, aplicarTroca, pausouPorTool, sinal: sinalTroca }),
           registrar: (tipo, dados) => tel.registrar(tipo, dados),
           enviar: (fala, controle) => enviarResposta(ctx, fala, renovar, tel, pausouPorTool ? undefined : () => iaPausada(remotejid),
           aberturaControlada ? 'codigo' : fracionamentoAtual(), controle),

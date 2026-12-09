@@ -252,3 +252,31 @@ describe('objeção antes de horário distante, com as descrições reais da v2'
     expect(nova.parameters.required).toEqual(original.parameters.required);
   });
 });
+
+// 09/12/2026: com o cadastro "Médico Veterinário (a)" a IA perguntava "qual é a sua graduação?" (finais 0672, 1248).
+// A SITUAÇÃO não trazia a pergunta que o código já monta, e o bloco do agendamento mandava perguntar aberto.
+describe('pergunta de formação pronta na SITUAÇÃO', () => {
+  const leitura = { etapa: 'agendamento', convite: true, convite_de: ['conversa'], lead_quer_horario: true, formacao: 'pendente', reuniao_marcada: false } as never;
+  const pronta = { graduacao: 'Medicina Veterinária', pergunta: 'só me confirma, sua graduação em Medicina Veterinária está concluída?' };
+
+  it('cadastro com a graduação: a SITUAÇÃO entrega a pergunta afirmativa', () => {
+    const s = checkpoint(leitura, null, pronta);
+    expect(s).toContain('O cadastro já traz a graduação (Medicina Veterinária)');
+    expect(s).toContain('Pergunta pronta: "só me confirma, sua graduação em Medicina Veterinária está concluída?"');
+  });
+
+  it('sem a pergunta (cadastro vazio ou chave desligada) a linha fica como era', () => {
+    expect(checkpoint(leitura, null, null)).toContain('Formação: ainda não conferida\n');
+    expect(checkpoint(leitura, null)).not.toContain('Pergunta pronta');
+  });
+
+  it('formação já aprovada não leva pergunta', () => {
+    expect(checkpoint({ ...(leitura as object), formacao: 'aprovada' } as never, null, pronta)).not.toContain('Pergunta pronta');
+  });
+
+  it('o bloco do agendamento não manda perguntar aberto quando há pergunta pronta', () => {
+    const bloco = blocoDaEtapa('agendamento', 'x');
+    expect(bloco).toContain('traz a pergunta pronta, faça essa pergunta');
+    expect(bloco).toContain('Sem pergunta pronta, pergunte qual é a graduação dele e se já concluiu');
+  });
+});

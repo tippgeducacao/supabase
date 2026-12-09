@@ -23,6 +23,12 @@ import { V2_ELEGIBILIDADE, V2_ENVIO_MATERIAIS, V2_SAIDAS } from './prompts-luna-
 export const CHAVE_PROMPT_POR_ETAPA = 'prompt_por_etapa';
 /** Fase 2 (03/12/2026): com o prompt por etapa, a etapa decide no lugar do modelo roteador. */
 export const CHAVE_ETAPA_SEM_ROTEADOR = 'etapa_sem_roteador';
+// Pergunta de formação pronta na SITUAÇÃO (09/12/2026, chave `pergunta_formacao_pronta`). O prompt por etapa trocou a
+// ficha pela SITUAÇÃO, que só dizia "Formação: ainda não conferida": a pergunta que o código já sabe montar para quem
+// tem a graduação no cadastro ("sua graduação em Medicina Veterinária está concluída?") deixou de chegar à IA, e ela
+// perguntava "qual é a sua graduação?" a quem já tinha dito no formulário (52 vezes em 08/12, contra 35 afirmativas).
+export const CHAVE_PERGUNTA_DE_FORMACAO = 'pergunta_formacao_pronta';
+export type PerguntaDeFormacao = { graduacao: string; pergunta: string };
 
 /**
  * O agente que a etapa indica, para o que ainda depende dele (agente_atual do lead, mapa da pós, telemetria).
@@ -134,7 +140,7 @@ Objetivo desta resposta: a reunião criada.
 - Consulte a agenda no dia ou período que ele disse e ofereça dois horários reais, dizendo que são para a conversa com o monitor.
 - Ele escolheu um horário que a agenda devolveu: crie a reunião agora.
 - Primeiro os horários: consulte a agenda e ofereça, mesmo com a formação ainda não conferida.
-- A formação só entra depois que ele escolher o horário, porque criar a reunião exige formação aprovada. Se a SITUAÇÃO mostra formação ainda não conferida, pergunte então qual é a graduação dele e se já concluiu, numa pergunta só, e crie em seguida.
+- A formação só entra depois que ele escolher o horário, porque criar a reunião exige formação aprovada. Se a SITUAÇÃO mostra formação ainda não conferida e traz a pergunta pronta, faça essa pergunta, do jeito que está. Sem pergunta pronta, pergunte qual é a graduação dele e se já concluiu, numa pergunta só. Com a resposta, crie em seguida.
 - Formação incompatível: mensagem padrão e encerre; não crie a reunião.
 - O horário que ele quer não está na agenda: siga a fala que a ferramenta da agenda indica e ofereça os dois mais próximos.
 - A agenda voltou sem horário nenhum: não invente; siga o que o retorno da agenda mandar.
@@ -166,8 +172,11 @@ const OBJETIVO: Record<Etapa, string> = {
 const NOME_DA_ETAPA: Record<Etapa, string> = { abordagem: 'abordagem', convite: 'convite', agendamento: 'agendamento', reuniao_marcada: 'reunião marcada' };
 
 /** A SITUAÇÃO DO ATENDIMENTO: só fatos, gerados pelo código a cada volta. */
-export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null): string {
-  const formacao = l.formacao === 'aprovada' ? 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada' : 'ainda não conferida';
+export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null): string {
+  const formacao = l.formacao === 'aprovada' ? 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
+    : perguntaDeFormacao
+      ? `ainda não conferida. O cadastro já traz a graduação (${perguntaDeFormacao.graduacao}); falta saber só se ele concluiu. Pergunta pronta: "${perguntaDeFormacao.pergunta}"`
+      : 'ainda não conferida';
   const reuniao = l.reuniao_marcada === true ? 'há reunião marcada' : l.reuniao_marcada === false ? 'não há reunião marcada' : 'não foi possível ler a agenda agora';
   const dados = dadosColetados && Object.keys(dadosColetados).length ? `\nDados coletados (não são um roteiro): ${JSON.stringify(dadosColetados)}` : '';
   return '[SITUAÇÃO DO ATENDIMENTO — gerada pelo sistema, não é fala do lead]\n'
@@ -260,7 +269,9 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   reuniaoMarcada: boolean | null; cursoComArtigo: string; dadosColetados?: Record<string, unknown> | null;
   /** Pedido de valor decidido em código nesta rodada: o prompt vai sem o desvio de preço. */
   valorNaFerramenta?: boolean;
+  /** Cadastro já nomeia a graduação e falta só a conclusão: a pergunta pronta vai na SITUAÇÃO. */
+  perguntaDeFormacao?: PerguntaDeFormacao | null;
 }): VoltaPorEtapa {
   const leitura = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada });
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados) };
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao) };
 }

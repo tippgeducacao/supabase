@@ -109,3 +109,13 @@ export async function enviarComAberturaNumero(args: {
     throw erro;
   }
 }
+
+/**
+ * O aviso de troca de número ("vou continuar seu atendimento por aqui") só acompanha fala que CONTINUA a conversa.
+ * Rodada em que a própria IA se pausou (pausa_ia, próxima turma) termina em despedida, e o aviso a contradiz: em 50h
+ * ele saiu colado a uma despedida 89 vezes em 507. Sem sinal o aviso não é enviado nem gasto: fica para a próxima
+ * fala, se o lead voltar.
+ */
+export function sinalDoAvisoNestaFala<S>(a: { controlada: boolean; aplicarTroca: boolean; pausouPorTool: boolean; sinal: S }): S | null {
+  return a.controlada && a.aplicarTroca && !a.pausouPorTool ? a.sinal : null;
+}

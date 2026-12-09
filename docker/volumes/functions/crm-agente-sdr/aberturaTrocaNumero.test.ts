@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Jornada } from './fichaAtendimento';
 import { registrarNaJornada } from './fichaAtendimento';
-import { ABERTURAS_TROCA_NUMERO, concluirAbertura, enviarComAberturaNumero, reservarAbertura } from './aberturaTrocaNumero';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { ABERTURAS_TROCA_NUMERO, concluirAbertura, enviarComAberturaNumero, reservarAbertura, sinalDoAvisoNestaFala } from './aberturaTrocaNumero';
 import { detectarTrocaDeNumero, sinalInerte } from './trocaDeNumero';
 
 vi.mock('./fichaAtendimento', () => ({ registrarNaJornada: vi.fn() }));
@@ -103,5 +105,37 @@ describe('registro durável integrado ao envio', () => {
     const enviar = vi.fn(async () => ({ aceitos: 1, canal: 'texto' as const, estado: 'aceito' as const }));
     await enviarComAberturaNumero({ ...args(), enviar });
     expect(enviar).toHaveBeenCalledExactlyOnceWith(args().texto);
+  });
+});
+
+describe('aviso de troca não acompanha despedida', () => {
+  const base = { controlada: true, aplicarTroca: true, pausouPorTool: false, sinal: sinal() };
+
+  it('fala que continua a conversa leva o aviso', () => {
+    expect(sinalDoAvisoNestaFala(base)).toBe(base.sinal);
+  });
+
+  it('rodada em que a IA se pausou (não perturbe, próxima turma) não leva nem gasta o aviso', async () => {
+    const semAviso = sinalDoAvisoNestaFala({ ...base, pausouPorTool: true });
+    expect(semAviso).toBeNull();
+    const despedida = 'tranquilo, agradeço sua preferência pelo Grupo PPG.';
+    const enviar = vi.fn(async () => ({ aceitos: 1, canal: 'texto' as const, estado: 'aceito' as const }));
+    const registrar = vi.fn();
+    const r = await enviarComAberturaNumero({ banco: {} as never, telefone: '5500000000000', interacaoId: 'r1', texto: despedida, sinal: semAviso, registrar, enviar });
+    expect(r.texto).toBe(despedida);
+    expect(enviar).toHaveBeenCalledExactlyOnceWith(despedida);
+    expect(registrar).not.toHaveBeenCalled();
+  });
+
+  it('sem abertura controlada ou sem troca aplicada segue sem aviso', () => {
+    expect(sinalDoAvisoNestaFala({ ...base, controlada: false })).toBeNull();
+    expect(sinalDoAvisoNestaFala({ ...base, aplicarTroca: false })).toBeNull();
+  });
+
+  it('os dois envios do fim da rodada (despedida em código e fala final) decidem pela mesma função', () => {
+    const index = readFileSync(fileURLToPath(new URL('./index.ts', import.meta.url)), 'utf8');
+    expect(index.split('sinal: sinalDoAvisoNestaFala({').length - 1).toBe(2);
+    const despedidaEmCodigo = index.split('const despedidaEnviada = await enviarComAberturaNumero({')[1].split('registrar:')[0];
+    expect(despedidaEmCodigo).toContain('sinalDoAvisoNestaFala');
   });
 });
