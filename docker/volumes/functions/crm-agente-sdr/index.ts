@@ -44,6 +44,7 @@ import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
+import { CHAVE_RECONTATO_POR_ETAPA, contextoDoRecontato, etapaDeQuemTeveReuniao } from './recontatoPorEtapa.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { AULA_V2_ABERTURA, AULA_V2_REGRAS, varsAulaV2 } from './prompts-aula-v2.ts';
@@ -617,7 +618,19 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   // Ordem de prioridade: no-show (recontato) > aula (campanha de aula) > número de anúncio
   // (campanha direta) > padrão (qualificador). Cada persona tem o SEU prompt em prompts-*.ts.
   const personaDoNumero = doUltimoCom('agente_ia_persona');
-  const persona = lead?.modo_recontato === true || personaDoNumero === 'recontato'
+  // Recontato no motor por etapa (recontatoPorEtapa.ts, chave recontato_por_etapa): o lead que faltou à reunião é
+  // atendido pelo mesmo motor do SDR Pós, com o dossiê e a nota de retomada no contexto. Só quando o prompt por
+  // etapa vale para ele; senão segue pelo prompt próprio do recontato, como antes.
+  let recontatoPorEtapa = false;
+  if (lead?.modo_recontato === true && conjuntoPrompt === 'luna-v2' && ctx.ficha && !ctx.semPosDefinida && !aulaDaCampanha) {
+    recontatoPorEtapa = true;
+    for (const chave of [CHAVE_RECONTATO_POR_ETAPA, CHAVE_PROMPT_ENXUTO, CHAVE_PROMPT_POR_ETAPA]) {
+      if (!(await chaveDeEnsaioLigada(supabase, chave, telefone))) { recontatoPorEtapa = false; break; }
+    }
+  }
+  if (recontatoPorEtapa) ctx.reuniaoAnterior = true;
+  const persona = recontatoPorEtapa ? 'qualificador'
+    : lead?.modo_recontato === true || personaDoNumero === 'recontato'
     ? 'recontato'
     : aulaDaCampanha || aulaPiloto ? 'aula'
     : personaDoNumero === 'campanha_direta' ? 'campanha_direta' : 'qualificador';
@@ -673,7 +686,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     pre: {
       remotejid, telefone, inicioRodada, conteudo, itens, registrarFalaAposEnvio, conjuntoPrompt, ctx, lead,
       pedidoPorPalavraChave, quebraDoValor, pedidoDaRodada, modoTroca, aberturaControlada, desdeLimpeza, sinalTroca, vars, campanha, aulaPiloto, aulaV2,
-      aulaDaCampanha, contextoTemporal, persona, ehCampanha, aplicarTroca, agenteAnterior, notaTroca, naListaDoCanario,
+      aulaDaCampanha, contextoTemporal, persona, recontatoPorEtapa, ehCampanha, aplicarTroca, agenteAnterior, notaTroca, naListaDoCanario,
       configJev, configLeitura, coletaFeita, precisaRouter, reuniaoMarcadaNaAgenda: marcadaNaAgendaAgora, notaReunioes,
     },
   };
@@ -831,6 +844,11 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
       );
       tools = await toolsDoAgente(abrirComAula ? 'agente_aula' : agenteAtual, provedor, pre.conjuntoPrompt);
     }
+    if (pre.recontatoPorEtapa) {
+      const dossie = montarDossieRecontato(lead?.contexto_recontato);
+      contextoEfetivo += contextoDoRecontato(dossie);
+      tel.registrar('recontato_por_etapa', { dossie: Boolean(dossie), agente: agenteAtual });
+    }
   }
   // ▸ Acabamentos do prompt (valem para todas as personas): presente da Escola gratuita, aviso de
   //   que a conversa veio do chat do site e, no canário, o gancho do "primeiro lote".
@@ -869,7 +887,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   }
   // Conhecer a pessoa antes do convite, pelo mapa do Wellinton (aberturaMapa.ts, 16/10/2026): só na
   // abertura de vendas da Luna, com a chave. Até duas perguntas do mapa; depois, a abertura do lote.
-  if (agenteEfetivo === 'agente_validacao' && persona === 'qualificador' && !ehCampanha && !aulaPiloto && !regrasSubstitutas
+  if (agenteEfetivo === 'agente_validacao' && persona === 'qualificador' && !pre.recontatoPorEtapa && !ehCampanha && !aulaPiloto && !regrasSubstitutas
     && promptAgente.includes(TITULO_SECAO_GANCHO) && await aberturaMapaLigada(supabase, String(remotejid).split('@')[0])) {
     try {
       const abertura = await aberturaDaRodada(supabase, { prompt: promptAgente, curso: lead?.curso_interesse_original, lead,
@@ -896,7 +914,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
 /** O roteador sai de cena? Só no SDR Pós (sem aula, anúncio, recontato ou lead sem pós) com o prompt por etapa ligado. */
 async function semRoteador(pre: PreRouter): Promise<boolean> {
   if (pre.conjuntoPrompt !== 'luna-v2' || pre.persona === 'aula' || pre.persona === 'recontato' || pre.ehCampanha || pre.aulaPiloto) return false;
-  if (pre.lead?.modo_recontato === true || pre.ctx.semPosDefinida) return false;
+  if ((pre.lead?.modo_recontato === true && !pre.recontatoPorEtapa) || pre.ctx.semPosDefinida) return false;
   for (const chave of [CHAVE_PROMPT_ENXUTO, CHAVE_PROMPT_POR_ETAPA, CHAVE_ETAPA_SEM_ROTEADOR]) {
     if (!(await chaveDeEnsaioLigada(supabase, chave, pre.telefone))) return false;
   }
@@ -906,7 +924,7 @@ async function semRoteador(pre: PreRouter): Promise<boolean> {
 /** O híbrido vale só para o SDR Pós (sem aula, anúncio, recontato ou lead sem pós) e com a chave ligada. */
 async function comRoteadorDeEtapa(pre: PreRouter): Promise<boolean> {
   if (pre.persona === 'aula' || pre.persona === 'recontato' || pre.ehCampanha || pre.aulaPiloto) return false;
-  if (pre.lead?.modo_recontato === true || pre.ctx.semPosDefinida) return false;
+  if ((pre.lead?.modo_recontato === true && !pre.recontatoPorEtapa) || pre.ctx.semPosDefinida) return false;
   return await chaveDeEnsaioLigada(supabase, CHAVE_ROTEADOR_DE_ETAPA, pre.telefone);
 }
 
@@ -969,7 +987,7 @@ async function prepararRodada(remotejid: string, itensDoLote: any[], tel: Teleme
   if (pre.precisaRouter && await semRoteador(pre)) {
     const inicioEtapa = Date.now();
     try {
-      const leitura = lerEtapa(sanitizarHistorico(await carregarHistorico(supabase, remotejid)), { reuniaoMarcada: pre.reuniaoMarcadaNaAgenda });
+      const leitura = lerEtapa(sanitizarHistorico(await carregarHistorico(supabase, remotejid)), { reuniaoMarcada: pre.reuniaoMarcadaNaAgenda, reuniaoAnterior: pre.recontatoPorEtapa });
       decisao = { agente: agenteDaEtapa(leitura.etapa), ms: Date.now() - inicioEtapa, fonte: `etapa:${leitura.etapa}` };
     } catch (e) {
       tel.registrar('erro', { onde: 'etapa_sem_roteador' }, undefined, String((e as Error)?.message ?? e));
@@ -1013,12 +1031,13 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   let etapaNoLead: string | null = lead?.etapa_atendimento ?? null;
   tel.aoFecharRodada = (falasDaRodada) => {
     if (!historicoDaEtapa) return {};
-    const porTexto = lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada });
+    const porTexto = lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada, reuniaoAnterior: preparo.recontatoPorEtapa });
     // Com o híbrido ligado, a etapa que vale (telemetria e card) é a dele; a leitura por texto fica ao lado, para comparar.
     const hibrido = preparo.fatosDaEtapa ? leituraDoHibrido(agenteEfetivo === 'agente_qualificador' ? 'agente_qualificador' : 'agente_validacao', preparo.fatosDaEtapa) : null;
-    const leitura = hibrido ? { ...porTexto, etapa: etapaDoRoteador(hibrido, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda }),
+    const lida = hibrido ? { ...porTexto, etapa: etapaDoRoteador(hibrido, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda }),
       convite: hibrido.convite_feito, lead_quer_horario: hibrido.lead_quer_horario, escolheu_horario: hibrido.escolheu_horario,
       fonte_da_etapa: 'hibrido', etapa_por_texto: porTexto.etapa } : { ...porTexto, fonte_da_etapa: 'texto' };
+    const leitura = preparo.recontatoPorEtapa ? { ...etapaDeQuemTeveReuniao(lida), recontato: true } : lida;
     if (leitura.etapa !== etapaNoLead) {
       etapaNoLead = leitura.etapa;
       atualizarLead(supabase, remotejid, { etapa_atendimento: leitura.etapa, etapa_atendimento_em: new Date().toISOString() })
@@ -1033,7 +1052,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_ENXUTO, telefone);
   // Prompt por etapa (promptPorEtapa.ts, chave prompt_por_etapa): um prompt só para o SDR Pós. O roteador ainda
   // roda (a fase 2 o tira), mas o que a IA lê e as ferramentas que ela tem deixam de depender dele.
-  const porEtapa = promptEnxuto && lead?.modo_recontato !== true && !ctx.semPosDefinida
+  const foraPorRecontato = lead?.modo_recontato === true && !preparo.recontatoPorEtapa;
+  const porEtapa = promptEnxuto && !foraPorRecontato && !ctx.semPosDefinida
     && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_POR_ETAPA, telefone);
   // Cadastro com a graduação: a pergunta de conclusão pronta entra na SITUAÇÃO (promptPorEtapa.ts).
   const perguntaDeFormacaoPronta = porEtapa && await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DE_FORMACAO, telefone);
@@ -1042,12 +1062,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // Com a regra valendo, o prompt por etapa vai sem o desvio de preço e a descrição da ferramenta diz que o pedido
   // de valor é dela: a IA não tem outra resposta de preço à mão (mensagem longa, que o motor não lê).
   const valorNaFerramenta = Boolean(preparo.quebraDoValor && ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas
-    && !ctx.semPosDefinida && lead?.modo_recontato !== true && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
+    && !ctx.semPosDefinida && !foraPorRecontato && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
   const toolsPorEtapa = porEtapa
     ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt), { valorNaFerramenta }) : null;
   // Horário no envio (horarioNoEnvio.ts, chave horario_no_envio): só no SDR Pós. Depois de mandar o cronograma,
   // a ferramenta consulta a agenda e devolve um horário com a pergunta pronta, no lugar da explicação da condição.
-  if (promptEnxuto && lead?.modo_recontato !== true && !ctx.semPosDefinida && !aulaDaCampanha
+  if (promptEnxuto && !foraPorRecontato && !ctx.semPosDefinida && !aulaDaCampanha
     && await chaveDeEnsaioLigada(supabase, CHAVE_HORARIO_NO_ENVIO, telefone)) {
     ctx.horarioNoEnvio = true;
     tel.registrar('horario_no_envio', { ligado: true });
@@ -1376,6 +1396,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       formacaoConferida: ficha?.avaliacao.formacaoConferidaNaReuniao === true,
       conclusaoConferida: ficha?.avaliacao.conclusaoConferidaNaReuniao === true,
       graduacaoGuardada: String(ficha?.entrada.jornada.coleta?.graduacao || ficha?.avaliacao.profissao || ficha?.entrada.graduacaoSalva || ''),
+      reuniaoAnterior: preparo.recontatoPorEtapa,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;

@@ -164,6 +164,7 @@ export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string): string {
 
 const QUEM_CONVIDOU: Record<OrigemDoConvite, string> = {
   conversa: 'por você, na conversa', vendedor: 'por um vendedor', disparo: 'pela campanha, antes de o lead falar',
+  reuniao_anterior: 'antes desta conversa (ele já teve reunião marcada e não compareceu)',
 };
 const OBJETIVO: Record<Etapa, string> = {
   abordagem: 'chegar ao convite para a conversa com o monitor', convite: 'o lead querer um horário',
@@ -281,8 +282,10 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   graduacaoGuardada?: string;
   /** Ele compareceu a uma reunião de outra pós: a conclusão não se pergunta; a compatibilidade ainda se confere. */
   conclusaoConferida?: boolean;
+  /** Recontato no motor por etapa (recontatoPorEtapa.ts): ele já teve reunião marcada e faltou. */
+  reuniaoAnterior?: boolean;
 }): VoltaPorEtapa {
-  const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada });
+  const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada, reuniaoAnterior: d.reuniaoAnterior === true });
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
   return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '') };

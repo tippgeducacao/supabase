@@ -99,6 +99,8 @@ export type CtxConversa = ContextoElegibilidade & {
    * barram inventar preço, horário ou reunião continuam. Produção (vendas) não liga isto.
    */
   soInformar?: boolean;
+  /** Recontato no motor por etapa (recontatoPorEtapa.ts): ele já teve reunião marcada e faltou; o convite já foi feito. */
+  reuniaoAnterior?: boolean;
   /** Antes do convite, com a chave (proximoPassoColeta.ts, 26/10/2026): a coleta devolve o fato, não "pergunte a data". */
   coletaAntesDoConvite?: boolean;
   /** IA de aula v2 na produção: a pós da aula, para a busca_carreira (aulaV2.ts). */
@@ -966,7 +968,7 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
     if (!linha) return null;
     const historico = ctx.historicoConversa ?? [];
     const reuniaoMarcada = ficha?.entrada.agendado === true;
-    const r = respostaDaObjecao(linha, { conviteFeito: lerEtapa(historico, { reuniaoMarcada }).convite, reuniaoMarcada, historico, agora: Date.now() });
+    const r = respostaDaObjecao(linha, { conviteFeito: lerEtapa(historico, { reuniaoMarcada, reuniaoAnterior: ctx.reuniaoAnterior === true }).convite, reuniaoMarcada, historico, agora: Date.now() });
     return { resposta_objecao: comNomeDoLead(r.texto, ctx.nome), instrucao: instrucaoDaObjecao(r.origem_cta),
       objecao: chave, origem_cta: r.origem_cta, explicou_reuniao: r.explicou_reuniao };
   } catch (e) {

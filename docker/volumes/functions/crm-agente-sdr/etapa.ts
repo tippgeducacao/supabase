@@ -25,8 +25,11 @@ import { horariosDoLead, resultadosDeFerramenta } from './travasDeterministicas.
 
 export type Etapa = 'abordagem' | 'convite' | 'agendamento' | 'reuniao_marcada';
 export type Formacao = 'pendente' | 'aprovada' | 'reprovada';
-/** Quem convidou: a IA respondendo o lead, um vendedor, ou um disparo (campanha ou toque automático). */
-export type OrigemDoConvite = 'conversa' | 'vendedor' | 'disparo';
+/**
+ * Quem convidou: a IA respondendo o lead, um vendedor, um disparo (campanha ou toque automático) ou a reunião
+ * anterior (ele já teve reunião marcada e faltou: recontatoPorEtapa.ts).
+ */
+export type OrigemDoConvite = 'conversa' | 'vendedor' | 'disparo' | 'reuniao_anterior';
 export type Fatos = { convite: boolean; leadQuerHorario: boolean; reuniaoMarcada: boolean };
 
 export function etapaDosFatos(f: Fatos): Etapa {
@@ -111,7 +114,9 @@ export function formacaoNaConversa(historico: readonly Msg[]): Formacao {
  */
 export function lerEtapa(
   historico: readonly Msg[],
-  opcoes: { reuniaoMarcada: boolean | null; falasDaRodada?: readonly string[] },
+  opcoes: { reuniaoMarcada: boolean | null; falasDaRodada?: readonly string[];
+    /** Ele já teve reunião marcada e faltou (recontato): o convite já foi feito, a etapa não volta para a abordagem. */
+    reuniaoAnterior?: boolean },
 ): LeituraDaEtapa {
   const falas = (opcoes.falasDaRodada ?? []).filter((f) => f.trim());
   const todas: Msg[] = falas.length ? [...historico, { role: 'assistant', content: falas.join('\n') }] : [...historico];
@@ -146,6 +151,7 @@ export function lerEtapa(
   // rodadas lidas como "convite" tinham só o disparo, e o lead pulava as perguntas de carreira e a abertura.
   // É a mesma regra que o follow-up já seguia (followupPendencia.ts, conviteFeito, caso de 20/10/2026).
   // Se o lead responde ao disparo escolhendo um horário, isso conta: ele vai direto para agendamento.
+  if (opcoes.reuniaoAnterior === true) origens.push('reuniao_anterior');
   const convite = origens.some((o) => o !== 'disparo');
   return {
     etapa: etapaDosFatos({ convite, leadQuerHorario: querHorario, reuniaoMarcada: marcada }),
