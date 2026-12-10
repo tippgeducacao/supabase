@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type RespostaYt, diaEmSaoPaulo, idsDosVideos, lerCanais, lerVideos, linhasDeCurtidasDoDia, linhasDoDia, patrocinadoresDaDescricao } from "./youtube";
+import { type RespostaYt, diaEmSaoPaulo, idsDosVideos, lerCanais, lerVideos, linhasDeCurtidasDoDia, linhasDoDia, patrocinadoresDaDescricao, unificarPatrocinadores } from "./youtube";
 
 describe("pod-youtube-metricas", () => {
   it("lê o canal e o playlist de envios", async () => {
@@ -69,5 +69,12 @@ describe("pod-youtube-metricas", () => {
   it("vídeo sem o bloco (corte, short) não tem patrocinador", () => {
     expect(patrocinadoresDaDescricao("Episódio “X”, patrocinado por PORCIN.IA.")).toEqual([]);
     expect(patrocinadoresDaDescricao(undefined)).toEqual([]);
+  });
+
+  it("junta as grafias do mesmo patrocinador na mais comum", () => {
+    const v = (patrocinadores: string[]) =>
+      ({ video_id: "x", canal_id: "A", titulo: "", publicado_em: "", visualizacoes: 0, curtidas: 0, comentarios: 0, patrocinadores });
+    const saida = unificarPatrocinadores([v(["Akso", "MSD"]), v(["AKSO", "Msd"]), v(["Akso"]), v(["Elanco"])]);
+    expect(saida.map((x) => x.patrocinadores)).toEqual([["Akso", "MSD"], ["Akso", "MSD"], ["Akso"], ["Elanco"]]);
   });
 });

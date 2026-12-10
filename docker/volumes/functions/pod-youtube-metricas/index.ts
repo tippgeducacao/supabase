@@ -8,7 +8,7 @@ import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { tokenDaContaDeServico } from "../_shared/googleContaServico.ts";
 import {
-  diaEmSaoPaulo, ESCOPO_YOUTUBE, idsDosVideos, lerCanais, lerVideos, linhasDeCurtidasDoDia, linhasDoDia, type Buscar,
+  diaEmSaoPaulo, ESCOPO_YOUTUBE, idsDosVideos, lerCanais, lerVideos, linhasDeCurtidasDoDia, linhasDoDia, unificarPatrocinadores, type Buscar,
 } from "./youtube.ts";
 
 const json = (corpo: unknown, status = 200) =>
@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
     // Os canais em paralelo: a paginação do playlist (50 por página) é sequencial dentro de cada um.
     const porCanal = await Promise.all(canais.filter((c) => c.uploads).map(async (canal) =>
       lerVideos(buscar, await idsDosVideos(buscar, canal.uploads!))));
-    const videos = porCanal.flat();
+    const videos = unificarPatrocinadores(porCanal.flat());
     for (let i = 0; i < videos.length; i += 500) {
       const { error } = await admin.from("pod_youtube_video_metricas")
         .upsert(videos.slice(i, i + 500).map((v) => ({ ...v, atualizado_em: carimbo })), { onConflict: "video_id" });

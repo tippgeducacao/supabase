@@ -63,6 +63,21 @@ export function patrocinadoresDaDescricao(descricao: string | undefined): string
   return nomes;
 }
 
+/** A mesma empresa vem escrita de jeitos diferentes nas descrições ("Akso" e "AKSO"): todos os vídeos passam
+ *  a usar a grafia mais comum (empate: a primeira em ordem alfabética), para o filtro da tela ter uma opção só. */
+export function unificarPatrocinadores(videos: Video[]): Video[] {
+  const grafias = new Map<string, Map<string, number>>();
+  for (const v of videos) for (const p of v.patrocinadores) {
+    const g = grafias.get(p.toLowerCase()) ?? new Map<string, number>();
+    g.set(p, (g.get(p) ?? 0) + 1);
+    grafias.set(p.toLowerCase(), g);
+  }
+  const canonica = new Map(
+    [...grafias].map(([chave, g]) => [chave, [...g].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0]]),
+  );
+  return videos.map((v) => ({ ...v, patrocinadores: v.patrocinadores.map((p) => canonica.get(p.toLowerCase()) ?? p) }));
+}
+
 // likeCount/commentCount somem quando o canal esconde o número: vira 0.
 const num = (v: unknown) => Number(v ?? 0) || 0;
 
