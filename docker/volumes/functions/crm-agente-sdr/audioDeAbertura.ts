@@ -247,10 +247,12 @@ export async function enviarAudioDeAbertura(o: {
   registrarConsulta: (horarios: HorarioDaAgenda[]) => Promise<unknown>;
   enviarFala: (fala: string) => Promise<boolean>;
   esperar?: (ms: number) => Promise<void>;
+  /** A resposta desta rodada já levou horários da agenda (ex.: horário junto do cronograma): o áudio vai, sem repeti-los. */
+  horariosJaNaResposta?: boolean;
 }): Promise<ResultadoDoAudio> {
   let horarios: HorarioDaAgenda[] = [];
   let hojeIso = new Date(o.agora - 3 * 3_600_000).toISOString().split('T')[0];
-  try {
+  if (!o.horariosJaNaResposta) try {
     const agenda = await o.consultarAgenda();
     if (agenda?.hoje?.iso) hojeIso = agenda.hoje.iso;
     if (agenda?.situacao === 'ok') horarios = horariosDaQuebra(agenda.horarios, o.agora, hojeIso);
@@ -258,7 +260,7 @@ export async function enviarAudioDeAbertura(o: {
     console.error('[crm-agente-sdr] áudio de abertura (agenda):', (e as Error)?.message ?? e);
     return { enviado: false, motivo: 'agenda_indisponivel' };
   }
-  if (!horarios.length) return { enviado: false, motivo: 'agenda_sem_horario' };
+  if (!horarios.length && !o.horariosJaNaResposta) return { enviado: false, motivo: 'agenda_sem_horario' };
   if (!await o.reservar()) return { enviado: false, motivo: 'ja_enviado' };
   const arquivo = ARQUIVO_DO_AUDIO[o.previsto.voz][o.previsto.roteiro];
   let aceito = false;
@@ -275,6 +277,7 @@ export async function enviarAudioDeAbertura(o: {
   }
   try { await o.marcar({ enviado_em: new Date(o.agora).toISOString(), ...o.previsto }); }
   catch (e) { console.error('[crm-agente-sdr] áudio de abertura (jornada):', (e as Error)?.message ?? e); }
+  if (o.horariosJaNaResposta) return { enviado: true, horarios: [], fala: '', ...o.previsto, horariosEnviados: false };
   await (o.esperar ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(ESPERA_ANTES_DOS_HORARIOS_MS);
   const fala = falaDosHorariosDoAudio(horarios, hojeIso);
   // A consulta entra no histórico antes da fala, como numa rodada do agente: é dela que a trava de horário e a
@@ -297,8 +300,9 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
   enviarFala: (fala: string) => Promise<boolean>; pausada: () => Promise<boolean>;
 }): Promise<void> {
   try {
-    // A IA ofereceu horário por conta dela nesta rodada, ou alguém pausou: o áudio perdeu a vez.
-    if (opcoesDeAgenda(o.historico)?.length) { o.tel.registrar('audio_de_abertura', { enviado: false, motivo: 'horario_ja_ofertado' }); return; }
+    // "Depois do lead falar, tem que ir esse áudio" (Gustavo, 10/12/2026): se a resposta desta rodada já levou
+    // horários da agenda (o horário que acompanha o cronograma), o áudio vai do mesmo jeito, sem uma segunda oferta.
+    const horariosJaNaResposta = Boolean(opcoesDeAgenda(o.historico)?.length);
     if (await o.pausada()) { o.tel.registrar('audio_de_abertura', { enviado: false, motivo: 'ia_pausada' }); return; }
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -306,7 +310,7 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
     const ferramentas = await import('./tools.ts');
     let consultada: Awaited<ReturnType<typeof ferramentas.dadosDisponibilidade>> | null = null;
     const r = await enviarAudioDeAbertura({
-      previsto: o.previsto, agora: Date.now(),
+      previsto: o.previsto, agora: Date.now(), horariosJaNaResposta,
       consultarAgenda: async () => {
         consultada = await ferramentas.dadosDisponibilidade(supabase, { curso_escolhido: o.curso }, o.ctx as never);
         return consultada as never;
@@ -343,7 +347,7 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
       },
     });
     o.tel.registrar('audio_de_abertura', r.enviado
-      ? { enviado: true, voz: r.voz, roteiro: r.roteiro, horarios: r.horarios.map((h) => `${h.data} ${h.horario}`), horarios_enviados: r.horariosEnviados }
+      ? { enviado: true, voz: r.voz, roteiro: r.roteiro, horarios: r.horarios.map((h) => `${h.data} ${h.horario}`), horarios_enviados: r.horariosEnviados, ...(horariosJaNaResposta ? { horarios_ja_na_resposta: true } : {}) }
       : { enviado: false, motivo: r.motivo }, undefined, r.enviado ? undefined : r.erro);
   } catch (e) {
     console.error('[crm-agente-sdr] áudio de abertura:', (e as Error)?.message ?? e);

@@ -173,6 +173,8 @@ export function registrarLiberacaoNaJornada(j: Jornada, agora = new Date()): Jor
 // ── As falas ────────────────────────────────────────────────────────────────
 export const FALA_QUEBRA_DO_VALOR = 'o valor integral não é o que vc veria no meet hoje. nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro, '
   + 'mais em conta e com parcelamento mais leve, e quem apresenta essa condição é o monitor, numa conversa de 10 minutos.';
+/** A frase do valor quando o áudio de abertura sai logo depois: o áudio explica o resto (valor de 2026, monitor, horários). */
+export const FALA_DO_VALOR_COM_AUDIO = 'o valor integral não é o que vc veria no meet hoje.';
 export const PERGUNTA_DO_PERIODO = 'qual período fica melhor pra vc, manhã, tarde ou noite?';
 
 /**
@@ -237,6 +239,7 @@ export function retornoDaQuebra(id: string, horarios: readonly HorarioDaAgenda[]
       instrucao: 'Antes dele, responda em uma frase o que mais o lead trouxe na mensagem. Feche com '
         + (horarios.length ? `os horários abaixo, conferidos agora na agenda: "${fechoDaQuebra(horarios, hojeIso)}"`
           : `a pergunta do período, porque a agenda não devolveu horário: "${PERGUNTA_DO_PERIODO}"`)
+        + ' Esta fala já é a abertura e o convite desta conversa: não acrescente a abertura da oferta nem outra frase sobre o valor de 2026.'
         + ' Se ele pedir o valor ou o material de novo em outra mensagem, chame envia_informacoes: o cronograma com o valor integral sai.',
       ...(horarios.length ? { slots_raw: slotsDe(horarios) } : {}),
     };
@@ -251,6 +254,29 @@ export function retornoDaQuebra(id: string, horarios: readonly HorarioDaAgenda[]
       + 'chame envia_informacoes: o cronograma com o valor integral sai.',
     ...(horarios.length ? { slots_raw: slotsDe(horarios) } : {}),
   };
+}
+
+/**
+ * 1º pedido de valor de quem ainda vai receber o áudio de abertura nesta rodada (10/12/2026, decisão do Gustavo:
+ * "depois do lead falar, tem que ir esse áudio"). O áudio já explica o valor de 2026 e a conversa com o monitor,
+ * e os horários saem logo depois dele: a resposta fica só com a frase do valor. Sem horário aqui, de propósito.
+ */
+export function retornoDaQuebraComAudio(id: string, pedidos: number, leituraDaIa = false): Record<string, unknown> {
+  const base = { id, status: 'bloqueado', output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false, material_enviado: false,
+    pedido_de_valor: { estado: 'quebra', pedidos, com_audio: true } };
+  const depois = 'Logo depois desta resposta o sistema envia o áudio de abertura, que explica o valor de 2026 e a conversa com o monitor, e em seguida os horários.';
+  if (leituraDaIa) {
+    return { ...base,
+      resultado: `Primeiro pedido de valor: o cronograma NÃO foi enviado. ${depois} Texto aprovado para o valor, use inteiro: "${FALA_DO_VALOR_COM_AUDIO}"`,
+      instrucao: 'Antes dele, responda em uma frase o que mais o lead trouxe na mensagem. Não explique a condição, não faça a abertura da oferta, '
+        + 'não convide e não ofereça horário: isso é do áudio e da mensagem de horários. '
+        + 'Se ele pedir o valor ou o material de novo em outra mensagem, chame envia_informacoes: o cronograma com o valor integral sai.' };
+  }
+  return { ...base,
+    resultado: `Primeiro pedido de valor: o cronograma NÃO foi enviado. O sistema respondeu ao lead com a frase do valor. ${depois}`,
+    fala_pronta: FALA_DO_VALOR_COM_AUDIO,
+    instrucao: 'A fala acima já foi enviada ao lead pelo sistema: não a repita. Se ele pedir o valor ou o material de novo em outra mensagem, '
+      + 'chame envia_informacoes: o cronograma com o valor integral sai.' };
 }
 
 /**
@@ -297,6 +323,8 @@ export async function responderComAQuebra(o: {
   pedidosAntes: number;
   /** O pedido de valor não veio lido pelo motor: a IA escreve a fala (ver retornoDaQuebra). */
   leituraDaIa?: boolean;
+  /** O áudio de abertura sai nesta rodada: havendo horário na agenda, a resposta fica só com a frase do valor. */
+  comAudio?: boolean;
   agora?: number;
   consultarAgenda: () => Promise<{ situacao: string; horarios: HorarioDaAgenda[] } | null>;
   marcar: () => Promise<unknown>;
@@ -308,5 +336,7 @@ export async function responderComAQuebra(o: {
   } catch (e) { console.error('[crm-agente-sdr] pedido de valor (agenda):', (e as Error)?.message ?? e); }
   try { await o.marcar(); }
   catch (e) { console.error('[crm-agente-sdr] pedido de valor (jornada, quebra):', (e as Error)?.message ?? e); }
+  // Sem horário na agenda o áudio não sai (ele promete os horários): vale a quebra de sempre, com a pergunta do período.
+  if (o.comAudio && horarios.length) return retornoDaQuebraComAudio(o.id, o.pedidosAntes + 1, o.leituraDaIa === true);
   return retornoDaQuebra(o.id, horarios, o.hojeIso, o.pedidosAntes + 1, o.leituraDaIa === true);
 }

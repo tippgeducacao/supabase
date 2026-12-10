@@ -76,7 +76,7 @@ import { aberturaDaRodada, aberturaMapaLigada } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { escolheuHorarioOfertado } from './agendaEscolhida.ts';
 import { CHAVE_HORARIO_ESCOLHIDO, decidirFalaDoHorarioEscolhido } from './horarioEscolhido.ts';
-import { cursoDaAbertura } from './travaAbertura.ts';
+import { cursoDaAbertura, semAberturaSobrando } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava, type VereditoDaFala } from './travasDaFala.ts';
 import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
@@ -1667,11 +1667,15 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     // ═══ A IA ESCREVEU TEXTO — checagens antes de enviar ════════════════════════
     // Horário que não veio da agenda → devolve para a IA corrigir (1x) ou descarta.
     // Texto vazio ou só bastidor → pede de novo (1x).
-    const texto = (resp.content ?? [])
+    const textoDoModelo = (resp.content ?? [])
       .filter((b: any) => b.type === 'text')
       .map((b: any) => b.text)
       .join('\n')
       .trim();
+    // A abertura da oferta sobrando na fala (travaAbertura.ts): repetida ao lado da fala do valor, ou antes do áudio
+    // de abertura, que já é a abertura desta conversa.
+    const texto = semAberturaSobrando(textoDoModelo, Boolean(audioDeAbertura.previsto));
+    if (texto !== textoDoModelo) tel.registrar('abertura_sobrando_tirada', { com_audio: Boolean(audioDeAbertura.previsto) });
     // Reunião confirmada em código nesta rodada e nada pendente a dizer: o silêncio é a resposta certa.
     if (!texto && confirmacoesEntregues.length) {
       tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: true }, Date.now() - inicioRodada);
@@ -1693,7 +1697,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         abertura: {
           // Prompt por etapa: a abertura da oferta só existe na abordagem (decisão de 03/12).
           cabe: porEtapa ? etapaDaVolta === 'abordagem' : agenteEfetivo === 'agente_validacao' && !aulaPiloto,
-          ligada: () => chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone),
+          // Com o áudio de abertura nesta rodada, a abertura é ele: a trava não pede a abertura escrita.
+          ligada: async () => !audioDeAbertura.previsto && await chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone),
           curso: () => cursoDaAbertura(messages, cursoDoCadastroParaFala(lead?.curso_interesse_original)),
         },
       }, corrigiuTrava);

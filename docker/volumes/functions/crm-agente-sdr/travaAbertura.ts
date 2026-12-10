@@ -29,6 +29,24 @@ export function conviteSemAbertura(resposta: string, historico: readonly Msg[]):
   return !historico.some((m) => m?.role === 'assistant' && aberturaFeita(textoDe(m)));
 }
 
+// A abertura da oferta, como o prompt a escreve, em duas frases.
+const RE_GANCHO_DA_OFERTA = /nessa reta final de ano a gente ainda t[áa] trabalhando com o valor de 2026/gi;
+const RE_ABERTURA_1 = /nessa reta final de ano a gente ainda t[áa] trabalhando com o valor de 2026[^.?!\n]*?e eu queria te mostrar a condi[çc][ãa]o[^.?!\n]*[.?!]\s*/i;
+const RE_ABERTURA_2 = /[ée] uma conversa r[áa]pida no meet com um monitor especialista, uns 10 minutos, e vc j[áa] tira suas d[úu]vidas[.?!]?\s*/i;
+
+/**
+ * Tira a abertura da oferta de uma fala em que ela sobra (10/12/2026, caso do lead final 8180: "nessa reta final de
+ * ano…" saiu duas vezes seguidas, na fala do valor e na abertura). Sobra quando a mesma fala já traz a frase do
+ * valor de 2026 em outro trecho, ou quando o áudio de abertura sai logo depois (`sempre`): aí a abertura é o áudio.
+ * Se tirar a abertura deixaria a fala vazia, ela fica como está.
+ */
+export function semAberturaSobrando(texto: string, sempre = false): string {
+  if (!RE_ABERTURA_1.test(texto)) return texto;
+  if (!sempre && (texto.match(RE_GANCHO_DA_OFERTA) ?? []).length < 2) return texto;
+  const novo = texto.replace(RE_ABERTURA_1, '').replace(RE_ABERTURA_2, '').replace(/\n{3,}/g, '\n\n').trim();
+  return novo || texto;
+}
+
 /** O curso da abertura: o último APROVADO da conversa (a alternativa aceita) ou o do cadastro. */
 export function cursoDaAbertura(historico: readonly Msg[], cadastro: string | null | undefined): string {
   const aprovados = resultadosDeFerramenta(historico).filter((r) => r?.compativel === true && typeof r?.curso_solicitado === 'string');

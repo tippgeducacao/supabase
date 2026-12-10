@@ -493,6 +493,13 @@ export function motivoSemAgenda(falta: FaltaDeAgenda, curso: string): string {
 }
 
 async function consultaDisponibilidade(supabase: any, input: any, ctx: CtxConversa, toolUseId: string, comDados = false) {
+  // Áudio de abertura (audioDeAbertura.ts): nesta rodada o convite e os horários são do áudio, que sai logo depois
+  // da resposta com dois horários conferidos na agenda. A IA oferecer horário antes tirava a vez do áudio.
+  if (ctx.audioDeAberturaPrevisto === true && !comDados) {
+    return { id: toolUseId, status: 'bloqueado', horarios_no_audio: true,
+      resultado: 'Nesta rodada o sistema envia, logo depois da sua resposta, o áudio de abertura e em seguida dois horários conferidos na agenda. '
+        + 'Não ofereça horário nem faça o convite agora: responda só o que o lead disse.' };
+  }
   const dados = await dadosDisponibilidade(supabase, input, ctx);
   // 07/12/2026: sem recurso para a conversa com o monitor, a IA não insiste em outro dia: ela para e o lead
   // fica com o time. A pausa é da ferramenta, e o retorno a declara: o motor manda a frase fixa
@@ -1621,6 +1628,7 @@ export async function executarTool(
                 // A fala fixa só sai quando a leva é só o pedido. Com mais assunto (outra pergunta, mensagem longa
                 // que só a IA leu), ela escreve, com o texto aprovado do retorno.
                 leituraDaIa: !ctx.fluxoDoValor.falaFixa,
+                comAudio: ctx.audioDeAberturaPrevisto === true,
                 consultarAgenda: () => dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido ?? '' }, ctx),
                 marcar: () => registrarNaJornada(supabase, ctx.telefone, (j) => registrarQuebraNaJornada(j)),
               });
