@@ -147,11 +147,28 @@ export async function prepararAudioDeAbertura(supabase: Banco, o: {
   return decisao.cabe && voz ? { previsto: { voz, roteiro: roteiroDoLead(o.telefone) }, motivo: decisao.motivo } : { previsto: null, motivo: decisao.motivo };
 }
 
+// O runtime das edge functions só leva arquivo .ts (10/12/2026: o .ogg na pasta deu "path not found"). Cada áudio
+// mora em base64 num módulo próprio, carregado só quando precisa subir para o storage (uma vez por arquivo).
+const MODULO_DO_AUDIO: Record<string, () => Promise<{ default: string }>> = {
+  'abertura-masculina-a.ogg': () => import('./audios/aberturaMasculinaA.ts'),
+  'abertura-masculina-b.ogg': () => import('./audios/aberturaMasculinaB.ts'),
+  'abertura-feminina-a.ogg': () => import('./audios/aberturaFemininaA.ts'),
+  'abertura-feminina-b.ogg': () => import('./audios/aberturaFemininaB.ts'),
+};
+export async function bytesDoAudio(arquivo: string): Promise<Uint8Array> {
+  const carregar = MODULO_DO_AUDIO[arquivo];
+  if (!carregar) throw new Error(`áudio de abertura desconhecido: ${arquivo}`);
+  const binario = atob((await carregar()).default);
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+  return bytes;
+}
+
 // ── o arquivo ────────────────────────────────────────────────────────────────
 const jaConferidos = new Set<string>();
 
 /**
- * O endereço público do áudio. Os quatro arquivos moram na pasta `audios/` desta função; na primeira vez que um
+ * O endereço público do áudio. Os quatro arquivos moram na pasta `audios/` desta função (em base64); na primeira vez que um
  * é usado, ele sobe para o bucket público `materiais-comerciais` (o mesmo do portfólio), de onde o envio baixa.
  */
 export async function urlDoAudio(arquivo: string, deps: {
@@ -163,7 +180,7 @@ export async function urlDoAudio(arquivo: string, deps: {
   const base = deps.supabaseUrl.replace(/\/$/, '');
   const existe = await buscar(`${base}/storage/v1/object/public/${PASTA_NO_STORAGE}/${arquivo}`, { method: 'HEAD' });
   if (!existe.ok) {
-    const ler = deps.ler ?? ((nome: string) => Deno.readFile(new URL(`./audios/${nome}`, import.meta.url)));
+    const ler = deps.ler ?? bytesDoAudio;
     const bytes = await ler(arquivo);
     const sobe = await buscar(`${base}/storage/v1/object/${PASTA_NO_STORAGE}/${arquivo}`, {
       method: 'POST',

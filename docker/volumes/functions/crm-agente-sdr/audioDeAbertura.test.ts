@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import {
-  ARQUIVO_DO_AUDIO, AUDIO_DE_ABERTURA_VALE_ATE, cabeAudioDeAbertura, enviarAudioDeAbertura, linhaDoAudioDeAbertura, roteiroDoLead,
+  ARQUIVO_DO_AUDIO, AUDIO_DE_ABERTURA_VALE_ATE, bytesDoAudio, cabeAudioDeAbertura, enviarAudioDeAbertura, linhaDoAudioDeAbertura, roteiroDoLead,
   urlDoAudio, type SituacaoDoAudio,
 } from './audioDeAbertura.ts';
 import { avaliarFicha, montarBlocoFicha } from './fichaAtendimento.ts';
@@ -44,9 +44,11 @@ describe('áudio de abertura: quem recebe', () => {
     expect(roteiroDoLead('5546999990003')).toBe('B');
     expect(roteiroDoLead('5546999990003')).toBe('B');
   });
-  it('os quatro arquivos existem na pasta da função', () => {
+  it('os quatro áudios estão na função e são OGG de verdade', async () => {
     for (const voz of ['masculina', 'feminina'] as const) for (const r of ['A', 'B'] as const) {
-      expect(statSync(new URL(`./audios/${ARQUIVO_DO_AUDIO[voz][r]}`, import.meta.url)).size).toBeGreaterThan(50_000);
+      const bytes = await bytesDoAudio(ARQUIVO_DO_AUDIO[voz][r]);
+      expect(bytes.length).toBeGreaterThan(50_000);
+      expect(String.fromCharCode(...bytes.subarray(0, 4))).toBe('OggS');
     }
   });
 });
