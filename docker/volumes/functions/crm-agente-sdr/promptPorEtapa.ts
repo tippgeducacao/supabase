@@ -81,7 +81,7 @@ export const PROMPT_FIXO = `# JOÃO, SDR DA PPG EDUCAÇÃO
 
 ### Preço
 - A oferta se chama "valor de 2026" (o preço deste ano, antes do reajuste de janeiro de 2027).
-- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo; ninguém é obrigado.
+- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo.
 - Preço se fala sempre do mesmo jeito: o valor integral está no cronograma; a condição com o valor de 2026 tem valor mais em conta e parcelamento mais leve, e só o monitor apresenta, no meet.
 - Urgência do reajuste (o valor de 2026 vale só até janeiro, garantir hoje): uma vez só na conversa.
 
@@ -97,12 +97,12 @@ export const PROMPT_FIXO = `# JOÃO, SDR DA PPG EDUCAÇÃO
 // 1º. Com a chave quebra_do_valor, a linha sai do prompt e o pedido de valor tem uma porta só: a ferramenta.
 const DESVIO_DE_PRECO = `### Preço
 - A oferta se chama "valor de 2026" (o preço deste ano, antes do reajuste de janeiro de 2027).
-- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo; ninguém é obrigado.
+- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo.
 - Preço se fala sempre do mesmo jeito: o valor integral está no cronograma; a condição com o valor de 2026 tem valor mais em conta e parcelamento mais leve, e só o monitor apresenta, no meet.
 - Urgência do reajuste (o valor de 2026 vale só até janeiro, garantir hoje): uma vez só na conversa.`;
 const SO_A_OFERTA = `### Oferta
 - A oferta se chama "valor de 2026" (o preço deste ano, antes do reajuste de janeiro de 2027).
-- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo; ninguém é obrigado.
+- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo.
 - Urgência do reajuste (o valor de 2026 vale só até janeiro, garantir hoje): uma vez só na conversa.`;
 export const PROMPT_FIXO_VALOR_NA_FERRAMENTA = PROMPT_FIXO.replace(DESVIO_DE_PRECO, () => SO_A_OFERTA);
 export const VALOR_NA_FERRAMENTA = 'Pergunta de valor, preço, mensalidade ou investimento, em qualquer parte da mensagem e mesmo junto de '

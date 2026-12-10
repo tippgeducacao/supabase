@@ -57,6 +57,8 @@ describe('"é pra fazer a matrícula na reunião?" tem resposta própria (10/12/
   });
   it('a IA tem o contexto no prompt: quem gosta e vê que cabe já faz a matrícula ali, sem obrigação', async () => {
     const { PROMPT_FIXO } = await import('./promptPorEtapa');
-    expect(PROMPT_FIXO).toContain('Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo; ninguém é obrigado.');
+    expect(PROMPT_FIXO).toContain('Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo.');
+    // 10/12/2026, Gustavo: "não tem obrigação nenhuma" saiu da resposta e do prompt. Tira o compromisso de quem vai à reunião.
+    expect(PROMPT_FIXO).not.toMatch(/obrigad|obriga[çc][ãa]o/i);
   });
 });

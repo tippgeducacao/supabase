@@ -9,7 +9,7 @@ import { instrucaoDaObjecao, precisaDaAgenda, respostaDaObjecao, type LinhaDaObj
 const AGORA = Date.parse('2026-12-10T20:00:00Z'); // quinta 10/12/2026, 17h em Brasília
 const MATRICULA: LinhaDaObjecao = {
   chave: 'pergunta_matricula_na_reuniao',
-  argumento: '{{nome}}, a reunião é pra te apresentar a pós e a condição. mas não tem obrigação nenhuma.',
+  argumento: '{{nome}}, a reunião é pra te apresentar a pós e a condição. a matrícula já pode ser feita ali mesmo.',
   sobre_a_reuniao: null,
   cta: 'qual período fica melhor pra vc, manhã, tarde ou noite?',
   fecho: 'horarios',

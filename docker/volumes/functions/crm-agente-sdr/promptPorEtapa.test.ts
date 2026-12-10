@@ -107,7 +107,7 @@ describe('pedido de valor decidido em código: o prompt não ensina outra respos
     expect(PROMPT_FIXO).toContain('Preço se fala sempre do mesmo jeito');
     expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).not.toContain('Preço se fala sempre do mesmo jeito');
     expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).not.toContain('### Preço');
-    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('### Oferta\n- A oferta se chama "valor de 2026" (o preço deste ano, antes do reajuste de janeiro de 2027).\n- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo; ninguém é obrigado.\n- Urgência do reajuste');
+    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('### Oferta\n- A oferta se chama "valor de 2026" (o preço deste ano, antes do reajuste de janeiro de 2027).\n- A reunião com o monitor apresenta a pós e a condição. Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo.\n- Urgência do reajuste');
     expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('Nunca escreva preço, parcela, desconto ou matrícula em número.');
     const linhas = (t: string) => t.split('\n').filter((l) => !/^### (Preço|Oferta)$/.test(l) && !l.includes('Preço se fala sempre do mesmo jeito'));
     expect(linhas(PROMPT_FIXO_VALOR_NA_FERRAMENTA)).toEqual(linhas(PROMPT_FIXO));
