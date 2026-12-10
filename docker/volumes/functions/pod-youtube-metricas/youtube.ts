@@ -11,7 +11,7 @@ interface ItemYt {
   id?: string;
   statistics?: Record<string, string | undefined>;
   contentDetails?: { relatedPlaylists?: { uploads?: string }; videoId?: string };
-  snippet?: { channelId?: string; title?: string; publishedAt?: string };
+  snippet?: { channelId?: string; title?: string; publishedAt?: string; description?: string };
 }
 export interface RespostaYt {
   items?: ItemYt[];
@@ -35,6 +35,32 @@ export interface Video {
   visualizacoes: number;
   curtidas: number;
   comentarios: number;
+  patrocinadores: string[];
+}
+
+// Bloco padrão da descrição dos episódios completos:
+//   "*O SuinoCast só é possível com o apoio de empresas inovadoras como:" + uma linha "- Nome (link)" por empresa.
+const BLOCO_APOIO = /s[óo] [ée] poss[íi]vel com o apoio de[^\n]*\n/i;
+const INVISIVEIS = /[\u200B-\u200D\u2060\uFEFF]/g;
+const CASA = "ppgvet"; // quem produz os podcasts: não é patrocinador
+
+/** Patrocinadores do bloco de apoio da descrição (vazio se o vídeo não traz o bloco). */
+export function patrocinadoresDaDescricao(descricao: string | undefined): string[] {
+  const m = descricao ? BLOCO_APOIO.exec(descricao) : null;
+  if (!m || !descricao) return [];
+  const nomes: string[] = [];
+  for (const linha of descricao.slice(m.index + m[0].length).split("\n")) {
+    const l = linha.replace(INVISIVEIS, "").trim();
+    if (!l) {
+      if (nomes.length) break;
+      continue;
+    }
+    const item = /^[-•*–]\s*(.+?)\s*(?:\(|https?:\/\/|$)/.exec(l);
+    if (!item) break;
+    const nome = item[1].trim();
+    if (nome && nome.toLowerCase() !== CASA && !nomes.some((n) => n.toLowerCase() === nome.toLowerCase())) nomes.push(nome);
+  }
+  return nomes;
 }
 
 // likeCount/commentCount somem quando o canal esconde o número: vira 0.
@@ -101,6 +127,7 @@ export async function lerVideos(buscar: Buscar, ids: string[], paralelo = 5): Pr
         visualizacoes: num(v.statistics?.viewCount),
         curtidas: num(v.statistics?.likeCount),
         comentarios: num(v.statistics?.commentCount),
+        patrocinadores: patrocinadoresDaDescricao(v.snippet?.description),
       });
     }
   }

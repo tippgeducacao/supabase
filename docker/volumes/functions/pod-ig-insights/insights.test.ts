@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { erroDoPedido, lerMetricas, lerQuebra, pedacosDoPeriodo, somar } from "./insights";
+import { erroDoPedido, lerMetricas, lerQuebra, pedacosDoPeriodo, somar, somarQuebras } from "./insights";
 
 describe("pod-ig-insights", () => {
   it("30 dias cabem num pedaço; 31 viram dois, sem buraco nem sobreposição", () => {
@@ -42,5 +42,13 @@ describe("pod-ig-insights", () => {
     expect(erroDoPedido("2025-01-01", "2026-12-09", ["a"])).toMatch(/400/);
     expect(erroDoPedido("2026-12-01", "2026-12-09", [])).toMatch(/Contas/);
     expect(erroDoPedido("ontem", "2026-12-09", ["a"])).toMatch(/inválido/);
+  });
+
+  it("soma seguiu e deixou de seguir entre pedaços", () => {
+    expect(somarQuebras([
+      [{ chave: "FOLLOWER", valor: 10 }, { chave: "NON_FOLLOWER", valor: 3 }],
+      [{ chave: "FOLLOWER", valor: 5 }],
+      [],
+    ])).toEqual({ FOLLOWER: 15, NON_FOLLOWER: 3 });
   });
 });

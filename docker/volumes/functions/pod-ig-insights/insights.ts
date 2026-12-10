@@ -2,6 +2,8 @@
 // Doc: developers.facebook.com/docs/instagram-platform/api-reference/instagram-user/insights
 // - métricas de conta com metric_type=total_value, period=day; consulta em pedaços de até 30 dias
 //   (o limite que a ig-period-metrics já usa) e a Meta só guarda 90 dias de métrica de conta;
+// - follows_and_unfollows: total_value com breakdown follow_type (FOLLOWER/NON_FOLLOWER/UNKNOWN), soma entre
+//   pedaços; não vem para conta com menos de 100 seguidores;
 // - follower_demographics: period=lifetime, timeframe obrigatório, breakdown age|gender|city|country,
 //   não vem para conta com menos de 100 seguidores.
 
@@ -50,6 +52,13 @@ export function lerQuebra(resposta: Json): { chave: string; valor: number }[] {
   return resultados
     .map((r: Json) => ({ chave: String(r?.dimension_values?.[0] ?? ""), valor: Number(r?.value) || 0 }))
     .sort((a: { valor: number }, b: { valor: number }) => b.valor - a.valor);
+}
+
+/** Soma quebras de vários pedaços por chave (follows_and_unfollows: FOLLOWER = seguiu, NON_FOLLOWER = deixou). */
+export function somarQuebras(listas: { chave: string; valor: number }[][]): Record<string, number> {
+  const saida: Record<string, number> = {};
+  for (const l of listas) for (const { chave, valor } of l) saida[chave] = (saida[chave] ?? 0) + valor;
+  return saida;
 }
 
 export function somar(alvo: Record<string, number>, mais: Record<string, number>) {

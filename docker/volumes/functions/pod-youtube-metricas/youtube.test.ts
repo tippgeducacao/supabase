@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type RespostaYt, diaEmSaoPaulo, idsDosVideos, lerCanais, lerVideos, linhasDeCurtidasDoDia, linhasDoDia } from "./youtube";
+import { type RespostaYt, diaEmSaoPaulo, idsDosVideos, lerCanais, lerVideos, linhasDeCurtidasDoDia, linhasDoDia, patrocinadoresDaDescricao } from "./youtube";
 
 describe("pod-youtube-metricas", () => {
   it("lê o canal e o playlist de envios", async () => {
@@ -44,10 +44,30 @@ describe("pod-youtube-metricas", () => {
 
   it("soma curtidas e comentários dos vídeos por canal", () => {
     const v = (canal_id: string, curtidas: number, comentarios: number) =>
-      ({ video_id: "x", canal_id, titulo: "", publicado_em: "", visualizacoes: 0, curtidas, comentarios });
+      ({ video_id: "x", canal_id, titulo: "", publicado_em: "", visualizacoes: 0, curtidas, comentarios, patrocinadores: [] });
     const linhas = linhasDeCurtidasDoDia([v("A", 2, 1), v("A", 3, 0), v("B", 1, 4)], "2026-12-09", "t");
     expect(linhas.map((l) => [l.conta_id, l.metrica, l.valor])).toEqual([
       ["A", "curtidas", 5], ["A", "comentarios", 1], ["B", "curtidas", 1], ["B", "comentarios", 4],
     ]);
+  });
+
+  it("lê os patrocinadores do bloco de apoio, sem a PPGVET e sem caractere invisível", () => {
+    const descricao = [
+      "Episódio com a Dra. X", "",
+      "*O SuinoCast só é possível com o apoio de empresas inovadoras como:", "",
+      "- Porcin.ia (https://porcin.ia.br/)",
+      "- Elanco\u2060 (https://elanco.com/)",
+      "- elanco (https://outro.com/)",
+      "- Nds Professional",
+      "- PPGVET (https://ppgvet.com.br/)", "",
+      "Siga o SuinoCast nas redes sociais: https://linktr.ee/suinocast_",
+      "- Não é patrocinador",
+    ].join("\n");
+    expect(patrocinadoresDaDescricao(descricao)).toEqual(["Porcin.ia", "Elanco", "Nds Professional"]);
+  });
+
+  it("vídeo sem o bloco (corte, short) não tem patrocinador", () => {
+    expect(patrocinadoresDaDescricao("Episódio “X”, patrocinado por PORCIN.IA.")).toEqual([]);
+    expect(patrocinadoresDaDescricao(undefined)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 // Podcasts › Instagram: todas as métricas de conta que a Graph API dá para o período escolhido, mais o
-// alcance entre seguidores e não seguidores e o público (idade, gênero, cidade) de quem segue.
-// Quem chama: a aba Podcasts de Métricas Marketing, com a sessão de quem está logado
+// alcance entre seguidores e não seguidores, quem seguiu e deixou de seguir e o público (idade, gênero, cidade) de quem segue.
+// Quem chama: Portal Marketing › Podcasts, com a sessão de quem está logado
 //   { "de": "2026-11-01", "ate": "2026-11-30", "contas": ["<ig_accounts.id>", ...] }
 // Ver: mkt_analytics_pode (Marketing e diretoria). Tokens: os de ig_accounts, que não saem do servidor.
 // Regras em ./insights.ts e docs/Marketing — Podcasts.md.
@@ -8,7 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import {
-  erroDoPedido, lerMetricas, lerQuebra, METRICAS_SOMAVEIS, METRICAS_UNICAS, pedacosDoPeriodo, somar, type Pedaco,
+  erroDoPedido, lerMetricas, lerQuebra, METRICAS_SOMAVEIS, METRICAS_UNICAS, pedacosDoPeriodo, somar, somarQuebras, type Pedaco,
 } from "./insights.ts";
 
 const META_API = "https://graph.facebook.com/v21.0";
@@ -84,6 +84,11 @@ Deno.serve(async (req) => {
         ? await quebra(`${u}/insights?metric=reach&metric_type=total_value&period=day&breakdown=follow_type&since=${p0.since}&until=${p0.until}`, tk, erros)
         : [];
 
+      // Quem seguiu e quem deixou de seguir: conta (não pessoa única), soma entre pedaços.
+      const seguidas = somarQuebras(await Promise.all(pedacos.map((p) =>
+        quebra(`${u}/insights?metric=follows_and_unfollows&metric_type=total_value&period=day&breakdown=follow_type&since=${p.since}&until=${p.until}`, tk, erros)
+      )));
+
       const demo = (b: string) =>
         quebra(`${u}/insights?metric=follower_demographics&period=lifetime&timeframe=this_month&metric_type=total_value&breakdown=${b}`, tk, erros);
       const [idade, genero, cidade] = await Promise.all([demo("age"), demo("gender"), demo("city")]);
@@ -94,6 +99,8 @@ Deno.serve(async (req) => {
         alcance: unicas.reach ?? null,
         contas_engajadas: unicas.accounts_engaged ?? null,
         alcance_por_tipo: alcancePorTipo,
+        seguiram: seguidas.FOLLOWER ?? null,
+        deixaram_de_seguir: seguidas.NON_FOLLOWER ?? null,
         publico: { idade, genero, cidades: cidade.slice(0, 8) },
         erros,
       };
