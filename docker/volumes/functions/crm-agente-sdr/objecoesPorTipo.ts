@@ -125,18 +125,19 @@ export function respostaDaObjecao(linha: LinhaDaObjecao, s: SituacaoDaObjecao): 
   const corpo = junta(linha.argumento, explicou ? linha.sobre_a_reuniao : null);
   if (s.reuniaoMarcada) return { texto: corpo, cta: '', origem_cta: 'sem_cta_reuniao_marcada', explicou_reuniao: explicou };
   const doHorario = followupDosHorarios(s.historico, '', s.agora);
-  if (linha.fecho === 'horarios' && !doHorario) {
-    const daAgenda = String(s.fechoDaAgenda ?? '').trim();
-    if (daAgenda && s.audioPrevisto) return { texto: corpo, cta: '', origem_cta: 'horarios_no_audio', explicou_reuniao: explicou };
-    if (daAgenda) return { texto: junta(corpo, daAgenda), cta: daAgenda, origem_cta: 'horario_da_agenda', explicou_reuniao: explicou };
-  }
+  const daAgenda = doHorario ? '' : String(s.fechoDaAgenda ?? '').trim();
+  // Rodada do áudio de abertura: o convite e os horários são dele, em qualquer linha de convite. Duas perguntas
+  // seguidas ("quer acessar essa condição ou não?" e, depois do áudio, "qual fica melhor pra vc?") saíram no teste de 10/12.
+  if (daAgenda && s.audioPrevisto) return { texto: corpo, cta: '', origem_cta: 'horarios_no_audio', explicou_reuniao: explicou };
+  if (daAgenda && linha.fecho === 'horarios') return { texto: junta(corpo, daAgenda), cta: daAgenda, origem_cta: 'horario_da_agenda', explicou_reuniao: explicou };
   const cta = doHorario || linha.cta.trim();
   return { texto: junta(corpo, cta), cta, origem_cta: doHorario ? 'horario_oferecido' : 'da_objecao', explicou_reuniao: explicou };
 }
 
 /** A linha fecha nos horários e ainda falta consultar a agenda? (sem reunião marcada e sem horário oferecido que ainda valha) */
-export function precisaDaAgenda(linha: LinhaDaObjecao, s: Pick<SituacaoDaObjecao, 'reuniaoMarcada' | 'historico' | 'agora'>): boolean {
-  return linha.fecho === 'horarios' && !s.reuniaoMarcada && !followupDosHorarios(s.historico, '', s.agora);
+export function precisaDaAgenda(linha: LinhaDaObjecao, s: Pick<SituacaoDaObjecao, 'reuniaoMarcada' | 'historico' | 'agora' | 'audioPrevisto'>): boolean {
+  const convida = linha.fecho === 'horarios' || (s.audioPrevisto === true && (linha.fecho ?? 'convite') === 'convite');
+  return convida && !s.reuniaoMarcada && !followupDosHorarios(s.historico, '', s.agora);
 }
 
 /** Vai junto da resposta. O CTA é a pergunta da rodada: outra ferramenta não soma uma segunda. */

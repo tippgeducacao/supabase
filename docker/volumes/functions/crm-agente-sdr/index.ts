@@ -41,7 +41,7 @@ import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
-import { executarAudioDeAbertura, prepararAudioDeAbertura } from './audioDeAbertura.ts';
+import { executarAudioDeAbertura, MOTIVO_CONVITE_NAO_CABE, prepararAudioDeAbertura } from './audioDeAbertura.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
@@ -1079,10 +1079,14 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     && !foraPorRecontato && !preparo.recontatoPorEtapa && lead?.modo_recontato !== true
     && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
   const audioDeAbertura = await prepararAudioDeAbertura(supabase, {
-    telefone, remotejid, waAccountId: ctx.waAccountId, canal: ctx.canal, foraDoPublico: !sdrPosParaAudio, lead });
+    telefone, remotejid, waAccountId: ctx.waAccountId, canal: ctx.canal, foraDoPublico: !sdrPosParaAudio, lead,
+    cabeConvite: preparo.fatosDaEtapa?.cabe_convite_agora ?? null });
   if (audioDeAbertura.previsto) {
     ctx.audioDeAberturaPrevisto = true;
     tel.registrar('audio_de_abertura', { previsto: true, ...audioDeAbertura.previsto });
+  } else if (audioDeAbertura.motivo === MOTIVO_CONVITE_NAO_CABE) {
+    // O áudio espera a vez (o lead recusou, adiou, faz outra pós ou é estudante): fica registrado para medir.
+    tel.registrar('audio_de_abertura', { previsto: false, motivo: audioDeAbertura.motivo });
   }
   // A fala fixa só sai quando a leva é só o pedido: com outra pergunta junto, a IA escreve (levaTemMaisQueOPedido).
   if (valorNaFerramenta) {

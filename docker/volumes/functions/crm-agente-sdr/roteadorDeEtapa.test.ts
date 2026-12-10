@@ -81,7 +81,7 @@ describe('fatos da etapa numa chamada à parte: o roteador fica intocado', () =>
     expect(p.system).toHaveLength(1);
     expect(p.system[0].text).toBe(PROMPT_SO_FATOS_DA_ETAPA);
     expect(p.messages).toEqual((pedidoRouter(historico) as any).messages);
-    expect(Object.keys(p.tools[0].input_schema.properties)).toEqual(['convite_feito', 'lead_quer_horario']);
+    expect(Object.keys(p.tools[0].input_schema.properties)).toEqual(['convite_feito', 'lead_quer_horario', 'cabe_convite_agora']);
     expect(PROMPT_SO_FATOS_DA_ETAPA).toContain('ANTES de o lead escrever qualquer coisa NÃO contam');
     expect(PROMPT_SO_FATOS_DA_ETAPA).toContain('Convite para AULA, live ou evento não é convite para a reunião');
   });

@@ -111,7 +111,7 @@ export async function chamarRoteadorDeEtapa(
 // assertividade, então o roteador fica intocado e os fatos vêm de uma segunda chamada, com prompt próprio.
 export const PROMPT_SO_FATOS_DA_ETAPA = `# FATOS DE UM ATENDIMENTO POR WHATSAPP
 
-Você lê a conversa entre o SDR de uma escola de pós-graduação e um lead. O objetivo do atendimento é marcar uma reunião curta do lead com um monitor, no meet. Responda duas perguntas de sim ou não sobre a conversa inteira, pelo estado de AGORA. Sem análise, sem explicação.
+Você lê a conversa entre o SDR de uma escola de pós-graduação e um lead. O objetivo do atendimento é marcar uma reunião curta do lead com um monitor, no meet. Responda três perguntas de sim ou não sobre a conversa inteira, pelo estado de AGORA. Sem análise, sem explicação.
 
 Quem fala: \`assistant\` é o SDR; [ATENDIMENTO_HUMANO] no começo de uma fala do assistant marca um vendedor humano; \`user\` é o lead.
 
@@ -132,7 +132,20 @@ O lead já pediu, escolheu ou propôs horário para a reunião, e isso continua 
 - false: adiou sem data ("vou ver e te aviso", "depois eu falo", "só ano que vem").
 - false: só tocou num botão de campanha, respondeu enquete ou mandou resposta automática.
 - false: a hora que ele cita não é para a reunião (trabalho, aula, evento).
-- false: a reunião de que falavam já aconteceu ou foi cancelada e ele não pediu outra.`;
+- false: a reunião de que falavam já aconteceu ou foi cancelada e ele não pediu outra.
+
+## cabe_convite_agora
+Pelo que o lead disse por último, este é um momento em que cabe chamá-lo para a reunião e oferecer horário?
+- false: recusou ou disse que não tem interesse ("não quero", "não tenho interesse", "não se encaixa no que eu busco"), pediu para não receber mais mensagem, ou está se despedindo.
+- false: adiou ("só ano que vem", "agora não", "no momento não vou conseguir", "depois eu vejo", "vou analisar e retorno").
+- false: disse que já faz, já fez ou fechou outra pós, ou que precisa terminar outra antes.
+- false: disse que ainda é estudante, que não concluiu a graduação ou que não é formado, e não disse que se forma nos próximos meses.
+- false: disse que não tem como pagar, que não tem tempo ou que não tem cabeça para isso agora, sem mostrar que quer fazer.
+- true: respondeu o que o SDR perguntou, cumprimentou, mostrou interesse, pediu valor, material ou informação, tirou dúvida, perguntou do que se trata ou como funciona.
+- true: quer fazer a pós e só levantou a questão do valor ("quero fazer, mas a questão são os valores").
+- true: perguntou ou falou de horário para a reunião.
+- Vale a última mensagem: quem recusou antes e agora voltou a perguntar ou a mostrar interesse é true.
+- Na dúvida, true.`;
 
 /** O pedido só dos fatos: prompt próprio, o mesmo histórico em texto que o roteador recebe. */
 export function pedidoFatosDaEtapa(historicoLimpo: Msg[]): Record<string, unknown> {
@@ -145,11 +158,11 @@ export function pedidoFatosDaEtapa(historicoLimpo: Msg[]): Record<string, unknow
     messages: historicoLimpo,
     tools: [{
       name: 'fatos_output',
-      description: 'Informa os dois fatos da etapa do atendimento.',
+      description: 'Informa os três fatos da etapa do atendimento.',
       input_schema: {
         type: 'object',
-        properties: { convite_feito: { type: 'boolean' }, lead_quer_horario: { type: 'boolean' } },
-        required: ['convite_feito', 'lead_quer_horario'],
+        properties: { convite_feito: { type: 'boolean' }, lead_quer_horario: { type: 'boolean' }, cabe_convite_agora: { type: 'boolean' } },
+        required: ['convite_feito', 'lead_quer_horario', 'cabe_convite_agora'],
         additionalProperties: false,
       },
     }],
@@ -157,7 +170,12 @@ export function pedidoFatosDaEtapa(historicoLimpo: Msg[]): Record<string, unknow
   };
 }
 
-export type FatosDaEtapa = { convite_feito: boolean; lead_quer_horario: boolean };
+/**
+ * `cabe_convite_agora` (10/12/2026): o lead recusou, adiou, disse que faz outra pós ou que ainda é estudante?
+ * É o que segura o áudio de abertura (audioDeAbertura.ts): o áudio é o convite, e convidar logo depois de um
+ * "só ano que vem" ou de um "não tenho interesse" se contradiz. Ausente = a leitura não veio: o convite cabe.
+ */
+export type FatosDaEtapa = { convite_feito: boolean; lead_quer_horario: boolean; cabe_convite_agora?: boolean };
 
 /** A resposta → os dois fatos. Fora do contrato é erro: quem chama cai na reserva, sem inventar fato. */
 export function fatosDaResposta(resp: any): FatosDaEtapa {
@@ -165,7 +183,8 @@ export function fatosDaResposta(resp: any): FatosDaEtapa {
   if (typeof entrada?.convite_feito !== 'boolean' || typeof entrada?.lead_quer_horario !== 'boolean') {
     throw new Error(`Fatos da etapa fora do contrato: ${cortar(JSON.stringify(entrada ?? null), 120)}`);
   }
-  return { convite_feito: entrada.convite_feito, lead_quer_horario: entrada.lead_quer_horario };
+  return { convite_feito: entrada.convite_feito, lead_quer_horario: entrada.lead_quer_horario,
+    ...(typeof entrada.cabe_convite_agora === 'boolean' ? { cabe_convite_agora: entrada.cabe_convite_agora } : {}) };
 }
 
 export async function chamarFatosDaEtapa(

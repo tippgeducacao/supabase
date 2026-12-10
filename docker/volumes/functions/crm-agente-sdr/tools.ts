@@ -981,7 +981,7 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
     // Fecho 'horarios': a resposta já leva os horários da agenda. Agenda fora do ar não segura a resposta: vale o CTA da linha.
     let daAgenda: HorarioDaAgenda[] = [];
     const hojeIso = hojeBrasilia().iso;
-    if (precisaDaAgenda(linha, { reuniaoMarcada, historico, agora })) {
+    if (precisaDaAgenda(linha, { reuniaoMarcada, historico, agora, audioPrevisto: ctx.audioDeAberturaPrevisto === true })) {
       try {
         // A agenda é da pós do lead. A consulta de objeção não traz a pós: vale a do cadastro, como no áudio de abertura.
         const curso = String(input?.curso_escolhido || (await buscarLead(supabase, ctx.remotejid))?.curso_interesse_original || '');

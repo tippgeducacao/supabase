@@ -70,7 +70,15 @@ export type SituacaoDoAudio = {
   agendado: boolean;
   /** Há horário oferecido nesta conversa que ainda não venceu: a negociação está em andamento. */
   horarioJaOfertado: boolean;
+  /**
+   * A leitura da conversa (roteadorDeEtapa.ts, `cabe_convite_agora`) disse que o convite NÃO cabe agora: o lead
+   * recusou, adiou, faz outra pós ou ainda é estudante. O áudio é o convite: espera a vez e sai na rodada em que couber.
+   */
+  conviteNaoCabe?: boolean;
 };
+
+/** O motivo de o áudio esperar a vez: a fala do lead não é hora de convite. Vai para a telemetria. */
+export const MOTIVO_CONVITE_NAO_CABE = 'convite_nao_cabe_agora';
 
 /** O áudio cabe nesta conversa? O motivo vai para a telemetria. */
 export function cabeAudioDeAbertura(s: SituacaoDoAudio): { cabe: boolean; motivo: string } {
@@ -82,6 +90,7 @@ export function cabeAudioDeAbertura(s: SituacaoDoAudio): { cabe: boolean; motivo
   if (s.jaEnviado) return nao('ja_enviado');
   if (s.agendado) return nao('reuniao_marcada');
   if (s.horarioJaOfertado) return nao('horario_ja_ofertado');
+  if (s.conviteNaoCabe) return nao(MOTIVO_CONVITE_NAO_CABE);
   return { cabe: true, motivo: 'abertura' };
 }
 
@@ -131,6 +140,8 @@ export function temHorarioEmAberto(historico: readonly Msg[], agora: number): bo
 export async function prepararAudioDeAbertura(supabase: Banco, o: {
   telefone: string; remotejid: string; waAccountId: string | null; canal?: string | null; foraDoPublico: boolean;
   lead: { agendado?: unknown; jornada?: unknown } | null | undefined; agora?: number;
+  /** O fato `cabe_convite_agora` da leitura desta rodada. Sem leitura (null/undefined), o convite cabe. */
+  cabeConvite?: boolean | null;
 }): Promise<{ previsto: AudioPrevisto | null; motivo: string }> {
   const config = await lerConfigDoAudio(supabase, o.telefone);
   if (!config.ligadaParaTodos && !config.telefoneDeEnsaio) return { previsto: null, motivo: 'chave_desligada' };
@@ -138,7 +149,7 @@ export async function prepararAudioDeAbertura(supabase: Banco, o: {
   const base: SituacaoDoAudio = {
     agora: o.agora ?? Date.now(), ...config,
     voz: 'masculina', canal: o.canal, foraDoPublico: o.foraDoPublico, jaEnviado: Boolean(jornada.audio_abertura?.enviado_em),
-    agendado: o.lead?.agendado === true, horarioJaOfertado: false,
+    agendado: o.lead?.agendado === true, horarioJaOfertado: false, conviteNaoCabe: o.cabeConvite === false,
   };
   // Primeiro o que não custa consulta; a voz do número e o histórico só são lidos quando o resto já cabe.
   const semConsulta = cabeAudioDeAbertura(base);

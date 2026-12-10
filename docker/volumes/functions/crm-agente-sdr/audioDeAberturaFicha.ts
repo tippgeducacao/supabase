@@ -32,7 +32,9 @@ export function linhaDoAudioDeAbertura(estado: { previsto?: boolean; enviadoEm?:
   if (estado.enviadoEm) return `Áudio de abertura: já enviado ao lead pelo sistema. O áudio diz: ${RESUMO_DO_AUDIO}.\n`;
   if (estado.previsto) {
     return 'Áudio de abertura: logo depois da sua resposta desta rodada o sistema envia um áudio gravado e, em seguida, dois horários '
-      + `conferidos na agenda. O áudio diz: ${RESUMO_DO_AUDIO}. O convite e os horários desta rodada são dele.\n`;
+      + `conferidos na agenda. O áudio diz: ${RESUMO_DO_AUDIO}. O convite e os horários desta rodada são dele: `
+      + 'a sua resposta fica só no que o lead disse, curta, sem explicar a oferta ou a reunião de novo e sem pergunta de convite '
+      + '(a pergunta de convite desta rodada é a dos horários).\n';
   }
   return '';
 }
