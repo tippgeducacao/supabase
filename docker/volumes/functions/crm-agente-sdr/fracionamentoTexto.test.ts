@@ -36,27 +36,36 @@ describe('fracionamento sem perda nos casos em que o code node falhava', () => {
       'e este vídeo', '<video>https://exemplo.com/b.mp4</video>', 'conseguiu abrir?']);
   });
 
-  it('preserva as vírgulas ao repartir uma frase longa', () => {
+  // Trava de 10/12/2026: balão só termina em fim de frase ou de parágrafo.
+  it('frase longa com vírgulas vai inteira: nenhum balão termina em vírgula', () => {
     const texto = 'a pós aborda manejo reprodutivo e protocolos para o trabalho no campo, '.repeat(8) + 'quer conhecer o programa?';
+    expect(dividir(texto)).toEqual([texto]);
+  });
+
+  it('caso real: a lista de pós não é partida no meio', () => {
+    const lista = 'boa tarde, tudo bem sim. temos pós em várias áreas da veterinária, por exemplo clínica médica e cirúrgica de bovinos, '
+      + 'nutrição e gestão de bovinos, produção de suínos, sanidade avícola, saúde única e zoonoses, '
+      + 'cannabis medicinal veterinária e comportamento e bem-estar de animais de companhia.';
+    expect(dividir(`${lista}\n\nem qual área vc atua hj?`)).toEqual([lista, 'em qual área vc atua hj?']);
+  });
+
+  it('nenhum balão termina em vírgula, ponto e vírgula ou dois-pontos vindos de corte no meio da frase', () => {
+    const frase = 'temos gestão de cooperativas de crédito; gestão da pecuária leiteira; liderança no agronegócio, postura comercial e extensão rural';
+    const texto = `${frase}; ${frase}; ${frase}. ${frase}, ${frase}. qual delas faz mais sentido pra vc?`;
     const baloes = dividir(texto);
     expect(baloes.length).toBeGreaterThan(1);
+    expect(baloes.every((b) => /[.?]$/.test(b))).toBe(true);
     expect(normalizar(baloes.join(' '))).toBe(normalizar(texto));
-    expect(baloes.every((b) => b.length <= 300)).toBe(true);
   });
 
-  it('divide uma frase sem pontuação por palavras, nunca por letras', () => {
+  it('frase sem pontuação não é cortada por palavras', () => {
     const texto = 'reprodução nutrição gestão manejo protocolos fazendas '.repeat(14).trim();
-    const baloes = dividir(texto);
-    expect(baloes.every((b) => b.length <= 300)).toBe(true);
-    expect(normalizar(baloes.join(' '))).toBe(texto);
+    expect(dividir(texto)).toEqual([texto]);
   });
 
-  it('break não desliga o limite dos trechos longos', () => {
-    const texto = 'a pós trata de manejo e gestão de bovinos '.repeat(12) + '<break>qual período fica melhor?';
-    const baloes = dividir(texto);
-    expect(baloes.length).toBeGreaterThan(2);
-    expect(baloes.every((b) => b.length <= 300)).toBe(true);
-    expect(normalizar(baloes.join(' '))).toBe(normalizar(prepararQuebras(texto)));
+  it('break continua separando balões ao lado de um trecho longo', () => {
+    const longo = 'a pós trata de manejo e gestão de bovinos '.repeat(12).trim();
+    expect(dividir(`${longo}<break>qual período fica melhor?`)).toEqual([longo, 'qual período fica melhor?']);
   });
 
   it('não trata strings parecidas com placeholders como dados internos', () => {
@@ -77,7 +86,8 @@ describe('unidades que não podem ser partidas', () => {
     const link = `https://exemplo.com/${'caminho'.repeat(50)}?curso=3em1&origem=teste`;
     const texto = `${'conheça a programação completa. '.repeat(9)} ${link} e também ${link} tudo certo?`;
     const baloes = dividir(texto);
-    expect(baloes.filter((b) => b.includes(link))).toHaveLength(2);
+    // Os dois links estão na mesma frase, então chegam juntos; o que importa é nenhum sumir.
+    expect(baloes.join(' ').split(link)).toHaveLength(3);
     expect(normalizar(baloes.join(' '))).toBe(normalizar(texto));
   });
 

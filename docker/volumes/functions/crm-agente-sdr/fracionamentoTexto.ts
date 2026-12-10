@@ -1,7 +1,10 @@
 // 22/09/2026: candidato local ao fracionador por LLM. Divide por posições no texto,
 // sem reconstruir frases nem usar placeholders: vírgulas, links e anexos não somem.
-// 240 é alvo de leitura, não corte cego. Uma frase pode ir até 300; uma unidade
-// indivisível (link, palavra, formatação, item de lista) pode ultrapassar esse teto.
+// 240 é alvo de leitura, não corte cego.
+// 10/12/2026 (pedido do Gustavo): balão só termina em fim de frase ou de parágrafo.
+// Antes, frase acima de 240 era cortada na vírgula ou no espaço, e o lead recebia
+// "…sanidade avícola, saúde única e zoonoses," num balão e o resto da lista no outro.
+// Frase é unidade indivisível: maior que o alvo, vai inteira num balão só.
 export const ALVO_BALAO = 240;
 export const MARGEM_BALAO = 300;
 const MINIMO_BALAO = 45;
@@ -67,17 +70,8 @@ function dividirTrecho(texto: string): string[] {
     const frases = Array.from(restante.matchAll(/[.!?]+["'”’)]*\s+/g))
       .map((m) => m.index! + m[0].trimEnd().length)
       .filter((fim) => !dentro(fim, faixas) && !ehAbreviacao(restante, fim));
-    const clausulas = Array.from(restante.matchAll(/[,;:]\s+|\n/g))
-      .map((m) => m.index! + m[0].trimEnd().length)
-      .filter((fim) => !dentro(fim, faixas));
-    const espacos = Array.from(restante.matchAll(/\s+/g)).map((m) => m.index!)
-      .filter((fim) => !dentro(fim, faixas));
-    const ultimoAteAlvo = (pontos: number[]) => pontos.filter((p) => p >= MINIMO_BALAO && p <= ALVO_BALAO).at(-1);
-    const corte = ultimoAteAlvo(frases)
-      ?? frases.find((p) => p > ALVO_BALAO && p <= MARGEM_BALAO)
-      ?? ultimoAteAlvo(clausulas)
-      ?? ultimoAteAlvo(espacos)
-      ?? espacos.find((p) => p > ALVO_BALAO)
+    const corte = frases.filter((p) => p >= MINIMO_BALAO && p <= ALVO_BALAO).at(-1)
+      ?? frases.find((p) => p > ALVO_BALAO)
       ?? restante.length;
     partes.push(restante.slice(0, corte).trim());
     restante = restante.slice(corte).trim();
