@@ -178,7 +178,7 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
     : perguntaDeFormacao
       ? `ainda não conferida. O cadastro já traz a graduação (${perguntaDeFormacao.graduacao}); falta saber só se ele concluiu. Pergunta pronta: "${perguntaDeFormacao.pergunta}"`
       : conclusaoConferida
-        ? 'ainda não conferida para esta pós. A conclusão da graduação já foi conferida (ele compareceu a uma reunião de outra pós): não pergunte se ele concluiu'
+        ? 'ainda não conferida para esta pós. A conclusão da graduação já foi conferida (ele já teve reunião com a equipe): não pergunte se ele concluiu'
           + (graduacaoGuardada ? `. A graduação dele já está guardada (${graduacaoGuardada}): não pergunte qual é, a verificação de compatibilidade usa esse dado` : '')
         : 'ainda não conferida';
   const reuniao = l.reuniao_marcada === true ? 'há reunião marcada' : l.reuniao_marcada === false ? 'não há reunião marcada' : 'não foi possível ler a agenda agora';

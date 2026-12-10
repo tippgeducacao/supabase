@@ -69,14 +69,14 @@ const pediuComparecimento = (b: ReturnType<typeof banco>) => b.chamadas.filter((
 describe('ficha: de onde vem o fato do comparecimento', () => {
   it('pergunta ao banco com o telefone, a pós e a versão da regra', async () => {
     const b = banco(null, { compareceu: true, criada: true });
-    expect(await comparecimentoDoLead(b, '5511999990000', 'Pós A')).toEqual({ compareceu: true, criada: true });
+    expect(await comparecimentoDoLead(b, '5511999990000', 'Pós A')).toEqual({ compareceu: true, criada: true, faltou: false });
     expect(pediuComparecimento(b)).toEqual([{ nome: 'crm_agente_elegibilidade_por_comparecimento',
       params: { p_telefone: '5511999990000', p_curso: 'Pós A', p_regra_versao: '2026-08-28:v1' } }]);
   });
 
   it('chave desligada ou sem reunião comparecida: nada muda', async () => {
     for (const code of ['chave_desligada', 'sem_comparecimento']) {
-      expect(await comparecimentoDoLead(banco(null, { compareceu: false, criada: false, code }), '5511999990000', 'Pós A')).toEqual({ compareceu: false, criada: false });
+      expect(await comparecimentoDoLead(banco(null, { compareceu: false, criada: false, code }), '5511999990000', 'Pós A')).toEqual({ compareceu: false, criada: false, faltou: false });
     }
   });
 
@@ -115,7 +115,7 @@ describe('ficha: compareceu a uma reunião de OUTRA pós', () => {
   it('a situação diz que a conclusão já foi conferida, sem aprovar a pós', () => {
     const v = voltaPorEtapa([{ role: 'user', content: 'oi' }], { reuniaoMarcada: false, cursoComArtigo: 'da pós', conclusaoConferida: true });
     expect(v.leitura.formacao).toBe('pendente');
-    expect(v.checkpoint).toContain('A conclusão da graduação já foi conferida (ele compareceu a uma reunião de outra pós): não pergunte se ele concluiu');
+    expect(v.checkpoint).toContain('A conclusão da graduação já foi conferida (ele já teve reunião com a equipe): não pergunte se ele concluiu');
   });
 });
 
@@ -214,8 +214,8 @@ describe('compareceu a uma reunião de OUTRA pós: a verificação usa a gradua�
     expect(v.checkpoint).toContain('A graduação dele já está guardada (Zootecnia): não pergunte qual é, a verificação de compatibilidade usa esse dado');
   });
 
-  it('o nome guardado só é lido para quem compareceu', () => {
+  it('o nome guardado só é lido para quem compareceu ou faltou a uma reunião', () => {
     const fonte = readFileSync(new URL('./fichaAtendimento.ts', import.meta.url), 'utf8');
-    expect(fonte).toContain("if (compareceuAReuniao && !texto(jornada.coleta?.graduacao) && grupoDoCadastro(cadastro).grupo !== 'profissao')");
+    expect(fonte).toContain("if ((compareceuAReuniao || faltouAReuniao) && !texto(jornada.coleta?.graduacao) && grupoDoCadastro(cadastro).grupo !== 'profissao')");
   });
 });

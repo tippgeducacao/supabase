@@ -48,7 +48,7 @@ export function prepararAvaliacao(ficha: FichaCarregada, conclusaoDoCrm: unknown
     entrada.jornada.coleta.graduacao_concluida = 'cursando';
     avaliacao = avaliarFicha(entrada);
   }
-  // O nome guardado de um atendimento anterior só existe na ficha de quem já compareceu a uma reunião (fichaAtendimento.ts).
+  // O nome guardado de um atendimento anterior só existe na ficha de quem já compareceu a uma reunião ou faltou a uma (fichaAtendimento.ts).
   const formacao = texto(coleta.graduacao) || avaliacao.profissao || texto(ficha.entrada.graduacaoSalva);
   const faltaConclusao = !avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && !estudante && !avaliacao.perguntaConfirmacaoFormacao;
   if (!avaliacao.semGraduacao && !formacao) {
