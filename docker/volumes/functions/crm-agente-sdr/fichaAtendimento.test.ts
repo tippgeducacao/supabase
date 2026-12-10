@@ -240,6 +240,14 @@ describe('pedido de cronograma no lote de entrada', () => {
     expect(detectarPedidoDeCronograma([{ tipo: 'text', mensagem: 'eu to sem tempo teria como mandar por aqui?' }])).toBeNull();
     expect(detectarPedidoDeCronograma([{ tipo: 'text', mensagem: 'manda por aqui mesmo' }])).toBe('texto');
   });
+  it('agradecer ou avisar que recebeu não é pedido (10/12: "Obrigada pelas informações" ficou 12h como pedido pendente)', () => {
+    for (const fala of ['Obrigada pelas informações', 'Consegui acessar o material! Muito obrigada', 'Obrigada vou avaliar o cronograma e entro em contato ok', 'recebi o cronograma, valeu']) {
+      expect(detectarPedidoDeCronograma([{ tipo: 'text', mensagem: fala }]), fala).toBeNull();
+    }
+    for (const fala of ['Se poderes me passar as informações por mensagem eu agradeço', 'Agradeço o contato. Informações', 'obrigada, pode mandar o cronograma?', 'recebi o cronograma mas não abriu', 'Não tenho esse cronograma', 'antes de marcar, gostaria das informações básicas']) {
+      expect(detectarPedidoDeCronograma([{ tipo: 'text', mensagem: fala }]), fala).toBe('texto');
+    }
+  });
   it('não é pedido: sem a palavra, ou texto longo demais para ser um pedido', () => {
     expect(detectarPedidoDeCronograma([{ tipo: 'text', mensagem: 'boa tarde João tudo bem?' }])).toBeNull();
     expect(detectarPedidoDeCronograma([{ tipo: 'text', mensagem: `${'x'.repeat(130)} cronograma` }])).toBeNull();

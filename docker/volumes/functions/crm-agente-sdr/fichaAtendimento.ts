@@ -332,12 +332,21 @@ const RE_PEDIDO_MATERIAL = /cronograma|informa[çc][õo]es|material|mand\w*[^.?!
 // tempo primeiro e só mandar material se ele insistir DEPOIS. Contando aqui, a ficha mostrava
 // FALTA COLETAR e a Luna pulava a quebra de tempo direto para a coleta (harness, 18/09).
 const RE_OBJECAO_TEMPO = /sem tempo|n[ãa]o tenho tempo|correria|corrid[oa]|ocupad|agora n[ãa]o d[áa]|n[ãa]o consigo agora/i;
+// Quem agradece ou avisa que recebeu não está pedindo. Caso de 10/12/2026: "Obrigada pelas informações" à 0h30
+// virou pedido de cronograma na ficha e ficou 12 horas dizendo à IA que havia um envio pendente; ela mandou o
+// PDF quando a lead recusou a reunião. Em 7 dias, 4 de 69 pedidos lidos em texto eram agradecimento.
+// Vale por frase: "agradeço o contato. informações" segue sendo pedido.
+const RE_AGRADECE_OU_RECEBEU = /obrigad|agrade[çc]|valeu|\bgrat[oa]\b|consegui\s+(?:acessar|abrir|ver|baixar)|\brecebi\b|vou\s+(?:avaliar|analisar|ver|olhar|ler|dar\s+uma\s+olhada)/i;
+const RE_FORMA_DE_PEDIDO = /\?|\b(?:quero|queria|gostaria|preciso|pode\w*|consegue\w*|mand\w+|envi\w+|pass[ae]\w*)\b|n[ãa]o\s+(?:recebi|tenho|chegou|vi\b|abr|baix|consig)/i;
+function frasePedeMaterial(frase: string): boolean {
+  return RE_PEDIDO_MATERIAL.test(frase) && !(RE_AGRADECE_OU_RECEBEU.test(frase) && !RE_FORMA_DE_PEDIDO.test(frase));
+}
 export function detectarPedidoDeCronograma(itens: ReadonlyArray<{ tipo?: unknown; mensagem?: unknown; conteudo?: unknown }>): 'botao' | 'texto' | null {
   let porTexto: 'texto' | null = null;
   for (const item of itens) {
     const t = texto(item?.mensagem ?? item?.conteudo).replace(RE_CITACAO, '').trim();
-    if (!RE_PEDIDO_MATERIAL.test(t)) continue;
-    if (item?.tipo === 'button') return 'botao';
+    if (item?.tipo === 'button' && RE_PEDIDO_MATERIAL.test(t)) return 'botao';
+    if (!t.split(/(?<=[.!?\n])/).some(frasePedeMaterial)) continue;
     if (RE_OBJECAO_TEMPO.test(t)) continue;
     if (t.length <= 120) porTexto = 'texto';
   }
