@@ -7,7 +7,7 @@ const video = (o: Record<string, unknown>) => ({
 });
 
 describe("episodiosNovos", () => {
-  it("fica só com episódio completo, de canal conhecido, sem repetir o mesmo título", () => {
+  it("fica só com episódio completo, de canal conhecido, e com o envio mais novo do mesmo título", () => {
     const r = episodiosNovos([
       video({ video_id: "bbbbbbbbbbb", publicado_em: "2026-12-08T10:00:00Z", titulo: "Coccidiose em bezerras - Dr. Matheus" }),
       video({}),
@@ -15,7 +15,7 @@ describe("episodiosNovos", () => {
       video({ video_id: "ddddddddddd", podcast: "Outro canal" }),
       video({ video_id: "eeeeeeeeeee", podcast: "Mundo Pet", titulo: "OBESIDADE PET - Dra. Ana" }),
     ]);
-    expect(r.map((v) => [v.video_id, v.perfil])).toEqual([[ID, "maisrumen"], ["eeeeeeeeeee", "petfood"]]);
+    expect(r.map((v) => [v.video_id, v.perfil])).toEqual([["eeeeeeeeeee", "petfood"], ["bbbbbbbbbbb", "maisrumen"]]);
   });
 });
 

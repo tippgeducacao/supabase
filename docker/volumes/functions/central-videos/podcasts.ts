@@ -25,19 +25,20 @@ const normalizar = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g,
 
 /**
  * Episódio completo = título com o nome do convidado ("TEMA - Dr. Fulano"); o canal marca os cortes como `sem_nome`.
- * O mesmo episódio às vezes sobe duas vezes: fica o primeiro.
+ * O mesmo episódio às vezes sobe duas vezes: fica o mais novo (o antigo costuma sair do ar).
  */
 export function episodiosNovos(videos: VideoDoCanal[]): (VideoDoCanal & { perfil: string })[] {
   const vistos = new Set<string>();
   return [...videos]
     .filter((v) => v.resultado !== "sem_nome" && ID_YOUTUBE.test(v.video_id) && PERFIL_DO_PODCAST[v.podcast])
-    .sort((a, b) => a.publicado_em.localeCompare(b.publicado_em))
+    .sort((a, b) => b.publicado_em.localeCompare(a.publicado_em))
     .filter((v) => {
       const chave = `${v.podcast}|${normalizar(v.titulo)}`;
       if (vistos.has(chave)) return false;
       vistos.add(chave);
       return true;
     })
+    .reverse()
     .map((v) => ({ ...v, perfil: PERFIL_DO_PODCAST[v.podcast] }));
 }
 
