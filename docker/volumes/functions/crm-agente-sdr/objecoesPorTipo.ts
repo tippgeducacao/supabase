@@ -30,6 +30,10 @@ export type LinhaDaObjecao = { chave: string; argumento: string; sobre_a_reuniao
 export const CHAVE_OBJECAO_OUTRA_POS = 'objecao_outra_pos';
 /** "O preço vai subir?", "quando reajusta?": tipo próprio, com a linha de mesmo nome em sdr_objecoes (10/12/2026). */
 export const TIPO_PERGUNTA_REAJUSTE = 'pergunta_reajuste';
+/** "A reunião já é pra fechar?", "é pra fazer a matrícula?" (10/12/2026, resposta do Gustavo: se gostar e couber, sim; sem obrigação). */
+export const TIPO_PERGUNTA_MATRICULA = 'pergunta_matricula_na_reuniao';
+/** Perguntas com linha própria em sdr_objecoes, lidas direto pela chave. Sem a linha, o tipo de antes. */
+export const PERGUNTAS_COM_LINHA_PROPRIA: Record<string, string> = { [TIPO_PERGUNTA_REAJUSTE]: 'pergunta_condicao', [TIPO_PERGUNTA_MATRICULA]: 'objecao_duvida' };
 
 /**
  * "Outra pós" é um tipo próprio, com a situação lida pela IA na conversa (09/12/2026, desenho aprovado pelo Gustavo).

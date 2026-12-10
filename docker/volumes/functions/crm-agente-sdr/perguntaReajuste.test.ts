@@ -18,7 +18,7 @@ describe('pergunta do reajuste: tipo próprio de consulta_objecoes', () => {
   });
   it('a ferramenta lê a linha própria antes do caminho de "tem desconto?"', () => {
     const tools = ler('tools.ts');
-    const reajuste = tools.indexOf('if (tipoLido === TIPO_PERGUNTA_REAJUSTE)');
+    const reajuste = tools.indexOf('if (tipoLido in PERGUNTAS_COM_LINHA_PROPRIA)');
     expect(reajuste).toBeGreaterThan(0);
     expect(reajuste).toBeLessThan(tools.indexOf('const filtro = filtroDaObjecao(input, ctx);'));
   });
@@ -44,5 +44,19 @@ describe('pergunta do reajuste não é pedido de valor (10/12/2026)', () => {
       expect(detectarPedidoDeValor(lote(fala)), fala).toBe(true);
       expect(detectarPerguntaDoReajuste(lote(fala)), fala).toBe(false);
     }
+  });
+});
+
+describe('"é pra fazer a matrícula na reunião?" tem resposta própria (10/12/2026, resposta do Gustavo)', () => {
+  it('o tipo existe em toda definição da ferramenta e tem a linha própria, com o tipo de antes como reserva', async () => {
+    const { PERGUNTAS_COM_LINHA_PROPRIA, TIPO_PERGUNTA_MATRICULA } = await import('./objecoesPorTipo');
+    const luna = ler('tools-luna.ts');
+    expect(luna.match(/"pergunta_matricula_na_reuniao",/g) ?? []).toHaveLength((luna.match(/"pergunta_condicao",/g) ?? []).length);
+    expect(ler('tools-luna-v2.ts')).toContain(`'${TIPO_PERGUNTA_MATRICULA}' (pergunta se a reunião já é para fechar`);
+    expect(PERGUNTAS_COM_LINHA_PROPRIA).toEqual({ pergunta_reajuste: 'pergunta_condicao', pergunta_matricula_na_reuniao: 'objecao_duvida' });
+  });
+  it('a IA tem o contexto no prompt: quem gosta e vê que cabe já faz a matrícula ali, sem obrigação', async () => {
+    const { PROMPT_FIXO } = await import('./promptPorEtapa');
+    expect(PROMPT_FIXO).toContain('Quem gosta da condição e vê que cabe no orçamento já faz a matrícula ali mesmo; ninguém é obrigado.');
   });
 });
