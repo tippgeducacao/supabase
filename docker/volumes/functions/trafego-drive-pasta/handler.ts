@@ -281,6 +281,37 @@ export async function listarDoDrive(link: string, deps: Dependencias): Promise<R
   }
 }
 
+// Editor de vídeo da Central de Ideias (10/12/2026): o vídeo vem em partes, porque a resposta inteira de
+// um arquivo grande passa do tempo da edge e do Cloudflare. Só vídeo: a porta não serve para baixar
+// planilha ou documento que a conta da casa enxerga.
+export const PARTE_DO_VIDEO = 16 * 1024 * 1024;
+
+export async function parteDoVideo(id: unknown, inicio: unknown, deps: Dependencias): Promise<Response> {
+  const de = Number(inicio);
+  if (typeof id !== "string" || !/^[\w-]{10,}$/.test(id) || !Number.isSafeInteger(de) || de < 0) {
+    throw new ErroDrive(400, "Vídeo inválido.");
+  }
+  const conexao = await deps.lerConexao();
+  if (!conexao) throw new ErroDrive(412, "O Google Drive ainda não está conectado ao sistema.");
+  const token = await tokenDeAcesso(deps, conexao.refresh_token);
+  let meta: ItemDrive;
+  try {
+    meta = await chamarDrive<ItemDrive>(deps, token, `/files/${id}?fields=${encodeURIComponent("id,name,mimeType,size")}&supportsAllDrives=true`);
+  } catch (e) {
+    if ((e as FalhaDrive)?.falhaDrive) throw traduzirFalha(e as FalhaDrive, conexao.conta_email);
+    throw e;
+  }
+  if (MIMES_ACEITOS[meta.mimeType] !== "video") throw new ErroDrive(400, "Esse arquivo não é um vídeo.");
+  if (de >= Number(meta.size)) throw new ErroDrive(416, "O vídeo já chegou inteiro.");
+  const r = await deps.fetch(`${API}/files/${id}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${token}`, Range: `bytes=${de}-${de + PARTE_DO_VIDEO - 1}` },
+  });
+  // 200 no meio do arquivo = o Google ignorou o Range e mandaria tudo de novo.
+  if (r.status === 206 || (r.status === 200 && de === 0 && Number(meta.size) <= PARTE_DO_VIDEO)) return r;
+  await r.body?.cancel();
+  throw new ErroDrive(502, "O Google Drive não entregou o vídeo agora. Tente de novo em instantes.");
+}
+
 // Miniatura das peças que JÁ ESTÃO no pedido (09/12/2026, pedido do diretor: "quero que apareça o
 // preview do criativo"). A peça do Drive é gravada só com o link, e a miniatura do Drive só abre com
 // o token da conexão da casa: sem isto, a lista do pedido e a Esteira mostravam um ícone de disco.

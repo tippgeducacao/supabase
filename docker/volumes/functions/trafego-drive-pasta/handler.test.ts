@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ErroDrive, LIMITE_MINIATURAS_POR_CHAMADA, lerLinkDoDrive, listarDoDrive, miniaturasDoDrive, tamanhoDaMiniatura, type Dependencias } from "./handler";
+import { ErroDrive, LIMITE_MINIATURAS_POR_CHAMADA, lerLinkDoDrive, listarDoDrive, miniaturasDoDrive, PARTE_DO_VIDEO, parteDoVideo, tamanhoDaMiniatura, type Dependencias } from "./handler";
 
 const PASTA = "application/vnd.google-apps.folder";
 const RAIZ = "1AbCdEfGhIjKlMnOpQrStUv";
@@ -156,5 +156,36 @@ describe("miniaturasDoDrive", () => {
     const f = driveFalso({ "/files/1PecaNumero": () => resposta({ mimeType: "image/png" }) });
     const r = await miniaturasDoDrive(ids, deps(f).d);
     expect(Object.keys(r)).toHaveLength(LIMITE_MINIATURAS_POR_CHAMADA);
+  });
+});
+
+describe("parteDoVideo (editor da Central de Ideias)", () => {
+  const ID = "1VideoDoDriveXXXX01";
+  const meta = (mimeType: string, size = "40000000") => () => resposta({ id: ID, name: "v.mp4", mimeType, size });
+
+  it("pede só a faixa de bytes da parte", async () => {
+    const f = driveFalso({ [`/files/${ID}?fields`]: meta("video/mp4"), "alt=media": () => new Response("bytes", { status: 206 }) });
+    const r = await parteDoVideo(ID, PARTE_DO_VIDEO, deps(f).d);
+    expect(await r.text()).toBe("bytes");
+    const chamadas = vi.mocked(f).mock.calls;
+    expect((chamadas[chamadas.length - 1][1]?.headers as Record<string, string>).Range).toBe(`bytes=${PARTE_DO_VIDEO}-${2 * PARTE_DO_VIDEO - 1}`);
+  });
+
+  it("recusa o que não é vídeo, sem baixar nada", async () => {
+    const f = driveFalso({ [`/files/${ID}?fields`]: meta("application/pdf") });
+    await expect(parteDoVideo(ID, 0, deps(f).d)).rejects.toMatchObject({ status: 400 });
+    expect(vi.mocked(f).mock.calls.some(([u]) => String(u).includes("alt=media"))).toBe(false);
+  });
+
+  it("id ou início inválido: nem fala com o Google", async () => {
+    const f = driveFalso({});
+    await expect(parteDoVideo("../x", 0, deps(f).d)).rejects.toMatchObject({ status: 400 });
+    await expect(parteDoVideo(ID, -1, deps(f).d)).rejects.toMatchObject({ status: 400 });
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("Google ignorou a faixa (200 no meio): erro, para não emendar o arquivo repetido", async () => {
+    const f = driveFalso({ [`/files/${ID}?fields`]: meta("video/mp4"), "alt=media": () => new Response("tudo", { status: 200 }) });
+    await expect(parteDoVideo(ID, PARTE_DO_VIDEO, deps(f).d)).rejects.toMatchObject({ status: 502 });
   });
 });

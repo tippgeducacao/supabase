@@ -2,7 +2,7 @@
 // Quem chama: o bloco "Tráfego pago" da tarefa (Link do Drive). Regra e porquês em ./handler.ts.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
-import { ErroDrive, listarDoDrive, miniaturasDoDrive, tamanhoDaMiniatura, type Dependencias } from "./handler.ts";
+import { ErroDrive, listarDoDrive, miniaturasDoDrive, parteDoVideo, tamanhoDaMiniatura, type Dependencias } from "./handler.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const corpo = (await req.json().catch(() => ({}))) as { link?: string; miniaturas?: unknown; tamanho?: unknown };
+    const corpo = (await req.json().catch(() => ({}))) as { link?: string; miniaturas?: unknown; tamanho?: unknown; baixar?: unknown; inicio?: unknown };
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const deps: Dependencias = {
       fetch,
@@ -46,6 +46,11 @@ Deno.serve(async (req) => {
           .eq("id", 1);
       },
     };
+    // Uma parte de um vídeo, para o editor da Central de Ideias: { baixar: id do Drive, inicio: byte }.
+    if (corpo.baixar !== undefined) {
+      const parte = await parteDoVideo(corpo.baixar, corpo.inicio ?? 0, deps);
+      return new Response(parte.body, { headers: { ...cors, "Content-Type": "application/octet-stream" } });
+    }
     // Miniaturas das peças já no pedido (lista do pedido e Esteira): { miniaturas: [ids do Drive] }.
     if (Array.isArray(corpo.miniaturas)) {
       const motivos: Record<string, number> = {};
