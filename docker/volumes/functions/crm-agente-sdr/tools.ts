@@ -26,14 +26,14 @@ import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidad
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, falaDoValorVisto, respostaAprovada, respostaAprovadaV2, temRotinaDeEstudo } from './objecoesAprovadas.ts';
-import { carregarObjecao, CHAVE_ADIAMENTO_POR_SITUACAO, CHAVE_OBJECAO_OUTRA_POS, CHAVE_OBJECOES_POR_TIPO, PERGUNTAS_COM_LINHA_PROPRIA, chaveDaObjecao, chaveDaOutraPos, ehAdiamentoPorSituacao, ehOutraPos, INSTRUCAO_PRAZO_CURTO, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
+import { carregarObjecao, CHAVE_ADIAMENTO_POR_SITUACAO, CHAVE_OBJECAO_OUTRA_POS, CHAVE_OBJECOES_POR_TIPO, PERGUNTAS_COM_LINHA_PROPRIA, chaveDaObjecao, chaveDaOutraPos, ehAdiamentoPorSituacao, ehOutraPos, INSTRUCAO_PRAZO_CURTO, instrucaoDaObjecao, precisaDaAgenda, respostaDaObjecao } from './objecoesPorTipo.ts';
 import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
-import { retornoComHorario, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
+import { retornoComHorario, type HorarioDaAgenda, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
 import {
-  decidirPedidoDeValor, type PedidoDaRodada, perguntaDeFormacaoQueFalta, registrarLiberacaoNaJornada, registrarQuebraNaJornada,
+  decidirPedidoDeValor, fechoDaQuebra, horariosDaQuebra, slotsDe, type PedidoDaRodada, perguntaDeFormacaoQueFalta, registrarLiberacaoNaJornada, registrarQuebraNaJornada,
   responderComAQuebra, retornoLiberadoComFormacao, SAIDA_QUEBRA_DO_VALOR,
 } from './pedidoDeValor.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
@@ -977,9 +977,22 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
     if (!linha) return null;
     const historico = ctx.historicoConversa ?? [];
     const reuniaoMarcada = ficha?.entrada.agendado === true;
-    const r = respostaDaObjecao(linha, { conviteFeito: lerEtapa(historico, { reuniaoMarcada, reuniaoAnterior: ctx.reuniaoAnterior === true }).convite, reuniaoMarcada, historico, agora: Date.now() });
+    const agora = Date.now();
+    // Fecho 'horarios': a resposta já leva os horários da agenda. Agenda fora do ar não segura a resposta: vale o CTA da linha.
+    let daAgenda: HorarioDaAgenda[] = [];
+    const hojeIso = hojeBrasilia().iso;
+    if (precisaDaAgenda(linha, { reuniaoMarcada, historico, agora })) {
+      try {
+        const agenda = await dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido ?? '' }, ctx);
+        if (agenda?.situacao === 'ok') daAgenda = horariosDaQuebra(agenda.horarios, agora, hojeIso, ctx.fluxoDoValor?.semHoje === true);
+      } catch (e) { console.error('[crm-agente-sdr] objeções por tipo (agenda):', (e as Error)?.message ?? e); }
+    }
+    const r = respostaDaObjecao(linha, { conviteFeito: lerEtapa(historico, { reuniaoMarcada, reuniaoAnterior: ctx.reuniaoAnterior === true }).convite, reuniaoMarcada, historico, agora,
+      fechoDaAgenda: daAgenda.length ? fechoDaQuebra(daAgenda, hojeIso) : '', audioPrevisto: ctx.audioDeAberturaPrevisto === true });
     return { resposta_objecao: comNomeDoLead(r.texto, ctx.nome), instrucao: instrucaoDaObjecao(r.origem_cta),
-      objecao: chave, origem_cta: r.origem_cta, explicou_reuniao: r.explicou_reuniao };
+      objecao: chave, origem_cta: r.origem_cta, explicou_reuniao: r.explicou_reuniao,
+      // Os horários oferecidos vão no campo de onde a trava de horário e a criação da reunião leem.
+      ...(r.origem_cta === 'horario_da_agenda' ? { slots_raw: slotsDe(daAgenda) } : {}) };
   } catch (e) {
     console.error('[crm-agente-sdr] objeções por tipo:', (e as Error)?.message ?? e);
     return null;

@@ -220,7 +220,7 @@ export function perguntaDeFormacaoQueFalta(ficha: FichaCarregada, curso: string)
 
 // ── Os retornos da ferramenta ───────────────────────────────────────────────
 type Slot = { data: string; dia_semana: string; horario: string; vendedor_id: unknown; vendedor_nome: unknown };
-const slotsDe = (horarios: readonly HorarioDaAgenda[]): Slot[] => horarios
+export const slotsDe = (horarios: readonly HorarioDaAgenda[]): Slot[] => horarios
   .map((h) => ({ data: h.data, dia_semana: h.dia_semana, horario: h.horario, vendedor_id: h.vendedor_id, vendedor_nome: h.vendedor_nome }));
 
 /**

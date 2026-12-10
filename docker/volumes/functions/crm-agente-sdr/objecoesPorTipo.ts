@@ -23,8 +23,11 @@ export const TABELA_OBJECOES = 'sdr_objecoes';
  * Como a linha termina. 'convite' (padrão): o CTA chama para a reunião e vira o horário oferecido quando há um.
  * 'pergunta': a pergunta da linha vai sempre, sem horário nem explicação da reunião (ex.: "vc busca outra área?").
  * 'despedida': não há convite; a última frase só deixa a porta aberta.
+ * 'horarios' (10/12/2026, pedido do Gustavo): a resposta já termina nos horários conferidos na agenda, em vez de
+ * perguntar "quer que eu veja um horário?" e gastar uma ida e volta. O CTA da linha só sai quando a agenda não
+ * devolve horário. Na rodada do áudio de abertura não há CTA: o áudio e os horários saem logo depois.
  */
-export type FechoDaObjecao = 'convite' | 'pergunta' | 'despedida';
+export type FechoDaObjecao = 'convite' | 'pergunta' | 'despedida' | 'horarios';
 export type LinhaDaObjecao = { chave: string; argumento: string; sobre_a_reuniao: string | null; cta: string; fecho?: FechoDaObjecao };
 
 export const CHAVE_OBJECAO_OUTRA_POS = 'objecao_outra_pos';
@@ -60,6 +63,10 @@ export type SituacaoDaObjecao = {
   reuniaoMarcada: boolean;
   historico: readonly Msg[];
   agora: number;
+  /** Fecho 'horarios': a frase com os horários conferidos agora na agenda ("tenho hoje às 17h30 ou..."). Vazio = a agenda não devolveu. */
+  fechoDaAgenda?: string;
+  /** O áudio de abertura sai nesta rodada, e com ele os horários. */
+  audioPrevisto?: boolean;
 };
 
 /**
@@ -77,7 +84,8 @@ export const INSTRUCAO_PRAZO_CURTO = 'Ele já disse quando volta a falar: não p
   + 'Prazo de até 7 dias: em vez do texto abaixo, chame agendar_retorno tipo=analise com os dias dele e confirme a data que a ferramenta devolver. '
   + 'Prazo maior que 7 dias (mês que vem, ano que vem):';
 
-export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_marcada' | 'pergunta_da_linha' | 'despedida';
+export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_marcada' | 'pergunta_da_linha' | 'despedida'
+  | 'horario_da_agenda' | 'horarios_no_audio';
 
 /**
  * A chave da linha: o tipo da objeção, com as variações que dependem do que o lead escreveu e, no dinheiro, do
@@ -117,8 +125,18 @@ export function respostaDaObjecao(linha: LinhaDaObjecao, s: SituacaoDaObjecao): 
   const corpo = junta(linha.argumento, explicou ? linha.sobre_a_reuniao : null);
   if (s.reuniaoMarcada) return { texto: corpo, cta: '', origem_cta: 'sem_cta_reuniao_marcada', explicou_reuniao: explicou };
   const doHorario = followupDosHorarios(s.historico, '', s.agora);
+  if (linha.fecho === 'horarios' && !doHorario) {
+    const daAgenda = String(s.fechoDaAgenda ?? '').trim();
+    if (daAgenda && s.audioPrevisto) return { texto: corpo, cta: '', origem_cta: 'horarios_no_audio', explicou_reuniao: explicou };
+    if (daAgenda) return { texto: junta(corpo, daAgenda), cta: daAgenda, origem_cta: 'horario_da_agenda', explicou_reuniao: explicou };
+  }
   const cta = doHorario || linha.cta.trim();
   return { texto: junta(corpo, cta), cta, origem_cta: doHorario ? 'horario_oferecido' : 'da_objecao', explicou_reuniao: explicou };
+}
+
+/** A linha fecha nos horários e ainda falta consultar a agenda? (sem reunião marcada e sem horário oferecido que ainda valha) */
+export function precisaDaAgenda(linha: LinhaDaObjecao, s: Pick<SituacaoDaObjecao, 'reuniaoMarcada' | 'historico' | 'agora'>): boolean {
+  return linha.fecho === 'horarios' && !s.reuniaoMarcada && !followupDosHorarios(s.historico, '', s.agora);
 }
 
 /** Vai junto da resposta. O CTA é a pergunta da rodada: outra ferramenta não soma uma segunda. */
@@ -128,6 +146,8 @@ export function instrucaoDaObjecao(origem: OrigemDoCta): string {
   if (origem === 'despedida') return 'Ele já decidiu por outra pós: despeça-se com este texto, sem argumento, sem pergunta e sem oferecer horário ou material.';
   if (origem === 'pergunta_da_linha') return `${base} A última frase do texto é a pergunta desta resposta: termine nela, sem oferecer horário e sem fazer uma segunda pergunta.`;
   if (origem === 'sem_cta_reuniao_marcada') return `${base} A reunião dele já está marcada: não ofereça horário nem convide de novo.`;
+  if (origem === 'horarios_no_audio') return `${base} Logo depois da sua resposta o sistema envia o áudio de abertura e dois horários conferidos na agenda: termine no texto, sem convite, sem horário e sem pergunta.`;
+  if (origem === 'horario_da_agenda') return `${base} A última frase traz os horários conferidos agora na agenda: termine nela, com os mesmos horários, sem trocar por outra pergunta e sem fazer uma segunda. Não consulte a agenda de novo para repetir a oferta.`;
   return `${base} A última frase do texto é a pergunta desta resposta: termine nela, sem trocar por outra e sem fazer uma segunda pergunta.`
     + (origem === 'horario_oferecido' ? ' O horário citado já foi conferido na agenda: não chame consulta_disponibilidade para repetir a oferta.' : '');
 }
