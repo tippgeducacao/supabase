@@ -2,6 +2,7 @@
 //
 // Mesma senha do robô da Central (app_secrets('central_ideias_senha')) no cabeçalho `x-central-ideias-senha`:
 //   contexto → vídeos do Drive por espécie, o que já saiu e os títulos recentes
+//   miniaturas → a capa de até 40 vídeos, para escolher sem baixar
 //   baixar   → uma parte de um vídeo do Drive
 //   preparar → endereço assinado para o robô subir o vídeo pronto em ig-media
 //   criar    → card no Planner + tarefa em Aprovação inicial (nada é publicado)
@@ -9,7 +10,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corrigir, glossario } from "../_shared/dicionarioVet.ts";
-import { parteDoVideo, tokenDeAcesso, type Dependencias } from "../trafego-drive-pasta/handler.ts";
+import { miniaturasDoDrive, parteDoVideo, tokenDeAcesso, type Dependencias } from "../trafego-drive-pasta/handler.ts";
 import { listarClipes, type Clipe } from "./clipes.ts";
 import { caminhoDoVideo, descricaoDaTarefa, jaFeitos, PASTAS, validarPedido } from "./regras.ts";
 
@@ -93,6 +94,10 @@ Deno.serve(async (req) => {
       return json({ dicionario: glossario(), clipes, erros, ja_feitos: feitos.chaves, clipes_usados: feitos.clipes, titulos_recentes: cards.map((c) => c.title).slice(0, 40) });
     }
 
+    if (corpo.acao === "miniaturas") {
+      return json({ miniaturas: await miniaturasDoDrive(Array.isArray(corpo.ids) ? corpo.ids : [], deps, {}, 320) });
+    }
+
     if (corpo.acao === "baixar") {
       const parte = await parteDoVideo(corpo.id, corpo.inicio ?? 0, deps);
       return new Response(parte.body, { headers: { ...cors, "Content-Type": "application/octet-stream" } });
@@ -148,7 +153,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, tarefa: tarefa.id, card: card.id, aviso });
     }
 
-    return json({ error: "acao deve ser 'contexto', 'baixar', 'preparar' ou 'criar'." }, 400);
+    return json({ error: "acao deve ser 'contexto', 'miniaturas', 'baixar', 'preparar' ou 'criar'." }, 400);
   } catch (e) {
     const status = Number((e as { status?: number })?.status);
     console.error("[central-videos]", mensagem(e));
