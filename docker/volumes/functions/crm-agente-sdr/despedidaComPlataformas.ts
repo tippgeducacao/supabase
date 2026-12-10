@@ -27,9 +27,13 @@ export const LINK_ACADEMY = 'https://academy.ppgvet.com.br/';
 
 export const DESPEDIDA_COM_PLATAFORMAS = [
   'antes de encerrar nossa conversa, vou te deixar o acesso às nossas duas plataformas.',
-  `a Central de Talentos, que é uma central de vagas de emprego: ${LINK_CENTRAL_DE_TALENTOS}`,
-  `e a PPGVET Academy, que é uma plataforma de cursos gratuitos: ${LINK_ACADEMY}`,
+  'a Central de Talentos, que é uma central de vagas de emprego:',
+  LINK_CENTRAL_DE_TALENTOS,
+  'e a PPGVET Academy, que é uma plataforma de cursos gratuitos:',
+  LINK_ACADEMY,
 ].join('\n\n');
+// Cada link vai sozinho no seu balão (10/12/2026, pedido do Gustavo): junto do texto a prévia do site sai feia;
+// sozinho, o WhatsApp mostra o cartão do site inteiro. Parágrafo = balão (fracionamentoTexto.ts).
 
 /** Já foi mandada nesta conversa? Basta um dos dois endereços aparecer. */
 export function jaMandouAsPlataformas(texto: string | null | undefined): boolean {

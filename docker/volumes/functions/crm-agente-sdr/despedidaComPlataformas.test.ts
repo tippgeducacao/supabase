@@ -5,6 +5,7 @@ import {
   LINK_ACADEMY, LINK_CENTRAL_DE_TALENTOS,
 } from './despedidaComPlataformas.ts';
 import { respostaDoEncerramento, type Encerramento } from './encerramento.ts';
+import { fracionarTextoDeterministico } from './fracionamentoTexto.ts';
 
 // 09/12/2026 (Gustavo): "antes de encerrar nossa conversa, o acesso das nossas duas plataformas", no lugar de
 // "agradeço sua preferência pelo Grupo PPG".
@@ -16,8 +17,10 @@ const fonte = (arquivo: string) => readFileSync(new URL(arquivo, import.meta.url
 describe('despedida com as duas plataformas', () => {
   it('diz o que cada plataforma é e leva os dois endereços', () => {
     expect(DESPEDIDA_COM_PLATAFORMAS).toContain('antes de encerrar nossa conversa');
-    expect(DESPEDIDA_COM_PLATAFORMAS).toContain(`central de vagas de emprego: ${LINK_CENTRAL_DE_TALENTOS}`);
-    expect(DESPEDIDA_COM_PLATAFORMAS).toContain(`plataforma de cursos gratuitos: ${LINK_ACADEMY}`);
+    // Cada link sozinho no seu balão (10/12/2026): junto do texto a prévia do site sai feia.
+    expect(DESPEDIDA_COM_PLATAFORMAS).toContain(`central de vagas de emprego:\n\n${LINK_CENTRAL_DE_TALENTOS}\n\n`);
+    expect(DESPEDIDA_COM_PLATAFORMAS.endsWith(`plataforma de cursos gratuitos:\n\n${LINK_ACADEMY}`)).toBe(true);
+    expect(fracionarTextoDeterministico(DESPEDIDA_COM_PLATAFORMAS)).toEqual(expect.arrayContaining([LINK_CENTRAL_DE_TALENTOS, LINK_ACADEMY]));
     expect(LINK_CENTRAL_DE_TALENTOS).toBe('https://centraldetalentos.ppgvet.com.br/');
     expect(LINK_ACADEMY).toBe('https://academy.ppgvet.com.br/');
   });
