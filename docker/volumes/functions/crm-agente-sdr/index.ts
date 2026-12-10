@@ -1323,7 +1323,16 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     // ▸ NÓ 5 · HISTÓRICO — limpa a memória para a API (tira pensamento antigo, junta falas seguidas).
     let messages = sanitizarHistorico(historico);
     historicoDaEtapa = messages;
-    // Só na 1ª volta: depois de uma tool o último turno é sempre o tool_result (user).
+    // Depois de uma ferramenta o último turno é o resultado dela, a não ser que um atendente tenha respondido o
+    // lead NO MEIO da rodada (10/12/2026, 11h15: a transcrição do áudio da vendedora entrou no histórico entre a
+    // consulta da agenda e o resultado, e a volta seguinte morreu com "assistant message prefill"; 2 rodadas em
+    // 14 dias). A vez é da equipe: a IA encerra calada, como já faz quando o atendente responde antes da 1ª volta.
+    if (rodada > 0 && avaliarFimDoHistorico(messages) === 'humano_respondeu') {
+      await gravarConfirmacoesEntregues(); // o que o lead já recebeu nesta rodada fica no histórico
+      tel.registrar('humano_respondeu_durante', { volta: rodada + 1, motivo: 'um atendente respondeu o lead no meio da rodada' });
+      tel.registrar('rodada_fim', { voltas_llm: rodada, respondeu: false, motivo: 'humano_respondeu_durante' }, Date.now() - inicioRodada);
+      return;
+    }
     if (rodada === 0) {
       const fim = avaliarFimDoHistorico(messages);
       // Com a chave vez_da_equipe, chegar aqui significa que a vez da equipe já venceu (a conferência é no começo

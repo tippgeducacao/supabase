@@ -598,6 +598,29 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
     expect(fronteiras.registrar.mock.calls.some(([tipo]) => tipo === 'erro')).toBe(false);
   });
 
+  // 10/12/2026, 11h15: a vendedora respondeu por áudio enquanto a IA consultava a agenda. A transcrição entrou
+  // no histórico depois da chamada da ferramenta e a 2ª volta foi recusada pela API ("assistant message prefill").
+  it('vendedor respondeu no meio da rodada, depois da ferramenta: a IA encerra calada, sem 2ª chamada nem erro', async () => {
+    const antes = [{ role: 'user', content: 'Quinta, às 14h30.' }];
+    const depois = [
+      ...antes,
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'agenda', name: 'consulta_disponibilidade', input: { data_desejada: '2026-12-10' } }] },
+      { role: 'assistant', content: '[ATENDIMENTO_HUMANO] Monitora · 2026-12-10 14:15:08 UTC Perfeito, já deixei reservado.' },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'agenda', content: '{"resultado":"Horários disponíveis"}' }] },
+    ];
+    fronteiras.historico.mockImplementation(async () => (fronteiras.executar.mock.calls.length ? depois : antes));
+    fronteiras.executar.mockResolvedValue({ id: 'agenda', resultado: 'Horários disponíveis' });
+    fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'tool_use', content: [
+      { type: 'tool_use', id: 'agenda', name: 'consulta_disponibilidade', input: { data_desejada: '2026-12-10' } },
+    ] });
+    await chamar({ agente_ia_persona: 'recontato', wa_account_id: 'conta-sintetica' });
+    expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+    expect(fronteiras.enviar).not.toHaveBeenCalled();
+    expect(fronteiras.registrar).toHaveBeenCalledWith('humano_respondeu_durante', expect.anything());
+    expect(fronteiras.registrar).toHaveBeenCalledWith('rodada_fim', expect.objectContaining({ respondeu: false, motivo: 'humano_respondeu_durante' }), expect.any(Number));
+    expect(fronteiras.registrar.mock.calls.some(([tipo]) => tipo === 'erro' || tipo === 'modelo_indisponivel')).toBe(false);
+  });
+
   it('lead escreveu enquanto a fala anterior da IA era gravada: a mensagem é reapresentada como último turno', async () => {
     fronteiras.historico.mockResolvedValue([
       { role: 'user', content: 'Sou veterinária formada.' },
