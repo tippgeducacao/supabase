@@ -53,8 +53,8 @@ export type ProvedorIA =
   | { nome: string; formato: 'anthropic'; base: string; chave: string;
     /** Outro modelo da Anthropic (simulador e piloto `claude_telefones`): troca o `model` e põe `output_config.effort`. */
     modelo?: string; esforco?: string;
-    /** Piloto do Claude por telefone ou modelo por nota do lead (pilotoOpenai.ts): só para a telemetria. */
-    origem?: 'lista' | 'nota'; nota?: string }
+    /** Piloto do Claude por telefone, modelo por nota do lead ou recontato (pilotoOpenai.ts): só para a telemetria. */
+    origem?: 'lista' | 'nota' | 'recontato'; nota?: string }
   | { nome: string; formato: 'openai'; base: string; chave: string; modelo: string; esforco: string;
     /** Modelo exclusivo do loop principal; router, follow-up e elegibilidade conservam o modelo de apoio. */
     conversa?: { modelo: string; esforco: string };

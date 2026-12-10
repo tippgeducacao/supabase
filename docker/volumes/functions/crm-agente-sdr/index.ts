@@ -396,7 +396,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     tel.registrar('provedor_ia', {
       provedor: provedor.nome, modelo: provedor.modelo ?? null,
       ...(provedor.formato !== 'openai' && provedor.nota ? { nota: provedor.nota } : {}),
-      motivo: provedor.formato !== 'openai' ? (provedor.origem === 'nota' ? 'claude_por_nota' : 'piloto_claude_telefones')
+      motivo: provedor.formato !== 'openai' ? (provedor.origem === 'nota' ? 'claude_por_nota' : provedor.origem === 'recontato' ? 'claude_no_recontato' : 'piloto_claude_telefones')
         : provedor.origem === 'percentual' ? 'canario_luna_percentual' : 'canario_luna_telefones',
     });
   }
