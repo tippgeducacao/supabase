@@ -14,10 +14,16 @@ export interface UtmDoEnvio {
   content?: string | null;
 }
 
-/** Marca um link: só site nosso e só se ainda não tem utm_source. */
+/**
+ * Links que vão escritos por extenso na mensagem e saem limpos (10/12/2026, pedido do Gustavo): a Central de
+ * Talentos e a PPGVET Academy vão na despedida do agente, e o endereço com `?utm_source=…` parecia link falso.
+ */
+const SEM_UTM = /^https?:\/\/(centraldetalentos|academy)\.ppgvet\.com\.br(?=[/?#:]|$)/i;
+
+/** Marca um link: só site nosso, só se ainda não tem utm_source e fora os que saem limpos (SEM_UTM). */
 export function marcarLink(href: string, utm: UtmDoEnvio): string {
   const h = href.trim();
-  if (!NOSSO_SITE.test(h) || /[?&]utm_source=/i.test(h)) return href;
+  if (!NOSSO_SITE.test(h) || SEM_UTM.test(h) || /[?&]utm_source=/i.test(h)) return href;
   return aplicarUtm(h, { source: utm.source, medium: utm.medium, campaign: utm.campaign || null, content: utm.content || null });
 }
 

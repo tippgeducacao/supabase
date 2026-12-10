@@ -22,6 +22,14 @@ describe("UTM dos links que o sistema manda sozinho (padrão v4, 17/11/2026)", (
       .toBe("https://youtube.com/watch?v=1 e https://ppgvet.com.br.golpe.com/x");
   });
 
+  // 10/12/2026: na despedida do agente o endereço com "?utm_source=whatsapp&utm_medium=social" parecia link falso.
+  it("WhatsApp: a Central de Talentos e a Academy saem com o endereço limpo", () => {
+    const despedida = "a Central de Talentos: https://centraldetalentos.ppgvet.com.br/\n\ne a PPGVET Academy: https://academy.ppgvet.com.br/";
+    expect(marcarLinksNoTexto(despedida, utmDoWhatsapp(null))).toBe(despedida);
+    expect(marcarLinksNoTexto("https://academy.ppgvet.com.br/curso-x e https://site.ppgvet.com.br/y", utmDoWhatsapp(null)))
+      .toBe("https://academy.ppgvet.com.br/curso-x e https://site.ppgvet.com.br/y?utm_source=whatsapp&utm_medium=social");
+  });
+
   it("modelo da Meta: marca só os parâmetros de texto do corpo", () => {
     const comps = [
       { type: "body", parameters: [{ type: "text", text: "https://site.ppgvet.com.br/curso-cc" }, { type: "text", text: "Ana" }] },
