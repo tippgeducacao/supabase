@@ -1,10 +1,29 @@
 // Regras da porta do robô de vídeos (scripts/central-videos). Sem rede e sem banco, para dar para testar.
 
-/** Pastas do Drive de onde saem os clipes (INSUMOS e captações), por espécie. Subpastas entram sozinhas. */
-export const PASTAS: Record<string, string[]> = {
-  aves: ["1IkR77dIeRE-OwKwCnQrwE6ML62daYl2n", "1IXKUjqJisTdVFuyJrxy9F5YTuaCgAqlc", "1Zg46YRw0urM3MFlK480mBExIeJF2mgyF", "1bwZ83HOzgRP1-gXigN05KvsxJrHZr2ah"],
-  suinos: ["1aM6bNAc_a-9WT-BKfz89EJQzV5TPaDjI", "1dPfy9WNSW8YroRR7iyIgNlZQhdu9Md22", "1WnxF12JPBb3UKgdnGNz6HUm5giBHhqQG", "1KT-s5pgdqu0m7qj9JqNbgAoCLihYjwKg"],
-  bovinos: ["1UsPV4vDMXbXSsb-AUwLelmdjbOqvWluh", "1xk8FiaJBuO1Ya8Pc2h-ls2gzWtgz_ksv", "1mpDeXRifMtmtLE5gIJSTRtSO7iwdn0yV", "1rtnsAMvMY9IQfbw_LFY5GywYng9O3m3x", "1FSplmkn3Q4-3g8Vfs91mBHw3OzppbNhh", "1do1iVmCjSmkjg9OgpWzCGqTmwT8P5Xss", "1r92P4ae9KRvrK4_5WriG1PJLIq0sQCnG", "1FlDQERSk4Hg5Qr35DSIXl33Alc_fxccK"],
+/** Pastas do Drive de onde saem os clipes, por espécie: [nome, id]. Subpastas entram sozinhas. */
+export const PASTAS: Record<string, [string, string][]> = {
+  aves: [
+    ["Sanidade Avícola", "1IkR77dIeRE-OwKwCnQrwE6ML62daYl2n"],
+    ["Postura Comercial", "1IXKUjqJisTdVFuyJrxy9F5YTuaCgAqlc"],
+    ["Aves e Suínos", "1bwZ83HOzgRP1-gXigN05KvsxJrHZr2ah"],
+  ],
+  suinos: [
+    ["Produção de Suínos", "1aM6bNAc_a-9WT-BKfz89EJQzV5TPaDjI"],
+    ["Aula de suíno", "1dPfy9WNSW8YroRR7iyIgNlZQhdu9Md22"],
+    ["Pós Sanidade e Produção de Suínos", "1WnxF12JPBb3UKgdnGNz6HUm5giBHhqQG"],
+    ["Produção de Suínos (conteúdo)", "1KT-s5pgdqu0m7qj9JqNbgAoCLihYjwKg"],
+    ["Aves e Suínos", "1bwZ83HOzgRP1-gXigN05KvsxJrHZr2ah"],
+  ],
+  bovinos: [
+    ["Reprodução, Nutrição e Gestão de Bovinos", "1UsPV4vDMXbXSsb-AUwLelmdjbOqvWluh"],
+    ["Reprodução de bovinos", "1xk8FiaJBuO1Ya8Pc2h-ls2gzWtgz_ksv"],
+    ["Nutrição de Bovinos", "1mpDeXRifMtmtLE5gIJSTRtSO7iwdn0yV"],
+    ["Clínica Médica e Cirúrgica de Bovinos", "1rtnsAMvMY9IQfbw_LFY5GywYng9O3m3x"],
+    ["Gestão Pecuária", "1FSplmkn3Q4-3g8Vfs91mBHw3OzppbNhh"],
+    ["Animais: Bovinos", "1do1iVmCjSmkjg9OgpWzCGqTmwT8P5Xss"],
+    ["Granja Molinetti", "1r92P4ae9KRvrK4_5WriG1PJLIq0sQCnG"],
+    ["Captações Patos de Minas", "1FlDQERSk4Hg5Qr35DSIXl33Alc_fxccK"],
+  ],
 };
 
 /** Contas (perfil de marca do Planner) em que o robô pode criar card. */

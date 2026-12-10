@@ -10,7 +10,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corrigir, glossario } from "../_shared/dicionarioVet.ts";
 import { parteDoVideo, tokenDeAcesso, type Dependencias } from "../trafego-drive-pasta/handler.ts";
-import { listarClipes } from "./clipes.ts";
+import { listarClipes, type Clipe } from "./clipes.ts";
 import { caminhoDoVideo, descricaoDaTarefa, jaFeitos, PASTAS, validarPedido } from "./regras.ts";
 
 const cors = {
@@ -73,16 +73,21 @@ Deno.serve(async (req) => {
       const conexao = await deps.lerConexao();
       if (!conexao) return json({ error: "O Google Drive não está conectado ao sistema." }, 412);
       const [token, cards] = await Promise.all([tokenDeAcesso(deps, conexao.refresh_token), cardsDoRobo()]);
-      const clipes: Record<string, unknown> = {};
+      const clipes: Record<string, Clipe[]> = {};
       const erros: string[] = [];
-      // Uma pasta sem acesso não derruba as outras espécies: o robô recebe o erro e segue.
+      // Uma pasta sem acesso não derruba as outras: o robô recebe o erro e segue.
       await Promise.all(Object.entries(PASTAS).map(async ([especie, pastas]) => {
-        try {
-          clipes[especie] = await listarClipes(pastas, deps, token);
-        } catch (e) {
-          clipes[especie] = [];
-          erros.push(`${especie}: ${mensagem(e)}`);
-        }
+        const listas = await Promise.all(pastas.map(async ([nome, id]) => {
+          try {
+            const achados = await listarClipes([id], deps, token);
+            if (!achados.length) erros.push(`${especie}: a pasta "${nome}" está sem vídeo`);
+            return achados;
+          } catch (e) {
+            erros.push(`${especie}: a pasta "${nome}" não abriu (${mensagem(e)})`);
+            return [];
+          }
+        }));
+        clipes[especie] = [...new Map(listas.flat().map((c) => [c.id, c])).values()];
       }));
       const feitos = jaFeitos(cards.flatMap((c) => c.asset_urls ?? []));
       return json({ dicionario: glossario(), clipes, erros, ja_feitos: feitos.chaves, clipes_usados: feitos.clipes, titulos_recentes: cards.map((c) => c.title).slice(0, 40) });
