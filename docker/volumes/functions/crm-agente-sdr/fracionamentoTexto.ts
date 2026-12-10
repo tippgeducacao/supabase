@@ -1,10 +1,11 @@
 // 22/09/2026: candidato local ao fracionador por LLM. Divide por posições no texto,
 // sem reconstruir frases nem usar placeholders: vírgulas, links e anexos não somem.
 // 240 é alvo de leitura, não corte cego.
-// 10/12/2026 (pedido do Gustavo): balão só termina em fim de frase ou de parágrafo.
-// Antes, frase acima de 240 era cortada na vírgula ou no espaço, e o lead recebia
-// "…sanidade avícola, saúde única e zoonoses," num balão e o resto da lista no outro.
-// Frase é unidade indivisível: maior que o alvo, vai inteira num balão só.
+// 10/12/2026 (pedido do Gustavo): balão grande demais também parece IA, então a frase
+// acima do alvo continua sendo cortada na vírgula ("…saúde única e zoonoses,"). O que
+// mudou: o RESTO dessa frase não fica órfão num balão próprio, ele se junta ao que vem
+// depois, mesmo em outro parágrafo ("cannabis… animais de companhia. em qual área vc
+// atua hj?"). Sem vírgula para cortar, a frase vai inteira: nunca se corta no espaço.
 export const ALVO_BALAO = 240;
 export const MARGEM_BALAO = 300;
 const MINIMO_BALAO = 45;
@@ -61,18 +62,25 @@ function ehAbreviacao(texto: string, fim: number): boolean {
     || /\b[A-Z]\.$/.test(texto.slice(0, fim));
 }
 
-function dividirTrecho(texto: string): string[] {
+function dividirTrecho(texto: string): { partes: string[]; restoDeCorte: boolean } {
   const partes: string[] = [];
   let restante = texto.trim();
+  // O último pedaço é o resto de uma frase cortada na vírgula?
+  let restoDeCorte = false;
   while (restante) {
     if (restante.length <= ALVO_BALAO) { partes.push(restante); break; }
     const faixas = faixasProtegidas(restante);
     const frases = Array.from(restante.matchAll(/[.!?]+["'”’)]*\s+/g))
       .map((m) => m.index! + m[0].trimEnd().length)
       .filter((fim) => !dentro(fim, faixas) && !ehAbreviacao(restante, fim));
-    const corte = frases.filter((p) => p >= MINIMO_BALAO && p <= ALVO_BALAO).at(-1)
-      ?? frases.find((p) => p > ALVO_BALAO)
-      ?? restante.length;
+    const clausulas = Array.from(restante.matchAll(/[,;:]\s+/g))
+      .map((m) => m.index! + m[0].trimEnd().length)
+      .filter((fim) => !dentro(fim, faixas));
+    const ultimoAteAlvo = (pontos: number[]) => pontos.filter((p) => p >= MINIMO_BALAO && p <= ALVO_BALAO).at(-1);
+    const naFrase = ultimoAteAlvo(frases) ?? frases.find((p) => p > ALVO_BALAO && p <= MARGEM_BALAO);
+    const naClausula = naFrase === undefined ? ultimoAteAlvo(clausulas) : undefined;
+    const corte = naFrase ?? naClausula ?? frases.find((p) => p > ALVO_BALAO) ?? restante.length;
+    restoDeCorte = naClausula !== undefined;
     partes.push(restante.slice(0, corte).trim());
     restante = restante.slice(corte).trim();
   }
@@ -86,7 +94,7 @@ function dividirTrecho(texto: string): string[] {
       juntas[juntas.length - 1] = `${anterior} ${atual}`;
     } else juntas.push(atual);
   }
-  return juntas;
+  return { partes: juntas, restoDeCorte: restoDeCorte && juntas.length > 1 };
 }
 
 /** Recebe a fala já aprovada pelas guardas. Sem fetch, modelo, envio ou sorteio. */
@@ -96,7 +104,16 @@ export function fracionarTextoDeterministico(texto: string): string[] {
   if (contemLinkCritico(preparado)) return [preparado];
   const baloes: string[] = [];
   const adicionarTexto = (trecho: string) => {
-    for (const paragrafo of dividirParagrafos(trecho)) baloes.push(...dividirTrecho(paragrafo));
+    let restoAberto = false;
+    for (const paragrafo of dividirParagrafos(trecho)) {
+      const { partes, restoDeCorte } = dividirTrecho(paragrafo);
+      const resto = baloes.at(-1);
+      if (restoAberto && resto && partes.length && resto.length + 1 + partes[0].length <= MARGEM_BALAO) {
+        baloes[baloes.length - 1] = `${resto} ${partes.shift()}`;
+      }
+      baloes.push(...partes);
+      restoAberto = restoDeCorte;
+    }
   };
   const protegidos = faixasProtegidas(preparado);
   let inicio = 0;

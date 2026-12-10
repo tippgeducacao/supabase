@@ -36,26 +36,30 @@ describe('fracionamento sem perda nos casos em que o code node falhava', () => {
       'e este vídeo', '<video>https://exemplo.com/b.mp4</video>', 'conseguiu abrir?']);
   });
 
-  // Trava de 10/12/2026: balão só termina em fim de frase ou de parágrafo.
-  it('frase longa com vírgulas vai inteira: nenhum balão termina em vírgula', () => {
+  it('frase longa é repartida na vírgula, sem perder nenhuma', () => {
     const texto = 'a pós aborda manejo reprodutivo e protocolos para o trabalho no campo, '.repeat(8) + 'quer conhecer o programa?';
-    expect(dividir(texto)).toEqual([texto]);
-  });
-
-  it('caso real: a lista de pós não é partida no meio', () => {
-    const lista = 'boa tarde, tudo bem sim. temos pós em várias áreas da veterinária, por exemplo clínica médica e cirúrgica de bovinos, '
-      + 'nutrição e gestão de bovinos, produção de suínos, sanidade avícola, saúde única e zoonoses, '
-      + 'cannabis medicinal veterinária e comportamento e bem-estar de animais de companhia.';
-    expect(dividir(`${lista}\n\nem qual área vc atua hj?`)).toEqual([lista, 'em qual área vc atua hj?']);
-  });
-
-  it('nenhum balão termina em vírgula, ponto e vírgula ou dois-pontos vindos de corte no meio da frase', () => {
-    const frase = 'temos gestão de cooperativas de crédito; gestão da pecuária leiteira; liderança no agronegócio, postura comercial e extensão rural';
-    const texto = `${frase}; ${frase}; ${frase}. ${frase}, ${frase}. qual delas faz mais sentido pra vc?`;
     const baloes = dividir(texto);
     expect(baloes.length).toBeGreaterThan(1);
-    expect(baloes.every((b) => /[.?]$/.test(b))).toBe(true);
     expect(normalizar(baloes.join(' '))).toBe(normalizar(texto));
+    expect(baloes.every((b) => b.length <= 300)).toBe(true);
+  });
+
+  // Trava de 10/12/2026 (texto do Gustavo): o resto da frase cortada não fica órfão.
+  it('caso real: a lista de pós corta na vírgula e o resto vai junto com a pergunta', () => {
+    const inicio = 'boa tarde, tudo bem sim. temos pós em várias áreas da veterinária, por exemplo clínica médica e cirúrgica de bovinos, '
+      + 'nutrição e gestão de bovinos, produção de suínos, sanidade avícola, saúde única e zoonoses,';
+    const resto = 'cannabis medicinal veterinária e comportamento e bem-estar de animais de companhia.';
+    expect(dividir(`${inicio} ${resto}\n\nem qual área vc atua hj?`)).toEqual([inicio, `${resto} em qual área vc atua hj?`]);
+  });
+
+  it('parágrafo que não veio de corte continua em balão próprio', () => {
+    expect(dividir('a pós é online, com aulas ao vivo.\n\nem qual área vc atua hj?'))
+      .toEqual(['a pós é online, com aulas ao vivo.', 'em qual área vc atua hj?']);
+  });
+
+  it('frase curta nunca é cortada na vírgula', () => {
+    const texto = 'paula, hoje você é contratado de uma clínica, tem a sua própria clínica ou faz atendimento a domicílio?';
+    expect(dividir(texto)).toEqual([texto]);
   });
 
   it('frase sem pontuação não é cortada por palavras', () => {
