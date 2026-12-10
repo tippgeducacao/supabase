@@ -1,4 +1,4 @@
-// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto, trocar_foto e pedir_troca_senha exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na própria conta; a última só manda o link ao e-mail dela.
+// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto, trocar_foto, ligar_pagina e pedir_troca_senha exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na própria conta; a última só manda o link ao e-mail dela.
 //
 // Edge Function: emb-cadastro-publico — Programa de Embaixadores (23/11/2026).
 // 24/11/2026: o cadastro aberto é um LINK ÚNICO, /embaixador/cadastro (sem código), que a gestão pausa e
@@ -23,13 +23,15 @@ const corsHeaders = {
 };
 
 interface Corpo {
-  acao?: "conferir" | "cadastrar" | "confirmar_email" | "criar_senha" | "esqueci" | "minha_foto" | "trocar_foto" | "pedir_troca_senha";
+  acao?: "conferir" | "cadastrar" | "confirmar_email" | "criar_senha" | "esqueci" | "minha_foto" | "trocar_foto" | "ligar_pagina" | "pedir_troca_senha";
   token?: string;
   dados?: CadastroEmbaixador;
   senha?: string;
   foto?: string;
   email?: string;
   turnstile_token?: string;
+  /** ligar_pagina: o link da página que o marketing fez para o embaixador. */
+  link?: string;
 }
 
 interface Convite {
@@ -144,15 +146,37 @@ Deno.serve(async (req) => {
     // ---------------------------------------------------------------------------------------------
     // Ações do embaixador logado: foto (26/11/2026) e pedido de nova senha (04/12/2026). O Storage é privado
     // e o papel 'embaixador' não o alcança: a conta é conferida aqui pelo token e só mexe na própria linha.
-    if (corpo.acao === "minha_foto" || corpo.acao === "trocar_foto" || corpo.acao === "pedir_troca_senha") {
+    if (corpo.acao === "minha_foto" || corpo.acao === "trocar_foto" || corpo.acao === "ligar_pagina" || corpo.acao === "pedir_troca_senha") {
       const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const { data: quem } = token ? await admin.auth.getUser(token) : { data: { user: null } };
       const conta = quem?.user as { id: string; role?: string } | null | undefined;
       if (!conta || conta.role !== "embaixador") return json({ error: "Entre na sua conta de embaixador." }, 401);
       const { data: linhaEmb } = await admin.from("emb_embaixadores")
-        .select("id, status, foto_path, nome, email").eq("user_id", conta.id).maybeSingle();
-      const emb = linhaEmb as { id: string; status: string; foto_path: string | null; nome: string; email: string } | null;
+        .select("id, status, foto_path, nome, email, apelido").eq("user_id", conta.id).maybeSingle();
+      const emb = linhaEmb as { id: string; status: string; foto_path: string | null; nome: string; email: string; apelido: string | null } | null;
       if (!emb || !["onboarding", "ativo", "encerrado"].includes(emb.status)) return json({ error: "Seu acesso ao painel não está ativo." }, 403);
+
+      // Link da página do marketing colado depois do cadastro (10/12/2026): o final dele vira o apelido, que é o
+      // que liga o lead do site ao embaixador. Apelido de outro embaixador não é tomado (sem sufixo: um apelido
+      // com sufixo não liga lead nenhum); fica registrado em emb_registros e a gestão vê o apelido novo.
+      if (corpo.acao === "ligar_pagina") {
+        if (emb.status === "encerrado") return json({ error: "A participação foi encerrada: o perfil fica só para consulta." }, 403);
+        const novo = apelidoDoLinkDaPagina(corpo.link);
+        if (!novo) return json({ error: "Não reconhecemos esse link como o de uma página do programa. Confira se colou o link inteiro." }, 400);
+        if (novo === emb.apelido) return json({ ok: true, apelido: novo });
+        const JA_LIGADO = "Este link já está ligado a outro embaixador. Fale com a equipe do programa.";
+        const { data: outro, error: erroBusca } = await admin.from("emb_embaixadores").select("id").eq("apelido", novo).neq("id", emb.id).limit(1);
+        if (erroBusca) return json({ error: "Não foi possível conferir o link. Tente de novo." }, 500);
+        if ((outro ?? []).length) return json({ error: JA_LIGADO }, 409);
+        const { error: erroApelido } = await admin.from("emb_embaixadores")
+          .update({ apelido: novo, atualizado_em: new Date().toISOString() }).eq("id", emb.id);
+        if (erroApelido) {
+          const repetido = (erroApelido as { code?: string }).code === "23505";
+          return json({ error: repetido ? JA_LIGADO : "Não foi possível ligar a página. Tente de novo." }, repetido ? 409 : 500);
+        }
+        await registrar(emb.id, "embaixador", "ligou_pagina", { de: emb.apelido, para: novo });
+        return json({ ok: true, apelido: novo });
+      }
 
       // O link vai só para o e-mail do cadastro; o corpo do pedido não escolhe destinatário.
       if (corpo.acao === "pedir_troca_senha") {
