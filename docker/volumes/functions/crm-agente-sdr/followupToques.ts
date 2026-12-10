@@ -26,6 +26,8 @@ import type { Msg } from './historico.ts';
 import type { MapaCarreira } from './carreiraPos.ts';
 import { jaPerguntou } from './aberturaMapa.ts';
 import { horariosAindaValidos } from './agendaEscolhida.ts';
+import { isoMaisDias } from './contexto.ts';
+import { opcoesDeAgenda } from './travasDeterministicas.ts';
 import { escopoDoMapa, idDaPergunta } from './followupMapa.ts';
 import { horarioDeSlot, type HorarioDaAgenda } from './horarioNoEnvio.ts';
 import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
@@ -228,6 +230,96 @@ export async function prepararToqueDeHorario(o: {
   const agenda = await o.consultar();
   if (!agenda || agenda.situacao !== 'ok') return null;
   return montar(escolherHorarios(agenda.horarios, o.agora), true);
+}
+
+// ── toque de horário pela agenda (10/12/2026, chave `toque_horario_na_agenda`) ──
+// Caso de 10/12: o lead disse "só consigo às 17h", a IA consultou a agenda e ofereceu 18h ou 18h30, e 17
+// minutos depois o toque mandou "tenho hoje às 14h30 ou 18h". Três causas, as três aqui:
+//  1. o toque montava a oferta com horários antigos da conversa (o 14h30 era de um toque anterior), sem
+//     consultar a agenda. Agora consulta sempre;
+//  2. a restrição do lead não era lida. Ela já chega à agenda pela IA, como entrada da consulta
+//     (horario_inicio_desejado ou periodo_desejado): o toque lê a última consulta da IA e só oferece o que
+//     cabe nela, hoje ou nos dias seguintes. Vale até a IA consultar de outro jeito;
+//  3. a oferta da IA não contava como oferta: o 1º toque saía 15 minutos depois dela. Agora o toque de horário
+//     espera ESPERA_APOS_OFERTA_MIN e sai como reoferta (o trecho da espera fica no followup.ts).
+export const CHAVE_TOQUE_HORARIO_NA_AGENDA = 'toque_horario_na_agenda';
+export const ESPERA_APOS_OFERTA_MIN = 120;
+/** As consultas que o próprio toque registra no histórico: não dizem nada sobre o que o lead pediu. */
+export const PREFIXO_CONSULTA_DO_TOQUE = 'toolu_followup_';
+/** Hoje e os dois dias seguintes, como a consulta do agente principal. */
+const DIAS_A_CONFERIR = 3;
+
+export type RestricaoDoLead = { aPartirDe: string } | { periodo: 'manha' | 'tarde' | 'noite' };
+export type PedidoDeAgenda = { data_desejada?: string; horario_inicio_desejado?: string; periodo_desejado?: string };
+
+/** O recorte que a IA passou à agenda na última consulta dela (o que o lead pediu). null = sem recorte. */
+export function restricaoDoLead(historico: readonly Msg[]): RestricaoDoLead | null {
+  for (let i = historico.length - 1; i >= 0; i--) {
+    const m = historico[i];
+    if (m?.role !== 'assistant' || !Array.isArray(m.content)) continue;
+    const consulta = m.content.filter((b: any) => b?.type === 'tool_use' && b.name === 'consulta_disponibilidade'
+      && !String(b.id ?? '').startsWith(PREFIXO_CONSULTA_DO_TOQUE)).at(-1);
+    if (!consulta) continue;
+    const hora = /^(\d{1,2}):(\d{2})/.exec(String(consulta.input?.horario_inicio_desejado ?? '').trim());
+    if (hora && Number(hora[1]) < 24 && Number(hora[2]) < 60) return { aPartirDe: `${hora[1].padStart(2, '0')}:${hora[2]}` };
+    const periodo = String(consulta.input?.periodo_desejado ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return periodo === 'manha' || periodo === 'tarde' || periodo === 'noite' ? { periodo } : null;
+  }
+  return null;
+}
+
+const minutosDe = (horario: string) => { const [h, m] = horario.split(':').map(Number); return h * 60 + m; };
+
+/** O horário cabe no que o lead pediu? Os períodos são os da agenda: manhã até 12h, tarde até 19h, noite depois. */
+export function cabeNaRestricao(horario: string, r: RestricaoDoLead | null): boolean {
+  if (!r) return true;
+  const t = minutosDe(horario);
+  if ('aPartirDe' in r) return t >= minutosDe(r.aPartirDe);
+  return r.periodo === 'manha' ? t < 12 * 60 : r.periodo === 'tarde' ? t >= 12 * 60 && t < 19 * 60 : t >= 19 * 60;
+}
+
+/**
+ * Prepara o toque de horário consultando a agenda agora. Com restrição do lead, confere dia a dia e fica com o
+ * primeiro dia que tem horário dentro dela; horário fora dela nunca é oferecido. null = sem pós, agenda fora,
+ * nada que caiba, ou a mesma oferta já saiu duas vezes neste ciclo (a da IA conta).
+ */
+export async function prepararToqueNaAgenda(o: {
+  historico: readonly Msg[];
+  agora: number;
+  temPos: boolean;
+  /** Ofertas de horário deste ciclo: os toques já enviados mais a oferta da IA, quando foi a última fala. */
+  ofertasNoCiclo: number;
+  restricao: RestricaoDoLead | null;
+  consultar: (pedido: PedidoDeAgenda) => Promise<AgendaConsultada | null>;
+} & Omit<OfertaDeHorario, 'horarios' | 'hojeIso' | 'reoferta'>): Promise<ToqueDeHorario | null> {
+  if (!o.temPos) return null;
+  const hojeIso = isoDeBrasilia(o.agora);
+  let escolhidos: HorarioDaAgenda[] = [];
+  if (!o.restricao) {
+    const agenda = await o.consultar({});
+    if (!agenda || agenda.situacao !== 'ok') return null;
+    escolhidos = escolherHorarios(agenda.horarios, o.agora);
+  } else {
+    const r = o.restricao;
+    const recorte: PedidoDeAgenda = 'aPartirDe' in r ? { horario_inicio_desejado: r.aPartirDe } : { periodo_desejado: r.periodo };
+    for (let d = 0; d < DIAS_A_CONFERIR && !escolhidos.length; d++) {
+      const dia = isoMaisDias(hojeIso, d);
+      const agenda = await o.consultar({ data_desejada: dia, ...recorte });
+      if (!agenda) return null;
+      if (agenda.situacao !== 'ok') continue;
+      // A consulta avança sozinha para outro período ou outro dia quando o pedido não tem vaga: aqui só vale
+      // o que é do dia conferido e cabe no que o lead pediu.
+      escolhidos = escolherHorarios(agenda.horarios.filter((h) => h.data === dia && cabeNaRestricao(h.horario, r)), o.agora);
+    }
+  }
+  if (!escolhidos.length) return null;
+  // O que o lead já viu nesta conversa (oferta da IA ou de um toque), ainda que a grade tenha mudado depois.
+  const vistos = new Set((opcoesDeAgenda(o.historico) ?? []).map((h) => `${h.data} ${h.horario}`));
+  const repetida = escolhidos.every((h) => vistos.has(`${h.data} ${h.horario}`));
+  if (repetida && o.ofertasNoCiclo >= 2) return null;
+  const fala = falaDoHorario({ horarios: escolhidos, hojeIso, nome: o.nome, pos: o.pos, conviteFeito: o.conviteFeito,
+    perguntaFormacao: o.perguntaFormacao, reoferta: repetida && o.ofertasNoCiclo >= 1 });
+  return fala ? { fala, horarios: escolhidos, daAgenda: true } : null;
 }
 
 /**

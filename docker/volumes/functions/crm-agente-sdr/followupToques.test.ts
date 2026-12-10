@@ -24,6 +24,7 @@ import {
   cabePerguntaDaPos, candidatosDoToque, escolherHorarios, ESCOPO_TOQUE, falaDoHorario, horarioJaOfertadoNoCiclo, ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS,
   FOLLOWUP_TOQUE_SYSTEM, lerPortao, listaDeHorarios, MOTIVOS_DO_PORTAO, toquesDeHorarioNoCiclo, parDaConsulta, passoDoMapaNoCiclo, PERGUNTA_TEM_POS, perguntasJaFeitas,
   prepararToqueDeHorario, ultimoTipoDoCiclo,
+  cabeNaRestricao, prepararToqueNaAgenda, restricaoDoLead, type PedidoDeAgenda,
 } from './followupToques';
 
 // Sexta, 04/12/2026, 14h em Brasília.
@@ -336,5 +337,85 @@ describe('os toques dentro do gerador do follow-up', () => {
     const gerada = await gerarFollowup(banco, lead, 1, tel as any, conversa, '', { provedor, contexto: '' } as any);
     expect(vi.mocked(dadosDisponibilidade)).not.toHaveBeenCalled();
     expect(gerada.consultaAgenda).toBeUndefined();
+  });
+});
+
+// Trava do caso de 10/12/2026: o lead disse "só consigo às 17h", a IA consultou a agenda a partir das 17h e
+// ofereceu 18h ou 18h30; 17 minutos depois o toque mandou "tenho hoje às 14h30 ou 18h" (o 14h30 era de um
+// toque anterior, tirado da conversa).
+describe('toque de horário pela agenda', () => {
+  const consultaDaIa = (input: Record<string, unknown>, slots: ReturnType<typeof slot>[], id = 'toolu_ia') => [
+    { role: 'assistant', content: [{ type: 'tool_use', id, name: 'consulta_disponibilidade', input }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: JSON.stringify({ slots_raw: slots }) }] },
+  ] as any[];
+  const base = { agora: AGORA, temPos: true, nome: 'Ana', pos: 'a pós', conviteFeito: true, ofertasNoCiclo: 0 };
+
+  it('lê a restrição da última consulta que a IA fez, e não das consultas do próprio toque', () => {
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: HOJE, horario_inicio_desejado: '17:00' }, []))).toEqual({ aPartirDe: '17:00' });
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: HOJE, periodo_desejado: 'manhã' }, []))).toEqual({ periodo: 'manha' });
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: HOJE, periodo_desejado: 'qualquer' }, []))).toBeNull();
+    expect(restricaoDoLead([])).toBeNull();
+    // O toque registra a consulta dele sem recorte: ela não apaga o que o lead pediu.
+    const comToque = [...consultaDaIa({ horario_inicio_desejado: '17:00' }, []), ...parDaConsulta('Sanidade Avícola', { slots_raw: [] }, 'toolu_followup_1')];
+    expect(restricaoDoLead(comToque)).toEqual({ aPartirDe: '17:00' });
+    // A IA consultou de novo sem recorte (o lead abriu a agenda): a restrição deixa de valer.
+    expect(restricaoDoLead([...comToque, ...consultaDaIa({ data_desejada: HOJE }, [], 'toolu_ia2')])).toBeNull();
+  });
+
+  it('o horário cabe ou não cabe no que o lead pediu', () => {
+    expect(cabeNaRestricao('14:30', { aPartirDe: '17:00' })).toBe(false);
+    expect(cabeNaRestricao('17:00', { aPartirDe: '17:00' })).toBe(true);
+    expect(cabeNaRestricao('11:30', { periodo: 'manha' })).toBe(true);
+    expect(cabeNaRestricao('12:00', { periodo: 'manha' })).toBe(false);
+    expect(cabeNaRestricao('18:30', { periodo: 'tarde' })).toBe(true);
+    expect(cabeNaRestricao('19:00', { periodo: 'noite' })).toBe(true);
+    expect(cabeNaRestricao('08:00', null)).toBe(true);
+  });
+
+  it('caso de 10/12: com "só a partir das 17h", o 14h30 não é oferecido nem quando a agenda o devolve', async () => {
+    const historico = [
+      ...parDaConsulta('Sanidade Avícola', { slots_raw: [slot(HOJE, '16:30')] }, 'toolu_followup_1'),
+      ...consultaDaIa({ data_desejada: HOJE, horario_inicio_desejado: '17:00' }, [slot(HOJE, '18:00'), slot(HOJE, '18:30')]),
+    ];
+    const pedidos: PedidoDeAgenda[] = [];
+    const consultar = async (pedido: PedidoDeAgenda) => {
+      pedidos.push(pedido);
+      return { situacao: 'ok', horarios: [slot(HOJE, '16:30'), slot(HOJE, '18:00'), slot(HOJE, '18:30')] };
+    };
+    const toque = await prepararToqueNaAgenda({ ...base, historico, ofertasNoCiclo: 1, restricao: restricaoDoLead(historico), consultar });
+    expect(pedidos).toEqual([{ data_desejada: HOJE, horario_inicio_desejado: '17:00' }]);
+    expect(toque?.horarios.map((h) => h.horario)).toEqual(['18:00', '18:30']);
+    expect(toque?.fala).not.toContain('16h30');
+    // A IA já tinha oferecido estes mesmos horários: sai como reoferta, e na terceira vez não sai.
+    expect(toque?.fala).toBe('Ana, ainda tenho hoje às 18h ou 18h30 pra sua conversa com o monitor. consegue em algum desses?');
+    expect(await prepararToqueNaAgenda({ ...base, historico, ofertasNoCiclo: 2, restricao: restricaoDoLead(historico), consultar })).toBeNull();
+  });
+
+  it('sem horário que caiba hoje, oferece o primeiro dia que tem; sem nenhum, não oferece fora da restrição', async () => {
+    const dias: string[] = [];
+    const consultar = async (pedido: PedidoDeAgenda) => {
+      dias.push(String(pedido.data_desejada));
+      // Hoje a agenda avança sozinha e devolve horário de outro período: não vale.
+      if (pedido.data_desejada === HOJE) return { situacao: 'ok', horarios: [slot(HOJE, '15:30')] };
+      if (pedido.data_desejada === '2026-12-05') return { situacao: 'sem_horario', horarios: [] };
+      return { situacao: 'ok', horarios: [slot('2026-12-06', '09:00'), slot('2026-12-06', '17:30')] };
+    };
+    const toque = await prepararToqueNaAgenda({ ...base, historico: [], restricao: { aPartirDe: '17:00' }, consultar });
+    expect(dias).toEqual([HOJE, '2026-12-05', '2026-12-06']);
+    expect(toque?.horarios.map((h) => `${h.data} ${h.horario}`)).toEqual(['2026-12-06 17:30']);
+
+    const soFora = async () => ({ situacao: 'ok', horarios: [slot(HOJE, '15:30')] });
+    expect(await prepararToqueNaAgenda({ ...base, historico: [], restricao: { aPartirDe: '17:00' }, consultar: soFora })).toBeNull();
+  });
+
+  it('sem restrição consulta a agenda mesmo com horário antigo na conversa, e agenda fora não derruba', async () => {
+    const historico = parDaConsulta('Sanidade Avícola', { slots_raw: [slot(HOJE, '16:30')] }, 'toolu_followup_1');
+    const consultar = vi.fn(async () => ({ situacao: 'ok', horarios: [slot(HOJE, '17:00'), slot('2026-12-07', '10:00')] }));
+    const toque = await prepararToqueNaAgenda({ ...base, historico, restricao: null, consultar });
+    expect(consultar).toHaveBeenCalledTimes(1);
+    expect(toque?.daAgenda).toBe(true);
+    expect(toque?.fala).toBe('Ana, pra sua conversa com o monitor tenho hoje às 17h ou segunda-feira, dia 07/12, às 10h. qual fica melhor pra vc?');
+    expect(await prepararToqueNaAgenda({ ...base, historico, restricao: null, consultar: async () => null })).toBeNull();
+    expect(await prepararToqueNaAgenda({ ...base, historico, restricao: { periodo: 'manha' }, consultar: async () => null })).toBeNull();
   });
 });

@@ -45,7 +45,8 @@ import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfoli
 import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
 import {
   cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
-  ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario, type TipoDeToque, ultimoTipoDoCiclo,
+  ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario,
+  CHAVE_TOQUE_HORARIO_NA_AGENDA, ESPERA_APOS_OFERTA_MIN, PREFIXO_CONSULTA_DO_TOQUE, prepararToqueNaAgenda, restricaoDoLead, type PedidoDeAgenda, type RestricaoDoLead, type TipoDeToque, ultimoTipoDoCiclo,
 } from './followupToques.ts';
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
@@ -490,11 +491,33 @@ export async function gerarFollowup(
         mapaDoToque = mapaDaPos; passoMapa = passo; usadosDoToque = usados;
         break;
       }
-      let preparado: { fala: string; id: string; consulta?: Msg[]; horarios?: string[] } | null = null;
+      let preparado: { fala: string; id: string; consulta?: Msg[]; horarios?: string[]; restricao?: RestricaoDoLead | null } | null = null;
       if (tipo === 'horario') {
         let agenda: DadosDisponibilidade | null = null;
         const ctxAgenda: CtxConversa = { remotejid, telefone: String(remotejid).split('@')[0], waAccountId: null, leadId: null, oportunidadeId: null };
-        const toque = await prepararToqueDeHorario({
+        // Toque de horário pela agenda (followupToques.ts, 10/12/2026): consulta sempre, respeita o recorte que o
+        // lead pediu e conta a oferta da IA como oferta.
+        const naAgenda = await chaveDeEnsaioLigada(supabase, CHAVE_TOQUE_HORARIO_NA_AGENDA, lead.numero_formatado ?? remotejid);
+        const iaOfereceu = naAgenda && ultimaFalaOfereceuHorario(history);
+        if (iaOfereceu && Date.now() - Date.parse(String(ciclo ?? '')) < ESPERA_APOS_OFERTA_MIN * 60_000) {
+          // A IA acabou de oferecer horário e o lead ainda não respondeu: nenhum toque repete a pergunta agora.
+          tel.registrar('followup_toque', { tipo, tentativa: tentativaAtual, enviar: false, motivo: 'oferta_recente' });
+          return { message: '', final_answer: 'toque_horario_retido:oferta_recente', provedorResposta };
+        }
+        const restricao = naAgenda ? restricaoDoLead(history) : null;
+        const consultarAgenda = async (pedido: PedidoDeAgenda = {}) => {
+          // Agenda fora do ar não derruba o toque: o tipo seguinte assume.
+          try { agenda = await (await import('./tools.ts')).dadosDisponibilidade(supabase, { curso_escolhido: curso, ...pedido }, ctxAgenda); return agenda; }
+          catch (e) { tel.registrar('followup_toque_agenda_falhou', { tentativa: tentativaAtual }, undefined, (e as Error).message); return null; }
+        };
+        const pos = curso ? cursoDaConversa(curso).replace(/^d/, '') : '';
+        const conviteJaFeito = leitura.convite || leitura.lead_quer_horario || horarioJaOfertadoNoCiclo(lead.jornada, ciclo);
+        const perguntaFormacao = leitura.formacao === 'pendente' ? perguntaPendenteDaFormacao(history) : '';
+        const toque = naAgenda ? await prepararToqueNaAgenda({
+          historico: history, agora: Date.now(), temPos: Boolean(curso), nome, pos, conviteFeito: conviteJaFeito || iaOfereceu, perguntaFormacao,
+          ofertasNoCiclo: toquesDeHorarioNoCiclo(lead.jornada, ciclo) + (iaOfereceu ? 1 : 0),
+          restricao, consultar: consultarAgenda,
+        }) : await prepararToqueDeHorario({
           historico: history, agora: Date.now(), temPos: Boolean(curso), nome,
           pos: curso ? cursoDaConversa(curso).replace(/^d/, '') : '',
           conviteFeito: leitura.convite || leitura.lead_quer_horario || horarioJaOfertadoNoCiclo(lead.jornada, ciclo),
@@ -510,9 +533,9 @@ export async function gerarFollowup(
           },
         });
         if (toque) {
-          const idConsulta = `toolu_followup_${Date.now()}`;
+          const idConsulta = `${PREFIXO_CONSULTA_DO_TOQUE}${Date.now()}`;
           const consultada = agenda as DadosDisponibilidade | null;
-          preparado = { fala: toque.fala, id: ID_TOQUE_HORARIO, horarios: toque.horarios.map((h) => `${h.data} ${h.horario}`),
+          preparado = { fala: toque.fala, id: ID_TOQUE_HORARIO, horarios: toque.horarios.map((h) => `${h.data} ${h.horario}`), restricao,
             ...(toque.daAgenda && consultada
               ? { consulta: parDaConsulta(curso, (await import('./tools.ts')).saidaDisponibilidade({ ...consultada, horarios: toque.horarios, avanco: undefined }, idConsulta, true), idConsulta) } : {}) };
         }
@@ -523,7 +546,8 @@ export async function gerarFollowup(
       const portao = await portaoDoToque(supabase, lead, tel, history,
         { tipo, fala: preparado.fala, tentativa: tentativaAtual, stage, nomeCtx, cursoCtx, provedor: opcoes!.provedor });
       tel.registrar('followup_toque', { tipo, tentativa: tentativaAtual, enviar: portao.enviar, motivo: portao.motivo,
-        ...(preparado.horarios ? { horarios: preparado.horarios, da_agenda: Boolean(preparado.consulta) } : {}) });
+        ...(preparado.horarios ? { horarios: preparado.horarios, da_agenda: Boolean(preparado.consulta) } : {}),
+        ...(preparado.restricao ? { restricao: preparado.restricao } : {}) });
       if (!portao.enviar) return { message: '', final_answer: `toque_${tipo}_retido:${portao.motivo}`, provedorResposta };
       return { message: preparado.fala, final_answer: `toque_${tipo}`, provedorResposta,
         perguntaCarreira: { escopo: ESCOPO_TOQUE, pergunta_id: preparado.id },
