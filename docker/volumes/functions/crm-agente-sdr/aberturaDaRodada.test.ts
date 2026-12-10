@@ -49,7 +49,7 @@ describe('abertura pelo mapa da pós, a mesma para a produção e o simulador', 
   });
 
   // Como está hoje: sem nenhuma mensagem nossa na conversa (o lead escreveu primeiro, sem template), não há fase,
-  // então não há mapa no contexto e o texto manda ir à abertura do lote.
+  // então não há mapa no contexto e o texto manda ir à abertura da oferta.
   it('lead que escreve primeiro, sem mensagem nossa antes: hoje não recebe o mapa', async () => {
     vi.mocked(mapaDoLead).mockResolvedValue({ mapa: MAPA, pos: 'Comportamento' });
     const r = await aberturaDaRodada(banco, { prompt: LUNA_PERSONA_ABERTURA, curso: 'Comportamento', lead: null,

@@ -5,7 +5,7 @@
 // sobre o MBA em Postura Comercial?". Ninguém tinha falado de monitor nem de reunião: a condição da opção ("já houve
 // convite") só estava no texto que o modelo lê.
 //  1. Sem convite feito na conversa, as retomadas de agenda saem das opções do modelo (`conviteFeito`).
-//  2. Quem parou numa pergunta nossa antes do convite recebe a pergunta de novo com o gancho do lote na frente
+//  2. Quem parou numa pergunta nossa antes do convite recebe a pergunta de novo com o gancho da oferta na frente
 //     (`followupDaPendencia`), no estilo da retomada do cronograma que o Gustavo aprovou.
 import type { Msg } from './historico.ts';
 import { MARCADOR_ATENDIMENTO_HUMANO } from './historico.ts';
@@ -81,7 +81,7 @@ export function perguntaPendente(historico: readonly Msg[]): string {
 }
 
 /**
- * O toque: o gancho do lote e a pergunta pendente. '' quando não há pergunta pendente.
+ * O toque: o gancho da oferta e a pergunta pendente. '' quando não há pergunta pendente.
  * `semLote` (02/12/2026): lead sem pós definida (indicação, captação) recebe só a pergunta pendente, que é a do
  * portfólio. Não há lote de uma pós que ele ainda não escolheu.
  */
@@ -90,5 +90,5 @@ export function followupDaPendencia(historico: readonly Msg[], nome: string, cur
   if (!pergunta) return '';
   const chamada = nome ? `${nome}, ` : '';
   if (opcoes.semLote) return `${chamada}${pergunta}`;
-  return `${chamada}estamos em fechamento do primeiro lote promocional ${cursoDaConversa(curso)}. me conta, ${pergunta}`;
+  return `${chamada}nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 ${cursoDaConversa(curso)}, antes do reajuste de janeiro. me conta, ${pergunta}`;
 }

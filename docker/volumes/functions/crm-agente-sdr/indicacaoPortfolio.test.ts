@@ -60,13 +60,13 @@ describe('a origem do lead não é falada como se fosse pós', () => {
     expect(origemNoLugarDaPos('Captação orgânica por:')).toBe(true);
     expect(origemNoLugarDaPos('MBA | POSTURA COMERCIAL')).toBe(false);
     expect(origemNoLugarDaPos('')).toBe(false);
-    // Lead sem pós definida: o toque é só a pergunta do portfólio, sem o gancho do lote.
+    // Lead sem pós definida: o toque é só a pergunta do portfólio, sem o gancho da oferta.
     const toque = followupDaPendencia(historico, 'Carlos', curso, { semLote: origemNoLugarDaPos('Captação orgânica por:') });
     expect(toque).toBe('Carlos, dá uma olhada e me diz se alguma te interessa?');
     // Cadastro vazio de verdade (não é indicação) segue com o gancho, como antes.
-    expect(followupDaPendencia(historico, 'Carlos', '')).toBe('Carlos, estamos em fechamento do primeiro lote promocional da pós. me conta, dá uma olhada e me diz se alguma te interessa?');
+    expect(followupDaPendencia(historico, 'Carlos', '')).toBe('Carlos, nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 da pós, antes do reajuste de janeiro. me conta, dá uma olhada e me diz se alguma te interessa?');
     const correcao = correcaoDaAbertura('tenho 15h ou 16h com o monitor. qual fica melhor?', cursoDaAbertura([], curso));
-    expect(correcao).toContain('primeiro lote promocional da pós, e eu queria te mostrar');
+    expect(correcao).toContain('valor de 2026 da pós, antes do reajuste de janeiro, e eu queria te mostrar');
     for (const texto of [toque, correcao]) expect(texto).not.toMatch(/por:|capta[cç][aã]o org[aâ]nica/i);
   });
 });

@@ -4,16 +4,16 @@
 // `pergunta_condicao`, que devolve só uma ORIENTAÇÃO ("acolha e pergunte"), sem a quebra; "já faço outra
 // pós" / "medo de não dar conta" (27 vezes) caía em `objecao_tempo`, cuja orientação é sobre o horário da
 // REUNIÃO. A IA acolhia e não rebatia. Os textos usam só frases e fatos que o comercial já aprovou na base
-// e no roteiro (valor integral × condição do lote, "valor mais em conta e parcelamento mais leve", 10 min,
+// e no roteiro (valor integral × condição com o valor de 2026, "valor mais em conta e parcelamento mais leve", 10 min,
 // aulas ao vivo de 2 a 3 h por semana). O valor da condição NUNCA é dito: quem mostra é o monitor no meet.
 // Ficam em código (e não na base) porque uma linha nova na base exige embedding Voyage, fora do deploy.
 // Chave: `objecoes_novas`.
 
-export const RESPOSTA_VIU_VALOR = '{{nome}}, esse valor que vc viu é o integral. a condição do primeiro lote promocional é bem '
+export const RESPOSTA_VIU_VALOR = '{{nome}}, esse valor que vc viu é o integral. a condição com o valor de 2026 é bem '
   + 'diferente dele, com valor mais em conta e parcelamento mais leve, e é apresentada só pelo monitor no meet, em 10 minutos. '
   + 'quer ver se ela cabe pra vc?';
 
-export const RESPOSTA_SEM_DINHEIRO = '{{nome}}, entendo o momento. a condição do primeiro lote promocional tem valor mais em conta '
+export const RESPOSTA_SEM_DINHEIRO = '{{nome}}, entendo o momento. a condição com o valor de 2026 tem valor mais em conta '
   + 'e parcelamento mais leve que o integral, e é apresentada só pelo monitor no meet, em 10 minutos. quer ver se ela cabe pra vc?';
 
 export const RESPOSTA_ROTINA_ESTUDO = '{{nome}}, faz sentido pensar nisso antes. a pós é online, com aulas ao vivo de umas 2 a 3 '
@@ -56,7 +56,7 @@ export function respostaAprovada(mensagem: string, tipoBruto: string, dorFinance
 // (parcelaDesejada) e a linha dele no Resumo da IA do vendedor saíram junto.
 export const CTA_VIU_VALOR = 'vamos marcar a reunião pra ver uma condição de parcelamento diferenciada que caiba no seu orçamento?';
 
-export const RESPOSTA_VIU_VALOR_V2 = '{{nome}}, esse valor que vc viu é o integral. a condição do primeiro lote promocional é bem '
+export const RESPOSTA_VIU_VALOR_V2 = '{{nome}}, esse valor que vc viu é o integral. a condição com o valor de 2026 é bem '
   + 'diferente dele, com valor mais em conta e parcelamento mais leve, e é apresentada só pelo monitor no meet, em 10 minutos. '
   + CTA_VIU_VALOR;
 

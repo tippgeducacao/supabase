@@ -28,14 +28,14 @@ export const INSTRUCAO_TEMPO_V2 = 'Falta de tempo para a conversa agora (não pa
   + 'com o monitor é de uns 10 minutos. Se ele disser que não tem '
   + 'tempo para FAZER a pós, use a rotina de estudo (online, aulas ao vivo de 2 a 3 horas por semana). Não ofereça material.';
 // P5: "tem desconto/bolsa?" sem dor de dinheiro: o mesmo vocabulário do lote e os horários.
-export const INSTRUCAO_CONDICAO_V2 = 'Pergunta sobre desconto, bolsa ou condição: diga que a condição do primeiro lote promocional tem '
+export const INSTRUCAO_CONDICAO_V2 = 'Pergunta sobre desconto, bolsa ou condição: diga que a condição com o valor de 2026 tem '
   + 'valor mais em conta e parcelamento mais leve que o integral, e é apresentada só pelo monitor no meet, em 10 minutos. '
   + 'Não cite número, não prometa bolsa ou desconto específico. Na mesma mensagem, ofereça 2 '
   + 'horários reais.';
 // Base fora do ar, sem "condição especial" (C17).
 export const INSTRUCAO_BASE_FORA_V2 = 'A base de argumentos está indisponível agora (falha técnica, não cite ao lead). Não invente '
   + 'argumento nem característica do curso. Use só os fatos aprovados (online, aulas ao vivo de 2 a 3 horas por semana; conversa '
-  + 'de uns 10 minutos no meet; a condição do primeiro lote promocional tem valor mais em conta e parcelamento mais leve que o '
+  + 'de uns 10 minutos no meet; a condição com o valor de 2026 tem valor mais em conta e parcelamento mais leve que o '
   + 'integral, apresentada pelo monitor) e leve à conversa. Se ele prefere mensagem, mande o cronograma por aqui quando pedir.';
 
 // ── Contexto temporal na v2 (C10): "dá sim" quando ELE pergunta se pode ─────────────────────────

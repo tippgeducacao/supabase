@@ -186,10 +186,10 @@ describe('as falas', () => {
   const hoje = '2026-12-08';
   const agora = Date.parse('2026-12-08T13:00:00-03:00');
 
-  it('a quebra: a condição do lote e dois horários reais', () => {
+  it('a quebra: a condição com o valor de 2026 e dois horários reais', () => {
     const horarios = horariosDaQuebra([slot(hoje, '15:30'), slot(hoje, '16:30'), slot(hoje, '17:00')], agora, hoje);
     expect(falaDaQuebra(horarios, hoje)).toBe(`${FALA_QUEBRA_DO_VALOR}\n\ntenho hoje às 15h30 ou 16h30. qual fica melhor pra vc?`);
-    expect(FALA_QUEBRA_DO_VALOR).toBe('o valor integral não é o que vc veria no meet hoje. a gente tá fechando o primeiro lote promocional, com valor mais em conta e parcelamento mais leve, e quem apresenta essa condição é o monitor, numa conversa de 10 minutos.');
+    expect(FALA_QUEBRA_DO_VALOR).toBe('o valor integral não é o que vc veria no meet hoje. nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro, mais em conta e com parcelamento mais leve, e quem apresenta essa condição é o monitor, numa conversa de 10 minutos.');
   });
 
   it('a quebra não escreve valor em número nem promete enviar o cronograma', () => {

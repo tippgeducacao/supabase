@@ -8,7 +8,7 @@
 // Com a chave `recontato_por_etapa`, o lead de recontato é atendido pelo mesmo motor do SDR Pós. O que
 // continua sendo dele é só fato:
 //   1. o convite já foi feito: ele teve reunião marcada. A etapa nunca volta para a abordagem (perguntas de
-//      carreira e abertura do lote seriam a segunda conversa);
+//      carreira e abertura da oferta seriam a segunda conversa);
 //   2. o dossiê da reunião a que faltou e a nota de retomada, no contexto.
 // A nota de retomada usa as frases do prompt de recontato (prompts-luna-v2.ts), sem texto novo.
 // Chave desligada, lead sem pós definida, aula na campanha ou prompt por etapa desligado: o recontato segue

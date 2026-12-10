@@ -8,17 +8,17 @@ describe('follow-up antes do convite (caso José)', () => {
   const hist = h(['assistant', TEMPLATE], ['user', 'Sou nutricionista'],
     ['assistant', 'bacana, como nutricionista, vc trabalha numa empresa do agro ou em outra área?']);
 
-  it('sem convite: a pergunta pendente volta com o gancho do lote', () => {
+  it('sem convite: a pergunta pendente volta com o gancho da oferta', () => {
     expect(conviteFeito(hist)).toBe(false);
     expect(perguntaPendente(hist)).toBe('vc trabalha numa empresa do agro ou em outra área?');
     expect(followupDaPendencia(hist, 'José', 'MBA | POSTURA COMERCIAL'))
-      .toBe('José, estamos em fechamento do primeiro lote promocional do MBA em postura comercial. me conta, vc trabalha numa empresa do agro ou em outra área?');
+      .toBe('José, nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 do MBA em postura comercial, antes do reajuste de janeiro. me conta, vc trabalha numa empresa do agro ou em outra área?');
   });
 
   it('com convite feito, lead que respondeu, só o template ou vendedor: nada', () => {
-    const convite = [...hist, { role: 'assistant', content: 'a gente tá fechando o primeiro lote promocional do MBA… é uma conversa rápida no meet com um monitor especialista' }] as any;
+    const convite = [...hist, { role: 'assistant', content: 'nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro do MBA… é uma conversa rápida no meet com um monitor especialista' }] as any;
     // O próprio toque da pendência fala do lote e não é convite.
-    expect(conviteFeito([...hist, { role: 'assistant', content: 'José, estamos em fechamento do primeiro lote promocional do MBA em postura comercial. me conta, vc trabalha onde?' }] as any)).toBe(false);
+    expect(conviteFeito([...hist, { role: 'assistant', content: 'José, nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 do MBA em postura comercial, antes do reajuste de janeiro. me conta, vc trabalha onde?' }] as any)).toBe(false);
     expect(conviteFeito(convite)).toBe(true);
     expect(followupDaPendencia(convite, 'José', 'MBA | POSTURA COMERCIAL')).toBe('');
     expect(perguntaPendente([...hist, { role: 'user', content: 'trabalho numa integradora' }] as any)).toBe('');
@@ -40,7 +40,7 @@ describe('disparo com horário antes da conversa (caso Mariela)', () => {
       ['user', 'Contratada pela empresa'],
       ['assistant', 'legal, trabalhando contratada no frigorífico, a empresa tem plano de carreira pra vc?']);
     expect(followupDaPendencia(hist, 'Mariela', 'PÓS | QUALIDADE E SEGURANÇA DE ALIMENTOS DE ORIGEM ANIMAL'))
-      .toBe('Mariela, estamos em fechamento do primeiro lote promocional da pós em qualidade e segurança de alimentos de origem animal. me conta, a empresa tem plano de carreira pra vc?');
+      .toBe('Mariela, nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 da pós em qualidade e segurança de alimentos de origem animal, antes do reajuste de janeiro. me conta, a empresa tem plano de carreira pra vc?');
   });
 
   it('disparo com horário antes da resposta não conta como convite (caso Márcia)', () => {
@@ -51,7 +51,7 @@ describe('disparo com horário antes da conversa (caso Mariela)', () => {
       ['user', [{ type: 'tool_result', tool_use_id: 'x', content: '{}' }]],
       ['assistant', 'bom dia, claro, te mando o cronograma completo da pós em saúde única e zoonoses. qual é sua graduação e em que área vc atua hoje?'],
       ['user', '[INTERNAL_MARKER_FOLLOWUP_AUTO_IGNORE]'],
-      ['assistant', 'Márcia, estamos em fechamento do primeiro lote promocional da pós em saúde única e zoonoses. me conta, qual é sua graduação?']);
+      ['assistant', 'Márcia, nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 da pós em saúde única e zoonoses, antes do reajuste de janeiro. me conta, qual é sua graduação?']);
     expect(conviteFeito(hist)).toBe(false);
     // Convite na resposta ao lead (em pedaços, depois de ferramenta) e convite do vendedor contam.
     expect(conviteFeito([...hist.slice(0, 5), ['assistant', 'bacana'], ['assistant', 'é uma conversa rápida no meet com um monitor especialista']]

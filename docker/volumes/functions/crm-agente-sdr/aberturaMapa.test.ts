@@ -83,18 +83,18 @@ describe('a fase antes do convite', () => {
 
   it('convite já feito ou vendedor na conversa: o mapa sai de cena', () => {
     expect(faseDaAbertura(MAPA, h(['assistant', TEMPLATE], ['user', 'oi'],
-      ['assistant', 'a gente tá fechando o primeiro lote promocional da pós em cannabis… é uma conversa rápida no meet com um monitor especialista'], ['user', 'ok']), {})).toBeNull();
+      ['assistant', 'nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro da pós em cannabis… é uma conversa rápida no meet com um monitor especialista'], ['user', 'ok']), {})).toBeNull();
     expect(faseDaAbertura(MAPA, h(['assistant', TEMPLATE], ['assistant', '[ATENDIMENTO_HUMANO] Welinton · podemos falar agora?']), {})).toBeNull();
     expect(faseDaAbertura(MAPA, [], {})).toBeNull();
   });
 });
 
 describe('o passo 1 do prompt da Luna', () => {
-  it('troca a abertura imediata por conhecer a pessoa, com a frase do lote intacta', () => {
+  it('troca a abertura imediata por conhecer a pessoa, com a frase da oferta intacta', () => {
     const { prompt, trocou } = comPassoDoMapa(LUNA_PERSONA_ABERTURA);
     expect(trocou).toBe(true);
     expect(prompt).toContain('1. **Antes da abertura, conheça a pessoa.**');
-    expect(prompt).toContain('   > a gente tá fechando o primeiro lote promocional {{ $json.curso_com_artigo }}, e eu queria te mostrar a condição');
+    expect(prompt).toContain('   > nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 {{ $json.curso_com_artigo }}, antes do reajuste de janeiro, e eu queria te mostrar a condição');
     expect(prompt).not.toContain('a mesma resposta traz a reação, a abertura inteira e o convite');
     expect(prompt).toContain('2. **Aceitou a conversa com o monitor');
   });

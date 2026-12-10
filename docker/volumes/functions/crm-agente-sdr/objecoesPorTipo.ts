@@ -79,7 +79,7 @@ export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_
  *
  * Valor visto é fato, não palavra (08/12/2026, teste real do pedido de valor). Antes a linha "esse valor que vc
  * viu é o integral" saía sempre que a fala citava valor, caro ou orçamento. Um lead que tinha pedido o valor e
- * recebido só a condição do lote escreveu "vê se está dentro do meu orçamento" e ouviu "esse valor que vc viu",
+ * recebido só a condição com o valor de 2026 escreveu "vê se está dentro do meu orçamento" e ouviu "esse valor que vc viu",
  * sem ter visto valor nenhum. O valor integral chega ao lead pelo cronograma: quem fala de valor sem ter
  * recebido o cronograma vai para a linha `objecao_financeira_valor_nao_visto`.
  */

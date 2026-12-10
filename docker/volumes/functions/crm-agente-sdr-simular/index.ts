@@ -314,7 +314,7 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
       // Com a ficha, a quebra de TEMPO é a mesma instrução do executor real (com gatilho, sem material).
       if (regrasV2 && input?.tipo_objecao === 'objecao_tempo') return `resposta_objecao: ${JSON.stringify(INSTRUCAO_TEMPO_V2)}`;
       if (ficha && input?.tipo_objecao === 'objecao_tempo') return `resposta_objecao: ${JSON.stringify(INSTRUCAO_TEMPO_FICHA)}`;
-      if (ficha) return 'resposta_objecao: "a conversa com o monitor é rápida, uns 10 minutos, e é onde vc vê a condição do primeiro lote promocional". Adapte ao contexto e reconduza pro agendamento. ' + ORIENTACAO_NAO_E_FALA;
+      if (ficha) return 'resposta_objecao: "a conversa com o monitor é rápida, uns 10 minutos, e é onde vc vê a condição com o valor de 2026". Adapte ao contexto e reconduza pro agendamento. ' + ORIENTACAO_NAO_E_FALA;
       return 'resposta_objecao: "a conversa com o monitor é rápida, uns 15 minutos, e é onde vc vê a condição especial". Adapte ao contexto e reconduza pro agendamento.';
     }
     case 'pausa_ia':

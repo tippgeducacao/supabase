@@ -5,7 +5,7 @@
 // e recebeu o PDF um minuto depois. O valor integral chegava antes de qualquer conversa sobre a condição.
 //
 // O que passa a ser, com a chave ligada (SDR Pós no WhatsApp):
-//   1º pedido de valor   o cronograma NÃO sai. O lead recebe a fala da condição do primeiro lote, com dois
+//   1º pedido de valor   o cronograma NÃO sai. O lead recebe a fala da condição com o valor de 2026, com dois
 //                        horários reais da agenda (a quebra). Fica marcado na ficha: `valor.quebra_em`.
 //   2º pedido            em outra mensagem, de valor ou de material: o cronograma sai, com o valor integral.
 //                        Se a formação ainda não foi confirmada, a mesma mensagem leva a pergunta dela (a
@@ -161,8 +161,8 @@ export function registrarLiberacaoNaJornada(j: Jornada, agora = new Date()): Jor
 }
 
 // ── As falas ────────────────────────────────────────────────────────────────
-export const FALA_QUEBRA_DO_VALOR = 'o valor integral não é o que vc veria no meet hoje. a gente tá fechando o primeiro lote promocional, '
-  + 'com valor mais em conta e parcelamento mais leve, e quem apresenta essa condição é o monitor, numa conversa de 10 minutos.';
+export const FALA_QUEBRA_DO_VALOR = 'o valor integral não é o que vc veria no meet hoje. nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro, '
+  + 'mais em conta e com parcelamento mais leve, e quem apresenta essa condição é o monitor, numa conversa de 10 minutos.';
 export const PERGUNTA_DO_PERIODO = 'qual período fica melhor pra vc, manhã, tarde ou noite?';
 
 /**
@@ -180,7 +180,7 @@ export function fechoDaQuebra(horarios: readonly HorarioDaAgenda[], hojeIso: str
   return `tenho ${lista}. ${horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?'}`;
 }
 
-/** A fala do 1º pedido de valor: a condição do lote e os horários (sem horário, a pergunta do período). */
+/** A fala do 1º pedido de valor: a condição com o valor de 2026 e os horários (sem horário, a pergunta do período). */
 export function falaDaQuebra(horarios: readonly HorarioDaAgenda[], hojeIso: string): string {
   return `${FALA_QUEBRA_DO_VALOR}\n\n${fechoDaQuebra(horarios, hojeIso)}`;
 }
@@ -234,7 +234,7 @@ export function retornoDaQuebra(id: string, horarios: readonly HorarioDaAgenda[]
   return {
     id, status: 'bloqueado', output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false, material_enviado: false,
     pedido_de_valor: { estado: 'quebra', pedidos },
-    resultado: 'Primeiro pedido de valor: o cronograma NÃO foi enviado. O sistema respondeu ao lead com a fala da condição do primeiro lote'
+    resultado: 'Primeiro pedido de valor: o cronograma NÃO foi enviado. O sistema respondeu ao lead com a fala da condição com o valor de 2026'
       + (horarios.length ? ' e os horários abaixo, conferidos agora na agenda.' : ' e perguntou o período, porque a agenda não devolveu horário.'),
     fala_pronta: falaDaQuebra(horarios, hojeIso),
     instrucao: 'A fala acima já foi enviada ao lead pelo sistema: não a repita. Se ele pedir o valor ou o material de novo em outra mensagem, '

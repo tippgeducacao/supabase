@@ -13,7 +13,7 @@ import { CHAVE_RECONTATO_POR_ETAPA, contextoDoRecontato, etapaDeQuemTeveReuniao,
 const so = (texto: string): Msg[] => [{ role: 'user', content: texto }];
 
 describe('recontato por etapa: a etapa de quem já teve reunião marcada', () => {
-  it('nunca é a abordagem: sem perguntas de carreira nem abertura do lote', () => {
+  it('nunca é a abordagem: sem perguntas de carreira nem abertura da oferta', () => {
     expect(lerEtapa(so('oi'), { reuniaoMarcada: false }).etapa).toBe('abordagem');
     const l = lerEtapa(so('oi'), { reuniaoMarcada: false, reuniaoAnterior: true });
     expect(l).toMatchObject({ etapa: 'convite', convite: true, convite_de: ['reuniao_anterior'] });

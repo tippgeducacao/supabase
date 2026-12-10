@@ -442,7 +442,7 @@ export async function gerarFollowup(
     }
   }
   // Antes do convite (followupPendencia.ts, 17/10/2026, caso José): quem parou numa pergunta nossa recebe a
-  // pergunta de novo com o gancho do lote; as retomadas de agenda só valem depois do convite (abaixo).
+  // pergunta de novo com o gancho da oferta; as retomadas de agenda só valem depois do convite (abaixo).
   const antesDoConvite = opcoes && lead.contexto_campanha?.persona !== 'aula'
     && await chaveDeEnsaioLigada(supabase, 'followup_antes_do_convite', lead.numero_formatado ?? remotejid);
   if (antesDoConvite && !comToques && tentativaAtual === 1) {
@@ -663,7 +663,7 @@ export async function gerarFollowup(
   if (out.message && out.pergunta_id === 'retomada:geral_material' && opcoes
     && (opcoes.materialLote ?? await chaveDeEnsaioLigada(supabase, 'followup_material_lote', lead.numero_formatado ?? remotejid))) {
     const quando = quandoFalarComVoce(undefined, await carregarDiasSemAtendimento(supabase));
-    out = { ...out, message: `${nome ? `${nome}, ` : ''}estamos em fechamento do primeiro lote promocional, já conseguiu olhar o cronograma? eu preciso falar com você ${quando}.` };
+    out = { ...out, message: `${nome ? `${nome}, ` : ''}nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro. já conseguiu olhar o cronograma? eu preciso falar com você ${quando}.` };
     tel.registrar('followup_material_lote', { quando });
   }
   // Pergunta que já fizemos, com outras palavras (16/10/2026, caso Yasmim): 16 min depois de "em que mês e

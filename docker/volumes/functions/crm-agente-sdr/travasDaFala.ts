@@ -34,7 +34,7 @@ export type SituacaoDaFala = {
   agendouNestaRodada: boolean;
   /** Horário da aula da campanha ("19:00"), que não é oferta de reunião. */
   horarioDaAula: string | null;
-  /** A trava da abertura do lote: só a produção informa (o simulador não tem a chave nem o cadastro). */
+  /** A trava da abertura da oferta: só a produção informa (o simulador não tem a chave nem o cadastro). */
   abertura?: { cabe: boolean; ligada: () => Promise<boolean>; curso: () => string };
 };
 
@@ -102,7 +102,7 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     evento: eventoComValores('reuniao'),
   },
   {
-    // Convite sem a abertura do lote (travaAbertura.ts, 16/10/2026, caso Antônio): volta UMA vez para a IA
+    // Convite sem a abertura da oferta (travaAbertura.ts, 16/10/2026, caso Antônio): volta UMA vez para a IA
     // refazer começando pela abertura. Na reincidência a fala sai como está (melhor que silêncio).
     nome: 'abertura', cota: 'abertura', naReincidencia: 'passa',
     barra: async (s) => s.comFicha && s.abertura?.cabe === true && !s.leadAgendado

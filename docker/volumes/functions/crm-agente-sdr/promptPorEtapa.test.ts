@@ -52,13 +52,13 @@ describe('prompt por etapa', () => {
     expect(voltaPorEtapa([lead('oi')], { ...dados, reuniaoMarcada: true }).bloco).toContain('## ETAPA: REUNIÃO MARCADA');
   });
 
-  it('a abertura do lote só existe na abordagem, com a pós do lead', () => {
-    expect(blocoDaEtapa('abordagem', 'da pós em clínica')).toContain('primeiro lote promocional da pós em clínica,');
-    expect(blocoDaEtapa('abordagem', '')).toContain('primeiro lote promocional da pós,');
+  it('a abertura da oferta só existe na abordagem, com a pós do lead', () => {
+    expect(blocoDaEtapa('abordagem', 'da pós em clínica')).toContain('valor de 2026 da pós em clínica,');
+    expect(blocoDaEtapa('abordagem', '')).toContain('valor de 2026 da pós,');
     for (const etapa of ['convite', 'agendamento', 'reuniao_marcada'] as const) {
-      expect(blocoDaEtapa(etapa, 'x')).not.toContain('a gente tá fechando o primeiro lote');
+      expect(blocoDaEtapa(etapa, 'x')).not.toContain('trabalhando com o valor de 2026');
     }
-    expect(blocoDaEtapa('convite', 'x')).toContain('Não refaça a abertura do lote');
+    expect(blocoDaEtapa('convite', 'x')).toContain('Não refaça a abertura da oferta');
   });
 
   it('horário antes da formação: o convite deixa mostrar; o agendamento exige aprovada só para criar', () => {
@@ -107,7 +107,7 @@ describe('pedido de valor decidido em código: o prompt não ensina outra respos
     expect(PROMPT_FIXO).toContain('Preço se fala sempre do mesmo jeito');
     expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).not.toContain('Preço se fala sempre do mesmo jeito');
     expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).not.toContain('### Preço');
-    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('### Oferta\n- A oferta se chama "primeiro lote promocional".\n- Urgência do lote');
+    expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('### Oferta\n- A oferta se chama "valor de 2026" (o preço deste ano, antes do reajuste de janeiro de 2027).\n- Urgência do reajuste');
     expect(PROMPT_FIXO_VALOR_NA_FERRAMENTA).toContain('Nunca escreva preço, parcela, desconto ou matrícula em número.');
     const linhas = (t: string) => t.split('\n').filter((l) => !/^### (Preço|Oferta)$/.test(l) && !l.includes('Preço se fala sempre do mesmo jeito'));
     expect(linhas(PROMPT_FIXO_VALOR_NA_FERRAMENTA)).toEqual(linhas(PROMPT_FIXO));

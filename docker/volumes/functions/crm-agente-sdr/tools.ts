@@ -1157,7 +1157,7 @@ async function cursoDaOportunidade(supabase: any, ctx: CtxConversa): Promise<str
   } catch { return ''; }
 }
 
-/** O nome da condição no convite: o mesmo do prompt da conversa (gancho do lote no canário, ganchoLote.ts). */
+/** O nome da condição no convite: o mesmo do prompt da conversa (gancho da oferta no canário, ganchoLote.ts). */
 const condicaoDoConvite = (ctx: CtxConversa) =>
   ctx.ficha ? 'a condição promocional exclusiva' : 'a condição especial que a secretaria liberou hoje';
 

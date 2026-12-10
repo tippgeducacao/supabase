@@ -12,7 +12,7 @@ import type { Msg } from './historico';
 const ferramenta = (saida: Record<string, unknown>): Msg => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: JSON.stringify(saida) }] });
 const PERGUNTA = 'vc já se formou em Engenharia Civil e Ambiental?';
 // O que a IA escreveu em 07/12 no lugar da pergunta.
-const CONVITE_DE_07_12 = 'a gente tá fechando o primeiro lote promocional da pós em qualidade e segurança de alimentos de origem animal, '
+const CONVITE_DE_07_12 = 'nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro da pós em qualidade e segurança de alimentos de origem animal, '
   + 'e eu queria te mostrar a condição, como funcionam as aulas, o cronograma e quem são os professores.\n'
   + 'é uma conversa rápida no meet com um monitor especialista, uns 10 minutos, e vc já tira suas dúvidas.\n'
   + 'procuro um encaixe pra ainda hoje?';

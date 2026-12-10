@@ -8,7 +8,7 @@
 //   1. a que divide o perfil ("hoje você é contratado de uma clínica, tem a sua própria…?"), se o perfil
 //      ainda não é conhecido;
 //   2. uma de carreira do perfil ("os tutores já te perguntaram se você prescreve?");
-//   3. a abertura do lote e o convite, ligados à ponte do perfil.
+//   3. a abertura da oferta e o convite, ligados à ponte do perfil.
 // Pedido de horário, preço ou material pula as perguntas (o prompt já sabe o que fazer com eles).
 //
 // O código só conta e entrega os dados: em que fase a conversa está e quais perguntas cabem. O modelo
@@ -24,7 +24,7 @@ export const MAX_PERGUNTAS_ANTES_DO_CONVITE = 2;
 const textoDe = (m: Msg): string => typeof m.content === 'string' ? m.content
   : Array.isArray(m.content) ? m.content.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('\n') : '';
 
-// A abertura do lote ou um convite pro meet já saiu: daqui em diante vale o fluxo de sempre. "primeiro lote" sozinho
+// A abertura da oferta ou um convite pro meet já saiu: daqui em diante vale o fluxo de sempre. "primeiro lote" sozinho
 // não conta: o toque da pendência do follow-up (followupPendencia.ts, 17/10/2026) fala dele sem convidar.
 const RE_CONVITE_FEITO = /conversa r[áa]pida (?:no meet|com o monitor)|monitor especialista|\bno meet\b/i;
 
@@ -102,7 +102,7 @@ export function blocoDaAbertura(mapa: MapaCarreira, f: FaseAbertura, historico: 
     const divide = mapa.perguntas.find((p) => p.etapa === 'divide' && ainda(p.texto));
     if (!f.perfil && divide) linhas.push(`- sem saber como ele trabalha hoje, a pergunta que divide: "${divide.texto}"`);
   } else {
-    linhas.push('- fase: HORA DA ABERTURA. Não pergunte mais nada sobre ele: faça a abertura do lote e o convite, ligando ao que ele contou com a ponte do perfil.');
+    linhas.push('- fase: HORA DA ABERTURA. Não pergunte mais nada sobre ele: faça a abertura da oferta e o convite, ligando ao que ele contou com a ponte do perfil.');
   }
   for (const r of ramos) {
     const sinais = r.sinais?.length ? ` (fala como: ${r.sinais.map((s) => `"${s}"`).join(', ')})` : '';
@@ -130,7 +130,7 @@ export function blocoDaAbertura(mapa: MapaCarreira, f: FaseAbertura, historico: 
 
 /**
  * A abertura pelo mapa nesta rodada: o prompt com o passo do mapa e o bloco do contexto. Um lugar só para a produção
- * e o simulador (04/12/2026): o simulador montava a rodada sem o mapa, e o texto da etapa manda ir à abertura do lote
+ * e o simulador (04/12/2026): o simulador montava a rodada sem o mapa, e o texto da etapa manda ir à abertura da oferta
  * quando não há mapa no contexto, então o modelo que segue o texto ao pé da letra pulava as perguntas só no ensaio.
  * `aplicado: false` = a pós não tem mapa, o convite já saiu ou o prompt não tem o passo: o prompt volta igual, sem bloco.
  */
@@ -150,13 +150,13 @@ export async function aberturaDaRodada(supabase: { from: (tabela: string) => any
 }
 
 // Passo 1 do Fluxo comercial da Luna: a abertura sai depois das perguntas do mapa, não na 1ª resposta.
-const RE_PASSO_1 = /1\. \*\*Abertura, numa mensagem só, sem quebrar em partes\.\*\*[\s\S]*?(\n {3}> a gente tá fechando[^\n]*\n)[\s\S]*?a mesma resposta traz a reação, a abertura inteira e o convite\./;
+const RE_PASSO_1 = /1\. \*\*Abertura, numa mensagem só, sem quebrar em partes\.\*\*[\s\S]*?(\n {3}> nessa reta final de ano[^\n]*\n)[\s\S]*?a mesma resposta traz a reação, a abertura inteira e o convite\./;
 
 /** O prompt da Luna com o passo 1 em duas partes (conhecer a pessoa, depois a abertura); sem o passo, igual. */
 export function comPassoDoMapa(prompt: string): { prompt: string; trocou: boolean } {
   const m = prompt.match(RE_PASSO_1);
   if (!m) return { prompt, trocou: false };
-  const novo = '1. **Antes da abertura, conheça a pessoa.** Enquanto o lote não foi apresentado nesta conversa, siga o bloco MAPA DA PÓS do contexto: ele diz se ainda cabe uma pergunta e quais são. Cada mensagem leva uma reação curta ao que ele disse (VOZ DO JOÃO, item 2) e uma pergunta só, sem cumprimentar de novo ("bom dia" dele não pede "bom dia" de volta) e sem repetir de volta o que ele acabou de responder (depois de "contratada pela empresa", não escreva "trabalhando contratada no frigorífico": basta "legal," e a pergunta). Se ele pedir horário, preço ou material, ou disser que quer conhecer a pós, vá ao item correspondente sem perguntar mais.\n'
+  const novo = '1. **Antes da abertura, conheça a pessoa.** Enquanto a oferta não foi apresentada nesta conversa, siga o bloco MAPA DA PÓS do contexto: ele diz se ainda cabe uma pergunta e quais são. Cada mensagem leva uma reação curta ao que ele disse (VOZ DO JOÃO, item 2) e uma pergunta só, sem cumprimentar de novo ("bom dia" dele não pede "bom dia" de volta) e sem repetir de volta o que ele acabou de responder (depois de "contratada pela empresa", não escreva "trabalhando contratada no frigorífico": basta "legal," e a pergunta). Se ele pedir horário, preço ou material, ou disser que quer conhecer a pós, vá ao item correspondente sem perguntar mais.\n'
     + '   **Hora da abertura** (o bloco diz quando), numa mensagem só, sem quebrar em partes: uma reação curta ao que ele contou e a ponte do perfil dele numa frase inteira, começando por "quero te mostrar" ("quero te mostrar " + a ponte do bloco + "."), e, na mesma mensagem, com estas palavras:'
     + m[1]
     + '\n   Feche com uma frase do CONVITE DE AGENDA.';

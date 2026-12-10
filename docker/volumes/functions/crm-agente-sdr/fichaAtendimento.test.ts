@@ -206,7 +206,7 @@ describe('a pergunta da pós depois do cronograma', () => {
   it('perguntouPos reconhece as formas naturais e ignora a abertura da pós', () => {
     expect(perguntouPos('chegou o arquivo pra vc? e me diz, vc já possui alguma pós-graduação?')).toBe(true);
     expect(perguntouPos('vc já tem alguma pós?')).toBe(true);
-    expect(perguntouPos('estamos no fechamento do primeiro lote promocional da pós em X. procuro um encaixe pra ainda hoje?')).toBe(false);
+    expect(perguntouPos('nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 da pós, antes do reajuste de janeiro em X. procuro um encaixe pra ainda hoje?')).toBe(false);
   });
   it('perguntouColeta: pergunta de graduação/área sim, período do dia não', () => {
     expect(perguntouColeta('qual é a sua graduação?')).toBe(true);

@@ -269,7 +269,7 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
     + linhaDoAudioDeAbertura({ previsto: e.audioDeAberturaPrevisto, enviadoEm: e.jornada.audio_abertura?.enviado_em })
     // Pedido de valor (pedidoDeValor.ts): estado, não instrução. A linha só existe depois do 1º pedido.
     + (e.jornada.valor?.quebra_em && String(cr.enviado_em ?? '') < e.jornada.valor.quebra_em
-      ? `Valor: pediu o valor${horaBr(e.jornada.valor.pedido_em)} e recebeu a explicação da condição do lote com horários · se pedir o valor ou o material de novo, o cronograma sai\n`
+      ? `Valor: pediu o valor${horaBr(e.jornada.valor.pedido_em)} e recebeu a explicação da condição com o valor de 2026 com horários · se pedir o valor ou o material de novo, o cronograma sai\n`
       : '')
     + `Objeções já tratadas: ${objecoes}\n`
     + `Elegibilidade: ${eleg} · Reunião: ${e.agendado ? 'marcada' : 'não marcada'}\n`

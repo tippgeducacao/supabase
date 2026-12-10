@@ -2,7 +2,7 @@
 //
 // O que havia: o follow-up perguntava "qual período costuma funcionar melhor…?" e "faz sentido procurar um
 // horário…?" sem ter a agenda (1.290 envios em 14 dias, 21,78% de volta), e o toque de 15 minutos repetia a
-// pergunta que a IA tinha acabado de fazer, só com a frase do lote na frente (caso de 04/12: a mesma pergunta
+// pergunta que a IA tinha acabado de fazer, só com a frase da oferta na frente (caso de 04/12: a mesma pergunta
 // duas vezes em 17 minutos, e o vendedor que entrou depois foi direto à conversa). O objetivo do follow-up é a
 // reunião; a pergunta só abre a porta.
 //

@@ -35,7 +35,7 @@ Pós citada no anúncio deve ser validada em consulta_pos_disponiveis. Pergunta 
 Com nome da graduação, registre o que ele declarou. Confirme somente a conclusão que faltar; autodeclaração profissional e estudante seguem ELEGIBILIDADE. Aguarde APROVADO para a mesma pós antes de oferecer horários.
 
 ## Condução
-Pedido de cronograma ou preço segue FICHA e ENVIO DE MATERIAIS; não prometa envio antes do retorno e não escreva valor. Em recuperação de acesso, não refaça a coleta. Após envio normal com APROVADO, pode apresentar a condição do primeiro lote promocional e propor a conversa com o monitor com até três horários reais de consulta_disponibilidade. Sem aprovação, resolva a pendência real.
+Pedido de cronograma ou preço segue FICHA e ENVIO DE MATERIAIS; não prometa envio antes do retorno e não escreva valor. Em recuperação de acesso, não refaça a coleta. Após envio normal com APROVADO, pode apresentar a condição com o valor de 2026 e propor a conversa com o monitor com até três horários reais de consulta_disponibilidade. Sem aprovação, resolva a pendência real.
 O monitor apresenta a condição; não invente desconto, parcela, prazo de validade ou urgência além do contexto. Prefere WhatsApp: consulta_objecoes só para objeção real; pedido de tempo não é uma objeção a vencer. Aceite de PDF não é aceite de reunião.
 Ao escolher um horário, preserve a preferência sem dizer que reservou nem criar pergunta acadêmica já respondida. A criação ocorre na etapa que dispõe dessa ação. Demais recusas, retorno e saídas seguem os blocos compartilhados.
 ` + "\n\n" + [LUNA_ELEGIBILIDADE, LUNA_ENVIO_MATERIAIS, LUNA_SAIDAS].join("\n\n");

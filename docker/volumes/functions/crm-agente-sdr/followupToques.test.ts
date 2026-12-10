@@ -277,7 +277,7 @@ describe('os toques dentro do gerador do follow-up', () => {
     expect(gerada.final_answer).toBe('toque_horario');
     expect(gerada.message).toMatch(/^Karina, consigo te apresentar a pós em clínica médica e cirúrgica de bovinos numa conversa rápida no meet com o monitor\. tenho .+ às \d{1,2}h/);
     expect(gerada.message).not.toContain('autônoma');
-    expect(gerada.message).not.toContain('primeiro lote');
+    expect(gerada.message).not.toContain('valor de 2026');
     expect(gerada.perguntaCarreira).toEqual({ escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_HORARIO });
     // O horário oferecido vai registrado como consulta de agenda, para o agente principal aceitar a escolha.
     expect(opcoesDeAgenda(gerada.consultaAgenda ?? [])).toHaveLength(1);

@@ -60,10 +60,10 @@ describe('regras v2: o que o código procura no texto', () => {
   it('a abertura pelo mapa (aberturaMapa.ts) reconhece o passo 1 da v2', () => {
     const r = comPassoDoMapa(renderPrompt(v2.validacao, vars()));
     expect(r.trocou).toBe(true);
-    expect(r.prompt).toContain('a gente tá fechando o primeiro lote promocional do MBA em gestão da pecuária leiteira');
+    expect(r.prompt).toContain('nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 do MBA em gestão da pecuária leiteira, antes do reajuste de janeiro');
   });
 
-  it('P6: o gancho do lote não é colado no recontato nem na campanha (nem em nenhuma persona da v2)', () => {
+  it('P6: o gancho da oferta não é colado no recontato nem na campanha (nem em nenhuma persona da v2)', () => {
     const gancho = secaoGanchoLote({ nome: 'Gustavo', curso: 'x' }).split('\n')[1];
     // A aula nunca passa por comGanchoDoLote (index.ts: só com !aulaPiloto); as outras 4 já trazem o título.
     for (const [nome, p] of Object.entries(personasV2).filter(([n]) => n !== 'agente_aula')) {
@@ -184,7 +184,7 @@ describe('regras v2: objeções aprovadas (P3, P5b)', () => {
     expect(respostaAprovadaV2('tô sem condições agora', 'objecao_financeira', true)).toBe(RESPOSTA_SEM_DINHEIRO);
     expect(respostaAprovadaV2('já faço outra pós', 'objecao_duvida', false)).toBe(RESPOSTA_ROTINA_ESTUDO);
     expect(respostaAprovadaV2('tô na correria', 'objecao_tempo', false)).toBeNull();
-    expect(RESPOSTA_VIU_VALOR_V2).not.toMatch(/R\$|\d{3,}/);
+    expect(RESPOSTA_VIU_VALOR_V2.replace('valor de 2026', '')).not.toMatch(/R\$|\d{3,}/);
   });
 });
 
@@ -249,7 +249,7 @@ describe('regras v2: trava da fala que só espera o lead (ensaio de 01/12)', () 
   it('não pega fala com pergunta, rebate ou confirmação de reunião', () => {
     for (const t of [
       'tranquilo, pode olhar com calma. o que vc quer ver melhor: a rotina ou o investimento?',
-      'entendo o momento. a condição do primeiro lote tem parcelamento mais leve. tenho 18h ou 19h, qual fica melhor?',
+      'entendo o momento. a condição com o valor de 2026 tem parcelamento mais leve. tenho 18h ou 19h, qual fica melhor?',
       'fechou então, te aguardamos amanhã. bom trabalho',
       'te enviei o cronograma da pós por aqui, com os professores, os módulos e o valor integral.',
     ]) expect(soEsperaOLead(t), t).toBe(false);
@@ -267,7 +267,7 @@ describe('regras v2: rebate sem horário (2ª rodada do ensaio, 01/12)', () => {
   const usou = { role: 'assistant' as const, content: [{ type: 'tool_use', id: 't', name: 'x', input: {} }] };
   const objecao = tool({ resposta_objecao: 'paulo, entendo o momento. ... quer ver se ela cabe pra vc?' });
   const aprovado = tool({ compativel: true, pode_cursar: true });
-  const semHorario = 'tranquilo. a condição do primeiro lote tem parcelamento mais leve. quer ver se ela cabe pra vc?';
+  const semHorario = 'tranquilo. a condição com o valor de 2026 tem parcelamento mais leve. quer ver se ela cabe pra vc?';
 
   it('barra rebate desta rodada, com APROVADO e sem horário', () => {
     expect(rebateSemHorario(semHorario, [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado])).toBe(true);

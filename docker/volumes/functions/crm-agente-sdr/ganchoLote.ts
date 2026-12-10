@@ -1,7 +1,7 @@
 // ── Gancho do "primeiro lote promocional" no João de VENDAS (canário, 19/09/2026) ─────────
 //
 // Decisão do usuário (18/09/2026): trocar "a secretaria liberou hoje uma condição especial" por
-// "estamos no fechamento do primeiro lote promocional", a mesma abordagem que a persona Aula já
+// "nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro", a mesma abordagem que a persona Aula já
 // usa desde 17/09 (prompts-aula.ts). Lá a troca é feita na composição do prompt; aqui ela é
 // feita sobre o prompt JÁ RENDERIZADO (validação, qualificador ou campanha direta), só para o
 // lead do canário. Produção (Claude) segue com o texto antigo até a promoção.
@@ -16,16 +16,16 @@
 
 import { MARCADOR_CURSO } from './prefixoFixo.ts';
 
-export const TITULO_SECAO_GANCHO = '## Gancho e convite (primeiro lote promocional)';
+export const TITULO_SECAO_GANCHO = '## Gancho e convite (valor de 2026)';
 
 const TROCAS_DO_GANCHO: [RegExp, string][] = [
-  [/a secretaria liberou hoje uma condição especial pra matrícula na pós/g, 'estamos no fechamento do primeiro lote promocional da pós'],
-  [/a secretaria liberou hoje uma condição especial/g, 'estamos no fechamento do primeiro lote promocional'],
-  [/a condição especial que a secretaria liberou hoje/g, 'a condição do primeiro lote promocional'],
-  [/a condição especial liberada hoje/g, 'a condição do primeiro lote promocional'],
-  [/condição especial liberada hoje/g, 'condição do primeiro lote promocional'],
-  [/a condição especial/g, 'a condição do primeiro lote promocional'],
-  [/condição especial/g, 'condição do primeiro lote promocional'],
+  [/a secretaria liberou hoje uma condição especial pra matrícula na pós/g, 'nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 da pós, antes do reajuste de janeiro'],
+  [/a secretaria liberou hoje uma condição especial/g, 'nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro'],
+  [/a condição especial que a secretaria liberou hoje/g, 'a condição com o valor de 2026'],
+  [/a condição especial liberada hoje/g, 'a condição com o valor de 2026'],
+  [/condição especial liberada hoje/g, 'condição com o valor de 2026'],
+  [/a condição especial/g, 'a condição com o valor de 2026'],
+  [/condição especial/g, 'condição com o valor de 2026'],
 ];
 
 // Passo 1 da validação ("Abra pela condição"), já com o curso renderizado no lugar do placeholder.
@@ -33,7 +33,7 @@ const RE_PASSO_ABERTURA = /diga primeiro o que ele tem em mãos: a secretaria li
 // 21/09/2026: abertura reescrita com o usuário ("melhorar a colocação das palavras") — "a gente tá
 // fechando" no lugar de "estamos no fechamento", "eu queria te mostrar" no lugar de "gostaria de
 // te apresentar", sem "preciso marcar", e o nome do curso do jeito que se fala (nomeDeConversa).
-const ABERTURA_1 = (curso: string) => `a gente tá fechando o primeiro lote promocional ${cursoComArtigo(curso)}, e eu queria te mostrar a condição, como funcionam as aulas, o cronograma e quem são os professores.`;
+const ABERTURA_1 = (curso: string) => `nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 ${cursoComArtigo(curso)}, antes do reajuste de janeiro, e eu queria te mostrar a condição, como funcionam as aulas, o cronograma e quem são os professores.`;
 const ABERTURA_2 = 'é uma conversa rápida no meet com um monitor especialista, uns 10 minutos, e vc já tira suas dúvidas.';
 const passoAberturaNovo = (curso: string) => `diga primeiro o que está acontecendo, com estas palavras: "${ABERTURA_1(curso)}" Só então apresente o Meet como o caminho: "${ABERTURA_2}" Feche com uma frase do CONVITE DE AGENDA do contexto.`;
 
@@ -71,8 +71,8 @@ export function secaoGanchoLote(vars: { nome: string; curso: string }): string {
   const curso = vars.curso.trim() || 'pós de interesse';
   return [
     TITULO_SECAO_GANCHO,
-    '⛔ **O nome da oferta é "primeiro lote promocional".** Diga "estamos no fechamento do primeiro lote promocional" e "a condição do primeiro lote promocional". As expressões "condição especial", "condição da secretaria" e "a secretaria liberou" NÃO existem nesta conversa: não as use nem misturadas. Você diz que o lote está fechando; o que é a condição, só o monitor apresenta.',
-    `- **1ª abordagem (uma mensagem só, com estas palavras):** "${ABERTURA_1(curso)} ${ABERTURA_2}" + uma frase do CONVITE DE AGENDA. Antes dela, UMA reação curta que ligue o que ele disse à pós (o JEITO é "bacana, [o que ELE faz] tem tudo a ver com essa pós": use a palavra dele e nunca copie um exemplo, ele pode não ter falado de leite), nunca um eco ("legal, fazenda de leite"). A reação NUNCA vai sozinha: enquanto o lote ainda não foi apresentado nesta conversa, a mesma resposta traz a reação + a 1ª abordagem inteira + o convite (21/09: depois de checar a formação o João mandou só uma reação e parou, sem abertura e sem pergunta).`,
+    '⛔ **O nome da oferta é "valor de 2026" (o preço deste ano, antes do reajuste de janeiro de 2027).** Diga "nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro" e "a condição com o valor de 2026". As expressões "condição especial", "condição da secretaria" e "a secretaria liberou" NÃO existem nesta conversa: não as use nem misturadas. Você diz que o valor de 2026 vale até o reajuste de janeiro; o que é a condição, só o monitor apresenta.',
+    `- **1ª abordagem (uma mensagem só, com estas palavras):** "${ABERTURA_1(curso)} ${ABERTURA_2}" + uma frase do CONVITE DE AGENDA. Antes dela, UMA reação curta que ligue o que ele disse à pós (o JEITO é "bacana, [o que ELE faz] tem tudo a ver com essa pós": use a palavra dele e nunca copie um exemplo, ele pode não ter falado de leite), nunca um eco ("legal, fazenda de leite"). A reação NUNCA vai sozinha: enquanto a oferta ainda não foi apresentada nesta conversa, a mesma resposta traz a reação + a 1ª abordagem inteira + o convite (21/09: depois de checar a formação o João mandou só uma reação e parou, sem abertura e sem pergunta).`,
     '- **Todo convite para a reunião termina com a frase CONVITE DE AGENDA** que vem no contexto do sistema: elas já dizem "ainda hoje" ou "amanhã cedo" conforme o relógio. Use UMA delas, sem mudar o dia, e nunca repita a que já usou nesta conversa; nunca escreva "ainda hoje" por conta própria.',
     `- **2ª abordagem:** ele respondeu sem confirmar (tirou uma dúvida, comentou, você tratou uma objeção, o material já foi resolvido). Reconduza em uma frase: "${nome}, vamos marcar sua conversa pra garantir essa condição promocional?" + a frase CONVITE DE AGENDA. O nome dele no máximo duas vezes na conversa.`,
   ].join('\n');

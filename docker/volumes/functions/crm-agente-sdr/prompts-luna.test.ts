@@ -62,7 +62,7 @@ describe('prompt da Luna: o que o código procura dentro do texto', () => {
 
   it('abertura da Luna: as palavras de 21/09, com o curso do jeito que se fala', () => {
     const texto = renderPrompt(LUNA_AGENTE_VALIDACAO, vars);
-    expect(texto).toContain('a gente tá fechando o primeiro lote promocional do MBA em gestão da pecuária leitera, e eu queria te mostrar a condição');
+    expect(texto).toContain('nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026 do MBA em gestão da pecuária leitera, antes do reajuste de janeiro, e eu queria te mostrar a condição');
     expect(texto).toContain('é uma conversa rápida no meet com um monitor especialista, uns 10 minutos, e vc já tira suas dúvidas.');
   });
 

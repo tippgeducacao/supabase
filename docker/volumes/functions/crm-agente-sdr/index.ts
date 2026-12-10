@@ -887,7 +887,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     if (portfolioJaEnviado(await carregarHistorico(supabase, remotejid))) contextoEfetivo += NOTA_PORTFOLIO_ENVIADO;
   }
   // Conhecer a pessoa antes do convite, pelo mapa do Wellinton (aberturaMapa.ts, 16/10/2026): só na
-  // abertura de vendas da Luna, com a chave. Até duas perguntas do mapa; depois, a abertura do lote.
+  // abertura de vendas da Luna, com a chave. Até duas perguntas do mapa; depois, a abertura da oferta.
   if (agenteEfetivo === 'agente_validacao' && persona === 'qualificador' && !pre.recontatoPorEtapa && !ehCampanha && !aulaPiloto && !regrasSubstitutas
     && promptAgente.includes(TITULO_SECAO_GANCHO) && await aberturaMapaLigada(supabase, String(remotejid).split('@')[0])) {
     try {
@@ -1059,7 +1059,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // Cadastro com a graduação: a pergunta de conclusão pronta entra na SITUAÇÃO (promptPorEtapa.ts).
   const perguntaDeFormacaoPronta = porEtapa && await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DE_FORMACAO, telefone);
   // Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): só no SDR Pós. O 1º pedido de valor recebe a fala
-  // da condição do lote com horários (a quebra); o 2º, o cronograma. Quem decide é a ferramenta, pela ficha do lead.
+  // da condição com o valor de 2026 com horários (a quebra); o 2º, o cronograma. Quem decide é a ferramenta, pela ficha do lead.
   // Com a regra valendo, o prompt por etapa vai sem o desvio de preço e a descrição da ferramenta diz que o pedido
   // de valor é dela: a IA não tem outra resposta de preço à mão (mensagem longa, que o motor não lê).
   const valorNaFerramenta = Boolean(preparo.quebraDoValor && ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas
@@ -1691,7 +1691,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         texto, messages, comFicha: Boolean(ctx.ficha), v2: conjuntoPrompt === 'luna-v2', leadAgendado: lead?.agendado === true,
         marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em),
         abertura: {
-          // Prompt por etapa: a abertura do lote só existe na abordagem (decisão de 03/12).
+          // Prompt por etapa: a abertura da oferta só existe na abordagem (decisão de 03/12).
           cabe: porEtapa ? etapaDaVolta === 'abordagem' : agenteEfetivo === 'agente_validacao' && !aulaPiloto,
           ligada: () => chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone),
           curso: () => cursoDaAbertura(messages, cursoDoCadastroParaFala(lead?.curso_interesse_original)),
