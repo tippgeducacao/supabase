@@ -214,7 +214,8 @@ describe('contrato do mock de consulta de valor', () => {
     expect(String(bloco.content)).toContain('não escreva valor, parcela nem preço de matrícula na conversa');
     expect(String(bloco.content)).not.toMatch(/R\$\s*\d/);
     expect(resultado.transcript.filter((item: { quem: string }) => item.quem === 'joao')).toEqual([
-      { quem: 'joao', texto: FALA, turno: 1 },
+      // 10/12/2026: a saída põe maiúscula no começo da frase, então a fala em minúsculo conta como filtrada.
+      { quem: 'joao', texto: FALA.replace(/^t/, 'T'), turno: 1, saida_filtrada: true, silenciado: false },
     ]);
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
     // 14/10/2026: o Claude também lê as tools da Luna (tools-luna.ts), não a tabela lista_tools_claude.

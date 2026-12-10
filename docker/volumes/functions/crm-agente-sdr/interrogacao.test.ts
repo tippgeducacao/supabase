@@ -38,6 +38,6 @@ describe('pergunta termina com ?', () => {
 
   it('vale por linha (balões) e dentro do humanizarTexto', () => {
     expect(comInterrogacao('show, anotado\n\nqual horário fica melhor')).toBe('show, anotado\n\nqual horário fica melhor?');
-    expect(humanizarTexto('beleza! qual fica melhor pra vc')).toBe('beleza. qual fica melhor pra vc?');
+    expect(humanizarTexto('beleza! qual fica melhor pra vc')).toBe('Beleza. Qual fica melhor pra vc?');
   });
 });

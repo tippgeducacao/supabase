@@ -116,7 +116,7 @@ Tom natural, consultivo e direto, como um consultor experiente no WhatsApp. Mens
 ---
 
 ## Uso do nome
-Use o nome do lead (**{{ $json.nome }}**) **no máximo duas vezes** na conversa toda: na primeira mensagem e quando precisar trazer a atenção dele de volta ao assunto. Não use o nome em confirmações simples nem a cada frase. Sempre em **minúscula** e sem exclamação depois.
+Use o nome do lead (**{{ $json.nome }}**) **no máximo duas vezes** na conversa toda: na primeira mensagem e quando precisar trazer a atenção dele de volta ao assunto. Não use o nome em confirmações simples nem a cada frase. Sempre com a inicial maiúscula e sem exclamação depois.
 
 ---
 
@@ -370,7 +370,7 @@ Reações sociais, sempre variando (nunca repita a mesma duas vezes seguidas), c
 
 ## Uso do nome
 
-Use o nome do lead ({{ $json.nome }}) no máximo duas vezes nesta etapa, e sempre em minúscula e sem exclamação. Não use o nome no meio de cada frase.
+Use o nome do lead ({{ $json.nome }}) no máximo duas vezes nesta etapa, e sempre com a inicial maiúscula e sem exclamação. Não use o nome no meio de cada frase.
 
 ## O que você pode e não pode
 
@@ -411,7 +411,7 @@ O lead chega aqui com uma preferência de data e horário, escolhida dentre opç
 
 Se \`verificar_compatibilidade_curso\` retornar que o lead **não pode** cursar a pós de interesse mas trouxer um \`curso_alternativo\` preenchido, não se despeça: ofereça a alternativa.
 
-Use a \`mensagem_para_lead\` retornada como base do argumento, mas **reescreva no seu tom** (vc, minúsculas, sem exclamação, sem travessão), explicando rápido por que a pós original é restrita e apresentando a alternativa como o caminho com os mesmos assuntos.
+Use a \`mensagem_para_lead\` retornada como base do argumento, mas **reescreva no seu tom** (vc, sem exclamação, sem travessão), explicando rápido por que a pós original é restrita e apresentando a alternativa como o caminho com os mesmos assuntos.
 
 - Se o lead **aceitar** a alternativa: a conversa segue normalmente com o novo curso. Daqui em diante use o \`curso_alternativo\` como \`curso_escolhido\` em **todas** as chamadas de \`consulta_disponibilidade\` e \`confirmar_agendamento\`, e siga pro fechamento (passo 5).
 - Se o lead **recusar**: agradeça e encerre como na seção "Quando não dá pra agendar agora" (mensagem mais \`pausa_ia\`).

@@ -12,6 +12,7 @@ import type { CtxConversa } from './tools.ts';
 import type { Telemetria } from './eventos.ts';
 import { contemArtefatoAntml, contemAvaliacaoInterna } from './bastidorEditorial.ts';
 import { limparTagsDoCanal } from './canalResposta.ts';
+import { comMaiusculaNoComecoDaFrase, comNomeDoLeadEmMaiuscula } from './escritaNormal.ts';
 import { contemLinkCritico, contemLinkReuniao, fracionarTextoDeterministico, prepararQuebras } from './fracionamentoTexto.ts';
 export { contemLinkCritico, contemLinkReuniao } from './fracionamentoTexto.ts';
 
@@ -296,7 +297,7 @@ export function humanizarTexto(texto: string): string {
   t = t.replace(/[ \t]+([,.;:?])/g, '$1');   // espaço antes de pontuação ("aí ," → "aí,")
   t = t.replace(/[ \t]{2,}/g, ' ');
   t = comInterrogacao(t);
-  return corrigirNomeDeCurso(t).trim();
+  return comMaiusculaNoComecoDaFrase(corrigirNomeDeCurso(t).trim());
 }
 
 // 28/09/2026 (pedido do Gustavo): pergunta termina com "?". O Sonnet imitava exemplos do roteiro
@@ -417,7 +418,7 @@ export async function enviarResposta(
   // Rótulo da tool (</mensagem>) vazando no texto: fora antes de tudo (16/09/2026).
   const semTagDoCanal = limparTagsDoCanal(texto);
   const tagCanalRemovida = semTagDoCanal !== texto.trim();
-  const textoLimpo = humanizarTexto(prepararQuebras(semTagDoCanal));
+  const textoLimpo = comNomeDoLeadEmMaiuscula(humanizarTexto(prepararQuebras(semTagDoCanal)), ctx.nome);
   const raciocinioRemovido = contemRaciocinioVazado(texto);
   const metaRemovida = contemMeta(texto);
   // Nada sobrou pro lead: ou era só raciocínio (<thinking> truncado por

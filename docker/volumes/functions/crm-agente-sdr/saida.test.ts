@@ -33,24 +33,24 @@ describe('barreira de bastidor na saída', () => {
   });
 
   it.each([
-    'sem problema, não quero te incomodar à toa. vc não tem interesse mesmo, ou prefere que eu te chame quando abrir a próxima turma?',
-    'não receberá mais nenhuma mensagem nossa.',
-    'posso te chamar quando abrir a próxima turma, sem mensagens no meio tempo?',
-    'fico te aguardando.',
-    'o monitor já está te aguardando.',
+    'Sem problema, não quero te incomodar à toa. Vc não tem interesse mesmo, ou prefere que eu te chame quando abrir a próxima turma?',
+    'Não receberá mais nenhuma mensagem nossa.',
+    'Posso te chamar quando abrir a próxima turma, sem mensagens no meio tempo?',
+    'Fico te aguardando.',
+    'O monitor já está te aguardando.',
     '**14h, 14h30 ou 15h**',
-    'vou confirmar com o time e já te retorno.',
-    'ela já te passa tudo na hora.',
-    'a retenção de alunos é um tema desse material.',
+    'Vou confirmar com o time e já te retorno.',
+    'Ela já te passa tudo na hora.',
+    'A retenção de alunos é um tema desse material.',
   ])('preserva a fala legítima: %s', (texto) => {
     expect(saida.humanizarTexto(texto)).toBe(texto);
   });
 
   it.each(['thinking', 'reasoning', 'analysis', 'antml:thinking', 'scratchpad'])('protege tags %s, inclusive truncadas', (tag) => {
-    expect(saida.humanizarTexto(`<${tag}>análise privada</${tag}>olá.`)).toBe('olá.');
+    expect(saida.humanizarTexto(`<${tag}>análise privada</${tag}>olá.`)).toBe('Olá.');
     expect(saida.humanizarTexto(`<${tag}>análise truncada`)).toBe('');
     expect(saida.humanizarTexto(`<${tag} atributo="incompleto`)).toBe('');
-    expect(saida.humanizarTexto(`análise órfã</${tag}>olá.`)).toBe('olá.');
+    expect(saida.humanizarTexto(`análise órfã</${tag}>olá.`)).toBe('Olá.');
   });
 
   it('não fraciona nem envia bastidor, mesmo com link crítico anexado', async () => {
@@ -66,16 +66,16 @@ describe('barreira de bastidor na saída', () => {
 // Trava de 10/12/2026: um fracionador só, por código. Nenhuma fala passa por outro modelo.
 describe('fracionador único, sem chamada de modelo', () => {
   it('pergunta curta não é cortada na vírgula (caso real do follow-up)', async () => {
-    const texto = 'paula, hoje você é contratado de uma clínica, tem a sua própria clínica ou faz atendimento a domicílio?';
+    const texto = 'Paula, hoje você é contratado de uma clínica, tem a sua própria clínica ou faz atendimento a domicílio?';
     expect(await saida.fracionarResposta(texto)).toEqual([texto]);
     expect(transporte).not.toHaveBeenCalled();
   });
   it('reação curta vai junto da pergunta que ela introduz', async () => {
     expect(await saida.fracionarResposta('claro, posso te ajudar. qual curso vc quer conhecer?'))
-      .toEqual(['claro, posso te ajudar. qual curso vc quer conhecer?']);
+      .toEqual(['Claro, posso te ajudar. Qual curso vc quer conhecer?']);
   });
   it('mensagem com link crítico continua inteira', async () => {
-    const texto = 'seu acesso: https://escoladeespecializacao.ppgvet.com.br';
+    const texto = 'Seu acesso: https://escoladeespecializacao.ppgvet.com.br';
     expect(await saida.fracionarResposta(texto)).toEqual([texto]);
     expect(transporte).not.toHaveBeenCalled();
   });
@@ -90,7 +90,7 @@ describe('fracionador único, sem chamada de modelo', () => {
 describe('fracionamento determinístico no pipeline de saída', () => {
   it('divide o texto aprovado sem chamar API', async () => {
     const texto = 'primeira ideia.\n\nsegunda ideia.';
-    expect(await saida.fracionarResposta(texto)).toEqual(['primeira ideia.', 'segunda ideia.']);
+    expect(await saida.fracionarResposta(texto)).toEqual(['Primeira ideia.', 'Segunda ideia.']);
     expect(transporte).not.toHaveBeenCalled();
   });
 
@@ -107,7 +107,7 @@ describe('fracionamento determinístico no pipeline de saída', () => {
     expect(resultado).toEqual({ aceitos: 1, canal: 'texto', estado: 'aceito' });
     expect(transporte).toHaveBeenCalledTimes(1);
     expect(transporte.mock.calls[0][0]).toContain('crm-whatsapp-send');
-    expect(JSON.parse(transporte.mock.calls[0][1].body).conteudo).toBe('claro, vc já trabalha nessa área?');
+    expect(JSON.parse(transporte.mock.calls[0][1].body).conteudo).toBe('Claro, vc já trabalha nessa área?');
     expect(registrar).toHaveBeenCalledWith('resposta_chunks', expect.objectContaining({ metodo: 'codigo', total: 1 }));
   });
 
@@ -115,9 +115,9 @@ describe('fracionamento determinístico no pipeline de saída', () => {
     transporte.mockResolvedValue(new Response('{}', { status: 200 }));
     const { capturarEtapa } = await import('./capturaModelo');
     const capturas = vi.fn();
-    const texto = 'a'.repeat(410);
+    const texto = 'A' + 'a'.repeat(409);
     const resultado = await saida.enviarResposta({ telefone: '5511999990001' } as never,
-      texto, vi.fn(), { registrar: vi.fn(), capturarEtapa: (etapa, entrada, retorno) => capturarEtapa(capturas, etapa, entrada, retorno) }, undefined, 'codigo');
+      texto, vi.fn(), { registrar: vi.fn(), capturarEtapa: (etapa, entrada, retorno) => capturarEtapa(capturas, etapa, entrada, retorno) });
     expect(resultado.aceitos).toBe(1);
     expect(transporte).toHaveBeenCalledTimes(1);
     const envio = capturas.mock.calls.map(c => c[0]).find(c => c.enviado.etapa === 'envio_whatsapp');
@@ -151,7 +151,7 @@ describe('nome do curso na fala (21/09/2026)', () => {
     expect(saida.corrigirNomeDeCurso('pós-graduação em MBA crédito rural')).toBe('MBA crédito rural');
   });
   it('corrige a grafia do catálogo só na fala, e não toca em quem não tem o erro', () => {
-    expect(saida.humanizarTexto('o MBA em gestão da pecuária leitera tem aulas ao vivo')).toBe('o MBA em gestão da pecuária leiteira tem aulas ao vivo');
+    expect(saida.humanizarTexto('o MBA em gestão da pecuária leitera tem aulas ao vivo')).toBe('O MBA em gestão da pecuária leiteira tem aulas ao vivo');
     expect(saida.corrigirNomeDeCurso('pós em clínica de bovinos leiteiros')).toBe('pós em clínica de bovinos leiteiros');
   });
 });

@@ -1520,7 +1520,7 @@ async function atualizarDadosLead(supabase: any, input: any, ctx: CtxConversa, t
   if (ctx.soInformar) return sair(`Registrado no cadastro: ${partes.join(' e ')}.${registroFicha}${proximoPasso ? ` ${proximoPasso}` : ''}`);
   return sair(
     `Registrado no cadastro: ${partes.join(' e ')}.${registroFicha} ` +
-    (nome ? `Use "${nome.split(' ')[0]}" ao falar com o lead (minúsculo, no máximo duas vezes na conversa). ` : '') +
+    (nome ? `Use "${nome.split(' ')[0]}" ao falar com o lead (no máximo duas vezes na conversa). ` : '') +
     (proximoPasso ? `${proximoPasso} ` : formacao ? 'Isto NÃO checa elegibilidade: rode verificar_compatibilidade_curso para isso. ' : '') +
     'NUNCA comente com o lead que registrou ou salvou os dados dele.',
   );

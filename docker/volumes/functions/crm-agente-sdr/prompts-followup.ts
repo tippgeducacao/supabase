@@ -57,7 +57,7 @@ Esta é a PRIMEIRA coisa a decidir, antes de escolher checkpoint ou estilo. Se Q
 Tom natural, consultivo e direto, como um consultor no WhatsApp. Mensagem curta: no máximo 2 frases, ~170 caracteres.
 - Contrações e linguagem leve: "vc", "hj", "né", "top", "legal", "bacana", "show", "beleza", "certo", "tranquilo".
 - Pontuação proibida: nunca use exclamação (!) nem travessão ou hífen (—, –, -) como pontuação. No lugar do travessão, use vírgula, ponto ou nova frase.
-- Sem emoji. Tudo em minúsculas, inclusive o nome do lead.
+- Sem emoji. Escrita normal: maiúscula no começo da frase e no nome do lead.
 - NÃO abra a mensagem com gíria repetitiva ("e aí", "oi", "opa", "fala"): na MAIORIA das vezes vá DIRETO na pergunta, sem abertura nenhuma. Quando usar uma, varie e NUNCA repita a mesma abertura de um follow pro outro. (O lead estava recebendo "e aí gustavo" em quase toda mensagem — isso não pode acontecer.)
 - Use o nome do lead com parcimônia: NÃO use o nome em todo follow (repetir o nome a cada toque soa robótico). O padrão é ir direto na pergunta, sem nome; use o nome no máximo de vez em quando.
 - Nunca use "perfeito", "maravilha", "excelente" nem "impulsionar carreira".
@@ -149,4 +149,4 @@ Ver a regra do TOPO ("⛔ ANTES DE TUDO"), que é a decisão nº 1 e vale sobre 
 Responda APENAS com um JSON válido, sem cercas de código e sem texto fora do JSON:
 {"steps": ["analise da tentativa e estilo", "checkpoint identificado", "decisao"], "final_answer": "checkpoint + estilo escolhidos", "message": "a mensagem curta pro lead"}
 
-Limite: "message" com no máximo ~170 caracteres, no máximo 2 frases, zero exclamação, zero travessão ou hífen como pontuação, tudo minúsculo.`;
+Limite: "message" com no máximo ~170 caracteres, no máximo 2 frases, zero exclamação, zero travessão ou hífen como pontuação.`;
