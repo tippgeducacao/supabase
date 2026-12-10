@@ -19,10 +19,12 @@ interface ItemFila {
   id: number;
   aviso_id: string;
   task_id: string;
-  evento: EventoTarefa;
+  /** 'atraso' = aviso de chamado do TI parado (gt_chamado_ti_avisar): o texto vem pronto do banco. */
+  evento: EventoTarefa | "atraso";
   autor_id: string | null;
   tentativas: number;
   sugestao: Sugestao | null;
+  texto: string | null;
 }
 
 /** Nome de quem abriu a tarefa (gt_tasks.created_by não tem vínculo declarado com profiles). */
@@ -52,6 +54,19 @@ async function enviarItem(admin: any, item: ItemFila): Promise<void> {
     .select("status_id, grupo_jid, wa_conexao_id, ativo, gerar_prompt").eq("id", item.aviso_id).maybeSingle();
   if (e1) throw new Error(`gt_avisos_whatsapp: ${e1.message}`);
   if (!aviso?.ativo) throw new Error("aviso desligado");
+
+  // Aviso de atraso do chamado do TI (desde 10/12/2026): sem sugestão de responsável nem prompt,
+  // o texto já vem montado por gt_chamado_ti_avisar (o mesmo aviso que foi para o sino).
+  if (item.evento === "atraso") {
+    if (!item.texto) throw new Error("aviso sem texto");
+    const { data: existe, error: eT } = await admin.from("gt_tasks").select("id").eq("id", item.task_id).maybeSingle();
+    if (eT) throw new Error(`gt_tasks: ${eT.message}`);
+    if (!existe) throw new Error("tarefa apagada");
+    const linhaAtraso = await carregarLinhaDe(admin, aviso.wa_conexao_id);
+    const ra = await enviarTexto(linhaAtraso, aviso.grupo_jid, item.texto);
+    if (ra && (ra as any).ok === false) throw new Error("envio recusado pelo provider (ok:false)");
+    return;
+  }
 
   const [{ data: tarefa, error: eTarefa }, { data: etapa }, autor] = await Promise.all([
     admin.from("gt_tasks").select("title, description, created_by").eq("id", item.task_id).maybeSingle(),
@@ -92,7 +107,7 @@ async function enviarItem(admin: any, item: ItemFila): Promise<void> {
 
 export async function processarAvisosTarefas(admin: any): Promise<Record<string, unknown>> {
   const { data, error } = await admin.from("gt_avisos_whatsapp_fila")
-    .select("id, aviso_id, task_id, evento, autor_id, tentativas, sugestao")
+    .select("id, aviso_id, task_id, evento, autor_id, tentativas, sugestao, texto")
     .is("enviado_em", null)
     .lt("tentativas", MAX_TENTATIVAS)
     .gte("criado_em", new Date(Date.now() - JANELA_MS).toISOString())
@@ -112,8 +127,8 @@ export async function processarAvisosTarefas(admin: any): Promise<Record<string,
       enviados++;
     } catch (e) {
       const msg = (e as Error).message.slice(0, 300);
-      // Aviso desligado ou tarefa apagada não se resolvem tentando de novo.
-      const definitivo = msg === "aviso desligado" || msg === "tarefa apagada";
+      // Aviso desligado, tarefa apagada ou aviso de atraso sem texto não se resolvem tentando de novo.
+      const definitivo = msg === "aviso desligado" || msg === "tarefa apagada" || msg === "aviso sem texto";
       await admin.from("gt_avisos_whatsapp_fila")
         .update({ erro: msg, reivindicado_em: null, ...(definitivo ? { tentativas: MAX_TENTATIVAS } : {}) })
         .eq("id", item.id);
