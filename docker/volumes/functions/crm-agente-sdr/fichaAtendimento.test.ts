@@ -6,6 +6,8 @@ import {
   bloqueioCronograma,
   contarObjecaoNaJornada,
   detectarPedidoDeCronograma,
+  arquivosEnviadosPelaEquipe,
+  linhaArquivosDaEquipe,
   deveMarcarPergunta,
   grupoDoCadastro,
   montarBlocoFicha,
@@ -254,6 +256,34 @@ describe('pedido de cronograma no lote de entrada', () => {
   });
   it('a citação do template que fala em cronograma não conta como pedido', () => {
     expect(detectarPedidoDeCronograma([{ tipo: 'text', mensagem: '[Em resposta à mensagem: "te mando o cronograma"] boa tarde' }])).toBeNull();
+  });
+});
+
+describe('arquivo que o atendente mandou à mão aparece na ficha (10/12, final 1305)', () => {
+  it('a linha traz o nome e a hora, e não marca o cronograma como enviado', () => {
+    const e = { cadastro: 'Médico Veterinário (a)', jornada: {}, arquivosDaEquipe: [{ nome: 'pos_cannabis_medicinal.pdf', em: '2026-12-10T13:16:00.000Z' }] };
+    const bloco = montarBlocoFicha(e, avaliarFicha(e));
+    expect(bloco).toContain('já mandou à mão nesta conversa');
+    expect(bloco).toContain('"pos_cannabis_medicinal.pdf" (10/12 10:16)');
+    expect(bloco).toContain('Cronograma: não pedido');
+  });
+  it('sem arquivo à mão a ficha não ganha linha', () => {
+    expect(linhaArquivosDaEquipe([])).toBe('');
+    expect(montarBlocoFicha({ cadastro: null, jornada: {} }, avaliarFicha({ cadastro: null, jornada: {} }))).not.toContain('à mão');
+  });
+  it('lê só documento de saída com origem humano, e o nome vem do anexo ou do conteúdo', async () => {
+    const filtros: unknown[][] = [];
+    const cadeia: Record<string, unknown> = {};
+    for (const m of ['select', 'in', 'eq', 'gte', 'order']) cadeia[m] = (...a: unknown[]) => { filtros.push([m, ...a]); return cadeia; };
+    cadeia.limit = async () => ({ data: [
+      { conteudo: '[documento] pos_cannabis_medicinal.pdf', anexos: null, created_at: '2026-12-10T13:16:00Z' },
+      { conteudo: '', anexos: [{ filename: 'contrato.pdf' }], created_at: '2026-12-09T13:00:00Z' },
+    ], error: null });
+    const lista = await arquivosEnviadosPelaEquipe({ from: () => cadeia } as never, '5511999991305');
+    expect(lista.map((a) => a.nome)).toEqual(['pos_cannabis_medicinal.pdf', 'contrato.pdf']);
+    expect(filtros).toContainEqual(['eq', 'metadata->>origem', 'humano']);
+    expect(filtros).toContainEqual(['eq', 'tipo', 'document']);
+    expect(filtros).toContainEqual(['eq', 'direcao', 'outbound']);
   });
 });
 
