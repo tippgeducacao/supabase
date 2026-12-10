@@ -137,7 +137,7 @@ export async function tokenDeAcesso(deps: Dependencias, refreshToken: string): P
   throw new ErroDrive(502, "Não deu para falar com o Google agora. Tente de novo em instantes.");
 }
 
-async function chamarDrive<T>(deps: Dependencias, token: string, caminho: string, chave?: LinkDoDrive): Promise<T> {
+export async function chamarDrive<T>(deps: Dependencias, token: string, caminho: string, chave?: LinkDoDrive): Promise<T> {
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (chave?.chaveRecurso) headers["X-Goog-Drive-Resource-Keys"] = `${chave.id}/${chave.chaveRecurso}`;
   const r = await deps.fetch(`${API}${caminho}`, { headers });
