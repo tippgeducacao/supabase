@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
       const conexao = await deps.lerConexao();
       if (!conexao) return json({ error: "O Google Drive não está conectado ao sistema." }, 412);
       const [token, cards] = await Promise.all([tokenDeAcesso(deps, conexao.refresh_token), cardsDoRobo()]);
-      const clipes: Record<string, Clipe[]> = {};
+      const clipes: Record<string, (Clipe & { pasta: string })[]> = {};
       const erros: string[] = [];
       // Uma pasta sem acesso não derruba as outras: o robô recebe o erro e segue.
       await Promise.all(Object.entries(PASTAS).map(async ([especie, pastas]) => {
@@ -82,7 +82,7 @@ Deno.serve(async (req) => {
           try {
             const achados = await listarClipes([id], deps, token);
             if (!achados.length) erros.push(`${especie}: a pasta "${nome}" está sem vídeo`);
-            return achados;
+            return achados.map((c) => ({ ...c, pasta: nome }));
           } catch (e) {
             erros.push(`${especie}: a pasta "${nome}" não abriu (${mensagem(e)})`);
             return [];
