@@ -65,9 +65,19 @@ const RE_MATERIAL_EXPLICITO = /\bcronograma|\bgrade\b|\bmateria(?:l|is)\b|\bpdf\
 // Pedido de reenvio ("os valores novamente, perdi a mensagem"): vale como pedido do material, não de valor.
 const RE_REENVIO = /\bnovamente\b|\bde\s+novo\b|\breenvi|\bperdi\b|\bapaguei\b|\bsumiu\b|\bnao\s+(?:recebi|chegou|abriu|abre|baixou|consegui\s+(?:abrir|baixar|ver))/;
 const RE_HOJE_NAO = /\bhoje\s+(?:eu\s+)?nao\b|\bnao\s+(?:consigo|posso|da|vai\s+dar|tenho\s+como)\s+hoje\b|\bhoje\s+(?:ta|esta|fica)\s+(?:dificil|corrido|complicado|impossivel)/;
+// Pergunta sobre o reajuste em si (10/12/2026, decisão do Gustavo): "o preço vai subir quanto?", "quanto sobe?",
+// "como funciona esse reajuste?" não é pedido de valor. A resposta é a da linha `pergunta_reajuste` (todo ano
+// reajusta, por enquanto vale o de 2026, o resto é no meet), não a fala do valor nem o cronograma.
+// "qual o valor antes do reajuste?" continua sendo pedido de valor: pergunta o preço, não o aumento.
+const RE_PERGUNTA_DO_REAJUSTE = /\bquanto\s+(?:\w+\s+){0,2}(?:sobe|subir|aumenta|aumentar)\b|\bquanto\s+(?:e\s+|vai\s+ser\s+|sera\s+)?(?:de\s+|o\s+)?(?:reajuste|aumento)\b|\b(?:sobe|subir|aumenta|aumentar)\s+(?:\w+\s+){0,2}quanto\b|\b(?:vai|vao)\s+(?:subir|aumentar)\b|\b(?:reajuste|aumento)\s+(?:e\s+|vai\s+ser\s+|sera\s+)?de\s+quanto\b|\b(?:qual|como)\s+(?:\w+\s+){0,3}(?:reajuste|aumento)\b|\b(?:reajuste|aumento)\b[^.!?]{0,40}\bcomo\s+(?:funciona|e\b|vai\s+ser|fica)/;
+
+/** Alguma mensagem do lote pergunta do reajuste em si (quanto sobe, como funciona)? */
+export function detectarPerguntaDoReajuste(itens: readonly Item[]): boolean {
+  return falasDosItens(itens).some((f) => RE_PERGUNTA_DO_REAJUSTE.test(f));
+}
 
 function pedeValor(fala: string): boolean {
-  if (fala.length > LIMITE || RE_OBJECAO_DE_PRECO.test(fala) || RE_OUTRO_SENTIDO.test(fala)) return false;
+  if (fala.length > LIMITE || RE_OBJECAO_DE_PRECO.test(fala) || RE_OUTRO_SENTIDO.test(fala) || RE_PERGUNTA_DO_REAJUSTE.test(fala)) return false;
   if (RE_PRECO.test(fala)) return true;
   return RE_PRECO_FRACO.test(fala) && (fala.length <= CURTA || RE_FORMA_DE_PERGUNTA.test(fala));
 }

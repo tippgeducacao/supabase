@@ -23,3 +23,26 @@ describe('pergunta do reajuste: tipo próprio de consulta_objecoes', () => {
     expect(reajuste).toBeLessThan(tools.indexOf('const filtro = filtroDaObjecao(input, ctx);'));
   });
 });
+
+describe('pergunta do reajuste não é pedido de valor (10/12/2026)', () => {
+  const lote = (t: string) => [{ tipo: 'text', mensagem: t }];
+  it('"quanto sobe?" e parecidas ficam fora da fala do valor e do cronograma', async () => {
+    const { detectarPedidoDeValor, detectarPerguntaDoReajuste, classificarPedidoDaRodada } = await import('./pedidoDeValor');
+    for (const fala of [
+      'mas me explica, como funciona esse reajuste? o preço vai subir quanto?', 'quanto sobe?', 'quanto vai subir o valor?',
+      'o valor vai aumentar quanto em janeiro?', 'o reajuste é de quanto?', 'qual vai ser o reajuste?', 'sobe quanto o preço?',
+      'e esse reajuste de janeiro, como funciona?', 'quanto é o aumento?', 'os valores vão subir?',
+    ]) {
+      expect(detectarPerguntaDoReajuste(lote(fala)), fala).toBe(true);
+      expect(detectarPedidoDeValor(lote(fala)), fala).toBe(false);
+      expect(classificarPedidoDaRodada(lote(fala), null), fala).toBe(null);
+    }
+  });
+  it('quem pergunta o preço continua sendo pedido de valor, mesmo citando o reajuste', async () => {
+    const { detectarPedidoDeValor, detectarPerguntaDoReajuste } = await import('./pedidoDeValor');
+    for (const fala of ['qual o valor?', 'quanto custa a pós?', 'qual o valor antes do reajuste?', 'qual o valor de 2026?', 'me passa o preço']) {
+      expect(detectarPedidoDeValor(lote(fala)), fala).toBe(true);
+      expect(detectarPerguntaDoReajuste(lote(fala)), fala).toBe(false);
+    }
+  });
+});
