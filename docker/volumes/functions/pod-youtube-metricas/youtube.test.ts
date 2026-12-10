@@ -82,4 +82,9 @@ describe("pod-youtube-metricas", () => {
     const d = "Texto\n*Este episódio chega até você através do apoio das empresas:\n\n- Novonesis (https://novonesis.com/)\n* Zoetis (https://z.com)\n- PPGVET (https://ppgvet.com.br/)\n- Ceva\n\nSiga";
     expect(patrocinadoresDaDescricao(d)).toEqual(["Novonesis", "Zoetis", "Ceva"]);
   });
+
+  it("tira o separador entre o nome e o link", () => {
+    const d = "*Este episódio chega até você através do apoio das empresas:\n- Ceva - https://ceva.com\n- American Nutrients: https://an.com\n- MSD Saúde Animal - (https://msd.com)\n- Bio-Devas (https://b.com)";
+    expect(patrocinadoresDaDescricao(d)).toEqual(["Ceva", "American Nutrients", "MSD Saúde Animal", "Bio-Devas"]);
+  });
 });

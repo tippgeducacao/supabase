@@ -59,7 +59,8 @@ export function patrocinadoresDaDescricao(descricao: string | undefined): string
     }
     const item = /^[-•*–]\s*(.+?)\s*(?:\(|https?:\/\/|$)/.exec(l);
     if (!item) break;
-    const nome = item[1].trim();
+    // "- Ceva - (link)" e "- American Nutrients: link": o separador antes do link não faz parte do nome.
+    const nome = item[1].replace(/[\s\-–—:|]+$/, "").trim();
     if (nome && nome.toLowerCase() !== CASA && !nomes.some((n) => n.toLowerCase() === nome.toLowerCase())) nomes.push(nome);
   }
   return nomes;
