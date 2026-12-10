@@ -32,3 +32,19 @@ export const linhaDoCurso = (cursos: LinhaDaMatriz[] | null | undefined, curso: 
     .filter((x) => x.nome && (pedido === x.nome || pedido.includes(x.nome) || x.nome.includes(pedido)))
     .sort((a, b) => b.nome.length - a.nome.length)[0]?.c;
 };
+
+export type LinhaComCurso = LinhaDaMatriz & { status?: string | null; curso_id?: string | null };
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A pós existe no catálogo e nenhuma linha da tabela de formação aponta para ela? Caso de 04/12 a 10/12/2026:
+ * "Marketing e Vendas no Agronegócio" foi lançada sem linha, a IA da matriz recebia a tabela sem a pós e
+ * reprovava todo mundo (5 leads). Pelo NOME o código não distingue "sem regra" de "escrita diferente" (5 das 24
+ * pós não casavam), por isso a conferência é pelo id do curso (`cursos_pos_graduacao.curso_id`). Sem id
+ * resolvido, ou com a coluna ainda vazia, nada muda: segue a matriz.
+ */
+export function semRegraCadastrada(linhas: readonly LinhaComCurso[] | null | undefined, cursoId: string | null): boolean {
+  if (!cursoId || !RE_UUID.test(cursoId)) return false;
+  const ligadas = (linhas ?? []).filter((l) => l.curso_id);
+  return ligadas.length > 0 && !ligadas.some((l) => l.curso_id === cursoId);
+}

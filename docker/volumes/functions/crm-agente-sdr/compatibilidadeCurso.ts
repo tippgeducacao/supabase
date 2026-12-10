@@ -11,7 +11,8 @@ import {
 import { aplicarColetaNaJornada, carregarFicha, registrarNaJornada, type FichaCarregada } from './fichaAtendimento.ts';
 import { atualizarLead } from './historico.ts';
 import {
-  type LinhaDaMatriz, aceitaQualquerFormacao, chaveFormacao, formacoesDaLista, linhaDoCurso, semPontuacao, soParaVeterinario,
+  type LinhaComCurso, type LinhaDaMatriz, aceitaQualquerFormacao, chaveFormacao, formacoesDaLista, linhaDoCurso, semPontuacao, semRegraCadastrada,
+  soParaVeterinario,
 } from './linhaDaMatriz.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
 import { MATRIZ_SYSTEM, MATRIZ_USER_TEMPLATE } from './prompts.ts';
@@ -370,6 +371,17 @@ export async function verificarCompatibilidade(
   return final;
 }
 
+const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- cliente do banco sem tipo neste arquivo
+async function idDoCurso(supabase: any, nome: unknown): Promise<string | null> {
+  try {
+    const { data } = await supabase.rpc('fn_sdr_api_resolver_pos_graduacao', { p_valor: String(nome ?? '') });
+    const id = String((data as { id?: unknown } | null)?.id ?? '');
+    return RE_UUID.test(id) ? id : null;
+  } catch { return null; }
+}
+
 async function avaliarCompatibilidade(
   supabase: any, input: any, ctx: CtxConversa, toolUseId: string,
   opcoes: { ficha?: FichaCarregada; prazoModeloMs?: number },
@@ -466,12 +478,25 @@ async function avaliarCompatibilidade(
   }
 
   // ORDER BY estável: a tabela entra no system cacheado — ordem variável = cache miss.
-  const { data: cursos, error } = await supabase
+  const { data: linhas, error } = await supabase
     .from('cursos_pos_graduacao')
-    .select('pos_graduacao, pode_fazer, parcialmente_aceitas, status')
+    .select('pos_graduacao, pode_fazer, parcialmente_aceitas, status, curso_id')
     .eq('status', 'ativo')
     .order('pos_graduacao');
   if (error) throw new Error(`cursos_pos_graduacao: ${error.message}`);
+  // O id do curso serve só à conferência abaixo: a tabela vai para a IA da matriz como sempre foi.
+  const cursos = (linhas ?? []).map((l: LinhaComCurso) => ({
+    pos_graduacao: l.pos_graduacao, pode_fazer: l.pode_fazer, parcialmente_aceitas: l.parcialmente_aceitas, status: l.status,
+  }));
+  if ((linhas ?? []).some((l: LinhaComCurso) => l.curso_id) && semRegraCadastrada(linhas, await idDoCurso(supabase, input.curso_interesse))) {
+    console.error(`[crm-agente-sdr] pós sem regra de formação cadastrada: ${String(input.curso_interesse ?? '')}`);
+    return {
+      id: toolUseId, output: 'APROVADO', compativel: true, pode_cursar: true, sem_regra_cadastrada: true,
+      curso_solicitado: input.curso_interesse ?? null, formacao_identificada: input.formacao_academica ?? null,
+      curso_alternativo: null, curso_alternativo_recomendado: false, mensagem_para_lead: null,
+      resultado: 'Esta pós ainda não tem regra de formação cadastrada no sistema, então nada foi reprovado: o monitor confere a formação na reunião. Siga o atendimento.',
+    };
+  }
 
   // No n8n a tabela chegava ao agente via tool getAll; aqui vai injetada no system.
   const system = `${MATRIZ_SYSTEM}\n\n---\n\n## TABELA cursos_pos_graduacao (status = 'ativo') — FONTE DA VERDADE\n\n${JSON.stringify(cursos, null, 1)}`;
