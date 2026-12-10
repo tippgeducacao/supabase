@@ -3,10 +3,10 @@
 // Google Meet e que o valor reajusta em 1º de janeiro, e logo em seguida dois horários reais da agenda.
 //
 // Regras decididas por ele:
-//   - só lead que chegou depois que a chave foi ligada (`audio_de_abertura_desde`); quem já estava na base não recebe.
-//     "Chegou" = o primeiro template que ele recebeu (`template_inicial_em`) ou, sem template, a primeira mensagem
-//     da conversa. `cliente_ppg_leads_sdr.created_at` NUNCA é preenchido (0 de 108 mil linhas em 10/12/2026): a
-//     primeira versão lia essa coluna e o áudio não saiu para nenhum lead real (caso do lead final 9774);
+//   - todo lead que fala com a IA de agora em diante, novo ou antigo (decisão de 10/12 às 16h40: "receber uma vez
+//     não tem problema, porque é verdade: as pós vão sofrer reajuste"), desde que ainda não tenha recebido o áudio,
+//     não tenha reunião marcada e não esteja com um horário oferecido ainda por vencer (negociação em andamento).
+//     A primeira regra era "só lead novo": deixou de fora quem respondia a um disparo (caso do lead final 9119);
 //   - uma vez por telefone, para sempre: quem garante é a tabela da trava (audioDeAberturaTrava.ts); a marca em
 //     `jornada.audio_abertura` é só o que a ficha mostra à IA;
 //   - o que o áudio diz entra no histórico da conversa em palavras (registroDoAudioNoHistorico), para a IA saber
@@ -19,7 +19,7 @@
 // Sem horário na agenda o áudio não sai, e a rodada seguinte tenta de novo.
 import { fechoDaQuebra, horariosDaQuebra } from './pedidoDeValor.ts';
 import type { HorarioDaAgenda } from './horarioNoEnvio.ts';
-import { carregarHistorico, gravarMensagem, jidsDoTelefone, type Msg } from './historico.ts';
+import { carregarHistorico, gravarMensagem, type Msg } from './historico.ts';
 import { registrarNaJornada } from './fichaAtendimento.ts';
 import { parDaConsulta } from './followupToques.ts';
 import { opcoesDeAgenda } from './travasDeterministicas.ts';
@@ -60,18 +60,15 @@ export type SituacaoDoAudio = {
   agora: number;
   /** A chave está ligada para todos? */
   ligadaParaTodos: boolean;
-  /** O telefone está na lista de ensaio? Aí a data de cadastro não é conferida. */
+  /** O telefone está na lista de ensaio? Recebe mesmo com a chave desligada para todos. */
   telefoneDeEnsaio: boolean;
-  /** Desde quando vale para todos (ISO). Sem data, ninguém fora da lista de ensaio recebe. */
-  desde: string | null;
-  leadCriadoEm: string | null;
   voz: VozDoAudio | null;
   canal?: string | null;
   /** IA de aula, lead sem pós definida ou recontato de quem faltou: fora do público. */
   foraDoPublico: boolean;
   jaEnviado: boolean;
   agendado: boolean;
-  /** A IA já ofereceu horário nesta conversa (por qualquer caminho). */
+  /** Há horário oferecido nesta conversa que ainda não venceu: a negociação está em andamento. */
   horarioJaOfertado: boolean;
 };
 
@@ -85,12 +82,7 @@ export function cabeAudioDeAbertura(s: SituacaoDoAudio): { cabe: boolean; motivo
   if (s.jaEnviado) return nao('ja_enviado');
   if (s.agendado) return nao('reuniao_marcada');
   if (s.horarioJaOfertado) return nao('horario_ja_ofertado');
-  if (!s.telefoneDeEnsaio) {
-    const desde = Date.parse(String(s.desde ?? ''));
-    const criado = Date.parse(String(s.leadCriadoEm ?? ''));
-    if (!Number.isFinite(desde) || !Number.isFinite(criado) || criado < desde) return nao('lead_antigo');
-  }
-  return { cabe: true, motivo: 'lead_novo' };
+  return { cabe: true, motivo: 'abertura' };
 }
 
 /** A mensagem dos horários que segue o áudio: a mesma frase da quebra do valor, com os horários da agenda. */
@@ -102,20 +94,19 @@ export function falaDosHorariosDoAudio(horarios: readonly HorarioDaAgenda[], hoj
 // deno-lint-ignore no-explicit-any
 type Banco = { from: (tabela: string) => any };
 
-export type ConfigDoAudio = { ligadaParaTodos: boolean; telefoneDeEnsaio: boolean; desde: string | null };
+export type ConfigDoAudio = { ligadaParaTodos: boolean; telefoneDeEnsaio: boolean };
 
 export async function lerConfigDoAudio(supabase: Banco, telefone: string): Promise<ConfigDoAudio> {
-  const desligada: ConfigDoAudio = { ligadaParaTodos: false, telefoneDeEnsaio: false, desde: null };
+  const desligada: ConfigDoAudio = { ligadaParaTodos: false, telefoneDeEnsaio: false };
   try {
     const { data, error } = await supabase.from('crm_agente_sdr_config')
-      .select('audio_de_abertura, audio_de_abertura_telefones, audio_de_abertura_desde').eq('id', 1).maybeSingle();
+      .select('audio_de_abertura, audio_de_abertura_telefones').eq('id', 1).maybeSingle();
     if (error || !data) return desligada;
     const fim = String(telefone ?? '').replace(/\D/g, '').slice(-8);
     const lista: unknown[] = Array.isArray(data.audio_de_abertura_telefones) ? data.audio_de_abertura_telefones : [];
     return {
       ligadaParaTodos: data.audio_de_abertura === true,
       telefoneDeEnsaio: fim.length === 8 && lista.some((t) => String(t).replace(/\D/g, '').slice(-8) === fim),
-      desde: data.audio_de_abertura_desde ? String(data.audio_de_abertura_desde) : null,
     };
   } catch { return desligada; }
 }
@@ -128,20 +119,9 @@ export async function vozDoNumero(supabase: Banco, waAccountId: string | null): 
   } catch { return null; }
 }
 
-/**
- * Quando este lead chegou: o primeiro template que recebeu ou, sem template, a primeira mensagem da conversa.
- * null = não deu para saber (e aí o áudio não sai: na dúvida, é lead antigo).
- */
-export async function inicioDoLead(supabase: Banco, remotejid: string): Promise<string | null> {
-  try {
-    const jids = jidsDoTelefone(remotejid);
-    const { data: lead } = await supabase.from('cliente_ppg_leads_sdr').select('template_inicial_em')
-      .in('remotejid', jids).order('id', { ascending: false }).limit(1).maybeSingle();
-    const { data: msg } = await supabase.from('cliente_ppg_mensagens_sdr').select('timestamp')
-      .in('remotejid', jids).order('timestamp', { ascending: true }).limit(1).maybeSingle();
-    const datas = [lead?.template_inicial_em, msg?.timestamp].map((d) => Date.parse(String(d ?? ''))).filter(Number.isFinite);
-    return datas.length ? new Date(Math.min(...datas)).toISOString() : null;
-  } catch { return null; }
+/** Algum horário oferecido nesta conversa ainda não venceu? (data e hora da agenda, em Brasília) */
+export function temHorarioEmAberto(historico: readonly Msg[], agora: number): boolean {
+  return (opcoesDeAgenda(historico) ?? []).some((o) => Date.parse(`${o.data}T${o.horario}:00-03:00`) > agora);
 }
 
 /**
@@ -156,21 +136,20 @@ export async function prepararAudioDeAbertura(supabase: Banco, o: {
   if (!config.ligadaParaTodos && !config.telefoneDeEnsaio) return { previsto: null, motivo: 'chave_desligada' };
   const jornada = (o.lead?.jornada && typeof o.lead.jornada === 'object' ? o.lead.jornada : {}) as { audio_abertura?: { enviado_em?: unknown } };
   const base: SituacaoDoAudio = {
-    agora: o.agora ?? Date.now(), ...config, leadCriadoEm: null,
+    agora: o.agora ?? Date.now(), ...config,
     voz: 'masculina', canal: o.canal, foraDoPublico: o.foraDoPublico, jaEnviado: Boolean(jornada.audio_abertura?.enviado_em),
     agendado: o.lead?.agendado === true, horarioJaOfertado: false,
   };
   // Primeiro o que não custa consulta; a voz do número e o histórico só são lidos quando o resto já cabe.
-  const semConsulta = cabeAudioDeAbertura({ ...base, leadCriadoEm: config.desde });
+  const semConsulta = cabeAudioDeAbertura(base);
   if (!semConsulta.cabe) return { previsto: null, motivo: semConsulta.motivo };
-  const leadCriadoEm = config.telefoneDeEnsaio ? null : await inicioDoLead(supabase, o.remotejid);
   // A trava do banco (audioDeAberturaTrava.ts) vale mais que a marca da jornada: o lead pode ter sido recriado.
   if (await audioJaReservado(supabase, o.telefone, base.agora)) return { previsto: null, motivo: 'ja_enviado' };
   const voz = await vozDoNumero(supabase, o.waAccountId);
   let horarioJaOfertado = false;
-  try { horarioJaOfertado = Boolean(opcoesDeAgenda(await carregarHistorico(supabase, o.remotejid))?.length); }
+  try { horarioJaOfertado = temHorarioEmAberto(await carregarHistorico(supabase, o.remotejid), base.agora); }
   catch { return { previsto: null, motivo: 'historico_indisponivel' }; }
-  const decisao = cabeAudioDeAbertura({ ...base, leadCriadoEm, voz, horarioJaOfertado });
+  const decisao = cabeAudioDeAbertura({ ...base, voz, horarioJaOfertado });
   return decisao.cabe && voz ? { previsto: { voz, roteiro: roteiroDoLead(o.telefone) }, motivo: decisao.motivo } : { previsto: null, motivo: decisao.motivo };
 }
 

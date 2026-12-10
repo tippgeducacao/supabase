@@ -1,29 +1,35 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  ARQUIVO_DO_AUDIO, AUDIO_DE_ABERTURA_VALE_ATE, bytesDoAudio, cabeAudioDeAbertura, enviarAudioDeAbertura, linhaDoAudioDeAbertura, roteiroDoLead,
+  ARQUIVO_DO_AUDIO, AUDIO_DE_ABERTURA_VALE_ATE, bytesDoAudio, cabeAudioDeAbertura, enviarAudioDeAbertura, linhaDoAudioDeAbertura, roteiroDoLead, temHorarioEmAberto,
   urlDoAudio, type SituacaoDoAudio,
 } from './audioDeAbertura.ts';
 import { avaliarFicha, montarBlocoFicha } from './fichaAtendimento.ts';
 
 const AGORA = Date.parse('2026-12-11T15:00:00.000Z');
 const base = (extra: Partial<SituacaoDoAudio> = {}): SituacaoDoAudio => ({
-  agora: AGORA, ligadaParaTodos: true, telefoneDeEnsaio: false, desde: '2026-12-10T20:00:00.000Z', leadCriadoEm: '2026-12-11T12:00:00.000Z',
+  agora: AGORA, ligadaParaTodos: true, telefoneDeEnsaio: false,
   voz: 'masculina', canal: 'whatsapp', foraDoPublico: false, jaEnviado: false, agendado: false, horarioJaOfertado: false, ...extra,
 });
 const horario = (data: string, hora: string) => ({ data, dia_semana: 'sexta', horario: hora, display: hora.replace(':00', 'h').replace(':', 'h'), vendedor_id: 7, vendedor_nome: 'Monitor' });
 
 describe('áudio de abertura: quem recebe', () => {
-  it('lead novo de pós, cadastrado depois que a chave foi ligada: recebe', () => {
-    expect(cabeAudioDeAbertura(base())).toEqual({ cabe: true, motivo: 'lead_novo' });
+  // Decisão de 10/12/2026 às 16h40 (caso do lead final 9119, na base desde julho, que respondeu a um disparo e ficou
+  // sem o áudio): vale para todo lead, novo ou antigo. "O problema é receber 2 vezes; uma vez não tem problema."
+  it('todo lead que fala com a IA recebe, novo ou antigo: não existe mais "lead antigo"', () => {
+    expect(cabeAudioDeAbertura(base())).toEqual({ cabe: true, motivo: 'abertura' });
+    expect(base()).not.toHaveProperty('leadCriadoEm');
   });
-  it('quem já estava na base não recebe, nem sem a data de início gravada', () => {
-    expect(cabeAudioDeAbertura(base({ leadCriadoEm: '2026-12-09T12:00:00.000Z' })).motivo).toBe('lead_antigo');
-    expect(cabeAudioDeAbertura(base({ desde: null })).motivo).toBe('lead_antigo');
-    expect(cabeAudioDeAbertura(base({ leadCriadoEm: null })).motivo).toBe('lead_antigo');
+  it('o telefone de ensaio recebe mesmo com a chave desligada para todos', () => {
+    expect(cabeAudioDeAbertura(base({ ligadaParaTodos: false, telefoneDeEnsaio: true })).cabe).toBe(true);
   });
-  it('no telefone de ensaio a data do cadastro não é conferida', () => {
-    expect(cabeAudioDeAbertura(base({ ligadaParaTodos: false, telefoneDeEnsaio: true, leadCriadoEm: '2026-01-01T00:00:00.000Z' })).cabe).toBe(true);
+  it('horário oferecido só segura o áudio enquanto não venceu (negociação em andamento)', () => {
+    const consulta = (data: string, hora: string) => [{ role: 'user', content: [{ type: 'tool_result', content: JSON.stringify({ slots_raw: [{ data, horario: hora, vendedor_id: 7 }] }) }] }] as never;
+    // AGORA = 11/12 às 12h de Brasília.
+    expect(temHorarioEmAberto(consulta('2026-12-11', '17:00'), AGORA)).toBe(true);
+    expect(temHorarioEmAberto(consulta('2026-12-11', '09:00'), AGORA)).toBe(false);
+    expect(temHorarioEmAberto(consulta('2026-07-10', '15:00'), AGORA)).toBe(false);
+    expect(temHorarioEmAberto([], AGORA)).toBe(false);
   });
   it('uma vez por lead; nunca com reunião marcada, horário já ofertado, número sem voz, webchat ou fora do SDR de pós', () => {
     expect(cabeAudioDeAbertura(base({ jaEnviado: true })).motivo).toBe('ja_enviado');
@@ -36,8 +42,8 @@ describe('áudio de abertura: quem recebe', () => {
   });
   it('o áudio fala no valor de 2026: a partir de 01/01/2027 (São Paulo) não sai mais', () => {
     expect(AUDIO_DE_ABERTURA_VALE_ATE).toBe('2027-01-01T03:00:00.000Z');
-    expect(cabeAudioDeAbertura(base({ agora: Date.parse('2027-01-01T02:59:00.000Z'), leadCriadoEm: '2026-12-31T12:00:00.000Z' })).cabe).toBe(true);
-    expect(cabeAudioDeAbertura(base({ agora: Date.parse('2027-01-01T03:00:00.000Z'), leadCriadoEm: '2026-12-31T12:00:00.000Z' })).motivo).toBe('audio_vencido');
+    expect(cabeAudioDeAbertura(base({ agora: Date.parse('2027-01-01T02:59:00.000Z') })).cabe).toBe(true);
+    expect(cabeAudioDeAbertura(base({ agora: Date.parse('2027-01-01T03:00:00.000Z') })).motivo).toBe('audio_vencido');
   });
   it('metade dos leads em cada roteiro, sempre o mesmo para o mesmo telefone', () => {
     expect(roteiroDoLead('5546999990002')).toBe('A');
@@ -153,34 +159,5 @@ describe('áudio de abertura: a ficha e a rodada', () => {
     const iAudio = fonte.indexOf('if (audioDeAbertura.previsto && envio?.aceitos && !pausouPorTool && !encerrouPorTool && !encerramento && !agendouNestaRodada) {');
     expect(iResposta).toBeGreaterThan(0);
     expect(iAudio).toBeGreaterThan(iResposta);
-  });
-});
-
-describe('áudio de abertura: quando o lead chegou (caso do lead final 9774, 10/12/2026)', () => {
-  // cliente_ppg_leads_sdr.created_at nunca é preenchido: a 1ª versão lia essa coluna e todo lead real virava
-  // "lead antigo". O que diz quando o lead chegou é o 1º template ou, sem template, a 1ª mensagem da conversa.
-  const banco = (dados: Record<string, unknown>) => ({
-    from: (tabela: string) => {
-      const q: any = { select: () => q, in: () => q, order: () => q, limit: () => q, maybeSingle: () => Promise.resolve({ data: dados[tabela] ?? null, error: null }) };
-      return q;
-    },
-  });
-  it('vale o primeiro template; sem template, a primeira mensagem; sem nada, não dá para saber', async () => {
-    const { inicioDoLead } = await import('./audioDeAbertura');
-    const jid = '5563981009774@s.whatsapp.net';
-    expect(await inicioDoLead(banco({ cliente_ppg_leads_sdr: { template_inicial_em: '2026-12-10T18:47:00.000Z' }, cliente_ppg_mensagens_sdr: { timestamp: '2026-12-10T18:47:05.000Z' } }), jid))
-      .toBe('2026-12-10T18:47:00.000Z');
-    expect(await inicioDoLead(banco({ cliente_ppg_leads_sdr: { template_inicial_em: null }, cliente_ppg_mensagens_sdr: { timestamp: '2026-12-10T19:00:00.000Z' } }), jid))
-      .toBe('2026-12-10T19:00:00.000Z');
-    // Lead antigo que recebeu template novo hoje: a conversa dele começou antes, e é ela que vale.
-    expect(await inicioDoLead(banco({ cliente_ppg_leads_sdr: { template_inicial_em: '2026-12-10T18:47:00.000Z' }, cliente_ppg_mensagens_sdr: { timestamp: '2026-11-01T12:00:00.000Z' } }), jid))
-      .toBe('2026-11-01T12:00:00.000Z');
-    expect(await inicioDoLead(banco({}), jid)).toBe(null);
-  });
-  it('o código do áudio não lê created_at do lead (a coluna é sempre vazia)', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { join } = await import('node:path');
-    const codigo = readFileSync(join(__dirname, 'audioDeAbertura.ts'), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
-    expect(codigo).not.toContain('created_at');
   });
 });
