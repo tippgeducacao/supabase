@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { encode as base64Encode, decode as base64Decode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 import { limparSaidaIA, tirarTravessao } from "../_shared/limparSaidaIA.ts";
 import { exigirAcesso, respostaAcessoNegado, type Chamador } from "../_shared/acesso.ts";
+import { corrigir, glossario } from "../_shared/dicionarioVet.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -303,6 +304,9 @@ ${bp?.regras_estilo ? `REGRAS DE ESTILO:\n${semTravessao(bp.regras_estilo)}` : "
    - NÃO use clichês genéricos ou frases que poderiam servir para qualquer nicho
    - NÃO seja vago: toda frase deve agregar valor real
 
+7. **DICIONÁRIO VET** (nomes das marcas, termos técnicos e erros que não podem sair):
+${glossario()}
+
 Gere APENAS a legenda, sem explicações adicionais. A legenda deve estar pronta para ser usada diretamente no Instagram.`;
 
     // 4. Build user message
@@ -391,7 +395,7 @@ Gere APENAS a legenda, sem explicações adicionais. A legenda deve estar pronta
         const gj = await gemRes.json();
         // Mesma trava determinística do disparo (`generate-dispatch`): instruir o modelo
         // resolve quase sempre, e "quase" não serve para texto que vai colado no Instagram.
-        const caption = limparSaidaIA((gj?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join(""));
+        const caption = corrigir(limparSaidaIA((gj?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("")));
         if (genVId) {
           await supabase.from("ai_generations").update({
             caption_generated: caption,
@@ -485,7 +489,7 @@ Gere APENAS a legenda, sem explicações adicionais. A legenda deve estar pronta
       }, "Claude API error");
 
       const result = await claudeRes.json();
-      const caption = limparSaidaIA(result?.content?.[0]?.text || "");
+      const caption = corrigir(limparSaidaIA(result?.content?.[0]?.text || ""));
       const elapsedSec = Math.round((Date.now() - startTime) / 1000);
 
       const inputTokens = result?.usage?.input_tokens || 500;

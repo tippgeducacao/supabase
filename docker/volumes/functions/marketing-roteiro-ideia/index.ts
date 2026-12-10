@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { tirarTravessao } from "../_shared/limparSaidaIA.ts";
+import { corrigir, glossario } from "../_shared/dicionarioVet.ts";
 
 /**
  * ROTEIRO DE UMA IDEIA DO BANCO — um FORMATO por chamada.
@@ -93,7 +94,7 @@ const REGRA_CTA: Record<string, string> = {
 };
 
 function limpar(v: any): any {
-  if (typeof v === "string") return tirarTravessao(v).trim();
+  if (typeof v === "string") return corrigir(tirarTravessao(v)).trim();
   if (Array.isArray(v)) return v.map(limpar);
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, limpar(x)]));
   return v;
@@ -245,7 +246,10 @@ REGRAS
 - "uso_das_imagens": como usar as imagens de referência enviadas (em qual slide/tela, recorte, o que evitar nelas). Sem imagens, escreva "Nenhuma imagem de referência enviada."
 - "legenda": pronta para publicar, até 2.200 caracteres, sem hashtag no meio do texto (no máximo 5 no fim).
 - "fontes": as etiquetas K que você usou e para quê. Se não usou nenhuma, lista vazia.
-- Sem travessão (— ou –). Sem tom de coach, sem frase motivacional vazia.`;
+- Sem travessão (— ou –). Sem tom de coach, sem frase motivacional vazia.
+
+DICIONÁRIO VET (nomes das marcas, termos técnicos e erros que não podem sair):
+${glossario()}`;
 
     const pedido = [
       `IDEIA: ${ideia.titulo}`,
