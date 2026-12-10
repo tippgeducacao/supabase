@@ -178,7 +178,7 @@ export async function urlDoAudio(arquivo: string, deps: {
 
 // ── o envio ──────────────────────────────────────────────────────────────────
 export type ResultadoDoAudio =
-  | { enviado: false; motivo: string }
+  | { enviado: false; motivo: string; erro?: string }
   | { enviado: true; horarios: HorarioDaAgenda[]; fala: string; voz: VozDoAudio; roteiro: RoteiroDoAudio; horariosEnviados: boolean };
 
 /**
@@ -210,9 +210,10 @@ export async function enviarAudioDeAbertura(o: {
   if (!horarios.length) return { enviado: false, motivo: 'agenda_sem_horario' };
   const arquivo = ARQUIVO_DO_AUDIO[o.previsto.voz][o.previsto.roteiro];
   let aceito = false;
+  let erro: string | undefined;
   try { aceito = await o.enviarAudio(await o.url(arquivo), arquivo); }
-  catch (e) { console.error('[crm-agente-sdr] áudio de abertura (envio):', (e as Error)?.message ?? e); }
-  if (!aceito) return { enviado: false, motivo: 'audio_nao_saiu' };
+  catch (e) { erro = String((e as Error)?.message ?? e); console.error('[crm-agente-sdr] áudio de abertura (envio):', erro); }
+  if (!aceito) return { enviado: false, motivo: 'audio_nao_saiu', ...(erro ? { erro } : {}) };
   try { await o.marcar({ enviado_em: new Date(o.agora).toISOString(), ...o.previsto }); }
   catch (e) { console.error('[crm-agente-sdr] áudio de abertura (jornada):', (e as Error)?.message ?? e); }
   await (o.esperar ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(ESPERA_ANTES_DOS_HORARIOS_MS);
@@ -280,7 +281,7 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
     });
     o.tel.registrar('audio_de_abertura', r.enviado
       ? { enviado: true, voz: r.voz, roteiro: r.roteiro, horarios: r.horarios.map((h) => `${h.data} ${h.horario}`), horarios_enviados: r.horariosEnviados }
-      : { enviado: false, motivo: r.motivo });
+      : { enviado: false, motivo: r.motivo }, undefined, r.enviado ? undefined : r.erro);
   } catch (e) {
     console.error('[crm-agente-sdr] áudio de abertura:', (e as Error)?.message ?? e);
     o.tel.registrar('audio_de_abertura', { enviado: false, motivo: 'erro' }, undefined, (e as Error)?.message ?? String(e));
