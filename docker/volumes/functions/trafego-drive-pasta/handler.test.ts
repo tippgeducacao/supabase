@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ErroDrive, LIMITE_MINIATURAS_POR_CHAMADA, lerLinkDoDrive, listarDoDrive, miniaturasDoDrive, type Dependencias } from "./handler";
+import { ErroDrive, LIMITE_MINIATURAS_POR_CHAMADA, lerLinkDoDrive, listarDoDrive, miniaturasDoDrive, tamanhoDaMiniatura, type Dependencias } from "./handler";
 
 const PASTA = "application/vnd.google-apps.folder";
 const RAIZ = "1AbCdEfGhIjKlMnOpQrStUv";
@@ -139,6 +139,16 @@ describe("miniaturasDoDrive", () => {
   it("sem conexão: 412 (a tela fica no ícone)", async () => {
     const f = driveFalso({});
     await expect(miniaturasDoDrive(["1PecaComMiniatura01"], deps(f, null).d)).rejects.toMatchObject({ status: 412 });
+  });
+
+  it("tamanho pedido (pasta da Esteira, peça aberta): busca a miniatura maior, dentro de 240 a 1600", async () => {
+    const f = driveFalso({
+      "/files/1PecaComMiniatura01?": () => resposta({ id: "1PecaComMiniatura01", mimeType: "image/png", thumbnailLink: "https://lh3.googleusercontent.com/m1=s220" }),
+      "lh3.googleusercontent.com/m1=s1600": () => resposta("GRANDE", 200, "image/png"),
+    });
+    const r = await miniaturasDoDrive(["1PecaComMiniatura01"], deps(f).d, {}, 1600);
+    expect(r["1PecaComMiniatura01"]).toBe(`data:image/png;base64,${btoa("GRANDE")}`);
+    expect([tamanhoDaMiniatura(undefined), tamanhoDaMiniatura("480"), tamanhoDaMiniatura(5000), tamanhoDaMiniatura(10)]).toEqual([240, 480, 1600, 240]);
   });
 
   it("passa do teto por chamada: corta em 40", async () => {

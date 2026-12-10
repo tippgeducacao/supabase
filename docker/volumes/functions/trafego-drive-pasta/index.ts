@@ -2,7 +2,7 @@
 // Quem chama: o bloco "Tráfego pago" da tarefa (Link do Drive). Regra e porquês em ./handler.ts.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
-import { ErroDrive, listarDoDrive, miniaturasDoDrive, type Dependencias } from "./handler.ts";
+import { ErroDrive, listarDoDrive, miniaturasDoDrive, tamanhoDaMiniatura, type Dependencias } from "./handler.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const corpo = (await req.json().catch(() => ({}))) as { link?: string; miniaturas?: unknown };
+    const corpo = (await req.json().catch(() => ({}))) as { link?: string; miniaturas?: unknown; tamanho?: unknown };
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const deps: Dependencias = {
       fetch,
@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
     // Miniaturas das peças já no pedido (lista do pedido e Esteira): { miniaturas: [ids do Drive] }.
     if (Array.isArray(corpo.miniaturas)) {
       const motivos: Record<string, number> = {};
-      const miniaturas = await miniaturasDoDrive(corpo.miniaturas as string[], deps, motivos);
+      const miniaturas = await miniaturasDoDrive(corpo.miniaturas as string[], deps, motivos, tamanhoDaMiniatura(corpo.tamanho));
       const ok = Object.values(miniaturas).filter(Boolean).length;
       // Só contagem e motivo (status do Drive), nunca id de arquivo nem token: é o que explica o ícone na tela.
       console.log("[trafego-drive-pasta] miniaturas", JSON.stringify({ pedidas: Object.keys(miniaturas).length, ok, motivos }));

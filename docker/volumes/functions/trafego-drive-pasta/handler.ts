@@ -288,12 +288,20 @@ export async function listarDoDrive(link: string, deps: Dependencias): Promise<R
 // ícone, sem erro: miniatura é enfeite, não pode travar o pedido.
 export const LIMITE_MINIATURAS_POR_CHAMADA = 40;
 
+/** Lado maior da miniatura, em px. 240 na lista; a pasta da Esteira (10/12/2026) pede 480 e a peça aberta, 1600. */
+export function tamanhoDaMiniatura(pedido: unknown): number {
+  const n = Math.round(Number(pedido));
+  return Number.isFinite(n) && n > 0 ? Math.min(1600, Math.max(240, n)) : 240;
+}
+
 export async function miniaturasDoDrive(
   ids: string[],
   deps: Dependencias,
   /** Opcional: conta o motivo de cada peça que voltou sem miniatura (vai para o log da edge). */
   motivos: Record<string, number> = {},
+  tamanho = 240,
 ): Promise<Record<string, string | null>> {
+  const lado = tamanhoDaMiniatura(tamanho);
   const validos = [...new Set((ids ?? []).filter((id) => typeof id === "string" && /^[\w-]{10,}$/.test(id)))]
     .slice(0, LIMITE_MINIATURAS_POR_CHAMADA);
   const saida: Record<string, string | null> = {};
@@ -319,7 +327,7 @@ export async function miniaturasDoDrive(
       }
       if (!link) return falhou(id, "drive_sem_miniatura");
       try {
-        const r = await deps.fetch(link.replace(/=s\d+$/, "=s240"), { headers: { Authorization: `Bearer ${token}` } });
+        const r = await deps.fetch(link.replace(/=s\d+$/, `=s${lado}`), { headers: { Authorization: `Bearer ${token}` } });
         if (!r.ok) return falhou(id, `miniatura_${r.status}`);
         const tipo = r.headers.get("content-type") ?? "image/jpeg";
         saida[id] = `data:${tipo};base64,${base64(new Uint8Array(await r.arrayBuffer()))}`;
