@@ -77,4 +77,9 @@ describe("pod-youtube-metricas", () => {
     const saida = unificarPatrocinadores([v(["Akso", "MSD"]), v(["AKSO", "Msd"]), v(["Akso"]), v(["Elanco"])]);
     expect(saida.map((x) => x.patrocinadores)).toEqual([["Akso", "MSD"], ["Akso", "MSD"], ["Akso"], ["Elanco"]]);
   });
+
+  it("lê também o bloco antigo, na ordem da descrição e com marcador *", () => {
+    const d = "Texto\n*Este episódio chega até você através do apoio das empresas:\n\n- Novonesis (https://novonesis.com/)\n* Zoetis (https://z.com)\n- PPGVET (https://ppgvet.com.br/)\n- Ceva\n\nSiga";
+    expect(patrocinadoresDaDescricao(d)).toEqual(["Novonesis", "Zoetis", "Ceva"]);
+  });
 });

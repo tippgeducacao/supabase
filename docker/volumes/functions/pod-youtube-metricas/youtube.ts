@@ -38,9 +38,11 @@ export interface Video {
   patrocinadores: string[];
 }
 
-// Bloco padrão da descrição dos episódios completos:
-//   "*O SuinoCast só é possível com o apoio de empresas inovadoras como:" + uma linha "- Nome (link)" por empresa.
-const BLOCO_APOIO = /s[óo] [ée] poss[íi]vel com o apoio de[^\n]*\n/i;
+// Bloco padrão da descrição dos episódios completos, uma linha "- Nome (link)" por empresa:
+//   desde ~09/2026: "*O SuinoCast só é possível com o apoio de empresas inovadoras como:"
+//   antes:          "*Este episódio chega até você através do apoio das empresas:"
+// A ordem da lista é mantida (a 1ª empresa costuma ser a do episódio).
+const BLOCO_APOIO = /(?:s[óo] [ée] poss[íi]vel com o apoio de|chega at[ée] voc[êe] atrav[ée]s do apoio d)[^\n]*\n/i;
 const INVISIVEIS = /[\u200B-\u200D\u2060\uFEFF]/g;
 const CASA = "ppgvet"; // quem produz os podcasts: não é patrocinador
 
