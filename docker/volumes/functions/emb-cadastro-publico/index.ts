@@ -10,7 +10,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { problemaDaSenha } from "../_shared/senhaForte.ts";
 import {
-  apelidoDoNome, dadosNormalizados, fotoDoDataUrl, validarCadastro, type CadastroEmbaixador,
+  apelidoDoLinkDaPagina, apelidoDoNome, dadosNormalizados, fotoDoDataUrl, validarCadastro, type CadastroEmbaixador,
 } from "../_shared/embaixadorCadastro.ts";
 import {
   emailValido, enviarEmailDoEmbaixador, hashToken, ipDoPedido, linkDoToken, novoToken, origemDoPortal,
@@ -274,7 +274,10 @@ Deno.serve(async (req) => {
       };
 
       const embId = embConvidado?.id ?? crypto.randomUUID();
-      const apelido = await apelidoLivre(apelidoDoNome(n.nome), embId);
+      // Link da página do marketing colado no cadastro vira o apelido (é ele que liga o lead ao embaixador);
+      // sem link reconhecido, o apelido sai do nome, como sempre. Apelido já tomado ganha sufixo (-2…) e a
+      // Gestão mostra, para a equipe conferir antes de ativar.
+      const apelido = await apelidoLivre(apelidoDoLinkDaPagina(dados.link_pagina) ?? apelidoDoNome(n.nome), embId);
 
       // Foto primeiro: sem ela não há cadastro.
       const ext = foto!.mime === "image/png" ? "png" : foto!.mime === "image/webp" ? "webp" : "jpg";

@@ -26,6 +26,8 @@ export interface CadastroEmbaixador {
   uf: string;
   bio: string;
   frase?: string;
+  /** Link da página que o marketing fez para a pessoa (opcional): dele sai o apelido. Não é gravado como está. */
+  link_pagina?: string;
   instagram?: string;
   linkedin?: string;
   cnpj?: string;
@@ -83,6 +85,37 @@ export function apelidoDoNome(nome: string): string {
   return base.length >= 3 ? base : `embaixador-${base || "ppgvet"}`.slice(0, 50);
 }
 
+/** Domínio das páginas de embaixador que o marketing publica. Outro endereço não vira apelido. */
+export const DOMINIO_PAGINAS_EMBAIXADOR = "site.ppgvet.com.br";
+
+/**
+ * Apelido que vem do link da página do marketing, ou null se o texto não for um link dela.
+ * "https://site.ppgvet.com.br/pos-rngb/leonardo?utm_campaign=leonardo" → "leonardo".
+ * Vale o último trecho do caminho (/pos-<sigla>/<apelido>); sem caminho de embaixador, o `utm_campaign`.
+ * Só aceita o domínio das páginas do marketing, para ninguém colar um link qualquer.
+ */
+export function apelidoDoLinkDaPagina(entrada: string | undefined | null): string | null {
+  const texto = limpar(entrada);
+  if (!texto) return null;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(texto) ? texto : `https://${texto}`);
+  } catch {
+    return null; // texto que não é endereço
+  }
+  if (!/^https?:$/.test(url.protocol) || url.hostname.toLowerCase() !== DOMINIO_PAGINAS_EMBAIXADOR) return null;
+  const valido = (s: string | undefined) => {
+    const a = (s ?? "").trim().toLowerCase();
+    return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(a) && a.length >= 3 && a.length <= 50 ? a : null;
+  };
+  const partes = url.pathname.split("/").filter(Boolean);
+  if (partes.length === 2 && /^pos-[a-z0-9-]+$/i.test(partes[0])) {
+    const doCaminho = valido(decodeURIComponent(partes[1]));
+    if (doCaminho) return doCaminho;
+  }
+  return valido(url.searchParams.get("utm_campaign") ?? undefined);
+}
+
 /** Nome abreviado para o painel do embaixador: "Carlos Mendes Souza" → "Carlos M." */
 export function nomeAbreviado(nome: string): string {
   const partes = limpar(nome).split(" ").filter(Boolean);
@@ -130,6 +163,7 @@ export function validarCadastro(c: CadastroEmbaixador, opcoes: { pessoal?: boole
   if (!UFS.includes(limpar(c.uf).toUpperCase() as (typeof UFS)[number])) e.uf = "Escolha o estado.";
   t("bio", 40, 800, "a sua história");
   if (limpar(c.frase).length > 160) e.frase = "Frase: no máximo 160 caracteres.";
+  if (limpar(c.link_pagina).length > 300) e.link_pagina = "Link: no máximo 300 caracteres.";
   if (limpar(c.instagram).length > 120) e.instagram = "Instagram: no máximo 120 caracteres.";
   if (limpar(c.linkedin).length > 200) e.linkedin = "LinkedIn: no máximo 200 caracteres.";
 
