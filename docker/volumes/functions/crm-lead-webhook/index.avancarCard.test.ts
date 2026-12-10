@@ -125,3 +125,66 @@ describe("Criar oportunidade com 'trazer o card destas etapas'", () => {
     expect(gravacoes.crm_oportunidades).toHaveLength(1);
   });
 });
+
+describe("Checkout da matrícula: pós pela página (posPelaPagina)", () => {
+  const SEG = "22222222-2222-4222-8222-222222222222";
+  const posMifv = { sigla: "mifv", curso: "Medicina Integrativa", ficha_id: "ficha-mifv", ficha_slug: "form-pos-mifv", segmento_ids: [SEG], fonte: "sigla" };
+
+  function checkout(resposta: Record<string, unknown> | null) {
+    integracao.config = { ...(integracao.config as object), acoes: { itens: [{ id: "acao-checkout", tipo: "criar_oportunidade", params: {
+      titulo: "{webhook=pos_curso|padrao=Matrícula Pós-Graduação PPGVET} · Checkout", funilId: FUNIL, etapaId: EDITAL,
+      avancarDe: [PRE, EDITAL], responsavel: { estrategia: "nenhum" }, naoCriarRepetidas: true, posPelaPagina: true,
+    } }] } };
+    cliente.rpc.mockImplementation(async (nome: string) => ({ data: nome === "crm_checkout_pos" ? resposta : null, error: null }));
+  }
+
+  async function enviarCheckout() {
+    const resposta = await atender(new Request("https://edge.invalid/crm-lead-webhook?int=teste", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Webhook-Secret": "segredo-sintetico" },
+      body: JSON.stringify({
+        nome: "Pessoa Sintética", email: "sintetica@example.invalid",
+        url: "https://academy.ppgvet.com.br/checkout/matricula?pos_interesse=mifv&pagina=%2Fpos-mifv%2F",
+      }),
+    }));
+    expect(resposta.status).toBe(200);
+    return resposta.json();
+  }
+
+  it("traz o card DA PÓS da página (título dele fica) e grava a pós e a página no card que não as tinha", async () => {
+    checkout({ ...posMifv, card_da_pos: "card-mifv" });
+    cardAnterior = { id: "card-mifv", etapa_id: PRE, recadastros: 0, segmento_ids: [], origem_url: null };
+    const r = await enviarCheckout();
+    expect(r).toMatchObject({ ok: true, oportunidade_id: "card-mifv" });
+    expect(filtrosCard[0]).toMatchObject({ eq_id: "card-mifv", in_etapa_id: [PRE, EDITAL] });
+    expect(gravacoes["crm_oportunidades:update"][0]).toMatchObject({
+      etapa_id: EDITAL, segmento_ids: [SEG], origem_url: "https://site.ppgvet.com.br/pos-mifv/",
+    });
+    expect(gravacoes["crm_oportunidades:update"][0]).not.toHaveProperty("titulo");
+    expect(cliente.rpc).toHaveBeenCalledWith("crm_checkout_pos", { p_sigla: "mifv", p_lead: expect.any(String), p_funil: FUNIL });
+  });
+
+  it("sem pós conhecida: anda o card sem trocar título, pós nem página dele", async () => {
+    checkout(null);
+    cardAnterior = { id: "card-x", etapa_id: PRE, recadastros: 0, segmento_ids: [SEG], origem_url: "https://site.ppgvet.com.br/pos-sa/" };
+    await enviarCheckout();
+    const upd = gravacoes["crm_oportunidades:update"][0];
+    expect(upd).toMatchObject({ etapa_id: EDITAL });
+    expect(upd).not.toHaveProperty("titulo");
+    expect(upd).not.toHaveProperty("segmento_ids");
+    expect(upd).not.toHaveProperty("origem_url");
+  });
+
+  it("sem card no funil: nasce já com a pós (cadência certa) e a página de origem", async () => {
+    checkout({ ...posMifv, card_da_pos: null });
+    await enviarCheckout();
+    expect(gravacoes.crm_oportunidades).toEqual([expect.objectContaining({
+      funil_id: FUNIL, etapa_id: EDITAL, titulo: "Medicina Integrativa · Checkout", segmento_ids: [SEG],
+      origem_url: "https://site.ppgvet.com.br/pos-mifv/",
+    })]);
+  });
+
+  it("webhook sem a opção nem pergunta a pós", async () => {
+    await enviar();
+    expect(cliente.rpc).not.toHaveBeenCalledWith("crm_checkout_pos", expect.anything());
+  });
+});

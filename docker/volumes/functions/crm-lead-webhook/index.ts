@@ -75,6 +75,7 @@ import { nomeComPrefixo } from "./prefixoNome.ts";
 import { codigoErroEmpresa, dadosDaEmpresa, falhaDaEmpresa, responsavelDaEmpresa } from "./empresaWebhook.ts";
 import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
+import { prepararPosDoCheckout, type PosDoCheckout } from "./posDoCheckout.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1449,6 +1450,16 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         // contato, não alimenta o curso/IA e a RPC dele já evita duplicar.
         if (p.entidade === "empresa") continue;
 
+        // PÓS DO CHECKOUT (10/12/2026, opt-in `posPelaPagina`): descobre a pós da página/anúncio,
+        // grava `pos_curso` em `dados` (para o título) e, com `criarCardDaPos`, cadastra na ficha
+        // da pós quem ainda não tem card dela. Regras em posDoCheckout.ts.
+        const posCk: PosDoCheckout | null = p.posPelaPagina === true && leadId && p.funilId
+          ? await prepararPosDoCheckout({
+            admin, dados, payload: payload as Record<string, unknown>, leadId, funilId: p.funilId,
+            criarCard: p.criarCardDaPos === true, reqUrl: req.url, ipOrigem, receber: (r) => receberWebhook(r),
+          })
+          : null;
+
         const tituloResolved =
           resolveWebhookVar(p.titulo, dados).trim() || cursoInteresse || integration.nome || "Oportunidade";
         // "SAC do atendimento" (24/10/2026): em qual SAC 2.0 a resposta do lead nasce. Vazio =
@@ -1473,17 +1484,21 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         // pede para tentar de novo, em vez de deixar dois cards da mesma pessoa.
         const origens = etapasDeOrigem(p);
         if (origens.length && leadId) {
-          const { data: anterior, error: antErr } = await admin
-            .from("crm_oportunidades")
-            .select("id, etapa_id, recadastros")
-            .eq("lead_id", leadId)
-            .eq("funil_id", p.funilId)
-            .eq("status", "aberta")
-            .eq("arquivada", false)
-            .in("etapa_id", origens)
-            .order("criada_em", { ascending: false })
-            .limit(1)
-            .maybeSingle();
+          const cardAberto = (soEste: string | null) => {
+            let q = admin
+              .from("crm_oportunidades")
+              .select("id, etapa_id, recadastros, segmento_ids, origem_url")
+              .eq("lead_id", leadId)
+              .eq("funil_id", p.funilId)
+              .eq("status", "aberta")
+              .eq("arquivada", false)
+              .in("etapa_id", origens);
+            if (soEste) q = q.eq("id", soEste);
+            return q.order("criada_em", { ascending: false }).limit(1).maybeSingle();
+          };
+          // Checkout: o card DA PÓS da página vem primeiro; sem ele, o mais recente (como sempre).
+          let { data: anterior, error: antErr } = await cardAberto(posCk?.cardDaPos ?? null);
+          if (!antErr && !anterior && posCk?.cardDaPos) ({ data: anterior, error: antErr } = await cardAberto(null));
           if (antErr) throw antErr;
           if (anterior?.id) {
             const { data: ordens, error: ordErr } = await admin
@@ -1491,12 +1506,17 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
             if (ordErr) throw ordErr;
             const ordemDe = (id: string) => (ordens ?? []).find((e: any) => e.id === id)?.ordem ?? null;
             const mover = decidirAvanco(ordemDe(anterior.etapa_id), ordemDe(p.etapaId)) === "mover";
+            // Checkout: o card da pós guarda o título dele (o curso); a coluna já diz "Checkout".
+            const manterTitulo = !!posCk;
             const { error: avErr } = await admin
               .from("crm_oportunidades")
               .update({
                 ...(mover
-                  ? { etapa_id: p.etapaId, titulo: tituloResolved }
+                  ? { etapa_id: p.etapaId, ...(manterTitulo ? {} : { titulo: tituloResolved }) }
                   : { recadastro_em: nowIso, recadastro_titulo: tituloResolved, recadastros: (anterior.recadastros ?? 0) + 1 }),
+                // A pós e a página do checkout preenchem o card que ainda não as tinha.
+                ...(posCk?.segmentoIds.length && !(anterior.segmento_ids ?? []).length ? { segmento_ids: posCk.segmentoIds } : {}),
+                ...(posCk?.paginaUrl && !anterior.origem_url ? { origem_url: posCk.paginaUrl } : {}),
                 ultima_atividade_em: nowIso,
                 ...(sacFunilId ? { sac_v2_funil_id: sacFunilId } : {}),
                 ...(produtoChave ? { produto: produtoChave } : {}),
@@ -1602,6 +1622,9 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
             origem_acao_id: acaoId,
             sac_v2_funil_id: sacFunilId,
             produto: produtoChave,
+            // Checkout: a pós da página escolhe a cadência do 1.1 (o gatilho só preenche se vier vazio).
+            ...(posCk?.segmentoIds.length ? { segmento_ids: posCk.segmentoIds } : {}),
+            ...(posCk?.paginaUrl ? { origem_url: posCk.paginaUrl } : {}),
           })
           .select("id")
           .single();
