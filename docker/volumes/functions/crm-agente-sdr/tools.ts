@@ -983,7 +983,9 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
     const hojeIso = hojeBrasilia().iso;
     if (precisaDaAgenda(linha, { reuniaoMarcada, historico, agora })) {
       try {
-        const agenda = await dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido ?? '' }, ctx);
+        // A agenda é da pós do lead. A consulta de objeção não traz a pós: vale a do cadastro, como no áudio de abertura.
+        const curso = String(input?.curso_escolhido || (await buscarLead(supabase, ctx.remotejid))?.curso_interesse_original || '');
+        const agenda = await dadosDisponibilidade(supabase, { curso_escolhido: curso }, ctx);
         if (agenda?.situacao === 'ok') daAgenda = horariosDaQuebra(agenda.horarios, agora, hojeIso, ctx.fluxoDoValor?.semHoje === true);
       } catch (e) { console.error('[crm-agente-sdr] objeções por tipo (agenda):', (e as Error)?.message ?? e); }
     }

@@ -70,3 +70,11 @@ describe("fecho 'horarios': a resposta já traz os horários da agenda", () => {
     expect(tools).toMatch(/r\.origem_cta === 'horario_da_agenda' \? \{ slots_raw: slotsDe\(daAgenda\) \}/);
   });
 });
+
+describe("fecho 'horarios': a agenda consultada é a da pós do lead", () => {
+  // Teste real de 10/12/2026: a consulta saiu sem a pós, a agenda voltou vazia e a resposta caiu na pergunta do período.
+  it('sem pós na chamada da ferramenta, a consulta usa a pós do cadastro', () => {
+    const tools = readFileSync(join(__dirname, 'tools.ts'), 'utf8');
+    expect(tools).toMatch(/input\?\.curso_escolhido \|\| \(await buscarLead\(supabase, ctx\.remotejid\)\)\?\.curso_interesse_original/);
+  });
+});
