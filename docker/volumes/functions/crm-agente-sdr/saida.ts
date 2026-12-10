@@ -15,6 +15,8 @@ import { limparTagsDoCanal } from './canalResposta.ts';
 import { comMaiusculaNoComecoDaFrase, comNomeDoLeadEmMaiuscula } from './escritaNormal.ts';
 import { contemLinkCritico, contemLinkReuniao, fracionarTextoDeterministico, prepararQuebras } from './fracionamentoTexto.ts';
 export { contemLinkCritico, contemLinkReuniao } from './fracionamentoTexto.ts';
+// O webchat importa a saída por aqui (vizinhos.test.ts não deixa pasta vizinha abrir arquivo interno novo).
+export { comNomeDoLeadEmMaiuscula } from './escritaNormal.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';

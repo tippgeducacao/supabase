@@ -31,7 +31,7 @@ import { buscarLead, limparParaRouter, sanitizarHistorico } from "../crm-agente-
 // Fracionamento humanizado — o MESMO do João de WhatsApp (saida.ts): humaniza (tira "!"/
 // travessão) e quebra em 2-3 frases via gpt-4o-mini. Aqui só GERA os chunks; o espaçamento
 // temporal ("digitando" entre balões) é feito no widget (client-side), não no servidor.
-import { contemMeta, contemRaciocinioVazado, fracionarResposta, humanizarTexto } from "../crm-agente-sdr/saida.ts";
+import { comNomeDoLeadEmMaiuscula, contemMeta, contemRaciocinioVazado, fracionarResposta, humanizarTexto } from "../crm-agente-sdr/saida.ts";
 import { avaliarCanalResposta, INSTRUCAO_CANAL_RESPOSTA, NOME_TOOL_RESPOSTA, TOOL_RESPONDER_AO_CLIENTE } from "../crm-agente-sdr/canalResposta.ts";
 // Persona da ESCOLA DE ESPECIALIZAÇÃO (produto='escola') — bloco próprio, ver escola.ts.
 import { fallbackAberturaEscola, filtrarLinkMatricula, instrucaoAberturaEscola, notaCanalEscola } from "./escola.ts";
@@ -168,8 +168,9 @@ function textoDe(blocos: any[]): string {
 // Resposta final → balões (humaniza + fraciona). Fallback = balão único (resposta > silêncio).
 // ⚠️ humanizarTexto REMOVE raciocínio vazado em <thinking>…</thinking> — se o modelo só
 // pensou (sem resposta), o texto zera: devolve [] e quem chama usa o fallback, nunca balão vazio.
-async function emChunks(texto: string): Promise<string[]> {
-  const limpo = humanizarTexto(texto);
+// 10/12/2026: escrita normal também no site; o primeiro nome do lead sai com a inicial maiúscula.
+async function emChunks(texto: string, nome: string | null = null): Promise<string[]> {
+  const limpo = comNomeDoLeadEmMaiuscula(humanizarTexto(texto), nome);
   if (!limpo) return [];
   const chunks = (await fracionarResposta(limpo)).filter((c) => c.trim().length > 0);
   return chunks.length ? chunks : [limpo];
@@ -177,8 +178,8 @@ async function emChunks(texto: string): Promise<string[]> {
 
 // Abertura → SEMPRE 2 balões, de forma DETERMINÍSTICA (sem o fracionador/LLM): quebra pelos
 // parágrafos (saudação + oferta) ou, se vier num parágrafo só, na 1ª fronteira de frase.
-function dividirAberturaEm2(texto: string): string[] {
-  const t = humanizarTexto(texto || "").trim();
+function dividirAberturaEm2(texto: string, nome: string | null = null): string[] {
+  const t = comNomeDoLeadEmMaiuscula(humanizarTexto(texto || ""), nome).trim();
   if (!t) return []; // só raciocínio (<thinking>) ou vazio → quem chama usa o fallback
   const paras = t.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
   if (paras.length >= 2) return [paras[0], paras.slice(1).join("\n\n")];
@@ -462,7 +463,7 @@ export async function aberturaWebchat(nome: string, curso: string | null, produt
     : limparCurso(curso)
       ? `Oi${primeiro ? ", " + primeiro : ""}, tudo bem? Vi que vc tá de olho na pós em ${limparCurso(curso)}. Que tal uma conversa rápida no Google Meet com um monitor especialista pra te mostrar tudo? Topa que eu já procuro um horário?`
       : `Oi${primeiro ? ", " + primeiro : ""}, tudo bem? Me conta rapidinho qual área vc tá querendo, pra eu te falar da pós certa: bovinos e leite, aves, suínos, peixes, animais de companhia, gestão e agronegócio, ou saúde e alimentos?`;
-  if (!ANTHROPIC_KEY) return dividirAberturaEm2(fallback);
+  if (!ANTHROPIC_KEY) return dividirAberturaEm2(fallback, nome);
   try {
     // Abertura usa só o canal local de resposta, sem ferramentas de negócio.
     // Texto livre da saudação também pode ser bastidor e nunca vira balão.
@@ -491,16 +492,16 @@ export async function aberturaWebchat(nome: string, curso: string | null, produt
         }],
       }),
     });
-    if (!res.ok) return dividirAberturaEm2(fallback);
+    if (!res.ok) return dividirAberturaEm2(fallback, nome);
     const data = await res.json();
     const canal = avaliarCanalResposta(data, (texto) => contemRaciocinioVazado(texto) || contemMeta(texto), true);
-    if (canal.tipo !== 'resposta') return dividirAberturaEm2(fallback);
+    if (canal.tipo !== 'resposta') return dividirAberturaEm2(fallback, nome);
     if (!canal.mensagem) return [];
     // abertura em 2 balões MANUAIS (sem fracionador) — pedido do diretor
-    const baloes = dividirAberturaEm2(canal.mensagem);
-    return baloes.length ? baloes : dividirAberturaEm2(fallback);
+    const baloes = dividirAberturaEm2(canal.mensagem, nome);
+    return baloes.length ? baloes : dividirAberturaEm2(fallback, nome);
   } catch (_e) {
-    return dividirAberturaEm2(fallback);
+    return dividirAberturaEm2(fallback, nome);
   }
 }
 
@@ -632,7 +633,7 @@ export async function responderWebchat(
         return { chunks: [], estagio, tools: chamadas };
       }
       const fallback = encerramento ? DESPEDIDA_GENERICA : "Pode me contar um pouco mais? 😊";
-      let chunks = despedida ? [despedida] : await emChunks(textoDe(blocos) || fallback);
+      let chunks = despedida ? [despedida] : await emChunks(textoDe(blocos) || fallback, nome);
       if (!chunks.length) chunks = [fallback];
       if (despedida) console.log(`[crm-webchat] despedida determinística: ${encerramento?.tool}`);
       // ⚠️ A despedida determinística substitui o texto do modelo — e com ele ia embora o
