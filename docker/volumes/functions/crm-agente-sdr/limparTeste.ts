@@ -12,6 +12,7 @@
 // Zerar `agendado` dispara o trigger que move o card do lead no funil (é o lead de teste).
 import { jidsDoTelefone } from './historico.ts';
 import { phoneVariants } from './conta.ts';
+import { TABELA_DA_TRAVA, telefoneDaTrava } from './audioDeAberturaTrava.ts';
 
 export const COMANDO_LIMPAR = '/limpar';
 
@@ -82,6 +83,8 @@ export async function limparConversaDeTeste(
     })] as [string, PromiseLike<{ error: { message: string } | null }>]] : []),
     ['lead', supabase.from('cliente_ppg_leads_sdr').update(estadoZerado(agora)).in('remotejid', jids)],
     ['elegibilidade', supabase.from('crm_agente_elegibilidade').delete().in('telefone_canonico', phoneVariants(telefone))],
+    // O áudio de abertura sai uma vez por telefone, para sempre; só o teste pode recomeçar (audioDeAberturaTrava.ts).
+    ['audio de abertura', supabase.from(TABELA_DA_TRAVA).delete().eq('telefone', telefoneDaTrava(telefone))],
     ['buffer', supabase.from('crm_agente_sdr_buffer').delete().in('remotejid', jids)],
     ['lock', supabase.from('crm_agente_sdr_lock').delete().in('remotejid', jids)],
     // Sem `rodada_fim` depois do /limpar, a reconciliação (crm_agente_sdr_reconciliar, 90 s) trata o

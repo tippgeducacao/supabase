@@ -26,7 +26,7 @@ const textoDe = (m: Msg): string => typeof m.content === 'string' ? m.content
 
 // A abertura da oferta ou um convite pro meet já saiu: daqui em diante vale o fluxo de sempre. "primeiro lote" sozinho
 // não conta: o toque da pendência do follow-up (followupPendencia.ts, 17/10/2026) fala dele sem convidar.
-const RE_CONVITE_FEITO = /conversa r[áa]pida (?:no meet|com o monitor)|monitor especialista|\bno meet\b/i;
+const RE_CONVITE_FEITO = /conversa r[áa]pida (?:no meet|com o monitor)|monitor especialista|\bno meet\b|\[áudio gravado enviado ao lead\]/i;
 
 // A pergunta do mapa já foi feita? O modelo escreve com "vc", no feminino, com reação na frente: compara
 // as palavras de conteúdo (sem acento, sem a desinência a/o/s) de cada pergunta nossa.

@@ -56,7 +56,7 @@ describe('/limpar', () => {
     const r = await limparConversaDeTeste(b, JID, TEL, null);
     expect(b.ops.map((o) => `${o.verbo} ${o.tabela}`)).toEqual([
       'delete cliente_ppg_mensagens_sdr', 'update cliente_ppg_leads_sdr', 'delete crm_agente_elegibilidade',
-      'delete crm_agente_sdr_buffer', 'delete crm_agente_sdr_lock', 'insert crm_agente_sdr_eventos',
+      'delete sdr_audio_de_abertura_envios', 'delete crm_agente_sdr_buffer', 'delete crm_agente_sdr_lock', 'insert crm_agente_sdr_eventos',
     ]);
     expect(b.ops[0].filtro).toEqual(expect.arrayContaining([JID, '554688166051@s.whatsapp.net']));
     expect(b.ops[1].valor).toMatchObject({ jornada: { limpo_em: r.limpo_em } });

@@ -54,13 +54,17 @@ describe('áudio de abertura: quem recebe', () => {
 });
 
 describe('áudio de abertura: a ordem do envio', () => {
-  const montar = (agenda: unknown, aceito = true) => {
+  const montar = (agenda: unknown, aceito = true, reservou = true) => {
     const ordem: string[] = [];
     const o = {
       previsto: { voz: 'feminina' as const, roteiro: 'B' as const }, agora: AGORA,
       consultarAgenda: vi.fn(async () => { ordem.push('agenda'); return agenda as never; }),
       url: vi.fn(async (a: string) => `https://x/${a}`),
       enviarAudio: vi.fn(async (_u: string, a: string) => { ordem.push(`audio:${a}`); return aceito; }),
+      reservar: vi.fn(async () => { ordem.push('reserva'); return reservou; }),
+      soltar: vi.fn(async () => { ordem.push('solta'); }),
+      confirmar: vi.fn(async () => { ordem.push('confirma'); }),
+      registrarAudio: vi.fn(async (t: string) => { ordem.push(`historico:${t}`); }),
       marcar: vi.fn(async () => { ordem.push('marca'); }),
       registrarConsulta: vi.fn(async () => { ordem.push('consulta'); }),
       enviarFala: vi.fn(async (f: string) => { ordem.push(`fala:${f}`); return true; }),
@@ -74,10 +78,13 @@ describe('áudio de abertura: a ordem do envio', () => {
     const { o, ordem } = montar(agendaOk);
     const r = await enviarAudioDeAbertura(o);
     expect(r.enviado).toBe(true);
-    expect(ordem[0]).toBe('agenda');
-    expect(ordem[1]).toBe('audio:abertura-feminina-b.ogg');
-    expect(ordem.slice(2, 5)).toEqual(['marca', 'espera', 'consulta']);
-    expect(ordem[5]).toMatch(/^fala:tenho hoje às 15h ou amanhã às 10h\. qual fica melhor pra vc\?$/);
+    expect(ordem.slice(0, 4)).toEqual(['agenda', 'reserva', 'audio:abertura-feminina-b.ogg', 'confirma']);
+    // O que o áudio disse entra no histórico em palavras, antes dos horários: a IA não ouve o arquivo.
+    expect(ordem[4]).toMatch(/^historico:\[áudio gravado enviado ao lead\] Então, deixa eu te explicar\. Nós atendemos via Google Meet/);
+    expect(ordem[4]).toMatch(/valores de 2026/);
+    expect(ordem.slice(5, 8)).toEqual(['marca', 'espera', 'consulta']);
+    expect(o.soltar).not.toHaveBeenCalled();
+    expect(ordem[8]).toMatch(/^fala:tenho hoje às 15h ou amanhã às 10h\. qual fica melhor pra vc\?$/);
     expect(o.marcar).toHaveBeenCalledWith({ enviado_em: new Date(AGORA).toISOString(), voz: 'feminina', roteiro: 'B' });
   });
   it('sem horário na agenda o áudio não sai (ele promete os horários) e nada é marcado', async () => {
@@ -88,9 +95,27 @@ describe('áudio de abertura: a ordem do envio', () => {
       expect(o.marcar).not.toHaveBeenCalled();
     }
   });
-  it('áudio recusado: não marca e não manda horário (a rodada seguinte tenta de novo)', async () => {
+  it('uma vez só: sem conseguir a reserva na trava do banco, o áudio não sai e nada mais acontece', async () => {
+    const { o, ordem } = montar(agendaOk, true, false);
+    expect(await enviarAudioDeAbertura(o)).toEqual({ enviado: false, motivo: 'ja_enviado' });
+    expect(ordem).toEqual(['agenda', 'reserva']);
+    expect(o.enviarAudio).not.toHaveBeenCalled();
+    expect(o.enviarFala).not.toHaveBeenCalled();
+  });
+  it('falha ao gravar a trava ou o histórico depois do envio não segura os horários', async () => {
+    const { o } = montar(agendaOk);
+    o.confirmar.mockRejectedValueOnce(new Error('banco fora'));
+    o.registrarAudio.mockRejectedValueOnce(new Error('banco fora'));
+    const r = await enviarAudioDeAbertura(o);
+    expect(r.enviado).toBe(true);
+    expect(o.enviarFala).toHaveBeenCalled();
+  });
+  it('áudio recusado: devolve a reserva, não marca e não manda horário (a rodada seguinte tenta de novo)', async () => {
     const { o } = montar(agendaOk, false);
     expect(await enviarAudioDeAbertura(o)).toEqual({ enviado: false, motivo: 'audio_nao_saiu' });
+    expect(o.soltar).toHaveBeenCalledTimes(1);
+    expect(o.confirmar).not.toHaveBeenCalled();
+    expect(o.registrarAudio).not.toHaveBeenCalled();
     expect(o.marcar).not.toHaveBeenCalled();
     expect(o.enviarFala).not.toHaveBeenCalled();
   });

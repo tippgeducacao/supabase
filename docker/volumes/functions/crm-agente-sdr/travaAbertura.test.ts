@@ -22,6 +22,14 @@ describe('convite sem a abertura da oferta (caso Antônio)', () => {
     expect(conviteSemAbertura('tenho 17h ou 17h30 hoje. qual fica melhor?', soLote)).toBe(true);
   });
 
+  it('o áudio de abertura no histórico (em palavras) vale como abertura feita, nos dois roteiros', async () => {
+    const { registroDoAudioNoHistorico } = await import('./audioDeAberturaFicha');
+    for (const roteiro of ['A', 'B'] as const) for (const voz of ['masculina', 'feminina'] as const) {
+      const comAudio = h(['assistant', TEMPLATE], ['user', 'Sim'], ['assistant', registroDoAudioNoHistorico(voz, roteiro)]);
+      expect(conviteSemAbertura('tenho 17h ou 17h30 hoje. qual fica melhor?', comAudio), `${voz} ${roteiro}`).toBe(false);
+    }
+  });
+
   it('o curso da abertura é a alternativa aprovada', () => {
     const hist = h(['user', [{ type: 'tool_result', content: JSON.stringify({ compativel: true, curso_solicitado: 'Gestão e Produção Avícola' }) }]]);
     expect(cursoDaAbertura(hist, 'Sanidade Avícola')).toBe('Gestão e Produção Avícola');

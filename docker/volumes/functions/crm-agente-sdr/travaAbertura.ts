@@ -20,7 +20,7 @@ const RE_CONVITE = /\b(?:monitor|meet|reuni[aã]o)\b|\b(?:[01]?\d|2[0-3])h(?:[0-
 // Abertura feita = o lote E o porquê do meet. Só "nessa reta final de ano a gente ainda tá trabalhando com o valor de 2026, antes do reajuste de janeiro" (o toque da
 // pendência do follow-up, 17/10/2026) não explica o meet e não conta.
 const aberturaFeita = (t: string) => /condi[cç][aã]o promocional exclusiva/i.test(t)
-  || (/primeiro lote promocional|valor de 2026/i.test(t) && /\b(?:meet|monitor)\b/i.test(t));
+  || (/primeiro lote promocional|valor(?:es)? de 2026/i.test(t) && /\b(?:meet|monitor)\b/i.test(t));
 
 /** A fala convida pro meet (ou oferece horário) sem que a abertura da oferta tenha sido feita na conversa? */
 export function conviteSemAbertura(resposta: string, historico: readonly Msg[]): boolean {

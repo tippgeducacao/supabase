@@ -4,7 +4,10 @@
 //
 // Regras decididas por ele:
 //   - só lead cadastrado depois que a chave foi ligada (`audio_de_abertura_desde`); quem já estava na base não recebe;
-//   - uma vez por lead, para sempre (`jornada.audio_abertura`);
+//   - uma vez por telefone, para sempre: quem garante é a tabela da trava (audioDeAberturaTrava.ts); a marca em
+//     `jornada.audio_abertura` é só o que a ficha mostra à IA;
+//   - o que o áudio diz entra no histórico da conversa em palavras (registroDoAudioNoHistorico), para a IA saber
+//     que o convite pro meet e o aviso do reajuste já foram feitos;
 //   - a voz é a do número (`crm_whatsapp_accounts.voz_do_audio`); número sem voz não manda (o do diretor ficou de fora);
 //   - são dois roteiros (A e B), metade dos leads em cada, para comparar qual marca mais reunião;
 //   - o áudio fala em "valor de 2026" e "1º de janeiro": vence em 31/12/2026 e para de sair sozinho.
@@ -17,6 +20,8 @@ import { carregarHistorico, gravarMensagem, type Msg } from './historico.ts';
 import { registrarNaJornada } from './fichaAtendimento.ts';
 import { parDaConsulta } from './followupToques.ts';
 import { opcoesDeAgenda } from './travasDeterministicas.ts';
+import { audioJaReservado, confirmarAudio, reservarAudio, soltarAudio } from './audioDeAberturaTrava.ts';
+import { registroDoAudioNoHistorico } from './audioDeAberturaFicha.ts';
 
 export { linhaDoAudioDeAbertura, RESUMO_DO_AUDIO } from './audioDeAberturaFicha.ts';
 
@@ -139,6 +144,8 @@ export async function prepararAudioDeAbertura(supabase: Banco, o: {
   // Primeiro o que não custa consulta; a voz do número e o histórico só são lidos quando o resto já cabe.
   const semConsulta = cabeAudioDeAbertura(base);
   if (!semConsulta.cabe) return { previsto: null, motivo: semConsulta.motivo };
+  // A trava do banco (audioDeAberturaTrava.ts) vale mais que a marca da jornada: o lead pode ter sido recriado.
+  if (await audioJaReservado(supabase, o.telefone, base.agora)) return { previsto: null, motivo: 'ja_enviado' };
   const voz = await vozDoNumero(supabase, o.waAccountId);
   let horarioJaOfertado = false;
   try { horarioJaOfertado = Boolean(opcoesDeAgenda(await carregarHistorico(supabase, o.remotejid))?.length); }
@@ -199,8 +206,9 @@ export type ResultadoDoAudio =
   | { enviado: true; horarios: HorarioDaAgenda[]; fala: string; voz: VozDoAudio; roteiro: RoteiroDoAudio; horariosEnviados: boolean };
 
 /**
- * Consulta a agenda, manda o áudio e, em seguida, os horários. A ordem é esta de propósito: sem horário na agenda
- * o áudio não sai (ele promete os horários), e o áudio só é marcado na jornada depois que a Meta o aceitou.
+ * Consulta a agenda, reserva a vez do telefone, manda o áudio e, em seguida, os horários. A ordem é esta de
+ * propósito: sem horário na agenda o áudio não sai (ele promete os horários); sem a reserva na tabela da trava
+ * também não (já foi, ou outra rodada está mandando); a Meta recusou, a reserva é devolvida.
  */
 export async function enviarAudioDeAbertura(o: {
   previsto: AudioPrevisto;
@@ -209,6 +217,12 @@ export async function enviarAudioDeAbertura(o: {
   consultarAgenda: () => Promise<{ situacao: string; horarios: HorarioDaAgenda[]; hoje?: { iso: string } } | null>;
   url: (arquivo: string) => Promise<string>;
   enviarAudio: (url: string, arquivo: string) => Promise<boolean>;
+  /** A trava do banco: `false` = este telefone já recebeu (ou está recebendo) o áudio. */
+  reservar: () => Promise<boolean>;
+  soltar: () => Promise<unknown>;
+  /** O áudio saiu: a reserva vira definitiva e a transcrição entra no histórico. */
+  confirmar: () => Promise<unknown>;
+  registrarAudio: (texto: string) => Promise<unknown>;
   marcar: (registro: { enviado_em: string; voz: VozDoAudio; roteiro: RoteiroDoAudio }) => Promise<unknown>;
   registrarConsulta: (horarios: HorarioDaAgenda[]) => Promise<unknown>;
   enviarFala: (fala: string) => Promise<boolean>;
@@ -225,12 +239,20 @@ export async function enviarAudioDeAbertura(o: {
     return { enviado: false, motivo: 'agenda_indisponivel' };
   }
   if (!horarios.length) return { enviado: false, motivo: 'agenda_sem_horario' };
+  if (!await o.reservar()) return { enviado: false, motivo: 'ja_enviado' };
   const arquivo = ARQUIVO_DO_AUDIO[o.previsto.voz][o.previsto.roteiro];
   let aceito = false;
   let erro: string | undefined;
   try { aceito = await o.enviarAudio(await o.url(arquivo), arquivo); }
   catch (e) { erro = String((e as Error)?.message ?? e); console.error('[crm-agente-sdr] áudio de abertura (envio):', erro); }
-  if (!aceito) return { enviado: false, motivo: 'audio_nao_saiu', ...(erro ? { erro } : {}) };
+  if (!aceito) {
+    try { await o.soltar(); } catch (e) { console.error('[crm-agente-sdr] áudio de abertura (soltar a trava):', (e as Error)?.message ?? e); }
+    return { enviado: false, motivo: 'audio_nao_saiu', ...(erro ? { erro } : {}) };
+  }
+  // Daqui em diante o lead já tem o áudio: cada registro é tentado por conta própria, e uma falha não desfaz os outros.
+  for (const [onde, passo] of [['trava', o.confirmar], ['histórico', () => o.registrarAudio(registroDoAudioNoHistorico(o.previsto.voz, o.previsto.roteiro))]] as const) {
+    try { await passo(); } catch (e) { console.error(`[crm-agente-sdr] áudio de abertura (${onde}):`, (e as Error)?.message ?? e); }
+  }
   try { await o.marcar({ enviado_em: new Date(o.agora).toISOString(), ...o.previsto }); }
   catch (e) { console.error('[crm-agente-sdr] áudio de abertura (jornada):', (e as Error)?.message ?? e); }
   await (o.esperar ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(ESPERA_ANTES_DOS_HORARIOS_MS);
@@ -283,6 +305,10 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
         if (!res.ok || corpo?.success !== true) console.error(`[crm-agente-sdr] áudio de abertura não saiu para ${o.ctx.telefone}: HTTP ${res.status}`);
         return res.ok && corpo?.success === true;
       },
+      reservar: () => reservarAudio(supabase, { telefone: o.ctx.telefone, remotejid: o.remotejid, waAccountId: o.ctx.waAccountId, ...o.previsto }),
+      soltar: () => soltarAudio(supabase, o.ctx.telefone),
+      confirmar: () => confirmarAudio(supabase, o.ctx.telefone),
+      registrarAudio: (texto) => gravarMensagem(supabase, o.remotejid, { role: 'assistant', content: [{ type: 'text', text: texto }] } as Msg),
       marcar: (registro) => registrarNaJornada(supabase, o.ctx.telefone, (j) => ({ ...j, audio_abertura: registro })),
       registrarConsulta: async (horarios) => {
         if (!consultada) return;
