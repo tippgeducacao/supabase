@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   dataBRT, FalhaLeitura, JANELA_MS, lerJanela, linhaDaChamada, type Linha, type Orcamento,
-  RELEITURA_MS, segundos, sincronizarRecente, sincronizarRetro,
+  RELEITURA_CURTA_MS, RELEITURA_LONGA_MS, segundos, sincronizarRecente, sincronizarRetro,
 } from './ligacoes'
 
 const chamada = (extra: Record<string, unknown> = {}) => ({
@@ -98,41 +98,65 @@ describe('lerJanela', () => {
 
 describe('sincronizarRecente', () => {
   const agora = Date.parse('2026-12-10T18:00:00Z')
+  const estado = (cursorMs: number | null) => ({
+    cursor_em: cursorMs === null ? null : new Date(cursorMs).toISOString(), retro_ate: null, retro_piso: null, retro_concluida_em: null,
+  })
 
-  it('relê os últimos 90 minutos antes do cursor e anda o cursor até agora', async () => {
-    const cursor = agora - 10 * 60_000
-    const ler = vi.fn(async () => [linha('x')])
-    const gravar = vi.fn(async (l: Linha[]) => l.length)
+  it('lê primeiro do cursor até agora, grava o cursor e só então relê os 15 minutos anteriores', async () => {
+    const cursor = agora - 40 * 60_000
+    const ordem: string[] = []
+    const ler = vi.fn(async (de: number, ate: number) => { ordem.push(`ler ${(de - cursor) / 60_000}..${(ate - cursor) / 60_000}`); return [linha('x')] })
+    const checkpoint = vi.fn(async () => { ordem.push('cursor') })
+    const r = await sincronizarRecente({
+      estado: estado(cursor), agoraMs: () => agora, orcamento: semLimite(), ler, gravar: async l => l.length, checkpoint,
+    })
+    expect(ordem).toEqual(['ler 0..30', 'ler 30..40', 'cursor', 'ler -15..0'])
+    expect(checkpoint).toHaveBeenCalledWith('cursor', new Date(agora).toISOString())
+    expect(r).toMatchObject({ parcial: false, janelas: 2, relidas: 1, chamadas: 3, gravadas: 3 })
+    expect(RELEITURA_CURTA_MS).toBe(15 * 60_000)
+  })
+
+  it('a releitura longa volta 2 horas antes do cursor, de janela em janela', async () => {
+    const cursor = agora - 60_000
+    const ler = vi.fn(async () => [] as Linha[])
+    const r = await sincronizarRecente({
+      estado: estado(cursor), agoraMs: () => agora, orcamento: semLimite(), ler, gravar: async () => 0,
+      checkpoint: async () => {}, releituraMs: RELEITURA_LONGA_MS,
+    })
+    expect(r.relidas).toBe(4)
+    expect(ler.mock.calls.at(-1)![0]).toBe(cursor - RELEITURA_LONGA_MS)
+  })
+
+  it('no pico, o orçamento acaba no que é novo: o cursor anda até a última janela inteira e nada é relido', async () => {
+    const cursor = agora - 4 * 3_600_000
+    let lidas = 0
+    const ler = vi.fn(async () => (++lidas > 2 ? null : [linha(`n${lidas}`)]))
     const checkpoint = vi.fn(async () => {})
     const r = await sincronizarRecente({
-      estado: { cursor_em: new Date(cursor).toISOString(), retro_ate: null, retro_piso: null, retro_concluida_em: null },
-      agoraMs: () => agora, orcamento: semLimite(), ler, gravar, checkpoint,
+      estado: estado(cursor), agoraMs: () => agora, orcamento: semLimite(), ler, gravar: async l => l.length, checkpoint,
     })
-    expect(ler.mock.calls[0][0]).toBe(cursor - RELEITURA_MS)
-    expect(ler.mock.calls.at(-1)![1]).toBe(agora)
-    expect(checkpoint).toHaveBeenCalledWith('cursor', new Date(agora).toISOString())
-    expect(r).toMatchObject({ parcial: false, janelas: 4, chamadas: 4, gravadas: 4 })
+    expect(checkpoint).toHaveBeenCalledWith('cursor', new Date(cursor + 2 * JANELA_MS).toISOString())
+    expect(ler).toHaveBeenCalledTimes(3)
+    expect(r).toMatchObject({ parcial: true, janelas: 2, relidas: 0 })
   })
 
   it('sem orçamento para a primeira janela, o cursor fica onde estava', async () => {
     const checkpoint = vi.fn(async () => {})
     const r = await sincronizarRecente({
-      estado: { cursor_em: new Date(agora - 3_600_000).toISOString(), retro_ate: null, retro_piso: null, retro_concluida_em: null },
-      agoraMs: () => agora, orcamento: semLimite(), ler: async () => null, gravar: async () => 0, checkpoint,
+      estado: estado(agora - 3_600_000), agoraMs: () => agora, orcamento: semLimite(), ler: async () => null, gravar: async () => 0, checkpoint,
     })
     expect(checkpoint).not.toHaveBeenCalled()
     expect(r).toMatchObject({ parcial: true, cursor: null })
   })
 
-  it('janelas relidas que acabam antes do cursor não o puxam para trás', async () => {
-    const cursor = agora - 10 * 60_000
-    let lidas = 0
+  it('sem cursor guardado, começa de agora e só relê', async () => {
+    const ler = vi.fn(async () => [] as Linha[])
     const checkpoint = vi.fn(async () => {})
-    await sincronizarRecente({
-      estado: { cursor_em: new Date(cursor).toISOString(), retro_ate: null, retro_piso: null, retro_concluida_em: null },
-      agoraMs: () => agora, orcamento: semLimite(), ler: async () => (++lidas > 2 ? null : []), gravar: async () => 0, checkpoint,
+    const r = await sincronizarRecente({
+      estado: estado(null), agoraMs: () => agora, orcamento: semLimite(), ler, gravar: async () => 0, checkpoint,
     })
-    expect(checkpoint).not.toHaveBeenCalled()
+    expect(checkpoint).toHaveBeenCalledWith('cursor', new Date(agora).toISOString())
+    expect(r).toMatchObject({ janelas: 0, relidas: 1, parcial: false })
   })
 })
 

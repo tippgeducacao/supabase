@@ -6,7 +6,9 @@
 // linha enxuta por chamada em `threec_ligacoes`, ligada ao lead pelo telefone (DDD + 8 últimos dígitos).
 //
 // Dois sentidos, um cursor para cada (tabela `threec_ligacoes_sync`):
-//   recente: do cursor para a frente, relendo os últimos 90 min (a qualificação do agente entra depois da ligação)
+//   recente: do cursor para a frente; depois relê o trecho anterior ao cursor (15 min em toda rodada, 2 h na
+//            primeira rodada de cada hora), porque a ligação só aparece quando termina e a qualificação do
+//            agente entra depois dela
 //   retro:   de hoje para trás, até o piso (o registro mais antigo do 3C é de 02/06/2026); para sozinho
 //
 // O que a API devolve (conferido em 10/12/2026 com 500 chamadas das 15h de 09/12):
@@ -38,7 +40,8 @@ export interface Linha {
 
 export const MINUTO = 60_000
 export const JANELA_MS = 30 * MINUTO
-export const RELEITURA_MS = 90 * MINUTO
+export const RELEITURA_CURTA_MS = 15 * MINUTO
+export const RELEITURA_LONGA_MS = 120 * MINUTO
 const POR_PAGINA = 500
 const MAX_PAGINAS_POR_JANELA = 60
 
@@ -171,6 +174,8 @@ export interface Resultado {
   cursor: string | null
   /** Ainda há o que ler neste sentido. */
   parcial: boolean
+  /** Janelas relidas antes do cursor (só no recente). */
+  relidas?: number
   concluido?: boolean
 }
 
@@ -183,30 +188,47 @@ interface Dependencias {
   /** Grava o cursor do sentido da rodada. Só é chamado quando ao menos uma janela foi lida inteira. */
   checkpoint: (campo: 'cursor' | 'retro', ate: string) => Promise<void>
   maxJanelas?: number
+  /** Quanto reler antes do cursor (só no recente). */
+  releituraMs?: number
 }
 
-/** Do cursor para a frente, relendo os últimos 90 minutos. */
+/**
+ * Primeiro o que é novo: do cursor até agora, e o cursor anda. Só depois, com o orçamento que sobrar, relê o
+ * trecho ANTES do cursor. Nessa ordem o pico não trava o cursor: em 09/12/2026 foram cerca de 2.700 ligações
+ * por hora, e reler 90 minutos antes de avançar gastava a rodada inteira sem sair do lugar.
+ */
 export async function sincronizarRecente(d: Dependencias): Promise<Resultado> {
   const agora = d.agoraMs()
-  const cursor = d.estado.cursor_em ? Date.parse(d.estado.cursor_em) : NaN
-  let inicio = (Number.isFinite(cursor) ? Math.min(cursor, agora) : agora) - RELEITURA_MS
-  let lidoAte: number | null = null
-  let janelas = 0, chamadas = 0, gravadas = 0
+  const guardado = d.estado.cursor_em ? Date.parse(d.estado.cursor_em) : NaN
+  const cursor = Number.isFinite(guardado) ? Math.min(guardado, agora) : agora
   const max = d.maxJanelas ?? 48
-  while (inicio < agora && janelas < max) {
+  let janelas = 0, relidas = 0, chamadas = 0, gravadas = 0
+  let lidoAte = cursor
+  let semOrcamento = false
+  for (let inicio = cursor; inicio < agora && janelas < max;) {
     const fim = Math.min(agora, inicio + JANELA_MS)
     const linhas = await d.ler(inicio, fim)
-    if (linhas === null) break
+    if (linhas === null) { semOrcamento = true; break }
     chamadas += linhas.length
     if (linhas.length) gravadas += await d.gravar(linhas)
     lidoAte = fim
     janelas++
     inicio = fim
   }
-  // O cursor nunca anda para trás: numa rodada sem orçamento ele fica onde estava.
-  const novo = lidoAte !== null && (!Number.isFinite(cursor) || lidoAte > cursor) ? new Date(lidoAte).toISOString() : null
+  // O cursor é gravado antes da releitura: se ela falhar, o que já foi lido não é pedido de novo.
+  const novo = lidoAte > cursor || !Number.isFinite(guardado) ? new Date(lidoAte).toISOString() : null
   if (novo) await d.checkpoint('cursor', novo)
-  return { modo: 'recente', janelas, chamadas, gravadas, cursor: novo, parcial: lidoAte === null || lidoAte < agora }
+  const piso = cursor - (d.releituraMs ?? RELEITURA_CURTA_MS)
+  for (let ate = cursor; !semOrcamento && ate > piso && janelas + relidas < max;) {
+    const de = Math.max(piso, ate - JANELA_MS)
+    const linhas = await d.ler(de, ate)
+    if (linhas === null) break
+    chamadas += linhas.length
+    if (linhas.length) gravadas += await d.gravar(linhas)
+    relidas++
+    ate = de
+  }
+  return { modo: 'recente', janelas, relidas, chamadas, gravadas, cursor: novo, parcial: lidoAte < agora }
 }
 
 /** De `retro_ate` para trás, até o piso. Quando chega nele, o checkpoint do banco desliga o cron. */

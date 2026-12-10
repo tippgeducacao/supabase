@@ -11,7 +11,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
 import { exigirAcesso, respostaAcessoNegado } from '../_shared/acesso.ts'
 import {
   type Estado, FalhaLeitura, lerJanela, type Linha, type Orcamento,
-  sincronizarRecente, sincronizarRetro,
+  RELEITURA_CURTA_MS, RELEITURA_LONGA_MS, sincronizarRecente, sincronizarRetro,
 } from './ligacoes.ts'
 
 const corsHeaders = {
@@ -31,7 +31,7 @@ const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
 // Orçamento por rodada (ver o porquê em ./ligacoes.ts): páginas de 500 chamadas e segundos de relógio.
-const ORCAMENTO = { recente: { paginas: 30, segundos: 30 }, retro: { paginas: 20, segundos: 25 } }
+const ORCAMENTO = { recente: { paginas: 40, segundos: 40 }, retro: { paginas: 20, segundos: 25 } }
 const LOTE = 500
 
 Deno.serve(async (req) => {
@@ -55,6 +55,8 @@ Deno.serve(async (req) => {
     const orcamento: Orcamento = { paginas: ORCAMENTO[modo].paginas, ateMs: agoraMs() + ORCAMENTO[modo].segundos * 1000 }
     const dependencias = {
       estado, agoraMs, orcamento,
+      // A primeira rodada de cada hora relê 2 h (ligação longa e qualificação tardia); as outras, 15 min.
+      releituraMs: new Date().getUTCMinutes() < 10 ? RELEITURA_LONGA_MS : RELEITURA_CURTA_MS,
       ler: (deMs: number, ateMs: number) => lerJanela({
         base: THREEC_BASE, token: THREEC_TOKEN, deMs, ateMs, orcamento, agoraMs,
         buscar: (url, init) => fetch(url, init),
