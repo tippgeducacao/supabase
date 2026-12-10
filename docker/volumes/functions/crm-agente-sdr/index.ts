@@ -41,6 +41,7 @@ import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
+import { executarAudioDeAbertura, prepararAudioDeAbertura } from './audioDeAbertura.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
@@ -1072,6 +1073,17 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     ctx.horarioNoEnvio = true;
     tel.registrar('horario_no_envio', { ligado: true });
   }
+  // Áudio de abertura (audioDeAbertura.ts, chave audio_de_abertura): lead novo de pós ou MBA. Depois da resposta
+  // da IA sai o áudio gravado e, em seguida, dois horários da agenda. A ficha desta rodada já avisa a IA.
+  const sdrPosParaAudio = Boolean(ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas && !ctx.semPosDefinida
+    && !foraPorRecontato && !preparo.recontatoPorEtapa && lead?.modo_recontato !== true
+    && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
+  const audioDeAbertura = await prepararAudioDeAbertura(supabase, {
+    telefone, remotejid, waAccountId: ctx.waAccountId, canal: ctx.canal, foraDoPublico: !sdrPosParaAudio, lead });
+  if (audioDeAbertura.previsto) {
+    ctx.audioDeAberturaPrevisto = true;
+    tel.registrar('audio_de_abertura', { previsto: true, ...audioDeAbertura.previsto });
+  }
   // A fala fixa só sai quando a leva é só o pedido: com outra pergunta junto, a IA escreve (levaTemMaisQueOPedido).
   if (valorNaFerramenta) {
     ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []),
@@ -1771,6 +1783,14 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           } catch (e) {
             console.error('[crm-agente-sdr] jornada (perguntas):', (e as Error)?.message ?? e);
           }
+        }
+        // Áudio de abertura: a resposta da IA saiu; agora o áudio e os horários (nunca em despedida, pausa ou reunião marcada).
+        if (audioDeAbertura.previsto && envio?.aceitos && !pausouPorTool && !encerrouPorTool && !encerramento && !agendouNestaRodada) {
+          await executarAudioDeAbertura(supabase, {
+            ctx, remotejid, previsto: audioDeAbertura.previsto, curso: String(lead?.curso_interesse_original ?? ''), historico: messages, tel,
+            enviarFala: async (fala) => Boolean((await enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid))).aceitos),
+            pausada: () => iaPausada(remotejid),
+          });
         }
       }
     }

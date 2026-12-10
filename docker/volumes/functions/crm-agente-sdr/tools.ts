@@ -111,6 +111,8 @@ export type CtxConversa = ContextoElegibilidade & {
   regrasV2?: boolean;
   /** Horário no envio (horarioNoEnvio.ts): o envio do cronograma consulta a agenda e devolve um horário com a pergunta. */
   horarioNoEnvio?: boolean;
+  /** O áudio de abertura sai nesta rodada, depois da resposta da IA (audioDeAbertura.ts): a ficha avisa a IA. */
+  audioDeAberturaPrevisto?: boolean;
   /**
    * Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): presente = a regra vale nesta rodada.
    * `pedido` é o que a mensagem do lead trouxe; `semHoje` = ele disse que hoje não consegue;

@@ -21,6 +21,7 @@
 // "claro, te envio aqui" saiu sem dizer O QUE seria enviado). Por isso cada frase nomeia o
 // material e já traz a pergunta inteira.
 import { cortar } from './textoSeguro.ts';
+import { linhaDoAudioDeAbertura } from './audioDeAberturaFicha.ts';
 import { encontrarFormacao, FORMACOES_OFICIAIS } from './contexto.ts';
 import { declaracaoProfissionalDeConclusao } from './formacaoProfissional.ts';
 import { jidsDoTelefone } from './historico.ts';
@@ -65,6 +66,8 @@ export type Jornada = {
   /** Pedido de valor (pedidoDeValor.ts): quantos pedidos, o 1º, a quebra (1º pedido) e a liberação do cronograma (2º). */
   valor?: { pedidos?: number; pedido_em?: string; quebra_em?: string; liberado_em?: string };
   coleta?: ColetaJornada;
+  /** Áudio de abertura (audioDeAbertura.ts): sai uma vez por lead, para sempre. */
+  audio_abertura?: { enviado_em?: string; voz?: string; roteiro?: string };
 };
 export type EntradaFicha = {
   /** Resposta do formulário da LP (`leads.profissao`); fallback: `formacao_academica` do agente. */
@@ -91,6 +94,8 @@ export type EntradaFicha = {
    * cronograma enviado: o arquivo pode ser outra coisa (contrato, boleto), e o nome dele varia.
    */
   arquivosDaEquipe?: ArquivoDaEquipe[];
+  /** O áudio de abertura sai nesta rodada, depois da resposta da IA (audioDeAbertura.ts). */
+  audioDeAberturaPrevisto?: boolean;
 };
 export type ArquivoDaEquipe = { nome: string; em: string };
 export type AvaliacaoFicha = {
@@ -261,6 +266,7 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
     + ` · área de atuação ${ou(c.area_atuacao)} · atua na área da pós ${ou(c.atua_na_area)} · já tem pós-graduação ${pos}\n`
     + `Cronograma: ${cronograma}\n`
     + linhaArquivosDaEquipe(e.arquivosDaEquipe)
+    + linhaDoAudioDeAbertura({ previsto: e.audioDeAberturaPrevisto, enviadoEm: e.jornada.audio_abertura?.enviado_em })
     // Pedido de valor (pedidoDeValor.ts): estado, não instrução. A linha só existe depois do 1º pedido.
     + (e.jornada.valor?.quebra_em && String(cr.enviado_em ?? '') < e.jornada.valor.quebra_em
       ? `Valor: pediu o valor${horaBr(e.jornada.valor.pedido_em)} e recebeu a explicação da condição do lote com horários · se pedir o valor ou o material de novo, o cronograma sai\n`
@@ -572,7 +578,7 @@ export async function graduacaoSalvaDoLead(supabase: Banco, telefone: string, fo
   const doAgente = grupoDoCadastro(texto(formacaoDoAgente));
   return doAgente.grupo === 'profissao' ? doAgente.profissao : null;
 }
-export type ContextoFicha = { telefone: string; leadId?: string | null; ficha?: { inicioRodada: string } | null };
+export type ContextoFicha = { telefone: string; leadId?: string | null; ficha?: { inicioRodada: string } | null; audioDeAberturaPrevisto?: boolean };
 export type FichaCarregada = { texto: string; avaliacao: AvaliacaoFicha; entrada: EntradaFicha };
 
 /**
@@ -653,7 +659,8 @@ export async function carregarFicha(supabase: Banco, ctx: ContextoFicha): Promis
     let arquivosDaEquipe: ArquivoDaEquipe[] = [];
     try { arquivosDaEquipe = await arquivosEnviadosPelaEquipe(supabase, ctx.telefone); }
     catch { /* sem a lista, a ficha segue como sempre foi: a linha é informativa */ }
-    const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, compareceuAReuniao, faltouAReuniao, graduacaoSalva, inicioRodada: ctx.ficha?.inicioRodada ?? null, arquivosDaEquipe };
+    const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, compareceuAReuniao, faltouAReuniao, graduacaoSalva, inicioRodada: ctx.ficha?.inicioRodada ?? null, arquivosDaEquipe,
+      audioDeAberturaPrevisto: ctx.audioDeAberturaPrevisto === true };
     const avaliacao = avaliarFicha(entrada);
     return { texto: montarBlocoFicha(entrada, avaliacao), avaliacao, entrada };
   } catch (e) {
