@@ -28,6 +28,8 @@ export type FechoDaObjecao = 'convite' | 'pergunta' | 'despedida';
 export type LinhaDaObjecao = { chave: string; argumento: string; sobre_a_reuniao: string | null; cta: string; fecho?: FechoDaObjecao };
 
 export const CHAVE_OBJECAO_OUTRA_POS = 'objecao_outra_pos';
+/** "O preço vai subir?", "quando reajusta?": tipo próprio, com a linha de mesmo nome em sdr_objecoes (10/12/2026). */
+export const TIPO_PERGUNTA_REAJUSTE = 'pergunta_reajuste';
 
 /**
  * "Outra pós" é um tipo próprio, com a situação lida pela IA na conversa (09/12/2026, desenho aprovado pelo Gustavo).

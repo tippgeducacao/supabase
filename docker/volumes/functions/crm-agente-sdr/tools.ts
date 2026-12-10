@@ -26,7 +26,7 @@ import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidad
 import { INSTRUCAO_FALHA_COMPATIBILIDADE } from './falhaCompatibilidade.ts';
 import { temDorFinanceira } from './objecaoFinanceira.ts';
 import { INSTRUCAO_RESPOSTA_APROVADA, INSTRUCAO_RESPOSTA_APROVADA_V2, RESPOSTA_VIU_VALOR, falaDoValorVisto, respostaAprovada, respostaAprovadaV2, temRotinaDeEstudo } from './objecoesAprovadas.ts';
-import { carregarObjecao, CHAVE_ADIAMENTO_POR_SITUACAO, CHAVE_OBJECAO_OUTRA_POS, CHAVE_OBJECOES_POR_TIPO, chaveDaObjecao, chaveDaOutraPos, ehAdiamentoPorSituacao, ehOutraPos, INSTRUCAO_PRAZO_CURTO, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
+import { carregarObjecao, CHAVE_ADIAMENTO_POR_SITUACAO, CHAVE_OBJECAO_OUTRA_POS, CHAVE_OBJECOES_POR_TIPO, TIPO_PERGUNTA_REAJUSTE, chaveDaObjecao, chaveDaOutraPos, ehAdiamentoPorSituacao, ehOutraPos, INSTRUCAO_PRAZO_CURTO, instrucaoDaObjecao, respostaDaObjecao } from './objecoesPorTipo.ts';
 import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
@@ -1014,6 +1014,15 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
       }
       // Chave desligada (ou linha ausente): o caminho de antes, a linha única do adiamento.
       input = { ...input, tipo_objecao: 'objecao_adiamento' };
+    }
+    // Pergunta do reajuste (10/12/2026, texto do Gustavo): quem pergunta se o preço vai subir ouvia a resposta de
+    // "tem desconto?", que não fala do reajuste. Linha própria em sdr_objecoes; sem ela, o caminho de antes.
+    if (tipoLido === TIPO_PERGUNTA_REAJUSTE) {
+      if (ctx && !ctx.soInformar && ctx.regrasV2 && await chaveDeEnsaioLigada(supabase, CHAVE_OBJECOES_POR_TIPO, ctx.telefone)) {
+        const reajuste = await objecaoPorTipo(supabase, input, tipoLido, ctx, TIPO_PERGUNTA_REAJUSTE);
+        if (reajuste) return { ...reajuste, id: toolUseId };
+      }
+      input = { ...input, tipo_objecao: 'pergunta_condicao' };
     }
     const filtro = filtroDaObjecao(input, ctx);
     // Ficha (canário): a objeção tratada fica contada na jornada — a ficha mostra "tempo 1x",
