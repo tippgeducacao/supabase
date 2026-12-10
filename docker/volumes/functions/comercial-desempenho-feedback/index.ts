@@ -17,7 +17,7 @@ import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { modeloVigente, SONNET_ATUAL, textoDaResposta } from "../_shared/claudeModelo.ts";
 import { tirarTravessao } from "../_shared/limparSaidaIA.ts";
 import { type Base, montarEntrada, type Entrada, type Unidade } from "./entrada.ts";
-import { conferirSaida, type Saida } from "./conferir.ts";
+import { conferirSaida, duasCasas, type Saida } from "./conferir.ts";
 import { textosModelo } from "./modelos.ts";
 import { ORIENTACOES, promptDoSistema, SCHEMA_SAIDA, VERSAO_PROMPT } from "./prompt.ts";
 
@@ -91,12 +91,14 @@ async function chamarIA(apiKey: string, entrada: Entrada): Promise<RespostaIA> {
   }
 }
 
+// Sem travessão e com 2 casas em todo número que tem casa decimal.
+const t = (x: string) => duasCasas(tirarTravessao(x));
 const limpar = (s: Saida): Saida => ({
-  resumo: tirarTravessao(s.resumo),
-  reconhecimentos: s.reconhecimentos.map((r) => ({ ...r, texto: tirarTravessao(r.texto) })),
-  pontos_acao: s.pontos_acao.map((p) => ({ ...p, texto: tirarTravessao(p.texto), impacto: tirarTravessao(p.impacto) })),
-  plano: s.plano.map((p) => ({ ...p, acao: tirarTravessao(p.acao) })),
-  perguntas_one_on_one: s.perguntas_one_on_one.map(tirarTravessao),
+  resumo: t(s.resumo),
+  reconhecimentos: s.reconhecimentos.map((r) => ({ ...r, texto: t(r.texto) })),
+  pontos_acao: s.pontos_acao.map((p) => ({ ...p, texto: t(p.texto), impacto: t(p.impacto) })),
+  plano: s.plano.map((p) => ({ ...p, acao: t(p.acao), meta_proxima_semana: t(p.meta_proxima_semana), frequencia: t(p.frequencia) })),
+  perguntas_one_on_one: s.perguntas_one_on_one.map(t),
 });
 
 interface Gerado {

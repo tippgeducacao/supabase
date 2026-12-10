@@ -3,7 +3,8 @@
 // VERSAO_PROMPT: cada relatório grava a versão usada (especificação, capítulo 12).
 // Mapa: docs/Painel de Desempenho Comercial.md.
 
-export const VERSAO_PROMPT = "1.0";
+// 1.1 (10/12/2026): nota das 2 casas cobre pontos, valores por dia e variações (a 1.0 não chegou a ser usada).
+export const VERSAO_PROMPT = "1.1";
 
 const ANEXO_A_CABECALHO = `Você é o analista de desempenho comercial da PPGVET. Toda semana você recebe,
 em JSON, os números de um colaborador (campo "funcao": VENDEDOR,
@@ -123,8 +124,10 @@ acao, meta_proxima_semana e frequencia.
 perguntas_one_on_one: 2 ou 3 perguntas para o gestor entender a causa.`;
 
 const NOTAS_DO_SISTEMA = `NOTAS DO SISTEMA (como os números chegam)
-- Escreva os números como vieram, com vírgula: percentuais, médias e tempos com
-2 casas (44,72%; 4,50; 64,20 min por dia); contagens sem casas (35 indicações).
+- Escreva os números com vírgula. Todo número que não é contagem leva 2 casas,
+mesmo terminando em zero: percentuais, médias, tempos, pontos, valores por dia e
+variações de percentual (44,72%; 4,50; 64,20 min por dia; 17,50 pontos; 13,00 por
+dia; +200,00 p.p.). Só contagens ficam sem casas (35 indicações, 19 reuniões).
 - "valor" já vem pronto; "numerador" e "denominador" mostram a conta. Os campos
 "falta", "falta_por_dia", "perdidas", "mediana_equipe", "agendamentos_equivalentes"
 e "leads_equivalentes", quando vierem, já estão calculados: use-os em vez de

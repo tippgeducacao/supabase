@@ -63,6 +63,14 @@ export function numerosDoTexto(texto: string): NumeroLido[] {
   return out;
 }
 
+/**
+ * Regra de ouro 5 (2 casas sempre): a IA às vezes copia 17.5 da entrada como "17,5". Número com
+ * uma casa só ganha a segunda ("17,5" → "17,50"). Códigos (I04,5) e contagens não mudam.
+ */
+export function duasCasas(texto: string): string {
+  return String(texto ?? "").replace(/(?<![A-Za-z_\d])(\d+(?:\.\d{3})*),(\d)(?!\d)/g, "$1,$20");
+}
+
 /** Todos os números que a IA pode citar: os da entrada e os das orientações da função. */
 export function numerosPermitidos(entrada: Entrada, orientacoes: string): number[] {
   const conj = new Set<number>(SEMPRE_PERMITIDOS);

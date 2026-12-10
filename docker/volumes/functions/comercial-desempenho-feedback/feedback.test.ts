@@ -1,7 +1,7 @@
 // Casos de teste do capítulo 14 da especificação do João (Semana 49) e as travas do capítulo 12.
 import { describe, expect, it } from "vitest";
 import { type Base, caminhoAteMeta, type FaixaBase, type IndicadorBase, montarEntrada, prioridadesDoPlano, type ValorBase } from "./entrada.ts";
-import { conferirSaida, numerosDoTexto, type Saida } from "./conferir.ts";
+import { conferirSaida, duasCasas, numerosDoTexto, type Saida } from "./conferir.ts";
 import { textosModelo } from "./modelos.ts";
 import { ORIENTACOES } from "./prompt.ts";
 
@@ -229,5 +229,13 @@ describe("textos-modelo (Anexo B)", () => {
     const i06 = textosModelo(e, u).pontos_acao.find((p) => p.codigo === "I06");
     expect(i06?.texto).toBe("8,00 pontos, 80,00% da meta. Para 10,00 pontos na próxima semana: 29 reuniões e 53 agendamentos, cerca de 11 por dia.");
     expect(i06?.impacto).toBe("Faltaram 2,00 pontos para a meta.");
+  });
+});
+
+describe("duasCasas (regra de ouro 5)", () => {
+  it("completa a segunda casa sem mexer em contagem, código, data e número já certo", () => {
+    expect(duasCasas("Meta em 218,75% (17,5 pontos para 8).")).toBe("Meta em 218,75% (17,50 pontos para 8).");
+    expect(duasCasas("1.260,5 interações; I04,5; 16/12; 2h40; 35 indicações")).toBe("1.260,50 interações; I04,5; 16/12; 2h40; 35 indicações");
+    expect(duasCasas("47,22% e 0,5 por dia")).toBe("47,22% e 0,50 por dia");
   });
 });
