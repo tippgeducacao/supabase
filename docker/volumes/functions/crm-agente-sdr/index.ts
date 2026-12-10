@@ -1084,10 +1084,6 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);
   const executarFerramenta = pontas?.executarFerramenta ?? ((chamada, c) => executarTool(supabase, chamada, c));
   const renovar = lockRenovar(remotejid);
-  // 22/09/2026: candidato local, só no agente novo (Luna ou o Claude do piloto, 14/10/2026).
-  // Consulta o provedor na HORA da saída: fallback para o Claude de reserva conserva o legado.
-  const fracionamentoAtual = () => (ctx.ficha && provedor !== null)
-    ? 'codigo' as const : 'modelo' as const;
 
   // ▸ Regras de encerramento e instruções pós-pausa/retorno: regrasDaRodada.ts.
   let pausouPorTool = false;
@@ -1128,8 +1124,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     const motivo = ferramenta === 'remarcar_agendamento' ? 'reuniao_remarcada' : 'reuniao_criada';
     try {
       const enviada = await enviarFala(humanizarTexto(textoConfirmacao),
-        (fala) => enviarResposta(ctx, fala, renovar, tel, undefined,
-          aberturaControlada ? 'codigo' : fracionamentoAtual()));
+        (fala) => enviarResposta(ctx, fala, renovar, tel, undefined));
       const entregue = enviada.envio.aceitos > 0;
       tel.registrar('confirmacao_agendamento_em_codigo', { motivo, com_link: Boolean(confirmacao.link), entregue });
       if (entregue) return aberturaControlada ? enviada.texto : textoConfirmacao;
@@ -1185,8 +1180,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     if (!jaAguardando) {
       if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: FALA_PARA_ROBO });
       const enviada = await enviarFala(FALA_PARA_ROBO,
-        (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
-          aberturaControlada ? 'codigo' : fracionamentoAtual()));
+        (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid)));
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
     }
     tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: !jaAguardando, motivo: 'resposta_automatica' }, Date.now() - inicioRodada);
@@ -1201,8 +1195,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     if (envio.portfolio_enviado === true) {
       if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: FALA_DEPOIS_DO_PORTFOLIO_INDICACAO });
       const enviada = await enviarFala(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO,
-        (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid),
-          aberturaControlada ? 'codigo' : fracionamentoAtual()));
+        (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid)));
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
       tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: true, motivo: 'portfolio_indicacao' }, Date.now() - inicioRodada);
       return;
@@ -1639,8 +1632,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: comPresente.texto });
           const despedidaEnviada = await enviarFala(humanizarTexto(comPresente.texto),
             (fala) => enviarResposta(ctx, fala, renovar, tel,
-              pausouPorTool ? undefined : () => iaPausada(remotejid),
-              aberturaControlada ? 'codigo' : fracionamentoAtual()));
+              pausouPorTool ? undefined : () => iaPausada(remotejid)));
           if (aberturaControlada && despedidaEnviada.envio.aceitos) {
             await gravarMensagem(supabase, remotejid, { role: 'assistant', content: despedidaEnviada.texto });
           }
@@ -1749,8 +1741,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           : { texto: humanizarTexto(semCertificado.texto), acrescentou: null };
         if (fala.acrescentou) tel.registrar('saudacao_garantida', { prefixo: fala.acrescentou });
         const { envio, texto: textoEnviado } = await enviarFala(fala.texto,
-          (fala) => enviarResposta(ctx, fala, renovar, tel, pausouPorTool ? undefined : () => iaPausada(remotejid),
-          aberturaControlada ? 'codigo' : fracionamentoAtual()));
+          (fala) => enviarResposta(ctx, fala, renovar, tel, pausouPorTool ? undefined : () => iaPausada(remotejid)));
         if (registrarFalaAposEnvio && envio?.aceitos) {
           await gravarMensagem(supabase, remotejid, { role: 'assistant', content: textoEnviado });
         }

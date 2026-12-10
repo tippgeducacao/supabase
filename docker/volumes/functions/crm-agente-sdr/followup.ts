@@ -822,8 +822,7 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     if (semCertificado.removido) tel.registrar('certificado_retido', { motivo: 'aula_nao_terminou', origem: 'followup' });
     // Envia pelo MESMO pipeline (fraciona + delay + crm-whatsapp-send).
     const { envio, texto: textoEnviado } = await enviarFala(semCertificado.texto,
-      (fala) => enviarResposta(ctx, fala, lockRenovar(supabase, remotejid), tel, interrompido,
-        provedorResposta === 'openai' ? 'codigo' : 'modelo'));
+      (fala) => enviarResposta(ctx, fala, lockRenovar(supabase, remotejid), tel, interrompido));
     if (!envio.aceitos) {
       tel.registrar('followup_pulado', { motivo: 'nenhuma_parte_aceita', stage });
       return false;

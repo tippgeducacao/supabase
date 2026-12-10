@@ -1,15 +1,13 @@
-// Saída humanizada do agente SDR — port do trecho final do n8n:
-//   resposta do Claude → chunks de 2-3 frases (gpt-4o-mini, json_schema)
-//   → delay de "digitação" por chunk (palavras/0.75 ±20%, 2 a 12s)
-//   → POST crm-whatsapp-send por chunk.
-// Se o chunking falhar, manda o texto inteiro num balão só (resposta > silêncio).
-// 22/09/2026: candidata local troca só o fracionamento do canário OpenAI por
-// código puro. O modo padrão continua sendo o modelo para os demais chamadores.
+// Saída humanizada do agente SDR:
+//   resposta do modelo → balões por código (fracionamentoTexto.ts)
+//   → delay de "digitação" por balão → POST crm-whatsapp-send por balão.
+// 10/12/2026 (ok do Gustavo): um fracionador só. O do gpt-4o-mini (herdado do n8n) foi
+// apagado com o prompt dele: cortava pergunta curta na vírgula ("hoje você é contratado
+// de uma clínica," / "tem a sua própria…?") e custava uma chamada de IA por resposta.
 
 // deno-lint-ignore-file no-explicit-any
 import { cortar } from './textoSeguro.ts';
 import { trocarMarcadores } from './prefixoFixo.ts';
-import { CHUNKING_SYSTEM } from './prompts.ts';
 import type { CtxConversa } from './tools.ts';
 import type { Telemetria } from './eventos.ts';
 import { contemArtefatoAntml, contemAvaliacaoInterna } from './bastidorEditorial.ts';
@@ -17,41 +15,9 @@ import { limparTagsDoCanal } from './canalResposta.ts';
 import { contemLinkCritico, contemLinkReuniao, fracionarTextoDeterministico, prepararQuebras } from './fracionamentoTexto.ts';
 export { contemLinkCritico, contemLinkReuniao } from './fracionamentoTexto.ts';
 
-export type ModoFracionamento = 'modelo' | 'codigo';
-
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-const OPENAI_KEY = Deno.env.get('AGENTE_SDR_OPENAI_KEY') ?? Deno.env.get('OPENAI_API_KEY') ?? '';
 const SEND_URL = (Deno.env.get('AGENTE_SDR_SEND_URL') ?? `${SUPABASE_URL}/functions/v1/crm-whatsapp-send`).replace(/\/$/, '');
-
-// Schema idêntico ao do node "Chat Completions OpenIA - Fraciona Resposta IA".
-const CHUNKING_SCHEMA = {
-  name: 'message_chunks',
-  strict: true,
-  schema: {
-    type: 'object',
-    properties: {
-      chunks: {
-        type: 'array',
-        description: 'An array of message chunks, where each chunk is a separate paragraph.',
-        items: {
-          type: 'object',
-          properties: {
-            message: {
-              type: 'string',
-              description: 'An exact extraction from the original message. Each chunk must strictly reflect a coherent segment of the input, matching the original format and content without alteration. Links and media must appear in exclusive chunks, isolated, never duplicated, and never omitted.',
-            },
-            sequence_number: { type: 'number', description: 'The order of this chunk in the original message.' },
-          },
-          required: ['message', 'sequence_number'],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ['chunks'],
-    additionalProperties: false,
-  },
-} as const;
 
 // ── RACIOCÍNIO NUNCA CHEGA AO LEAD ──────────────────────────────────────────
 // O thinking NATIVO vem em blocos `type:'thinking'` (que o loop já ignora, ele só
@@ -388,62 +354,10 @@ export function corrigirNomeDeCurso(texto: string): string {
 // o presente viraria "tranquilo, agradeço sua preferência" e mais nada.
 // Detecção compartilhada com o fracionador determinístico em fracionamentoTexto.ts.
 
-// 21/09/2026 (print do usuário): o fracionador (LLM) quebrava frase por frase e deixava balão
-// órfão — "tranquilo, à noite fica melhor." / "qual é a sua graduação?" e, pior, a lista de
-// horários num balão e "qual fica melhor?" sozinho no outro. Gente não escreve assim: a reação
-// curta vai JUNTO da pergunta que ela introduz. Regra determinística, depois do LLM: balão com
-// menos de 45 caracteres se junta ao vizinho (de preferência o anterior), sem passar de 300.
-// Mídia (<video>, <imagem>…) continua sempre em balão próprio.
-const BALAO_MINIMO = 45;
-const BALAO_MAXIMO = 300;
-const temMidia = (t: string) => /<(?:imagem|video|audio|documento)>/i.test(t);
-export function juntarBaloesCurtos(chunks: string[]): string[] {
-  const saida: string[] = [];
-  for (const atual of chunks) {
-    const anterior = saida[saida.length - 1];
-    const cabe = anterior !== undefined && !temMidia(anterior) && !temMidia(atual)
-      && anterior.length + 1 + atual.length <= BALAO_MAXIMO;
-    if (cabe && (atual.length < BALAO_MINIMO || anterior.length < BALAO_MINIMO)) saida[saida.length - 1] = `${anterior} ${atual}`;
-    else saida.push(atual);
-  }
-  return saida;
-}
-
-export async function fracionarResposta(texto: string, modo: ModoFracionamento = 'modelo'): Promise<string[]> {
-  texto = humanizarTexto(texto);
-  if (!texto) return [];
-  if (modo === 'codigo') return fracionarTextoDeterministico(texto);
-  if (contemLinkCritico(texto)) return [texto];
-  try {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini-2024-07-18',
-        messages: [
-          { role: 'system', content: CHUNKING_SYSTEM },
-          { role: 'user', content: JSON.stringify(texto) },
-        ],
-        response_format: { type: 'json_schema', json_schema: CHUNKING_SCHEMA },
-      }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
-    const json = await res.json();
-    const parsed = JSON.parse(json.choices[0].message.content);
-    const chunks = (parsed.chunks ?? [])
-      .sort((a: any, b: any) => a.sequence_number - b.sequence_number)
-      .map((c: any) => String(c.message ?? '').trim())
-      .filter((c: string) => c.length > 0);
-    // O fracionador também é um LLM: schema só garante formato, não fidelidade.
-    // Aceitamos apenas a extração integral, na ordem, sem mudar palavras/links
-    // nem inventar preâmbulos. No erro, o único fallback é a entrada já validada.
-    const normalizar = (t: string) => t.replace(/\s+/g, ' ').trim();
-    const fiel = chunks.length > 0 && normalizar(chunks.join(' ')) === normalizar(texto);
-    return fiel ? juntarBaloesCurtos(chunks) : [texto];
-  } catch (e) {
-    console.log(`[crm-agente-sdr] chunking falhou, enviando balão único: ${(e as Error).message}`);
-    return [texto];
-  }
+/** Limpa a fala (bastidor, travessão, exclamação) e divide em balões, sem chamar modelo. */
+export function fracionarResposta(texto: string): Promise<string[]> {
+  const limpo = humanizarTexto(prepararQuebras(texto ?? ''));
+  return Promise.resolve(limpo ? fracionarTextoDeterministico(limpo) : []);
 }
 
 // Port do "Calcula Delay": 45 wpm (0.75 palavra/s), variação ±20%, 2 a 6s.
@@ -497,14 +411,13 @@ export async function enviarResposta(
   renovarLock: () => Promise<void>,
   tel?: Pick<Telemetria, 'registrar' | 'capturarEtapa'>,
   pausada?: () => Promise<boolean>,
-  modoFracionamento: ModoFracionamento = 'modelo',
 ): Promise<ResultadoEnvioResposta> {
   // Marcador das instruções fixas (prefixoFixo.ts) que escapou vira o valor antes de tudo.
   texto = trocarMarcadores(texto, ctx.marcadores);
   // Rótulo da tool (</mensagem>) vazando no texto: fora antes de tudo (16/09/2026).
   const semTagDoCanal = limparTagsDoCanal(texto);
   const tagCanalRemovida = semTagDoCanal !== texto.trim();
-  const textoLimpo = humanizarTexto(modoFracionamento === 'codigo' ? prepararQuebras(semTagDoCanal) : semTagDoCanal);
+  const textoLimpo = humanizarTexto(prepararQuebras(semTagDoCanal));
   const raciocinioRemovido = contemRaciocinioVazado(texto);
   const metaRemovida = contemMeta(texto);
   // Nada sobrou pro lead: ou era só raciocínio (<thinking> truncado por
@@ -519,11 +432,11 @@ export async function enviarResposta(
     });
     return { aceitos: 0, canal: 'texto', estado: 'cancelado' };
   }
-  const chunks = await fracionarResposta(textoLimpo, modoFracionamento);
-  await tel?.capturarEtapa?.('preparar_resposta', { texto: textoLimpo, metodo: modoFracionamento }, { mensagens: chunks });
+  const chunks = await fracionarResposta(textoLimpo);
+  await tel?.capturarEtapa?.('preparar_resposta', { texto: textoLimpo, metodo: 'codigo' }, { mensagens: chunks });
   tel?.registrar('resposta_chunks', {
     total: chunks.length,
-    metodo: modoFracionamento,
+    metodo: 'codigo',
     sanitizado: textoLimpo !== texto,
     tag_canal_removida: tagCanalRemovida || undefined,
     raciocinio_removido: raciocinioRemovido || undefined,

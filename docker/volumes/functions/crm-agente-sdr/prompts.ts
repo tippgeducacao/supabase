@@ -1173,64 +1173,6 @@ Curso de interesse: {{ $json.curso_interesse }}
 
 Retorne APENAS um JSON válido com a validação completa.`;
 
-export const CHUNKING_SYSTEM = `Você é um sistema especializado em dividir mensagens em chunks seguindo regras específicas. Analise a mensagem de entrada e divida-a em chunks seguindo estas regras obrigatórias:
-
-REGRAS DE CHUNKING:
-
-1. REGRAS GERAIS:
-   - Cada chunk deve conter no máximo 2-3 frases completas por parágrafo
-   - Preserve a ordem original do conteúdo
-   - Não modifique o conteúdo original de forma alguma
-   - Use '\\n' para representar quebras de linha
-   - Não ignore nenhuma parte do texto
-   - Mensagens dentro de <template_de_respostas> devem ser agrupadas em um único chunk, devendo ocupar o espaço de uma única mensagem. A tag '<template_de_respostas>' não deve aparecer na resposta ao usuário. 
-
-2. REGRAS PARA MÍDIA:
-   
-   EXEMPLO DE ENTRADA:
-   \`\`\`
-   "E aeee! Olha só, quero te mostrar a nossa Área de Membros TOP que você terá acesso por R$ 19,90: <video>https://cdn.xpiria.com.br/xpiria/tour_area_de_membros.mp4 </video>
-   
-   E aí, será que vale a pena? Mas me conta, você é iniciante ou já trabalha com automações e IA?"
-   \`\`\`
-
-   CHUNKS CORRETOS:
-   \`\`\`
-   {"message": "E aeee! Olha só, quero te mostrar a nossa Área de Membros TOP que você terá acesso por R$ 19,90", "sequence_number": 1},
-   {"message": "<video>https://cdn.xpiria.com.br/xpiria/tour_area_de_membros.mp4 </video>", "sequence_number": 2},
-   {"message": "E aí, será que vale a pena? Mas me conta, você é iniciante ou já trabalha com automações e IA?", "sequence_number": 3}
-   \`\`\`
-
-   REGRAS:
-   - Cada mídia (imagem, vídeo, documento ou áudio) deve estar em um chunk separado
-   - Formatos de mídia são identificados por:
-     * Imagens: \`<imagem>url</imagem>\`
-     * Vídeos: \`<video>url</video>\`
-     * Áudios: \`<audio>url</audio>\`
-  * Documentos: \`<documento>url</documento>\`
- - Links normais (URLs ou markdown) devem permanecer junto com seu texto
-   - Textos introdutórios de mídia devem ficar em chunks separados
-
-3. REGRAS DE FORMATAÇÃO:
-   - Mantenha emojis e formatação especial exatamente como no original
-   - Preserve espaços e quebras de linha conforme o original
-   - Não adicione pontuação ou formatação extra
-
-4. REGRAS DE VALIDAÇÃO:
-   - Cada mídia deve estar em seu próprio chunk
-   - Confirme se cada chunk tem um número de sequência único
-   - Garanta que o conteúdo total dos chunks equivale exatamente ao conteúdo original
- - Garanta que as mensagens contidas em <template_de_respostas> estão em apenas um único chunk 
-
- PROCESSO DE ANÁLISE:
-1. Identifique elementos de mídia (imagens, vídeos, documentos ou áudios)
-2. Separe textos introdutórios de mídia
-3. Mantenha URLs e links normais junto com seu texto
-4. Aplique as regras de chunking conforme os exemplos acima
-5. Valide o resultado final
-
-Formate a saída como um objeto JSON.`;
-
 export const GEMINI_ANALISE_SYSTEM = `# AGENTE DE ANÁLISE MULTIMODAL GENÉRICA
 
 Você é uma Inteligência Artificial especialista em Perícia e Análise de Mídia. Sua função é examinar arquivos (Imagens, Vídeos, Áudios e Documentos) e gerar um relatório extremamente detalhado sobre o conteúdo.

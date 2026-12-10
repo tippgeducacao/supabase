@@ -63,57 +63,39 @@ describe('barreira de bastidor na saída', () => {
   });
 });
 
-describe('fracionador só pode extrair texto aprovado', () => {
-  function devolver(chunks: string[]) {
-    transporte.mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
-      chunks: chunks.map((message, i) => ({ message, sequence_number: i + 1 })),
-    }) } }] })));
-  }
-  const original = 'claro, posso te ajudar.\nqual curso vc quer conhecer?';
-  it('aceita divisão fiel, tolerando somente espaços e quebras de linha', async () => {
-    devolver(['claro, posso te ajudar.', 'qual curso vc quer conhecer?']);
-    // balão curto não fica sozinho: a reação vai junto da pergunta que ela introduz
-    expect(await saida.fracionarResposta(original)).toEqual(['claro, posso te ajudar. qual curso vc quer conhecer?']);
+// Trava de 10/12/2026: um fracionador só, por código. Nenhuma fala passa por outro modelo.
+describe('fracionador único, sem chamada de modelo', () => {
+  it('pergunta curta não é cortada na vírgula (caso real do follow-up)', async () => {
+    const texto = 'paula, hoje você é contratado de uma clínica, tem a sua própria clínica ou faz atendimento a domicílio?';
+    expect(await saida.fracionarResposta(texto)).toEqual([texto]);
+    expect(transporte).not.toHaveBeenCalled();
   });
-  it('junta balões curtos ao vizinho, preserva os longos e nunca mistura mídia', () => {
-    expect(saida.juntarBaloesCurtos(['tranquilo, à noite fica melhor.', 'qual é a sua graduação?'])).toEqual(['tranquilo, à noite fica melhor. qual é a sua graduação?']);
-    const lista = 'para a conversa com o monitor sobre a pós, tenho hoje às 19h, 19h30 ou 20h, no horário de brasília.';
-    expect(saida.juntarBaloesCurtos([lista, 'qual fica melhor?'])).toEqual([`${lista} qual fica melhor?`]);
-    const a = 'estamos no fechamento do primeiro lote promocional da pós, e eu gostaria de te apresentar a condição e tirar suas dúvidas.';
-    const b = 'pra te passar isso direitinho, preciso marcar uma conversa rápida no meet com um monitor especialista.';
-    expect(saida.juntarBaloesCurtos([a, b, 'hoje fica melhor de manhã ou à tarde?'])).toEqual([a, `${b} hoje fica melhor de manhã ou à tarde?`]);
-    expect(saida.juntarBaloesCurtos(['olha só', '<video>https://x/y.mp4</video>', 'gostou?'])).toEqual(['olha só', '<video>https://x/y.mp4</video>', 'gostou?']);
+  it('reação curta vai junto da pergunta que ela introduz', async () => {
+    expect(await saida.fracionarResposta('claro, posso te ajudar. qual curso vc quer conhecer?'))
+      .toEqual(['claro, posso te ajudar. qual curso vc quer conhecer?']);
   });
-  it.each([
-    ['Analisando o histórico.', 'claro, posso te ajudar.', 'qual curso vc quer conhecer?'],
-    ['claro, posso te ajudar.'],
-    ['qual curso vc quer conhecer?', 'claro, posso te ajudar.'],
-    ['claro, posso te ajudar.', 'claro, posso te ajudar.', 'qual curso vc quer conhecer?'],
-    ['claro, já confirmei sua matrícula.', 'qual curso vc quer conhecer?'],
-  ])('ignora invenção, omissão, duplicação ou reordenação: %j', async (...chunks) => {
-    devolver(chunks);
-    expect(await saida.fracionarResposta(original)).toEqual([original]);
-  });
-  it('falha de rede preserva apenas a entrada aprovada', async () => {
-    transporte.mockRejectedValue(new Error('rede indisponível'));
-    expect(await saida.fracionarResposta(original)).toEqual([original]);
-  });
-  it('mensagem com link crítico continua inteira e não chama outro modelo', async () => {
+  it('mensagem com link crítico continua inteira', async () => {
     const texto = 'seu acesso: https://escoladeespecializacao.ppgvet.com.br';
     expect(await saida.fracionarResposta(texto)).toEqual([texto]);
     expect(transporte).not.toHaveBeenCalled();
+  });
+  it('o código de saída não fala com a OpenAI nem guarda o prompt de chunking', async () => {
+    const { readFileSync } = await import('node:fs');
+    const fonte = readFileSync(new URL('./saida.ts', import.meta.url), 'utf8');
+    expect(fonte).not.toMatch(/api\.openai\.com|CHUNKING_SYSTEM|gpt-4o-mini-2024/);
+    expect(readFileSync(new URL('./prompts.ts', import.meta.url), 'utf8')).not.toContain('CHUNKING_SYSTEM');
   });
 });
 
 describe('fracionamento determinístico no pipeline de saída', () => {
   it('divide o texto aprovado sem chamar API', async () => {
     const texto = 'primeira ideia.\n\nsegunda ideia.';
-    expect(await saida.fracionarResposta(texto, 'codigo')).toEqual(['primeira ideia.', 'segunda ideia.']);
+    expect(await saida.fracionarResposta(texto)).toEqual(['primeira ideia.', 'segunda ideia.']);
     expect(transporte).not.toHaveBeenCalled();
   });
 
   it('mantém as barreiras de bastidor antes de dividir em código', async () => {
-    expect(await saida.fracionarResposta(analiseDoIncidente, 'codigo')).toEqual([]);
+    expect(await saida.fracionarResposta(analiseDoIncidente)).toEqual([]);
     expect(transporte).not.toHaveBeenCalled();
   });
 
@@ -121,7 +103,7 @@ describe('fracionamento determinístico no pipeline de saída', () => {
     transporte.mockResolvedValue(new Response('{}', { status: 200 }));
     const registrar = vi.fn();
     const resultado = await saida.enviarResposta({ telefone: '5511999990001' } as never,
-      'claro, vc já trabalha nessa área?', vi.fn(), { registrar }, undefined, 'codigo');
+      'claro, vc já trabalha nessa área?', vi.fn(), { registrar });
     expect(resultado).toEqual({ aceitos: 1, canal: 'texto', estado: 'aceito' });
     expect(transporte).toHaveBeenCalledTimes(1);
     expect(transporte.mock.calls[0][0]).toContain('crm-whatsapp-send');

@@ -102,17 +102,17 @@ describe('follow-up do piloto chega ao mesmo pipeline de envio', () => {
     expect(await processarFollowupLead(banco, lead, 1)).toBe(false);
     expect(registrarNaJornada).not.toHaveBeenCalled();
   });
-  it('usa Luna e fraciona a fala em código', async () => {
+  it('usa Luna no piloto', async () => {
     expect(await processarFollowupLead(banco, lead, 1)).toBe(true);
     expect(chamarAnthropic).toHaveBeenCalledWith(expect.objectContaining({ system: expect.arrayContaining([{ type: 'text', text: FOLLOWUP_PILOTO_SYSTEM }]) }), {}, provedor);
-    expect(vi.mocked(enviarResposta).mock.calls[0][5]).toBe('codigo');
     expect(JSON.stringify(vi.mocked(chamarAnthropic).mock.calls[0][0])).toContain('Medicina Veterinária');
   });
-  it('fora do piloto permanece o gerador Anthropic, com o fracionamento do modelo', async () => {
+  it('fora do piloto permanece o gerador Anthropic', async () => {
     vi.mocked(selecionarProvedorDoLead).mockResolvedValue(null);
     expect(await processarFollowupLead(banco, lead, 1)).toBe(true);
     expect(vi.mocked(chamarAnthropic).mock.calls[0][0].system).toContainEqual({ type: 'text', text: FOLLOWUP_SYSTEM });
-    expect(vi.mocked(enviarResposta).mock.calls[0][5]).toBe('modelo');
+    // 10/12/2026: não existe mais modo de fracionamento; todo envio divide por código.
+    expect(vi.mocked(enviarResposta).mock.calls[0]).toHaveLength(5);
   });
   it('Luna falhou: o follow-up não vai para o Claude e nada é enviado (09/11/2026)', async () => {
     vi.mocked(chamarAnthropic).mockRejectedValueOnce(new Error('OpenAI: HTTP 429'));
