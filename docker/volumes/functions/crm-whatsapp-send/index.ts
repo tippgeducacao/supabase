@@ -9,6 +9,8 @@ import { phoneVariants, canonicalConversationPhone } from "./telefoneConversa.ts
 import { autorDaMensagemAgendada, confirmarAutoriaAposEco } from "./autoria.ts";
 import { textoVozIaParaPersistir } from "./textoVozIa.ts";
 import { linhaDaMensagemReagida } from "./linhaDaReacao.ts";
+import { conferirLinhaAoVivo } from "./linhaAoVivo.ts";
+import { atualizarStatusWaConexao } from "../_shared/waConexaoStatus.ts";
 // `whatsapp-anexos` passa a privado (30/10/2026): todo link do nosso storage que a edge BAIXA
 // (media_id) ou REPASSA (link de reserva, cabeçalho de template, linha Web) é assinado antes
 // pela service role. O que se grava na mensagem continua sendo o link original.
@@ -329,11 +331,15 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
     .eq("id", p.conexaoId)
     .maybeSingle();
   if (!conex) return json({ error: "conexão não encontrada" }, 404);
-  if (conex.status_conexao !== "conectado") {
-    return json({ error: "linha desconectada — reconecte o número antes de enviar", status_conexao: conex.status_conexao }, 409);
-  }
   const { data: sec } = await admin
     .from("wa_conexoes_secrets").select("token").eq("conexao_id", p.conexaoId).maybeSingle();
+  // Status gravado diferente de "conectado" é conferido na Uazapi antes de recusar (10/12/2026).
+  const linha = await conferirLinhaAoVivo({
+    statusGravado: conex.status_conexao,
+    consultar: sec?.token ? () => getWaProvider(conex.provider).status(conex.server_url, sec.token) : null,
+    gravar: (status, numero) => atualizarStatusWaConexao(admin, conex.id, status, numero ? { numero } : {}),
+  });
+  if (!linha.pode) return json({ error: linha.mensagem, status_conexao: linha.status }, 409);
   if (!sec?.token) return json({ error: "token da conexão ausente" }, 500);
 
   const provider = getWaProvider(conex.provider);
