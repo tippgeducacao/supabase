@@ -155,3 +155,32 @@ describe('áudio de abertura: a ficha e a rodada', () => {
     expect(iAudio).toBeGreaterThan(iResposta);
   });
 });
+
+describe('áudio de abertura: quando o lead chegou (caso do lead final 9774, 10/12/2026)', () => {
+  // cliente_ppg_leads_sdr.created_at nunca é preenchido: a 1ª versão lia essa coluna e todo lead real virava
+  // "lead antigo". O que diz quando o lead chegou é o 1º template ou, sem template, a 1ª mensagem da conversa.
+  const banco = (dados: Record<string, unknown>) => ({
+    from: (tabela: string) => {
+      const q: any = { select: () => q, in: () => q, order: () => q, limit: () => q, maybeSingle: () => Promise.resolve({ data: dados[tabela] ?? null, error: null }) };
+      return q;
+    },
+  });
+  it('vale o primeiro template; sem template, a primeira mensagem; sem nada, não dá para saber', async () => {
+    const { inicioDoLead } = await import('./audioDeAbertura');
+    const jid = '5563981009774@s.whatsapp.net';
+    expect(await inicioDoLead(banco({ cliente_ppg_leads_sdr: { template_inicial_em: '2026-12-10T18:47:00.000Z' }, cliente_ppg_mensagens_sdr: { timestamp: '2026-12-10T18:47:05.000Z' } }), jid))
+      .toBe('2026-12-10T18:47:00.000Z');
+    expect(await inicioDoLead(banco({ cliente_ppg_leads_sdr: { template_inicial_em: null }, cliente_ppg_mensagens_sdr: { timestamp: '2026-12-10T19:00:00.000Z' } }), jid))
+      .toBe('2026-12-10T19:00:00.000Z');
+    // Lead antigo que recebeu template novo hoje: a conversa dele começou antes, e é ela que vale.
+    expect(await inicioDoLead(banco({ cliente_ppg_leads_sdr: { template_inicial_em: '2026-12-10T18:47:00.000Z' }, cliente_ppg_mensagens_sdr: { timestamp: '2026-11-01T12:00:00.000Z' } }), jid))
+      .toBe('2026-11-01T12:00:00.000Z');
+    expect(await inicioDoLead(banco({}), jid)).toBe(null);
+  });
+  it('o código do áudio não lê created_at do lead (a coluna é sempre vazia)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const codigo = readFileSync(join(__dirname, 'audioDeAbertura.ts'), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+    expect(codigo).not.toContain('created_at');
+  });
+});
