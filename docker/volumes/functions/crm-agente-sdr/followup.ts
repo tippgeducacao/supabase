@@ -43,6 +43,7 @@ import { conviteFeito, followupDaPendencia } from './followupPendencia.ts';
 import { cursoDaConversa } from './ganchoLote.ts';
 import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfolio.ts';
 import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
+import { cabeFigurinhaNoToque, carregarFigurinha, CHAVE_FOLLOWUP_FIGURINHA, enviarFigurinha, jornadaComFigurinha, registroDaFigurinhaNoHistorico } from './followupFigurinha.ts';
 import {
   cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
   ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, formacaoRetomadaNoCiclo, lerPortao, CHAVE_FOLLOWUP_NOME_ESPORADICO, nomeDaVez, NOME_FORA_DA_VEZ, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario,
@@ -816,6 +817,29 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     const telefone = String(remotejid).split('@')[0];
     const contaLead = await contaDoLead(supabase, telefone, { direcao: 'inbound' });
     const contextoMateriais = await carregarStatusMateriais(supabase, { telefone, waAccountId: contaLead });
+    // Figurinha no primeiro toque do ciclo (followupFigurinha.ts): sai uma vez por lead, e o que ela mostra entra
+    // no histórico em palavras. Não saiu = o toque de texto de sempre assume, logo abaixo.
+    if (contaLead && cabeFigurinhaNoToque({ tentativasNoCiclo: contarTentativasDoCiclo(history), jornada: lead.jornada })
+      && await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FIGURINHA, lead.numero_formatado ?? remotejid)) {
+      const figurinha = await carregarFigurinha(supabase);
+      if (figurinha) {
+        const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+        const envio = await enviarFigurinha(figurinha, {
+          telefone, waAccountId: contaLead, serviceRole: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+          sendUrl: (Deno.env.get('AGENTE_SDR_SEND_URL') ?? `${supabaseUrl}/functions/v1/crm-whatsapp-send`).replace(/\/$/, ''),
+        });
+        if (envio.ok) {
+          await atualizarLead(supabase, remotejid, { follow_up: followUpDoStage(stage) });
+          await gravarMensagem(supabase, remotejid, { role: 'user', content: MARCADOR_FOLLOWUP });
+          await gravarMensagem(supabase, remotejid, registroDaFigurinhaNoHistorico(figurinha));
+          try { await registrarNaJornada(supabase, telefone, (j) => jornadaComFigurinha(j, figurinha.chave, new Date().toISOString())); }
+          catch { tel.registrar('followup_figurinha_memoria_falhou', { chave: figurinha.chave }); }
+          tel.registrar('followup_enviado', { stage, final_answer: 'figurinha', conta: contaLead, figurinha: figurinha.chave, message: figurinha.descricao });
+          return true;
+        }
+        tel.registrar('followup_figurinha_falhou', { stage, chave: figurinha.chave }, undefined, envio.erro);
+      }
+    }
     const provedor = await selecionarProvedorDoLead(supabase, telefone);
     let contextoPiloto = '';
     let leadGeracao = lead;

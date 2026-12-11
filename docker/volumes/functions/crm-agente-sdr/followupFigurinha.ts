@@ -1,0 +1,82 @@
+// Figurinha no primeiro toque do follow-up (11/12/2026, pedido do Gustavo; chave de ensaio `followup_figurinha`).
+//
+// O primeiro toque depois do silêncio do lead passa a ser uma figurinha ("tem gente aí", o cavalo espiando pela
+// janela), no lugar de um texto. Quebra o padrão de mensagem de vendedor e pede só um sinal de vida.
+//
+//  · "Primeiro toque" é a primeira tentativa REAL do ciclo (nenhum marcador de follow-up depois da última fala do
+//    lead), e não o estágio 1: o estágio pula quando a esteira atrasa.
+//  · A figurinha sai uma vez por lead (jornada.figurinhas_followup). No ciclo seguinte o primeiro toque volta a
+//    ser o de texto: figurinha repetida vira ruído.
+//  · A IA não enxerga a imagem. O que ela mostra entra no histórico em palavras (a descrição da tabela), como o
+//    áudio de abertura: se o lead responder "kkkk" ou "tô aqui", a IA sabe do que ele está falando.
+//  · O arquivo e a descrição ficam em `sdr_followup_figurinhas` (trocar a arte ou a descrição não pede deploy).
+//  · Não saiu (arquivo sumiu, Meta recusou): o toque de texto de sempre assume, na mesma passada.
+import type { Msg } from './historico.ts';
+
+export const CHAVE_FOLLOWUP_FIGURINHA = 'followup_figurinha';
+/** A figurinha do primeiro toque. */
+export const FIGURINHA_DO_PRIMEIRO_TOQUE = 'tem_gente_ai';
+const BUCKET = 'whatsapp-anexos';
+// O mesmo endereço que a tela usa ao mandar uma figurinha salva (e o do áudio de abertura).
+const BASE_PUBLICA = 'https://api.ppgeducacao.site/storage/v1/object/public';
+
+export type FigurinhaDoFollowup = { chave: string; storage_path: string; descricao: string };
+type Jornada = Record<string, unknown> | null | undefined;
+
+/** As figurinhas de follow-up que este lead já recebeu. */
+export function figurinhasJaEnviadas(jornada: Jornada): string[] {
+  const lista = jornada && Array.isArray((jornada as Record<string, unknown>).figurinhas_followup)
+    ? (jornada as Record<string, unknown>).figurinhas_followup as unknown[] : [];
+  return lista.map((f) => String((f as Record<string, unknown>)?.chave ?? '')).filter(Boolean);
+}
+
+/** Cabe a figurinha neste toque? Só na primeira tentativa do ciclo e só se o lead ainda não a recebeu. */
+export function cabeFigurinhaNoToque(o: { tentativasNoCiclo: number; jornada: Jornada; chave?: string }): boolean {
+  return o.tentativasNoCiclo === 0 && !figurinhasJaEnviadas(o.jornada).includes(o.chave ?? FIGURINHA_DO_PRIMEIRO_TOQUE);
+}
+
+/** O que entra no histórico no lugar da imagem. */
+export function registroDaFigurinhaNoHistorico(f: FigurinhaDoFollowup): Msg {
+  return { role: 'assistant', content: [{ type: 'text', text: `[Figurinha enviada ao lead: ${f.descricao}]` }] } as Msg;
+}
+
+/** A jornada com a figurinha marcada como enviada. */
+export function jornadaComFigurinha<T extends Record<string, unknown>>(jornada: T, chave: string, quando: string): T {
+  const antes = Array.isArray(jornada.figurinhas_followup) ? jornada.figurinhas_followup as unknown[] : [];
+  return { ...jornada, figurinhas_followup: [...antes.filter((f) => (f as Record<string, unknown>)?.chave !== chave), { chave, enviado_em: quando }] };
+}
+
+/** O endereço do arquivo como o envio espera (o bucket é fechado: quem baixa é a função de envio, com a chave dela). */
+export function urlDaFigurinha(storagePath: string): string {
+  return `${BASE_PUBLICA}/${BUCKET}/${storagePath.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+/** A figurinha ativa com esta chave. null = não cadastrada, desligada ou erro de leitura. */
+export async function carregarFigurinha(supabase: { from: (tabela: string) => any }, chave = FIGURINHA_DO_PRIMEIRO_TOQUE): Promise<FigurinhaDoFollowup | null> {
+  try {
+    const { data, error } = await supabase.from('sdr_followup_figurinhas').select('chave, storage_path, descricao').eq('chave', chave).eq('ativa', true).maybeSingle();
+    if (error || !data?.storage_path || !String(data.descricao ?? '').trim()) return null;
+    return { chave: String(data.chave), storage_path: String(data.storage_path), descricao: String(data.descricao).trim() };
+  } catch { return null; }
+}
+
+/** Manda a figurinha pela função de envio. true = a Meta aceitou. */
+export async function enviarFigurinha(f: FigurinhaDoFollowup, o: {
+  telefone: string; waAccountId: string | null; serviceRole: string; sendUrl: string; buscar?: typeof fetch;
+}): Promise<{ ok: boolean; erro?: string }> {
+  try {
+    const res = await (o.buscar ?? fetch)(o.sendUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${o.serviceRole}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        telefone: o.telefone, tipo: 'sticker', origem: 'ia', anexo_url: urlDaFigurinha(f.storage_path),
+        filename: 'sticker.webp', mime_type: 'image/webp', conteudo: '', wa_account_id: o.waAccountId, lead_id: null, oportunidade_id: null,
+      }),
+    });
+    const corpo = await res.json().catch(() => null);
+    if (res.ok && corpo?.success === true) return { ok: true };
+    return { ok: false, erro: `HTTP ${res.status}${corpo?.error ? `: ${String(corpo.error)}` : ''}` };
+  } catch (e) {
+    return { ok: false, erro: String((e as Error)?.message ?? e) };
+  }
+}

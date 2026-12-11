@@ -1,0 +1,85 @@
+// Trava da chave `followup_figurinha` (11/12/2026): a figurinha é o primeiro toque do ciclo, sai uma vez por
+// lead, e o que ela mostra entra no histórico em palavras.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  cabeFigurinhaNoToque, carregarFigurinha, enviarFigurinha, figurinhasJaEnviadas, jornadaComFigurinha,
+  registroDaFigurinhaNoHistorico, urlDaFigurinha,
+} from './followupFigurinha';
+
+const FIGURINHA = { chave: 'tem_gente_ai', storage_path: 'stickers/u1/abc.webp', descricao: 'um cavalo de desenho espiando pela janela, com a frase "tem gente aí".' };
+
+describe('quando a figurinha cabe', () => {
+  it('só na primeira tentativa do ciclo', () => {
+    expect(cabeFigurinhaNoToque({ tentativasNoCiclo: 0, jornada: {} })).toBe(true);
+    expect(cabeFigurinhaNoToque({ tentativasNoCiclo: 1, jornada: {} })).toBe(false);
+  });
+
+  it('uma vez por lead: no ciclo seguinte o primeiro toque volta a ser o de texto', () => {
+    const jornada = jornadaComFigurinha({ coleta: { x: 1 } }, 'tem_gente_ai', '2026-12-11T18:00:00.000Z');
+    expect(jornada.coleta).toEqual({ x: 1 });
+    expect(figurinhasJaEnviadas(jornada)).toEqual(['tem_gente_ai']);
+    expect(cabeFigurinhaNoToque({ tentativasNoCiclo: 0, jornada })).toBe(false);
+    expect(figurinhasJaEnviadas(jornadaComFigurinha(jornada, 'tem_gente_ai', '2026-12-12T18:00:00.000Z'))).toEqual(['tem_gente_ai']);
+  });
+
+  it('jornada vazia ou torta não quebra', () => {
+    expect(figurinhasJaEnviadas(null)).toEqual([]);
+    expect(figurinhasJaEnviadas({ figurinhas_followup: 'x' })).toEqual([]);
+  });
+});
+
+describe('o que entra na memória da conversa', () => {
+  it('a descrição, como fala nossa, marcada como figurinha', () => {
+    const m = registroDaFigurinhaNoHistorico(FIGURINHA) as any;
+    expect(m.role).toBe('assistant');
+    expect(m.content[0].text).toBe(`[Figurinha enviada ao lead: ${FIGURINHA.descricao}]`);
+  });
+});
+
+describe('o envio', () => {
+  it('vai como sticker, pelo endereço do bucket que a função de envio abre', async () => {
+    const buscar = vi.fn(async (_url: unknown, _init?: RequestInit) => ({ ok: true, status: 200, json: async () => ({ success: true }) })) as any;
+    const r = await enviarFigurinha(FIGURINHA, { telefone: '5546999990000', waAccountId: 'conta-1', serviceRole: 'k', sendUrl: 'http://envio', buscar });
+    expect(r.ok).toBe(true);
+    const corpo = JSON.parse(buscar.mock.calls[0][1].body);
+    expect(corpo).toMatchObject({ telefone: '5546999990000', tipo: 'sticker', origem: 'ia', wa_account_id: 'conta-1', mime_type: 'image/webp' });
+    expect(corpo.anexo_url).toBe(urlDaFigurinha(FIGURINHA.storage_path));
+    expect(corpo.anexo_url).toBe('https://api.ppgeducacao.site/storage/v1/object/public/whatsapp-anexos/stickers/u1/abc.webp');
+  });
+
+  it('recusa do envio ou erro de rede não derruba: devolve o motivo', async () => {
+    const recusou = vi.fn(async () => ({ ok: false, status: 422, json: async () => ({ error: 'anexo morto' }) })) as any;
+    expect(await enviarFigurinha(FIGURINHA, { telefone: '1', waAccountId: null, serviceRole: 'k', sendUrl: 'u', buscar: recusou })).toEqual({ ok: false, erro: 'HTTP 422: anexo morto' });
+    const caiu = vi.fn(async () => { throw new Error('rede'); }) as any;
+    expect(await enviarFigurinha(FIGURINHA, { telefone: '1', waAccountId: null, serviceRole: 'k', sendUrl: 'u', buscar: caiu })).toEqual({ ok: false, erro: 'rede' });
+  });
+});
+
+describe('a leitura da tabela', () => {
+  const banco = (data: unknown, error: unknown = null) => ({ from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error }) }) }) }) }) });
+
+  it('figurinha ativa com arquivo e descrição', async () => {
+    expect(await carregarFigurinha(banco(FIGURINHA))).toEqual(FIGURINHA);
+  });
+
+  it('sem linha, sem descrição ou com erro: não há figurinha (o toque de texto assume)', async () => {
+    expect(await carregarFigurinha(banco(null))).toBeNull();
+    expect(await carregarFigurinha(banco({ ...FIGURINHA, descricao: ' ' }))).toBeNull();
+    expect(await carregarFigurinha(banco(FIGURINHA, { message: 'fora' }))).toBeNull();
+  });
+});
+
+describe('no follow-up', () => {
+  const fonte = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'followup.ts'), 'utf8');
+
+  it('a figurinha é conferida antes de gerar o toque de texto, e a falha dela não encerra o toque', () => {
+    const iFigurinha = fonte.indexOf('cabeFigurinhaNoToque({ tentativasNoCiclo: contarTentativasDoCiclo(history)');
+    const iGeracao = fonte.indexOf('await gerarFollowup(supabase, leadGeracao');
+    expect(iFigurinha).toBeGreaterThan(0);
+    expect(iFigurinha).toBeLessThan(iGeracao);
+    expect(fonte).toContain("tel.registrar('followup_figurinha_falhou'");
+  });
+});
