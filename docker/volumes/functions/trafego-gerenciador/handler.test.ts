@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
-  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
+  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, rotuloDaChamada, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
   validarPedidoStatus, validarPeriodo,
   type ContaMeta,
 } from "./handler";
@@ -172,7 +173,7 @@ describe("lerMetricas", () => {
     expect(chamadas.some((c) => c.url.includes("page=2"))).toBe(true);
   });
 
-  it("uma conta com erro não derruba as outras; todas com erro é 502", async () => {
+  it("uma conta com erro não derruba as outras; todas com erro é 503 (nunca 502: a Cloudflare engole)", async () => {
     const outra: ContaMeta = { id: "222", nome: "BM 02", token: "tk2" };
     const { f } = falsoFetch([
       [/act_222\//, () => ({ error: { message: "Invalid OAuth access token", code: 190 } })],
@@ -182,7 +183,7 @@ describe("lerMetricas", () => {
     expect(r.contas.find((c) => c.id === "222")?.erro).toMatch(/venceu/);
     expect(r.campanhas.length).toBeGreaterThan(0);
 
-    await expect(lerMetricas({ fetch: f }, [outra], { inicio: "2026-11-27", fim: "2026-12-03" })).rejects.toMatchObject({ status: 502 });
+    await expect(lerMetricas({ fetch: f }, [outra], { inicio: "2026-11-27", fim: "2026-12-03" })).rejects.toMatchObject({ status: 503 });
   });
 
   it("chamada presa vira erro claro em vez de deixar o navegador desistir", async () => {
@@ -252,6 +253,23 @@ describe("pausar e ativar", () => {
 
   it("limite de chamadas vira pedido de pausa", () => {
     expect(mensagemDaMeta({ code: 17, message: "User request limit reached" }, "1")).toMatch(/limite de chamadas/);
+  });
+
+  it("recusa por permissão diz o código da Meta (11/12/2026: veio sem e não deu para saber qual era)", () => {
+    expect(mensagemDaMeta({ code: 10, message: "x" }, "1")).toMatch(/Código da Meta: 10\.$/);
+    expect(mensagemDaMeta({ code: 200, error_subcode: 1815694, message: "x" }, "1")).toMatch(/Código da Meta: 200\/1815694\.$/);
+  });
+
+  it("o log diz de qual chamada veio o erro, sem a URL (a da 2ª página traz o token)", () => {
+    expect(rotuloDaChamada("https://graph.facebook.com/v26.0/act_1/insights?level=ad&access_token=SEGREDO")).toBe("insights ad");
+    expect(rotuloDaChamada("https://graph.facebook.com/v26.0/act_1/ads?fields=id&access_token=SEGREDO")).toBe("ads");
+  });
+
+  it("a edge nunca responde 502 nem 504: a Cloudflare troca pela página dela, sem CORS", () => {
+    for (const arq of ["handler.ts", "index.ts"]) {
+      const fonte = readFileSync(new URL(`./${arq}`, import.meta.url), "utf-8");
+      expect(fonte).not.toMatch(/ErroGerenciador\(\s*50[24]|,\s*50[24]\s*\)/);
+    }
   });
 });
 
