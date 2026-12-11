@@ -45,10 +45,11 @@ import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfoli
 import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
 import {
   cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
-  ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario,
+  ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, formacaoRetomadaNoCiclo, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario,
   CHAVE_TOQUE_HORARIO_NA_AGENDA, ESPERA_APOS_OFERTA_MIN, PREFIXO_CONSULTA_DO_TOQUE, prepararToqueNaAgenda, restricaoDoLead, type PedidoDeAgenda, type RestricaoDoLead, type TipoDeToque, ultimoTipoDoCiclo,
 } from './followupToques.ts';
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
+import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, formacaoPendente, ID_TOQUE_FORMACAO } from './followupFormacaoPendente.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal } from './trocaDeNumero.ts';
@@ -365,7 +366,7 @@ function parseResposta(resp: any): { message: string; final_answer: string; perg
 /** O portão dos toques preparados em código (followupToques.ts): o modelo só decide se a mensagem sai. */
 async function portaoDoToque(
   supabase: any, lead: any, tel: Telemetria, history: Msg[],
-  o: { tipo: TipoDeToque; fala: string; tentativa: number; stage: number; nomeCtx: string; cursoCtx: string; provedor: ProvedorIA },
+  o: { tipo: TipoDeToque | 'formacao'; fala: string; tentativa: number; stage: number; nomeCtx: string; cursoCtx: string; provedor: ProvedorIA },
 ): Promise<{ enviar: boolean; motivo: string }> {
   const inicio = Date.now();
   let provedor = o.provedor;
@@ -482,7 +483,22 @@ export async function gerarFollowup(
     }
     const ciclo = lead.timestamp_mensagem;
     const mapaDaPos = planoCarreira && lead.jornada?.coleta?.atua_na_area !== 'nao' ? await mapaDoLead(supabase, curso) : null;
+    // A conversa parou numa pergunta nossa sobre a graduação (followupFormacaoPendente.ts): o toque é essa
+    // pergunta, uma vez; enquanto ela segue sem resposta, não sai horário nem a pergunta da pós.
+    const pendente = await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FORMACAO_PENDENTE, lead.numero_formatado ?? remotejid)
+      ? formacaoPendente({ historico: history, agora: Date.now(), nome,
+        jaRetomada: formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_FORMACAO) })
+      : null;
+    if (pendente?.situacao === 'perguntar') {
+      const portao = await portaoDoToque(supabase, lead, tel, history,
+        { tipo: 'formacao', fala: pendente.fala, tentativa: tentativaAtual, stage, nomeCtx, cursoCtx, provedor: opcoes!.provedor });
+      tel.registrar('followup_toque', { tipo: 'formacao', tentativa: tentativaAtual, enviar: portao.enviar, motivo: portao.motivo, com_horario: pendente.comHorario });
+      if (!portao.enviar) return { message: '', final_answer: `toque_formacao_retido:${portao.motivo}`, provedorResposta };
+      return { message: pendente.fala, final_answer: 'toque_formacao', provedorResposta,
+        perguntaCarreira: { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_FORMACAO } };
+    }
     for (const tipo of candidatosDoToque(tentativaAtual, ultimoTipoDoCiclo(lead.jornada, ciclo))) {
+      if (pendente?.situacao === 'aguardando' && tipo !== 'mapa') continue;
       if (tipo === 'mapa') {
         if (!mapaDaPos) continue;
         const passo = passoDoMapaNoCiclo(lead.jornada, ciclo, mapaDaPos.mapa.grupo);

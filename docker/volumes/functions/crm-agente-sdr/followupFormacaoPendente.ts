@@ -1,0 +1,93 @@
+// O toque do follow-up parte de onde a conversa parou (11/12/2026, desenho aprovado pelo Gustavo; chave de ensaio
+// `followup_formacao_pendente`).
+//
+// O que havia: o toque era escolhido pela contagem de tentativas (horário, "já tem alguma pós?", carreira,
+// horário…), sem olhar em que ponto a conversa tinha parado. Conferido em 212 toques enviados de 10/12 16h17 a
+// 11/12 9h:
+//  - o lead escolheu "10h", a IA respondeu "pra eu fechar o agendamento da reunião das 10h de amanhã, só me
+//    confirma: sua graduação em Medicina Veterinária está concluída?" e, de manhã, o toque mandou "pra sua
+//    conversa com o monitor tenho hoje às 10h ou 14h. qual fica melhor pra vc?": a escolha dele foi esquecida;
+//  - o lead disse que só tinha curso técnico, a IA perguntou "vc tem ou está cursando alguma graduação?" e os
+//    toques seguintes ofereceram horário e perguntaram "vc já tem alguma pós ou seria a sua primeira?".
+//
+// O que passa a ser: quando a ÚLTIMA fala nossa é uma pergunta sobre a graduação que o lead não respondeu, o toque
+// é essa pergunta, uma vez por ciclo:
+//  - com um horário escolhido que ainda vale, na frase já aprovada do horário escolhido (horarioEscolhido.ts),
+//    com o dia recalculado ("de amanhã" vira "de hoje");
+//  - sem horário escolhido, "pra eu ver um horário com o monitor, só me confirma: …", a mesma abertura do envio
+//    do cronograma (pedidoDeValor.ts).
+// Enquanto a pergunta segue sem resposta, não sai toque de horário nem a pergunta da pós: sobram as de carreira.
+//
+// É fato lido pelo código, não leitura do modelo: a última fala é nossa, pergunta a graduação e não oferece
+// horário. O toque de horário que já leva a pergunta junto ("…qual fica melhor pra vc? e só me confirma: …")
+// fica de fora: ali o fluxo de sempre continua.
+import type { Msg } from './historico.ts';
+import { ultimaFalaOfereceuHorario } from './agendaEscolhida.ts';
+import { perguntaDeGraduacaoNaFala } from './avaliacaoPelaFicha.ts';
+import { falaDoHorarioEscolhido, slotEscolhidoNaFala } from './horarioEscolhido.ts';
+import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
+
+export const CHAVE_FOLLOWUP_FORMACAO_PENDENTE = 'followup_formacao_pendente';
+/** Como o toque fica em `jornada.followup_carreira`, no escopo dos toques. */
+export const ID_TOQUE_FORMACAO = 'formacao';
+/** O horário escolhido só entra na fala se ainda faltar mais que isto para ele (o lead pode ler o toque depois). */
+const FOLGA_DO_HORARIO_MIN = 60;
+
+const textoDe = (m: Msg): string => typeof m?.content === 'string' ? m.content
+  : Array.isArray(m?.content) ? m.content.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('\n') : '';
+const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim()) && !t.includes('AUTO_IGNORE')
+  && !t.startsWith('[RESPOSTA AUTOM') && !t.startsWith('[início') && !t.startsWith('[CONTEXTO DO ATENDIMENTO');
+const isoDeBrasilia = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(ms));
+
+/**
+ * A última fala nossa, quando o lead não disse nada depois dela, com o que ele tinha dito logo antes.
+ * null = o lead falou por último (não há pendência nossa) ou a conversa não tem fala nossa.
+ */
+export function ultimaFalaSemResposta(historico: readonly Msg[]): { nossa: string; doLead: string; indice: number } | null {
+  let indice = -1;
+  for (let i = historico.length - 1; i >= 0; i--) {
+    const m = historico[i];
+    const t = textoDe(m);
+    if (ehFalaDoLead(m, t)) return null;
+    if (m?.role === 'assistant' && t.trim()) { indice = i; break; }
+  }
+  if (indice < 0) return null;
+  const falas: string[] = [];
+  for (let i = indice - 1; i >= 0; i--) {
+    const m = historico[i];
+    const t = textoDe(m);
+    if (ehFalaDoLead(m, t)) falas.unshift(t);
+    else if (m?.role === 'assistant' && t.trim()) break;
+  }
+  return { nossa: textoDe(historico[indice]), doLead: falas.join('\n'), indice };
+}
+
+export type FormacaoPendente =
+  /** O toque desta vez é a pergunta da graduação. */
+  | { situacao: 'perguntar'; fala: string; comHorario: boolean }
+  /** A pergunta já foi retomada neste ciclo e segue sem resposta: nem horário nem a pergunta da pós. */
+  | { situacao: 'aguardando' };
+
+/** A conversa parou numa pergunta nossa sobre a graduação? null = não: o toque segue a ordem de sempre. */
+export function formacaoPendente(o: {
+  historico: readonly Msg[];
+  agora: number;
+  nome: string;
+  /** Um toque de formação já saiu neste ciclo (followupToques.ts, formacaoRetomadaNoCiclo). */
+  jaRetomada: boolean;
+}): FormacaoPendente | null {
+  const ultima = ultimaFalaSemResposta(o.historico);
+  if (!ultima) return null;
+  const frase = perguntaDeGraduacaoNaFala(ultima.nossa);
+  if (!frase || ultimaFalaOfereceuHorario(o.historico)) return null;
+  if (o.jaRetomada) return { situacao: 'aguardando' };
+  // A pergunta como foi feita, sem a abertura que a frase de agora já traz.
+  const pergunta = perguntaSemAbertura(frase.replace(/^[\s\S]*?s[óo] me confirma[,:]\s*/i, '')).replace(/^./, (c) => c.toLowerCase());
+  const quem = o.nome ? `${o.nome}, ` : '';
+  const escolha = ultima.doLead ? slotEscolhidoNaFala(o.historico.filter((_, i) => i < ultima.indice), ultima.doLead, o.agora) : null;
+  const slot = escolha?.slot ?? null;
+  if (slot && Date.parse(`${slot.data}T${slot.horario}:00-03:00`) - o.agora > FOLGA_DO_HORARIO_MIN * 60_000) {
+    return { situacao: 'perguntar', comHorario: true, fala: `${quem}${falaDoHorarioEscolhido(slot, isoDeBrasilia(o.agora), pergunta)}` };
+  }
+  return { situacao: 'perguntar', comHorario: false, fala: `${quem}pra eu ver um horário com o monitor, só me confirma: ${pergunta}` };
+}

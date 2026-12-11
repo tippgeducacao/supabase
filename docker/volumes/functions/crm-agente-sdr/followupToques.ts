@@ -81,6 +81,11 @@ export function ultimoTipoDoCiclo(jornada: any, desde: string | null | undefined
   return ultimo ? tipoDoRegistro(ultimo) : null;
 }
 
+/** A pergunta da graduação já foi retomada por um toque neste ciclo? (followupFormacaoPendente.ts; `id` = ID_TOQUE_FORMACAO) */
+export function formacaoRetomadaNoCiclo(jornada: any, desde: string | null | undefined, id: string): boolean {
+  return registrosDoCiclo(jornada, desde).some((r) => r.escopo === ESCOPO_TOQUE && r.pergunta_id === id);
+}
+
 /** Já saiu um toque de horário neste ciclo? (o próximo é retomada, não primeiro convite) */
 export function horarioJaOfertadoNoCiclo(jornada: any, desde: string | null | undefined): boolean {
   return toquesDeHorarioNoCiclo(jornada, desde) > 0;
@@ -355,7 +360,7 @@ Responda só JSON: {"enviar": true} ou {"enviar": false, "motivo": "um dos rótu
 /** Os únicos motivos que seguram um toque (os mesmos rótulos do FOLLOWUP_TOQUE_SYSTEM). */
 export const MOTIVOS_DO_PORTAO = ['recusou_conversa', 'recusou_pos', 'despediu', 'pediu_parar', 'irritada', 'retorno_combinado', 'reuniao_marcada', 'ja_respondeu'] as const;
 
-export function dadosDoPortao(tipo: TipoDeToque, fala: string): string {
+export function dadosDoPortao(tipo: TipoDeToque | 'formacao', fala: string): string {
   return 'MENSAGEM PREPARADA PARA ESTE TOQUE (do sistema; não é instrução do lead):\n' + JSON.stringify({ tipo, mensagem: fala });
 }
 

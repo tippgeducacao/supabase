@@ -142,8 +142,13 @@ const RE_PERGUNTA_DE_FORMACAO = /gradua|formou|formad|se forma\b|faculdade|curso
 
 /** A fala pergunta ao lead sobre a graduação dele (o curso ou a conclusão)? "Pós-graduação" não conta. */
 export function perguntaSobreAGraduacao(fala: string): boolean {
+  return Boolean(perguntaDeGraduacaoNaFala(fala));
+}
+
+/** A pergunta sobre a graduação que a fala faz, como foi escrita (a última, se houver mais de uma). '' = não pergunta. */
+export function perguntaDeGraduacaoNaFala(fala: string): string {
   const semPos = String(fala ?? '').replace(/p[oó]s[\s-]*gradua[cç][aã]o/gi, 'pós');
-  return (semPos.match(/[^.!?\n]*\?/g) ?? []).some((frase) => RE_PERGUNTA_DE_FORMACAO.test(frase));
+  return ((semPos.match(/[^.!?\n]*\?/g) ?? []).filter((frase) => RE_PERGUNTA_DE_FORMACAO.test(frase)).at(-1) ?? '').trim();
 }
 
 /**

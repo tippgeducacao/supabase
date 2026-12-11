@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { formacaoPendente, ID_TOQUE_FORMACAO, ultimaFalaSemResposta } from './followupFormacaoPendente';
+import { formacaoRetomadaNoCiclo, ESCOPO_TOQUE } from './followupToques';
+
+// O toque parte de onde a conversa parou (11/12/2026). Caso real de 10/12: o lead escolheu "10h", a IA pediu a
+// graduação para fechar e, às 7h04 do dia seguinte, o toque mandou "tenho hoje às 10h ou 14h. qual fica melhor?".
+const NOITE = Date.parse('2026-12-11T02:15:00Z'); // quinta 10/12/2026, 23h15 em Brasília
+const MANHA = Date.parse('2026-12-11T10:04:00Z'); // sexta 11/12/2026, 7h04 em Brasília
+const oferta = (horarios: string[]) => [
+  { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'consulta_disponibilidade', input: {} }] },
+  { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: JSON.stringify({
+    slots_raw: horarios.map((horario) => ({ data: '2026-12-11', horario, vendedor_id: 'v1' })) }) }] },
+  { role: 'assistant', content: 'Tenho amanhã às 10h ou 14h. Qual fica melhor pra vc?' },
+];
+const ESCOLHEU = [
+  ...oferta(['10:00', '14:00']),
+  { role: 'user', content: '10h' },
+  { role: 'assistant', content: 'Pra eu fechar o agendamento da reunião das 10h de amanhã, só me confirma: sua graduação em Medicina Veterinária está concluída?' },
+] as any;
+
+describe('o lead escolheu o horário e ficou devendo a graduação', () => {
+  it('o toque retoma a confirmação do horário escolhido, com o dia recalculado', () => {
+    const r = formacaoPendente({ historico: ESCOLHEU, agora: MANHA, nome: 'Ana', jaRetomada: false });
+    expect(r).toEqual({ situacao: 'perguntar', comHorario: true,
+      fala: 'Ana, pra eu fechar o agendamento da reunião das 10h de hoje, só me confirma: sua graduação em Medicina Veterinária está concluída?' });
+  });
+
+  it('não reoferece os horários: a fala tem uma pergunta só e nenhum "qual fica melhor"', () => {
+    const r = formacaoPendente({ historico: ESCOLHEU, agora: NOITE, nome: '', jaRetomada: false });
+    if (r?.situacao !== 'perguntar') throw new Error('devia perguntar');
+    expect(r.fala).toMatch(/das 10h de amanhã/);
+    expect(r.fala).not.toMatch(/14h|qual fica melhor/i);
+    expect(r.fala.match(/\?/g)).toHaveLength(1);
+  });
+
+  it('horário escolhido que já passou sai da fala: fica só a pergunta', () => {
+    const depois = Date.parse('2026-12-11T12:40:00Z'); // 9h40: faltam 20 minutos para as 10h
+    const r = formacaoPendente({ historico: ESCOLHEU, agora: depois, nome: 'Ana', jaRetomada: false });
+    expect(r).toEqual({ situacao: 'perguntar', comHorario: false,
+      fala: 'Ana, pra eu ver um horário com o monitor, só me confirma: sua graduação em Medicina Veterinária está concluída?' });
+  });
+});
+
+describe('a IA perguntou a graduação e o lead não respondeu', () => {
+  const TECNICO = [
+    { role: 'user', content: 'Fiz um curso técnico' },
+    { role: 'assistant', content: 'Show, granja de suínos tem tudo a ver com a pós. Além do técnico, vc tem ou está cursando alguma faculdade?' },
+  ] as any;
+
+  it('o toque é a pergunta, sem horário e sem a pergunta da pós', () => {
+    const r = formacaoPendente({ historico: TECNICO, agora: MANHA, nome: 'Maria', jaRetomada: false });
+    expect(r).toEqual({ situacao: 'perguntar', comHorario: false,
+      fala: 'Maria, pra eu ver um horário com o monitor, só me confirma: além do técnico, vc tem ou está cursando alguma faculdade?' });
+  });
+
+  it('já retomada neste ciclo: aguarda, e o motor pula horário e a pergunta da pós', () => {
+    expect(formacaoPendente({ historico: TECNICO, agora: MANHA, nome: 'Maria', jaRetomada: true })).toEqual({ situacao: 'aguardando' });
+    const fonte = readFileSync(join(__dirname, 'followup.ts'), 'utf8');
+    expect(fonte).toMatch(/pendente\?\.situacao === 'aguardando' && tipo !== 'mapa'\) continue;/);
+  });
+
+  it('o registro do toque no ciclo é lido de volta', () => {
+    const jornada = { followup_carreira: [{ escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_FORMACAO, enviado_em: '2026-12-11T10:05:00Z' }] };
+    expect(formacaoRetomadaNoCiclo(jornada, '2026-12-11T02:15:00Z', ID_TOQUE_FORMACAO)).toBe(true);
+    expect(formacaoRetomadaNoCiclo(jornada, '2026-12-11T11:00:00Z', ID_TOQUE_FORMACAO)).toBe(false);
+  });
+});
+
+describe('fora da pendência, a ordem de sempre', () => {
+  it('última fala sem pergunta de graduação', () => {
+    expect(formacaoPendente({ historico: oferta(['10:00', '14:00']) as any, agora: NOITE, nome: '', jaRetomada: false })).toBeNull();
+  });
+
+  it('"pós-graduação" não é pergunta de graduação', () => {
+    const h = [{ role: 'user', content: 'oi' }, { role: 'assistant', content: 'Vc já tem alguma pós-graduação ou seria a primeira?' }] as any;
+    expect(formacaoPendente({ historico: h, agora: NOITE, nome: '', jaRetomada: false })).toBeNull();
+  });
+
+  it('toque de horário que já leva a pergunta junto segue o fluxo de sempre', () => {
+    const h = [...oferta(['10:00', '14:00']),
+      { role: 'assistant', content: 'Ana, pra sua conversa com o monitor tenho hoje às 10h ou 14h. Qual fica melhor pra vc? E só me confirma: sua graduação está concluída?' }] as any;
+    expect(formacaoPendente({ historico: h, agora: NOITE, nome: '', jaRetomada: false })).toBeNull();
+  });
+
+  it('o lead falou por último: não há pendência nossa', () => {
+    expect(ultimaFalaSemResposta([...ESCOLHEU, { role: 'user', content: 'Sim, concluída' }] as any)).toBeNull();
+    expect(formacaoPendente({ historico: [...ESCOLHEU, { role: 'user', content: 'Sim' }] as any, agora: MANHA, nome: '', jaRetomada: false })).toBeNull();
+  });
+
+  it('resposta automática do lead não conta como resposta', () => {
+    const h = [...ESCOLHEU, { role: 'user', content: '[RESPOSTA AUTOMÁTICA] Olá, no momento estou fora do horário de atendimento.' }] as any;
+    expect(formacaoPendente({ historico: h, agora: MANHA, nome: '', jaRetomada: false })?.situacao).toBe('perguntar');
+  });
+});
