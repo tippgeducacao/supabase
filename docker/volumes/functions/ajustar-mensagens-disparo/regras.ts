@@ -13,8 +13,10 @@ export interface MensagemDoDisparo {
   ordem: number | null;
   momento: string | null; // timing_label, ex.: "1 dia antes"
   deslocamento: string | null; // timing_offset, ex.: "-1d"
-  intencao: string | null;
+  intencao: string | null; // o briefing da mensagem no MODELO (dispatch_type_messages.intencao)
   status: string | null;
+  /** A mensagem do modelo de onde ela veio (dispatch_type_message_id); null = desligada do modelo. */
+  modeloId?: string | null;
 }
 
 export interface TurnoDoChat {
@@ -64,7 +66,9 @@ export function pedidoDeRoteamento(
   historico: TurnoDoChat[],
 ): string {
   const blocos = msgs.map((m, i) =>
-    `### MENSAGEM ${rotuloDaMensagem(m, i + 1)}${m.status === "aprovado" ? " · já aprovada" : ""}\n${m.texto || "(vazia)"}`,
+    `### MENSAGEM ${rotuloDaMensagem(m, i + 1)}${m.status === "aprovado" ? " · já aprovada" : ""}${
+      m.modeloId === null ? " · desligada do modelo" : ""
+    }\n${m.texto || "(vazia)"}`,
   );
   const conversa = historico.length
     ? `CONVERSA ATÉ AQUI (para entender "faça o mesmo", "desfaz o tom" etc.):\n${historico
@@ -91,6 +95,76 @@ export function alvosValidos(bruto: unknown, total: number): Alvo[] {
   }
   return saida;
 }
+
+/** Rótulo da mensagem do MODELO (vale para todos os canais dela): "D+1 • Replay (+1d 10h)". */
+export function rotuloDoModelo(m: MensagemDoDisparo): string {
+  if (!m.momento) return "mensagem sem momento";
+  return `${m.momento}${m.deslocamento ? ` (${m.deslocamento})` : ""}`;
+}
+
+export interface AlvoDoModelo {
+  modeloId: string;
+  rotulo: string;
+  antes: string;
+  o_que_mudar: string;
+}
+
+/**
+ * "Vale para os próximos disparos" (11/12/2026): os números escolhidos pela IA viram as
+ * mensagens do MODELO de onde vieram. A mesma mensagem do modelo gera uma por canal
+ * (WhatsApp e e-mail): duas escolhidas juntam numa só, com as instruções somadas. Mensagem
+ * desligada do modelo (sem `modeloId`) não tem para onde ir e vira `sem_modelo`.
+ */
+export function alvosDoModeloValidos(
+  bruto: unknown,
+  msgs: MensagemDoDisparo[],
+): { alvos: AlvoDoModelo[]; sem_modelo: string[] } {
+  const alvos = new Map<string, AlvoDoModelo>();
+  const semModelo: string[] = [];
+  for (const a of alvosValidos(bruto, msgs.length)) {
+    const m = msgs[a.numero - 1];
+    if (!m.modeloId) {
+      semModelo.push(rotuloDaMensagem(m, a.numero));
+      continue;
+    }
+    const ja = alvos.get(m.modeloId);
+    if (ja) {
+      if (!ja.o_que_mudar.includes(a.o_que_mudar)) ja.o_que_mudar += `\n${a.o_que_mudar}`;
+      continue;
+    }
+    alvos.set(m.modeloId, {
+      modeloId: m.modeloId,
+      rotulo: rotuloDoModelo(m),
+      antes: m.intencao ?? "",
+      o_que_mudar: a.o_que_mudar,
+    });
+  }
+  return { alvos: [...alvos.values()], sem_modelo: semModelo };
+}
+
+/** O pedido de reescrita do BRIEFING de uma mensagem do modelo. */
+export function pedidoDeBriefing(alvo: AlvoDoModelo, instrucao: string): string {
+  return `BRIEFING ATUAL DA MENSAGEM "${alvo.rotulo}" NO MODELO:
+<<<
+${alvo.antes || "(vazio)"}
+>>>
+
+REGRA A GRAVAR NESTE BRIEFING (vale para todos os próximos disparos deste tipo):
+${alvo.o_que_mudar}
+
+PEDIDO ORIGINAL DA PESSOA (contexto):
+${instrucao}
+
+Responda só com o briefing novo, completo.`;
+}
+
+export const SISTEMA_BRIEFING = `Você edita o BRIEFING de uma mensagem de um modelo de disparo da PPGVET. O briefing NÃO é a mensagem: é a instrução que a IA de geração lê para escrever essa mensagem em TODO disparo novo deste tipo.
+
+O QUE VOCÊ DEVOLVE: SOMENTE o briefing completo atualizado. Nada antes e nada depois: sem "Aqui está", sem crase tripla, sem explicar o que mudou.
+
+EDIÇÃO MÍNIMA: incorpore a regra pedida e mantenha o resto igual, palavra por palavra. Se um trecho do briefing contradiz a regra (um exemplo antigo, um marcador como [dia] ou [hora], uma condição), troque SÓ esse trecho.
+ESCREVA A REGRA PARA SER CUMPRIDA: frase direta que a IA de geração siga sempre (ex.: "O replay fica disponível por 48 horas. Escreva 48 horas, nunca uma data ou hora."). Se a regra traz um dado (prazo, link, nome), copie-o exato.
+Nunca invente fato que não esteja no briefing ou no pedido. Proibido travessão (—) e meia-risca (–).`;
 
 /** Instrução de formato por canal — a mesma régua da geração (generate-dispatch). */
 export function formatoDoCanal(canal: string): string {
@@ -151,8 +225,21 @@ export const SCHEMA_ROTEAMENTO = {
         additionalProperties: false,
       },
     },
+    alvos_modelo: {
+      type: "array",
+      description: "Só quando a pessoa pede que valha também para os próximos disparos deste tipo. Senão, vazio.",
+      items: {
+        type: "object",
+        properties: {
+          numero: { type: "integer" },
+          o_que_mudar: { type: "string" },
+        },
+        required: ["numero", "o_que_mudar"],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ["resposta", "alvos"],
+  required: ["resposta", "alvos", "alvos_modelo"],
   additionalProperties: false,
 };
 
@@ -168,6 +255,9 @@ COMO DECIDIR O ALCANCE:
 - "Faça o mesmo na X", "desfaz isso": use a conversa até aqui para entender.
 
 PARA CADA ALVO, "o_que_mudar" é uma instrução concreta e autossuficiente para quem vai reescrever SÓ aquela mensagem (ex.: "Trocar o horário 19h por 20h, nas duas vezes em que aparece." / "Encurtar o ASSUNTO para até 6 palavras, mantendo o tema."). Se o pedido traz informação nova (data, link, nome), copie-a exata.
+
+PRÓXIMOS DISPAROS (alvos_modelo): cada mensagem deste disparo nasceu de um MODELO (o tipo de disparo), que tem um briefing por mensagem. Preencha alvos_modelo SÓ quando a pessoa disser que a mudança deve valer também para os próximos disparos ("nos próximos", "em todos os próximos disparos", "daqui pra frente", "sempre", "no modelo", "neste tipo"). Liste as mensagens cujo briefing precisa mudar (em geral as mesmas de alvos; se a pessoa pedir só para os próximos, alvos pode ficar vazio). Aqui "o_que_mudar" é a REGRA a gravar no briefing, escrita para valer em qualquer disparo futuro, sem dado que só vale para este (ex.: "O replay fica disponível por 48 horas depois da aula. Nunca escrever data ou hora de fim do replay."). Ajuste pedido só para este disparo NÃO entra em alvos_modelo. Mensagem marcada "desligada do modelo" não entra.
+Com alvos_modelo preenchido, diga na resposta que preparou a mudança no modelo e que ela só vale depois de a pessoa clicar em "Levar para o modelo". Nunca diga que não consegue mudar os próximos disparos.
 
 RESPOSTA: curta, direta, em português, sem travessão. Diga o que vai mudar e onde (pelos números/momentos), ou faça a pergunta. Não liste o texto novo.
 
@@ -259,17 +349,28 @@ export async function chamarIA(opts: {
 
 export const CONCORRENCIA = 6;
 
+export interface PropostaDoModelo {
+  /** dispatch_type_messages.id */
+  id: string;
+  rotulo: string;
+  antes: string;
+  depois: string;
+}
+
 export interface ResultadoDoAjuste {
   resposta: string;
   alteracoes: { id: string; numero: number; rotulo: string; texto: string }[];
+  /** Briefings novos para o modelo: a edge só propõe; grava o botão "Levar para o modelo". */
+  modelo: PropostaDoModelo[];
   falhas: string[];
   uso: Uso;
 }
 
 /**
  * Os dois passos: (1) roteamento, uma chamada com saída estruturada que decide o que muda e
- * onde; (2) reescrita, uma chamada por mensagem-alvo, em paralelo. Reescrita que falha vira
- * `falhas` (as outras seguem); texto igual ao de antes não conta como alteração.
+ * onde (e, se a pessoa pediu, o que muda no modelo); (2) reescrita, uma chamada por
+ * mensagem-alvo e uma por briefing do modelo, em paralelo. Reescrita que falha vira `falhas`
+ * (as outras seguem); texto igual ao de antes não conta como alteração.
  */
 export async function executarAjuste(opts: {
   apiKey: string;
@@ -291,16 +392,18 @@ export async function executarAjuste(opts: {
     maxTokens: 6000,
     timeoutMs: 45_000,
   });
-  const rota = JSON.parse(bruto) as { resposta?: string; alvos?: unknown };
+  const rota = JSON.parse(bruto) as { resposta?: string; alvos?: unknown; alvos_modelo?: unknown };
   const alvos = alvosValidos(rota.alvos, msgs.length);
+  const { alvos: alvosModelo, sem_modelo } = alvosDoModeloValidos(rota.alvos_modelo, msgs);
 
   const sistema = sistemaDeReescrita(opts.marca);
   const alteracoes: ResultadoDoAjuste["alteracoes"] = [];
-  const falhas: string[] = [];
-  let cursor = 0;
-  const trabalhador = async () => {
-    while (cursor < alvos.length) {
-      const alvo = alvos[cursor++];
+  const propostas: PropostaDoModelo[] = [];
+  const falhas: string[] = sem_modelo.map((r) => `${r} (desligada do modelo)`);
+
+  // Uma fila só: reescrita de mensagem e de briefing dividem os mesmos trabalhadores.
+  const tarefas: (() => Promise<void>)[] = [
+    ...alvos.map((alvo) => async () => {
       const m = msgs[alvo.numero - 1];
       try {
         const saida = await chamarIA({
@@ -319,12 +422,38 @@ export async function executarAjuste(opts: {
         console.error("ajustar-mensagens-disparo: reescrita falhou", alvo.numero, e);
         falhas.push(rotuloDaMensagem(m, alvo.numero));
       }
-    }
+    }),
+    ...alvosModelo.map((alvo) => async () => {
+      try {
+        const saida = await chamarIA({
+          apiKey, modelo, uso,
+          sistema: SISTEMA_BRIEFING,
+          pedido: pedidoDeBriefing(alvo, instrucao),
+          esforco: "low",
+          maxTokens: 4000,
+          timeoutMs: 45_000,
+        });
+        const depois = limparSaidaIA(saida).trim();
+        if (!depois) throw new Error("resposta vazia");
+        if (depois !== alvo.antes.trim()) {
+          propostas.push({ id: alvo.modeloId, rotulo: alvo.rotulo, antes: alvo.antes, depois });
+        }
+      } catch (e) {
+        console.error("ajustar-mensagens-disparo: briefing do modelo falhou", alvo.rotulo, e);
+        falhas.push(`modelo: ${alvo.rotulo}`);
+      }
+    }),
+  ];
+  let cursor = 0;
+  const trabalhador = async () => {
+    while (cursor < tarefas.length) await tarefas[cursor++]();
   };
-  await Promise.all(Array.from({ length: Math.min(CONCORRENCIA, alvos.length) }, trabalhador));
+  await Promise.all(Array.from({ length: Math.min(CONCORRENCIA, tarefas.length) }, trabalhador));
   alteracoes.sort((a, b) => a.numero - b.numero);
+  const ordemNoModelo = new Map(alvosModelo.map((a, i) => [a.modeloId, i]));
+  propostas.sort((a, b) => (ordemNoModelo.get(a.id) ?? 0) - (ordemNoModelo.get(b.id) ?? 0));
 
   const resposta = String(rota.resposta ?? "").trim()
-    || (alteracoes.length ? "Pronto." : "Não encontrei o que mudar.");
-  return { resposta, alteracoes, falhas, uso };
+    || (alteracoes.length || propostas.length ? "Pronto." : "Não encontrei o que mudar.");
+  return { resposta, alteracoes, modelo: propostas, falhas, uso };
 }

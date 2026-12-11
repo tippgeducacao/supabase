@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  alvosValidos, custoUsd, historicoLimpo, ordenar, pedidoDeReescrita, pedidoDeRoteamento,
-  rotuloDaMensagem, type MensagemDoDisparo,
+  alvosDoModeloValidos, alvosValidos, custoUsd, historicoLimpo, ordenar, pedidoDeBriefing, pedidoDeReescrita,
+  pedidoDeRoteamento, rotuloDaMensagem, rotuloDoModelo, SCHEMA_ROTEAMENTO, type MensagemDoDisparo,
 } from "./regras";
 
 const msg = (p: Partial<MensagemDoDisparo>): MensagemDoDisparo => ({
@@ -71,6 +71,67 @@ describe("pedidos", () => {
     expect(p).toContain("19h → 20h");
     expect(p).toContain("ASSUNTO: <assunto>");
     expect(rotuloDaMensagem(m, 3)).toBe("3 · 1 dia antes (-1d) · E-mail");
+  });
+});
+
+describe("próximos disparos (modelo)", () => {
+  // A mesma mensagem do modelo vira uma por canal no disparo (aqui a 2 e a 3 vêm do "m-d1").
+  const msgs = [
+    msg({ id: "a", ordem: 0, momento: "D-1", deslocamento: "-1d", modeloId: "m-dmenos1", intencao: "briefing D-1" }),
+    msg({ id: "b", ordem: 1, canal: "email", momento: "D+1 • Replay", deslocamento: "+1d 10h", modeloId: "m-d1", intencao: "replay até [dia]" }),
+    msg({ id: "c", ordem: 1, momento: "D+1 • Replay", deslocamento: "+1d 10h", modeloId: "m-d1", intencao: "replay até [dia]" }),
+    msg({ id: "d", ordem: 2, momento: "D+2", deslocamento: "+2d", modeloId: null }),
+  ];
+
+  it("número vira a mensagem do modelo; dois canais da mesma juntam numa só", () => {
+    const r = alvosDoModeloValidos([
+      { numero: 2, o_que_mudar: "Replay disponível por 48 horas." },
+      { numero: 3, o_que_mudar: "Replay disponível por 48 horas." },
+      { numero: 1, o_que_mudar: "Sem emoji." },
+    ], msgs);
+    expect(r.alvos).toEqual([
+      { modeloId: "m-d1", rotulo: "D+1 • Replay (+1d 10h)", antes: "replay até [dia]", o_que_mudar: "Replay disponível por 48 horas." },
+      { modeloId: "m-dmenos1", rotulo: "D-1 (-1d)", antes: "briefing D-1", o_que_mudar: "Sem emoji." },
+    ]);
+    expect(r.sem_modelo).toEqual([]);
+  });
+
+  it("instruções diferentes para a mesma mensagem do modelo somam", () => {
+    const r = alvosDoModeloValidos([
+      { numero: 2, o_que_mudar: "Assunto curto." },
+      { numero: 3, o_que_mudar: "Replay por 48 horas." },
+    ], msgs);
+    expect(r.alvos).toHaveLength(1);
+    expect(r.alvos[0].o_que_mudar).toBe("Assunto curto.\nReplay por 48 horas.");
+  });
+
+  it("mensagem desligada do modelo não vira proposta e é avisada", () => {
+    const r = alvosDoModeloValidos([{ numero: 4, o_que_mudar: "x" }, { numero: 9, o_que_mudar: "não existe" }], msgs);
+    expect(r.alvos).toEqual([]);
+    expect(r.sem_modelo).toEqual(["4 · D+2 (+2d) · WhatsApp Grupo"]);
+  });
+
+  it("nada pedido para o modelo = nada proposto", () => {
+    expect(alvosDoModeloValidos([], msgs)).toEqual({ alvos: [], sem_modelo: [] });
+    expect(alvosDoModeloValidos(undefined, msgs)).toEqual({ alvos: [], sem_modelo: [] });
+  });
+
+  it("roteamento avisa a IA da mensagem desligada; o schema exige alvos_modelo", () => {
+    const p = pedidoDeRoteamento(msgs, "nos próximos também", []);
+    expect(p).toContain("MENSAGEM 4 · D+2 (+2d) · WhatsApp Grupo · desligada do modelo");
+    expect(p).not.toContain("MENSAGEM 1 · D-1 (-1d) · WhatsApp Grupo · desligada");
+    expect(SCHEMA_ROTEAMENTO.required).toContain("alvos_modelo");
+  });
+
+  it("pedido do briefing leva o briefing atual, a regra e o pedido", () => {
+    const p = pedidoDeBriefing(
+      { modeloId: "m-d1", rotulo: rotuloDoModelo(msgs[1]), antes: "replay até [dia], [hora]", o_que_mudar: "Replay por 48 horas." },
+      "use isso nos próximos",
+    );
+    expect(p).toContain('"D+1 • Replay (+1d 10h)"');
+    expect(p).toContain("replay até [dia], [hora]");
+    expect(p).toContain("Replay por 48 horas.");
+    expect(p).toContain("use isso nos próximos");
   });
 });
 
