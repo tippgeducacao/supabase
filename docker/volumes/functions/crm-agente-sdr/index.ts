@@ -84,6 +84,7 @@ import { carregarQuemIndicou, CHAVE_QUEM_INDICOU, falaComQuemIndicou, notaQuemIn
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
 import { carregarFusoDoLead, notaDoFuso } from './fusoDoLead.ts';
+import { chamarHorariosOferecidos, CHAVE_TRAVA_HORARIO_LIDA, ofertaNoLugarDoSilencio } from './horarioOferecido.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
 import { ehComandoLimpar, ehTelefoneDeTeste, limparConversaDeTeste, limpoEm } from './limparTeste.ts';
 import { carregarDesvioN8n, type DesvioN8n, vaiParaN8n } from '../_shared/desvioN8n.ts';
@@ -1128,6 +1129,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   }
   // A fala que uma ferramenta devolveu pronta (`fala_pronta`): a volta seguinte a entrega sem chamar o modelo.
   let falaEmCodigo: string | null = null;
+  let motivoDaFalaEmCodigo = 'pedido_de_valor';
+  // Trava de horário lida (horarioOferecido.ts): o leitor separa horário oferecido de citado, e a resposta
+  // descartada vira a oferta do código.
+  const travaHorarioLida = await chaveDeEnsaioLigada(supabase, CHAVE_TRAVA_HORARIO_LIDA, telefone);
+  let ofertaNoLugarDada = false;
   let etapaDaVolta: string | null = null;
   // Agente no n8n: a Luna é chamada pelo webhook do n8n (o router, feito no preparo, não).
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);
@@ -1492,8 +1498,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     let resp: any;
     if (falaEmCodigo && !encerrouPorTool) {
       resp = { content: [{ type: 'text', text: falaEmCodigo }], stop_reason: 'end_turn', origem: 'fala_em_codigo', usage: { input_tokens: 0, output_tokens: 0 } };
-      tel.registrar('fala_em_codigo', { motivo: 'pedido_de_valor', texto: resumir(falaEmCodigo, 600) });
+      tel.registrar('fala_em_codigo', { motivo: motivoDaFalaEmCodigo, texto: resumir(falaEmCodigo, 600) });
       falaEmCodigo = null;
+      motivoDaFalaEmCodigo = 'pedido_de_valor';
     } else try {
       resp = await chamarAgentePrincipal({ ...pedidoPrincipal, provedor, observarModelo });
     } catch (e) {
@@ -1736,6 +1743,20 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       const veredito: VereditoDaFala = resp.origem === 'fala_em_codigo' ? { acao: 'passa' } : await conferirFala({
         texto, messages, comFicha: Boolean(ctx.ficha), v2: conjuntoPrompt === 'luna-v2', leadAgendado: lead?.agendado === true,
         marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em), fuso: ctx.fusoDoLead,
+        ...(travaHorarioLida ? { lerOferecidos: async (fala: string, suspeitos: string[]) => {
+          const inicioDaLeitura = Date.now();
+          try {
+            const oferecidos = await chamarHorariosOferecidos(fala, suspeitos, (m) => tel.registrar('llm_chamada', {
+              volta: rodada + 1, agente: 'horarios_oferecidos', provedor: provedor?.nome ?? 'anthropic', modelo: m.model ?? null,
+              tokens_entrada: m.usage?.input_tokens ?? null, tokens_saida: m.usage?.output_tokens ?? null,
+            }, Date.now() - inicioDaLeitura), provedor);
+            tel.registrar('trava_horario_leitura', { suspeitos, oferecidos, liberou: oferecidos.length === 0, texto: resumir(fala, 600) });
+            return oferecidos;
+          } catch (e) {
+            tel.registrar('erro', { onde: 'horarios_oferecidos' }, Date.now() - inicioDaLeitura, String((e as Error)?.message ?? e));
+            return null;
+          }
+        } } : {}),
         abertura: {
           // Prompt por etapa: a abertura da oferta só existe na abordagem (decisão de 03/12).
           cabe: porEtapa ? etapaDaVolta === 'abordagem' : agenteEfetivo === 'agente_validacao' && !aulaPiloto,
@@ -1750,6 +1771,18 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         corrigiuTrava.add(veredito.cota);
         await gravarMensagem(supabase, remotejid, { role: 'user', content: veredito.correcao });
         continue;
+      }
+      // Trava de horário barrou pela segunda vez: no lugar do silêncio, a oferta do código com os horários reais
+      // da última consulta (horarioOferecido.ts). Sem horário válido, ou com reunião de pé, segue descartada.
+      if (veredito.acao === 'descartar' && veredito.trava === 'horario' && travaHorarioLida && !ofertaNoLugarDada
+        && lead?.agendado !== true && marcadaNaAgenda !== true && !agendouNestaRodada) {
+        const oferta = ofertaNoLugarDoSilencio(messages, Date.now(), ctx.fusoDoLead);
+        if (oferta) {
+          ofertaNoLugarDada = true;
+          falaEmCodigo = oferta;
+          motivoDaFalaEmCodigo = 'trava_de_horario';
+          continue;
+        }
       }
       if (veredito.acao === 'descartar') {
         tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: confirmacoesEntregues.length > 0 }, Date.now() - inicioRodada);

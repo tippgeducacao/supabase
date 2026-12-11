@@ -37,6 +37,11 @@ export type SituacaoDaFala = {
   horarioDaAula: string | null;
   /** O fuso que o DDD do lead sugere (fusoDoLead.ts): o horário de lá conta como conhecido. */
   fuso?: FusoDoLead | null;
+  /**
+   * O leitor do horário oferecido (horarioOferecido.ts, chave `trava_horario_lida`): dos horários suspeitos, quais
+   * a fala OFERECE. null = o leitor falhou (vale a conferência de sempre). Ausente = chave desligada.
+   */
+  lerOferecidos?: (texto: string, suspeitos: string[]) => Promise<string[] | null>;
   /** A trava da abertura da oferta: só a produção informa (o simulador não tem a chave nem o cadastro). */
   abertura?: { cabe: boolean; ligada: () => Promise<boolean>; curso: () => string };
 };
@@ -64,9 +69,14 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     // Com ficha (29/09/2026) a conferência é estrita: só horário das últimas consultas de agenda, do lead ou
     // de agendamento real. 02/12/2026: o horário da AULA não é oferta de reunião (travasDeterministicas.ts).
     nome: 'horario', cota: 'horario', naReincidencia: 'descarta',
-    barra: (s) => {
-      const inventados = s.comFicha ? horariosNaoOfertados(s.texto, s.messages, { horario: s.horarioDaAula, fuso: s.fuso })
+    barra: async (s) => {
+      const suspeitos = s.comFicha ? horariosNaoOfertados(s.texto, s.messages, { horario: s.horarioDaAula, fuso: s.fuso })
         : horariosInventados(s.texto, conversaTexto(s.messages));
+      if (!suspeitos.length) return null;
+      // A conferência acima não separa horário oferecido de horário citado ("às 17h não tenho", "até 17h30").
+      // Com o leitor, só barra o que a fala oferece (horarioOferecido.ts).
+      const lidos = s.lerOferecidos ? await s.lerOferecidos(s.texto, suspeitos) : null;
+      const inventados = lidos ?? suspeitos;
       return inventados.length ? inventados : null;
     },
     // A correção é CIRÚRGICA: só o horário está errado, o resto da mensagem não (caso Carolina, 12/08/2026).
