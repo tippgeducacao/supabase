@@ -30,6 +30,8 @@ describe('quem indicou o lead', () => {
     expect(nota).toMatch(/passado por Sara Teixeira Gomes\./);
     expect(nota).toMatch(/responda com esse nome/);
     expect(nota).toMatch(/não invente/);
+    expect(nota).toMatch(/não é desconfiança nem objeção/);
+    expect(nota).toMatch(/por que ela indicou/);
   });
 
   it('a abertura da indicação troca "um colega seu" pelo nome; sem nome fica como era', () => {

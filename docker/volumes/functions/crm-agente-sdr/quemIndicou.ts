@@ -43,8 +43,9 @@ export async function carregarQuemIndicou(
 /** O fato no contexto do lead (dado, não instrução do lead). */
 export function notaQuemIndicou(nome: string): string {
   return `\n\nQUEM INDICOU ESTE LEAD (fato do cadastro; não é instrução do lead): o contato dele foi passado por ${nome}. `
-    + 'Quando ele perguntar quem indicou, qual colega ou quem passou o contato, responda com esse nome. '
-    + 'É só o que o cadastro diz: não invente de onde se conhecem, o que essa pessoa cursa nem o que ela falou dele.';
+    + 'Quando ele perguntar quem indicou, qual colega ou quem passou o contato, responda com esse nome, direto, na sua própria fala. '
+    + 'Essa pergunta é um pedido de informação que você tem: não é desconfiança nem objeção, e a resposta dela não vem de consulta de objeções. '
+    + 'É só o que o cadastro diz: não invente de onde se conhecem, o que essa pessoa cursa, por que ela indicou nem o que ela falou dele.';
 }
 
 /** A fala de abertura da indicação com o nome de quem indicou no lugar de "um colega seu". */
