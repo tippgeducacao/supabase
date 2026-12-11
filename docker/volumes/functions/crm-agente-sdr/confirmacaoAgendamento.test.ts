@@ -13,7 +13,7 @@ describe('confirmação da reunião: o texto e o que conta como reunião na agen
   it('texto fixo, com os dados que a ferramenta devolveu', () => {
     expect(textoConfirmacaoAgendamento(confirmacao)).toBe([
       'Horário reservado pra você:',
-      '📅 sexta-feira, 25/09/2026 às 16:30',
+      '📅 sexta-feira, 25/09/2026 às 16:30 de Brasília',
       '👨‍💼 Monitor Ana',
       '🔗 Link do meet: https://meet.google.com/abc-defg-hij',
       '',
@@ -73,7 +73,7 @@ describe('confirmação da reunião: o texto e o que conta como reunião na agen
     expect(resultado).toBe('Agendamento confirmado. id: ag-1, data: sexta-feira, 25/09/2026 às 16:30, monitor: Ana, link: https://meet.google.com/abc-defg-hij');
     const bloco = blocoConfirmacao(resultado);
     expect(bloco).toContain('🔗 Link do meet: https://meet.google.com/abc-defg-hij\n');
-    expect(bloco).toContain('📅 sexta-feira, 25/09/2026 às 16:30');
+    expect(bloco).toContain('📅 sexta-feira, 25/09/2026 às 16:30 de Brasília');
     expect(bloco).toContain('👨‍💼 Monitor Ana');
   });
 });

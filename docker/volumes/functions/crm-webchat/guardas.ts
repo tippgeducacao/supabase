@@ -133,7 +133,7 @@ export function blocoConfirmacao(resultado: string): string | null {
   if (!/^https?:\/\//.test(link)) return null;
   return [
     "Horário reservado pra você:",
-    `📅 ${data.trim()}`,
+    `📅 ${data.trim()} de Brasília`,
     `👨‍💼 Monitor ${monitor.trim()}`,
     `🔗 Link do meet: ${link.trim()}`,
     "",

@@ -47,7 +47,8 @@ export function repeteConfirmacao(fala: string, confirmacoes: readonly Confirmac
 export function textoConfirmacaoAgendamento(c: ConfirmacaoAgendamento): string {
   return [
     'Horário reservado pra você:',
-    `📅 ${c.data}`,
+    // "de Brasília" (11/12/2026, pedido do Gustavo): o cartão é o que fica salvo na conversa, e 8,20% dos leads têm DDD de outro fuso.
+    `📅 ${c.data} de Brasília`,
     // Monitor sem nome cadastrado: a linha sai, em vez de mostrar um código ao lead.
     ...(c.monitor ? [`👨‍💼 Monitor ${c.monitor}`] : []),
     // Sem link devolvido pela agenda, a linha sai: link inventado manda o lead pra sala errada.
