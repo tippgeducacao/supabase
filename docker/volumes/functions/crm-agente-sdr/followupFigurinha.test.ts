@@ -12,16 +12,19 @@ import {
 const FIGURINHA = { chave: 'tem_gente_ai', storage_path: 'stickers/u1/abc.webp', descricao: 'um cavalo de desenho espiando pela janela, com a frase "tem gente aí".' };
 
 describe('quando a figurinha cabe', () => {
-  it('só na primeira tentativa do ciclo', () => {
-    expect(cabeFigurinhaNoToque({ tentativasNoCiclo: 0, jornada: {} })).toBe(true);
-    expect(cabeFigurinhaNoToque({ tentativasNoCiclo: 1, jornada: {} })).toBe(false);
+  it('só no toque de 15 minutos e na primeira tentativa do ciclo', () => {
+    expect(cabeFigurinhaNoToque({ stage: 1, tentativasNoCiclo: 0, jornada: {} })).toBe(true);
+    expect(cabeFigurinhaNoToque({ stage: 1, tentativasNoCiclo: 1, jornada: {} })).toBe(false);
+    // 11/12: saiu no toque de 7 h e no de 23 h para leads cujos toques tinham sido segurados.
+    expect(cabeFigurinhaNoToque({ stage: 5, tentativasNoCiclo: 0, jornada: {} })).toBe(false);
+    expect(cabeFigurinhaNoToque({ stage: 7, tentativasNoCiclo: 0, jornada: {} })).toBe(false);
   });
 
   it('uma vez por lead: no ciclo seguinte o primeiro toque volta a ser o de texto', () => {
     const jornada = jornadaComFigurinha({ coleta: { x: 1 } }, 'tem_gente_ai', '2026-12-11T18:00:00.000Z');
     expect(jornada.coleta).toEqual({ x: 1 });
     expect(figurinhasJaEnviadas(jornada)).toEqual(['tem_gente_ai']);
-    expect(cabeFigurinhaNoToque({ tentativasNoCiclo: 0, jornada })).toBe(false);
+    expect(cabeFigurinhaNoToque({ stage: 1, tentativasNoCiclo: 0, jornada })).toBe(false);
     expect(figurinhasJaEnviadas(jornadaComFigurinha(jornada, 'tem_gente_ai', '2026-12-12T18:00:00.000Z'))).toEqual(['tem_gente_ai']);
   });
 
@@ -95,10 +98,19 @@ describe('no follow-up', () => {
   const fonte = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'followup.ts'), 'utf8');
 
   it('a figurinha é conferida antes de gerar o toque de texto, e a falha dela não encerra o toque', () => {
-    const iFigurinha = fonte.indexOf('cabeFigurinhaNoToque({ tentativasNoCiclo: contarTentativasDoCiclo(history)');
+    const iFigurinha = fonte.indexOf('cabeFigurinhaNoToque({ stage, tentativasNoCiclo: contarTentativasDoCiclo(history)');
     const iGeracao = fonte.indexOf('await gerarFollowup(supabase, leadGeracao');
     expect(iFigurinha).toBeGreaterThan(0);
     expect(iFigurinha).toBeLessThan(iGeracao);
     expect(fonte).toContain("tel.registrar('followup_figurinha_falhou'");
+  });
+
+  it('passa pelo portão dos toques antes de sair, e fica fora da aula e de quem só mandou resposta automática', () => {
+    const iPortao = fonte.indexOf("tipo: 'figurinha', fala: `(figurinha, sem texto)");
+    const iEnvio = fonte.indexOf('await enviarFigurinha(figurinha');
+    expect(iPortao).toBeGreaterThan(0);
+    expect(iPortao).toBeLessThan(iEnvio);
+    expect(fonte).toContain("lead.contexto_campanha?.persona !== 'aula' && !soRoboRespondeu(history)");
+    expect(fonte).toContain('toque_figurinha_retido:');
   });
 });

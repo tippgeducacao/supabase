@@ -369,7 +369,7 @@ function parseResposta(resp: any): { message: string; final_answer: string; perg
 /** O portão dos toques preparados em código (followupToques.ts): o modelo só decide se a mensagem sai. */
 async function portaoDoToque(
   supabase: any, lead: any, tel: Telemetria, history: Msg[],
-  o: { tipo: TipoDeToque | 'formacao'; fala: string; tentativa: number; stage: number; nomeCtx: string; cursoCtx: string; provedor: ProvedorIA },
+  o: { tipo: TipoDeToque | 'formacao' | 'figurinha'; fala: string; tentativa: number; stage: number; nomeCtx: string; cursoCtx: string; provedor: ProvedorIA },
 ): Promise<{ enviar: boolean; motivo: string }> {
   const inicio = Date.now();
   let provedor = o.provedor;
@@ -818,30 +818,6 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     const telefone = String(remotejid).split('@')[0];
     const contaLead = await contaDoLead(supabase, telefone, { direcao: 'inbound' });
     const contextoMateriais = await carregarStatusMateriais(supabase, { telefone, waAccountId: contaLead });
-    // Figurinha no primeiro toque do ciclo (followupFigurinha.ts): sai uma vez por lead, e o que ela mostra entra
-    // no histórico em palavras. Não saiu = o toque de texto de sempre assume, logo abaixo.
-    if (contaLead && cabeFigurinhaNoToque({ tentativasNoCiclo: contarTentativasDoCiclo(history), jornada: lead.jornada })
-      && !history.some(ehRegistroDeFigurinha)
-      && await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FIGURINHA, lead.numero_formatado ?? remotejid)) {
-      const figurinha = await carregarFigurinha(supabase);
-      if (figurinha) {
-        const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-        const envio = await enviarFigurinha(figurinha, {
-          telefone, waAccountId: contaLead, serviceRole: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-          sendUrl: (Deno.env.get('AGENTE_SDR_SEND_URL') ?? `${supabaseUrl}/functions/v1/crm-whatsapp-send`).replace(/\/$/, ''),
-        });
-        if (envio.ok) {
-          await atualizarLead(supabase, remotejid, { follow_up: followUpDoStage(stage) });
-          await gravarMensagem(supabase, remotejid, { role: 'user', content: MARCADOR_FOLLOWUP });
-          await gravarMensagem(supabase, remotejid, registroDaFigurinhaNoHistorico(figurinha));
-          try { await registrarNaJornada(supabase, telefone, (j) => jornadaComFigurinha(j, figurinha.chave, new Date().toISOString())); }
-          catch { tel.registrar('followup_figurinha_memoria_falhou', { chave: figurinha.chave }); }
-          tel.registrar('followup_enviado', { stage, final_answer: 'figurinha', conta: contaLead, figurinha: figurinha.chave, message: figurinha.descricao });
-          return true;
-        }
-        tel.registrar('followup_figurinha_falhou', { stage, chave: figurinha.chave }, undefined, envio.erro);
-      }
-    }
     const provedor = await selecionarProvedorDoLead(supabase, telefone);
     let contextoPiloto = '';
     let leadGeracao = lead;
@@ -870,6 +846,48 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
           contextoPiloto += '\n\n' + notaTrocaDeNumero(sinal, { atual, anterior }, { agendado: lead.agendado, iniciativa: 'followup' });
           tel.registrar('troca_de_numero', { ...resumoDoSinal(sinal), origem: 'followup', aplicado: true });
         }
+      }
+    }
+    // Figurinha no primeiro toque (followupFigurinha.ts): só no toque de 15 minutos, uma vez por lead, e só quando
+    // o portão dos toques deixa (o mesmo que segura quem recusou, se despediu ou pediu para parar). Ligada para
+    // todos em 11/12 às 15h11 sem o portão, ela saiu para um lead que tinha pedido para parar e para outro com
+    // 23 horas de silêncio em que todos os toques tinham sido segurados; foi desligada às 15h15.
+    if (provedor && contaLead && cabeFigurinhaNoToque({ stage, tentativasNoCiclo: contarTentativasDoCiclo(history), jornada: lead.jornada })
+      && !history.some(ehRegistroDeFigurinha) && lead.contexto_campanha?.persona !== 'aula' && !soRoboRespondeu(history)
+      && await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FIGURINHA, lead.numero_formatado ?? remotejid)) {
+      const figurinha = await carregarFigurinha(supabase);
+      if (figurinha) {
+        const portao = await portaoDoToque(supabase, lead, tel, history, {
+          tipo: 'figurinha', fala: `(figurinha, sem texto) ${figurinha.descricao}`, tentativa: 1, stage,
+          nomeCtx: extrairPrimeiroNome(lead.nome) || '(ausente no cadastro)', cursoCtx: String(leadGeracao.curso_interesse_original ?? '') || '(ausente no cadastro)', provedor,
+        });
+        tel.registrar('followup_toque', { tipo: 'figurinha', tentativa: 1, enviar: portao.enviar, motivo: portao.motivo });
+        if (!portao.enviar) {
+          // O portão segurou: o toque é consumido sem mensagem, como qualquer outro toque segurado.
+          await atualizarLead(supabase, remotejid, { follow_up: followUpDoStage(stage) });
+          tel.registrar('followup_pulado', { motivo: 'mensagem_vazia', stage, final_answer: `toque_figurinha_retido:${portao.motivo}` });
+          return false;
+        }
+        if (await bufferTemMensagem(supabase, remotejid)) {
+          tel.registrar('followup_pulado', { motivo: 'estado_mudou_durante_geracao', stage });
+          return false;
+        }
+        const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+        const envio = await enviarFigurinha(figurinha, {
+          telefone, waAccountId: contaLead, serviceRole: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+          sendUrl: (Deno.env.get('AGENTE_SDR_SEND_URL') ?? `${supabaseUrl}/functions/v1/crm-whatsapp-send`).replace(/\/$/, ''),
+        });
+        if (envio.ok) {
+          await atualizarLead(supabase, remotejid, { follow_up: followUpDoStage(stage) });
+          await gravarMensagem(supabase, remotejid, { role: 'user', content: MARCADOR_FOLLOWUP });
+          await gravarMensagem(supabase, remotejid, registroDaFigurinhaNoHistorico(figurinha));
+          try { await registrarNaJornada(supabase, telefone, (j) => jornadaComFigurinha(j, figurinha.chave, new Date().toISOString())); }
+          catch { tel.registrar('followup_figurinha_memoria_falhou', { chave: figurinha.chave }); }
+          tel.registrar('followup_enviado', { stage, final_answer: 'figurinha', conta: contaLead, figurinha: figurinha.chave, message: figurinha.descricao });
+          return true;
+        }
+        // Não saiu (arquivo sumiu, Meta recusou): o toque de texto de sempre assume, logo abaixo.
+        tel.registrar('followup_figurinha_falhou', { stage, chave: figurinha.chave }, undefined, envio.erro);
       }
     }
     const { message, final_answer, provedorResposta, perguntaCarreira, consultaAgenda } = await gerarFollowup(supabase, leadGeracao, stage, tel, history, contextoMateriais,

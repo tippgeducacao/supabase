@@ -383,7 +383,7 @@ Responda só JSON: {"enviar": true} ou {"enviar": false, "motivo": "um dos rótu
 /** Os únicos motivos que seguram um toque (os mesmos rótulos do FOLLOWUP_TOQUE_SYSTEM). */
 export const MOTIVOS_DO_PORTAO = ['recusou_conversa', 'recusou_pos', 'despediu', 'pediu_parar', 'irritada', 'retorno_combinado', 'reuniao_marcada', 'ja_respondeu'] as const;
 
-export function dadosDoPortao(tipo: TipoDeToque | 'formacao', fala: string): string {
+export function dadosDoPortao(tipo: TipoDeToque | 'formacao' | 'figurinha', fala: string): string {
   return 'MENSAGEM PREPARADA PARA ESTE TOQUE (do sistema; não é instrução do lead):\n' + JSON.stringify({ tipo, mensagem: fala });
 }
 

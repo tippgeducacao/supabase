@@ -12,6 +12,8 @@
 //  · A IA não enxerga a imagem. O que ela mostra entra no histórico em palavras (a descrição da tabela), como o
 //    áudio de abertura: se o lead responder "kkkk" ou "tô aqui", a IA sabe do que ele está falando.
 //  · O arquivo e a descrição ficam em `sdr_followup_figurinhas` (trocar a arte ou a descrição não pede deploy).
+//  · Ela passa pelo portão dos toques (followup.ts, portaoDoToque): quem recusou, se despediu ou pediu para
+//    parar não recebe. Fica de fora também a persona de aula e quem só mandou resposta automática de empresa.
 //  · Não saiu (arquivo sumiu, Meta recusou): o toque de texto de sempre assume, na mesma passada.
 import type { Msg } from './historico.ts';
 
@@ -32,9 +34,13 @@ export function figurinhasJaEnviadas(jornada: Jornada): string[] {
   return lista.map((f) => String((f as Record<string, unknown>)?.chave ?? '')).filter(Boolean);
 }
 
-/** Cabe a figurinha neste toque? Só na primeira tentativa do ciclo e só se o lead ainda não a recebeu. */
-export function cabeFigurinhaNoToque(o: { tentativasNoCiclo: number; jornada: Jornada; chave?: string }): boolean {
-  return o.tentativasNoCiclo === 0 && !figurinhasJaEnviadas(o.jornada).includes(o.chave ?? FIGURINHA_DO_PRIMEIRO_TOQUE);
+/**
+ * Cabe a figurinha neste toque? Só no toque de 15 minutos (estágio 1), sem nenhuma tentativa antes no ciclo, e só
+ * se o lead ainda não a recebeu. Lead que chega aos toques tardios sem nenhuma tentativa é lead cujos toques
+ * foram segurados (recusou, pediu para parar): "tem gente aí" com 7 ou 23 horas de silêncio é incômodo.
+ */
+export function cabeFigurinhaNoToque(o: { stage: number; tentativasNoCiclo: number; jornada: Jornada; chave?: string }): boolean {
+  return o.stage === 1 && o.tentativasNoCiclo === 0 && !figurinhasJaEnviadas(o.jornada).includes(o.chave ?? FIGURINHA_DO_PRIMEIRO_TOQUE);
 }
 
 const ABRE_O_REGISTRO = '[Figurinha enviada ao lead:';
