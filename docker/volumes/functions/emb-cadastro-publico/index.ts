@@ -12,7 +12,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { problemaDaSenha } from "../_shared/senhaForte.ts";
 import {
-  apelidoDoLinkDaPagina, apelidoDoNome, dadosNormalizados, fotoDoDataUrl, validarCadastro, type CadastroEmbaixador,
+  apelidoDoLinkDaPagina, apelidoDoNome, dadosNormalizados, fotoDoDataUrl, siglaDaPosDoLink, validarCadastro, type CadastroEmbaixador,
 } from "../_shared/embaixadorCadastro.ts";
 import {
   emailValido, enviarEmailDoEmbaixador, hashToken, ipDoPedido, linkDoToken, novoToken, origemDoPortal,
@@ -163,8 +163,10 @@ Deno.serve(async (req) => {
       const conta = quem?.user as { id: string; role?: string } | null | undefined;
       if (!conta || conta.role !== "embaixador") return json({ error: "Entre na sua conta de embaixador." }, 401);
       const { data: linhaEmb } = await admin.from("emb_embaixadores")
-        .select("id, status, foto_path, nome, email, apelido").eq("user_id", conta.id).maybeSingle();
-      const emb = linhaEmb as { id: string; status: string; foto_path: string | null; nome: string; email: string; apelido: string | null } | null;
+        .select("id, status, foto_path, nome, email, apelido, pos_sigla").eq("user_id", conta.id).maybeSingle();
+      const emb = linhaEmb as {
+        id: string; status: string; foto_path: string | null; nome: string; email: string; apelido: string | null; pos_sigla: string | null;
+      } | null;
       if (!emb || !["onboarding", "ativo", "encerrado"].includes(emb.status)) return json({ error: "Seu acesso ao painel não está ativo." }, 403);
 
       // Link da página do marketing colado depois do cadastro (10/12/2026): o final dele vira o apelido, que é o
@@ -174,18 +176,23 @@ Deno.serve(async (req) => {
         if (emb.status === "encerrado") return json({ error: "A participação foi encerrada: o perfil fica só para consulta." }, 403);
         const novo = apelidoDoLinkDaPagina(corpo.link);
         if (!novo) return json({ error: "Não reconhecemos esse link como o de uma página do programa. Confira se colou o link inteiro." }, 400);
-        if (novo === emb.apelido) return json({ ok: true, apelido: novo });
+        // A sigla da pós (/pos-<sigla>/) vai junto: o banco acha a pós que ele divulga ("Sua pós", 11/12/2026).
+        // Link sem /pos-<sigla>/ não apaga a sigla que já havia.
+        const sigla = siglaDaPosDoLink(corpo.link) ?? emb.pos_sigla;
+        if (novo === emb.apelido && sigla === emb.pos_sigla) return json({ ok: true, apelido: novo });
         const JA_LIGADO = "Este link já está ligado a outro embaixador. Fale com a equipe do programa.";
-        const { data: outro, error: erroBusca } = await admin.from("emb_embaixadores").select("id").eq("apelido", novo).neq("id", emb.id).limit(1);
-        if (erroBusca) return json({ error: "Não foi possível conferir o link. Tente de novo." }, 500);
-        if ((outro ?? []).length) return json({ error: JA_LIGADO }, 409);
+        if (novo !== emb.apelido) {
+          const { data: outro, error: erroBusca } = await admin.from("emb_embaixadores").select("id").eq("apelido", novo).neq("id", emb.id).limit(1);
+          if (erroBusca) return json({ error: "Não foi possível conferir o link. Tente de novo." }, 500);
+          if ((outro ?? []).length) return json({ error: JA_LIGADO }, 409);
+        }
         const { error: erroApelido } = await admin.from("emb_embaixadores")
-          .update({ apelido: novo, atualizado_em: new Date().toISOString() }).eq("id", emb.id);
+          .update({ apelido: novo, pos_sigla: sigla, atualizado_em: new Date().toISOString() }).eq("id", emb.id);
         if (erroApelido) {
           const repetido = (erroApelido as { code?: string }).code === "23505";
           return json({ error: repetido ? JA_LIGADO : "Não foi possível ligar a página. Tente de novo." }, repetido ? 409 : 500);
         }
-        await registrar(emb.id, "embaixador", "ligou_pagina", { de: emb.apelido, para: novo });
+        await registrar(emb.id, "embaixador", "ligou_pagina", { de: emb.apelido, para: novo, sigla_de: emb.pos_sigla, sigla_para: sigla });
         return json({ ok: true, apelido: novo });
       }
 
@@ -397,6 +404,7 @@ Deno.serve(async (req) => {
       const agora = new Date().toISOString();
       const linha = {
         ...n, user_id: userId, status: "onboarding", apelido, foto_path: fotoPath,
+        pos_sigla: siglaDaPosDoLink(dados.link_pagina), // o banco acha a pós pela sigla ("Sua pós", 11/12/2026)
         titulo: [n.area_atuacao, n.cidade && n.uf ? `${n.cidade}, ${n.uf}` : n.cidade].filter(Boolean).join(" · ") || null,
         formulario_respondido_em: agora,
         email_confirmado_em: pessoal ? agora : null,

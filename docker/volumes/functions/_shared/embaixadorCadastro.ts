@@ -95,15 +95,8 @@ export const DOMINIO_PAGINAS_EMBAIXADOR = "site.ppgvet.com.br";
  * Só aceita o domínio das páginas do marketing, para ninguém colar um link qualquer.
  */
 export function apelidoDoLinkDaPagina(entrada: string | undefined | null): string | null {
-  const texto = limpar(entrada);
-  if (!texto) return null;
-  let url: URL;
-  try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(texto) ? texto : `https://${texto}`);
-  } catch {
-    return null; // texto que não é endereço
-  }
-  if (!/^https?:$/.test(url.protocol) || url.hostname.toLowerCase() !== DOMINIO_PAGINAS_EMBAIXADOR) return null;
+  const url = urlDaPagina(entrada);
+  if (!url) return null;
   const valido = (s: string | undefined) => {
     const a = (s ?? "").trim().toLowerCase();
     return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(a) && a.length >= 3 && a.length <= 50 ? a : null;
@@ -114,6 +107,33 @@ export function apelidoDoLinkDaPagina(entrada: string | undefined | null): strin
     if (doCaminho) return doCaminho;
   }
   return valido(url.searchParams.get("utm_campaign") ?? undefined);
+}
+
+/** O link colado como URL, só se for do domínio das páginas do marketing. */
+function urlDaPagina(entrada: string | undefined | null): URL | null {
+  const texto = limpar(entrada);
+  if (!texto) return null;
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(texto) ? texto : `https://${texto}`);
+  } catch {
+    return null; // texto que não é endereço
+  }
+  if (!/^https?:$/.test(url.protocol) || url.hostname.toLowerCase() !== DOMINIO_PAGINAS_EMBAIXADOR) return null;
+  return url;
+}
+
+/**
+ * Sigla da pós da página do marketing (11/12/2026, "Sua pós"), ou null.
+ * "https://site.ppgvet.com.br/pos-rngb/leonardo" → "rngb". Só quando o link também dá o apelido
+ * (é a mesma página); link só com `utm_campaign`, sem /pos-<sigla>/, não diz a pós.
+ * O banco (emb_curso_da_sigla) acha a pós pela sigla; sigla que não acha nada deixa a escolha com a gestão.
+ */
+export function siglaDaPosDoLink(entrada: string | undefined | null): string | null {
+  if (!apelidoDoLinkDaPagina(entrada)) return null;
+  const primeira = urlDaPagina(entrada)?.pathname.split("/").filter(Boolean)[0] ?? "";
+  const m = /^pos-([a-z0-9]+(?:-[a-z0-9]+)*)$/i.exec(primeira);
+  return m && m[1].length <= 20 ? m[1].toLowerCase() : null;
 }
 
 /** Nome abreviado para o painel do embaixador: "Carlos Mendes Souza" → "Carlos M." */
