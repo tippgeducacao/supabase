@@ -818,8 +818,10 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
         }));
       if (!msgs.length) return json({ error: "A IA não devolveu nenhuma mensagem aproveitável. Tente de novo." }, 422);
 
-      const segmentoIds = (Array.isArray(body?.segmento_ids) ? body.segmento_ids : []).map(String)
-        .filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 30);
+      // 11/12/2026: no Planner a área inteira se marca num clique (árvore do fluxo), e uma
+      // área passa de 30 segmentos fácil; o teto antigo de 30 cortava a lista calado.
+      const segmentoIds = [...new Set((Array.isArray(body?.segmento_ids) ? body.segmento_ids : []).map(String)
+        .filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 2000);
       const { data: camp, error: cErr } = await userClient
         .from("comercial_campanhas")
         .insert({
