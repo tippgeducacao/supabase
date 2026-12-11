@@ -39,6 +39,7 @@ describe("inscrição de embaixador", () => {
     expect(i).toMatchObject({ email: "ana@exemplo.com", telefone: "5541999990000", instagram: "ana_clara.vet" });
     expect(lerInscricao({ ...base, video_link: "" })).toEqual({ erro: "Envie o vídeo ou o link dele." });
     expect(lerInscricao({ ...base, video_link: "javascript:alert(1)" })).toHaveProperty("erro");
+    expect(lerInscricao({ ...base, pagina: "javascript:alert(1)" })).toMatchObject({ pagina: "" });
   });
 
   it("descrição escapa o que veio do formulário", () => {

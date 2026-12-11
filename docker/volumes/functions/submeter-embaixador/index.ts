@@ -97,11 +97,16 @@ Deno.serve(async (req) => {
       const recusa = recusaDoVideo(nome, String(corpo.tipo ?? ""), Number(corpo.tamanho));
       if (recusa) return json({ ok: false, error: recusa }, 400);
 
-      const { data: itens, error: listErr } = await supabase.storage
-        .from(BUCKET)
-        .list(PASTA_DOS_VIDEOS, { limit: 1000 });
-      if (listErr) throw new Error(`list: ${listErr.message}`);
-      const ocupado = (itens ?? []).reduce((s, o) => s + Number(o.metadata?.size ?? 0), 0);
+      // Soma a pasta inteira, de 1000 em 1000 (sem paginar, passou de 1000 arquivos o teto parava de valer).
+      let ocupado = 0;
+      for (let offset = 0; ; offset += 1000) {
+        const { data: itens, error: listErr } = await supabase.storage
+          .from(BUCKET)
+          .list(PASTA_DOS_VIDEOS, { limit: 1000, offset });
+        if (listErr) throw new Error(`list: ${listErr.message}`);
+        ocupado += (itens ?? []).reduce((s, o) => s + Number(o.metadata?.size ?? 0), 0);
+        if (!itens || itens.length < 1000) break;
+      }
       if (ocupado + Number(corpo.tamanho) > TETO_DA_PASTA_BYTES) {
         console.error("[submeter-embaixador] pasta no teto:", ocupado);
         return json({ ok: false, error: "Não deu para receber o arquivo agora. Mande um link do vídeo." }, 507);

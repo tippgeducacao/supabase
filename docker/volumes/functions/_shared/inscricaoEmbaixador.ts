@@ -89,7 +89,8 @@ export function lerInscricao(corpo: Record<string, unknown>): Inscricao | { erro
     instagram,
     videoCaminho,
     videoLink,
-    pagina: texto(corpo.pagina, 500),
+    // Vira link na tarefa: só http(s).
+    pagina: /^https?:\/\//i.test(texto(corpo.pagina, 500)) ? texto(corpo.pagina, 500) : "",
     utms,
     idEnvio: texto(corpo.id_envio, 64),
   };
