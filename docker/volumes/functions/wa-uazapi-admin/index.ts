@@ -67,7 +67,10 @@ Deno.serve(async (req) => {
   if (["conectar", "status", "desconectar", "deletar"].includes(action)) {
     const alvo = String(body?.conexao_id ?? "");
     if (!alvo) return json({ error: "conexao_id é obrigatório" }, 400);
-    const { data: podeNesta, error: donoErr } = await userClient.rpc("pode_gerenciar_wa_conexao", { p_conexao: alvo });
+    // Conectar e ver status também valem para a coordenação de SDR na linha sem responsável
+    // do SAC - SDRs (11/12/2026); desconectar e excluir, não.
+    const regra = action === "conectar" || action === "status" ? "pode_reconectar_wa_conexao" : "pode_gerenciar_wa_conexao";
+    const { data: podeNesta, error: donoErr } = await userClient.rpc(regra, { p_conexao: alvo });
     if (donoErr || podeNesta !== true) return json({ error: "esta linha é de outra pessoa" }, 403);
   }
 
