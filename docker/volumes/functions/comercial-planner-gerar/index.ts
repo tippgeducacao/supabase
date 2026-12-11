@@ -607,6 +607,52 @@ serve(async (req) => {
       }
     }
 
+    // Ideias de ações comprovadas (11/12/2026, pedido do Rafael): o que se repetiu nas 10
+    // semanas com mais vendas de 2026 e as mensagens que mais agendaram reunião. Só entra
+    // quando a pessoa marca a opção na campanha; a leitura passa pela RLS da tela.
+    // Entra o resumo, depois as ações, depois as mensagens, cada item inteiro ou nada: o
+    // corte no meio (o slice antigo) mandava meia mensagem para o modelo.
+    let comprovadas = 0;
+    if (modo === "campanha" && body?.usar_comprovadas === true) {
+      const { data: ic, error: icErr } = await userClient
+        .from("comercial_planner_ideias_comprovadas")
+        .select("tipo, titulo, tipo_acao, publico, formatos, mensagem, como_replicar")
+        .eq("ativa", true)
+        .in("tipo", ["resumo", "acao", "mensagem"])
+        .order("ordem")
+        .limit(60);
+      if (icErr) console.warn("[comercial-planner-gerar] comprovadas:", icErr.message);
+      else if (Array.isArray(ic) && ic.length) {
+        const limpo = (v: unknown, max: number) => tirarTravessao(String(v ?? "")).replace(/\s+/g, " ").trim().slice(0, max);
+        const PRIORIDADE: Record<string, number> = { resumo: 0, acao: 1, mensagem: 2 };
+        const linhas = [...(ic as Record<string, unknown>[])]
+          .sort((a, b) => (PRIORIDADE[String(a.tipo)] ?? 9) - (PRIORIDADE[String(b.tipo)] ?? 9))
+          .map((i) => {
+            if (i.tipo === "resumo") return `- RESUMO (${limpo(i.titulo, 120)}): ${limpo(i.como_replicar, 900)}`;
+            const para = i.publico ? ` · para ${limpo(i.publico, 160)}` : "";
+            if (i.tipo === "mensagem") {
+              return `- MENSAGEM QUE MAIS AGENDOU REUNIÃO: ${limpo(i.titulo, 120)}${para} « ${limpo(i.mensagem, 300)} »`;
+            }
+            const formato = Array.isArray(i.formatos) && i.formatos.length ? ` · formato: ${(i.formatos as string[]).join(", ")}` : "";
+            const tipo = i.tipo_acao ? ` · ${limpo(i.tipo_acao, 60)}` : "";
+            const como = i.como_replicar ? `\n  Como fazer: ${limpo(i.como_replicar, 320)}` : "";
+            const msg = i.mensagem ? `\n  Texto que funcionou: « ${limpo(i.mensagem, 450)} »` : "";
+            return `- AÇÃO QUE SE REPETIU NAS MELHORES SEMANAS: ${limpo(i.titulo, 120)}${tipo}${para}${formato}${como}${msg}`;
+          });
+        const partes = [
+          "IDEIAS DE AÇÕES COMPROVADAS: o que se repetiu nas 10 semanas com mais vendas de 2026 e as mensagens que mais agendaram reunião no ano. É a referência de abordagem, estrutura e chamada para a ação (o tamanho segue a regra do CANAL). Adapte a esta pós e a este público. Não copie frase inteira, não cite número, semana nem resultado, e não use nome de pessoa. As condições que aparecem nesses textos (bolsa, desconto, valor, parcela, data, vagas, prazo) eram daquela época: NUNCA as repita. Condição só a que estiver no material desta pós ou no pedido; sem ela, escreva sem condição. O que está entre [colchetes] é lugar de informação desta pós: preencha com o contexto ou tire a frase, e nunca deixe colchete na mensagem.",
+        ];
+        let tamanho = partes[0].length;
+        for (const l of linhas) {
+          if (tamanho + l.length + 1 > 12000) continue;
+          partes.push(l);
+          tamanho += l.length + 1;
+          comprovadas++;
+        }
+        if (comprovadas) blocos.push(partes.join("\n"));
+      }
+    }
+
     const contexto = blocos.length ? blocos.join("\n\n") : "(sem produto, área ou aula: escreva a partir do objetivo)";
 
     // Sem a data de hoje o modelo sugeria disparo em dia que já tinha passado e escrevia
@@ -672,7 +718,8 @@ O objetivo é VENDER a pós: cada mensagem leva a pessoa um passo mais perto de 
 - Siga a estratégia do TEMPO DE BASE em toda a sequência: ela define o tamanho, o tom, o quanto aprofundar e o quanto apertar.
 - TODA mensagem precisa de um motivo concreto para existir e se sustentar sozinha, como se fosse a única que a pessoa vai ler: um fato da turma, um ponto técnico de aula, um dado do professor, uma dor específica do público, uma prova, uma condição informada. Mensagem que só "passa para lembrar" ou "retoma o contato" sem trazer nada novo está proibida. As do meio da sequência não são mais fracas que a última.
 - Distribua os gatilhos pedidos pela sequência: cada mensagem usa um ou dois, e cada gatilho pedido aparece em pelo menos uma mensagem. Em "gatilhos", liste os que a mensagem usa de fato.
-- Escreva a partir da voz do aluno: as dores, os motivos e as objeções de quem comprou esta pós são a matéria-prima; responda às objeções mais comuns ao longo da sequência.
+- Escreva a partir da voz do aluno: as dores, os motivos e as objeções de quem comprou esta pós são a matéria-prima; responda às objeções mais comuns ao longo da sequência.${comprovadas ? `
+- Siga as IDEIAS DE AÇÕES COMPROVADAS do contexto: o mesmo jeito de abordar e a mesma chamada das mensagens que mais agendaram reunião, adaptados a esta pós e ao CANAL. Elas são referência de forma; o conteúdo continua vindo do material da pós. Bolsa, desconto, valor, data e vagas desses textos eram de outra época: nunca os repita.` : ""}
 - "momento": quando a mensagem sai, em poucas palavras (ex.: "Abertura", "2 dias depois, para quem não respondeu", "Última chamada").
 - "titulo": um nome curto para a campanha.
 - "assunto": só no e-mail; nos outros canais, string vazia.`;
@@ -844,6 +891,7 @@ Ela manda: a mensagem faz o que a orientação pede (assunto, tom, tamanho, pró
             aulas_base: base.length,
             voz_compradores: voz?.contagem?.com_texto ?? 0,
             voz_metas: voz?.contagem?.metas ?? 0,
+            comprovadas,
           },
         })
         .select("id")
