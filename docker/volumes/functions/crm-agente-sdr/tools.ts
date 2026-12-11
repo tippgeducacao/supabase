@@ -30,6 +30,7 @@ import { carregarObjecao, CHAVE_ADIAMENTO_POR_SITUACAO, CHAVE_OBJECAO_OUTRA_POS,
 import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
+import { CHAVE_HORARIOS_DO_MESMO_DIA } from './followupToques.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { retornoComHorario, type HorarioDaAgenda, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
 import {
@@ -217,6 +218,8 @@ export type DadosDisponibilidade = {
   horarios: { data: string; dia_semana: string; horario: string; display: string; vendedor_id: unknown; vendedor_nome: unknown }[];
   /** false = o lead ainda não tem a graduação registrada (a oferta é opção, não combinado). */
   formacao_checada: boolean;
+  /** Os horários oferecidos de uma vez saem do mesmo dia (chave `horarios_do_mesmo_dia`). */
+  horarios_do_mesmo_dia?: boolean;
   avanco?: AvancoDisponibilidade;
   /** O avanço não pôde ser conferido (a consulta dos dias seguintes falhou): "sem horário" vale só para o pedido. */
   avanco_falhou?: boolean;
@@ -399,8 +402,11 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
   } catch (e) {
     console.log(`[crm-agente-sdr] aviso de formação na disponibilidade falhou (segue): ${(e as Error).message}`);
   }
+  // Quem escolhe os horários a oferecer lê daqui se os dois saem do mesmo dia (escolherHorarios).
+  const mesmoDia = await chaveDeEnsaioLigada(supabase, CHAVE_HORARIOS_DO_MESMO_DIA, ctx.telefone);
   return {
     ...base, ...cursoNome, situacao: horarios.length ? 'ok' : 'sem_horario', horarios, formacao_checada: formacaoChecada,
+    ...(mesmoDia ? { horarios_do_mesmo_dia: true } : {}),
     ...(avanco && horarios.length ? { avanco } : {}),
     ...(avancoFalhou && !horarios.length ? { avanco_falhou: true } : {}),
   };
@@ -999,7 +1005,7 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
         // A agenda é da pós do lead. A consulta de objeção não traz a pós: vale a do cadastro, como no áudio de abertura.
         const curso = String(input?.curso_escolhido || (await buscarLead(supabase, ctx.remotejid))?.curso_interesse_original || '');
         const agenda = await dadosDisponibilidade(supabase, { curso_escolhido: curso }, ctx);
-        if (agenda?.situacao === 'ok') daAgenda = horariosDaQuebra(agenda.horarios, agora, hojeIso, ctx.fluxoDoValor?.semHoje === true);
+        if (agenda?.situacao === 'ok') daAgenda = horariosDaQuebra(agenda.horarios, agora, hojeIso, ctx.fluxoDoValor?.semHoje === true, agenda.horarios_do_mesmo_dia === true);
       } catch (e) { console.error('[crm-agente-sdr] objeções por tipo (agenda):', (e as Error)?.message ?? e); }
     }
     const r = respostaDaObjecao(linha, { conviteFeito: lerEtapa(historico, { reuniaoMarcada, reuniaoAnterior: ctx.reuniaoAnterior === true }).convite, reuniaoMarcada, historico, agora,

@@ -224,7 +224,7 @@ export async function enviarAudioDeAbertura(o: {
   previsto: AudioPrevisto;
   agora: number;
   /** `hoje` = o dia de hoje em Brasília, como a agenda o devolve. */
-  consultarAgenda: () => Promise<{ situacao: string; horarios: HorarioDaAgenda[]; hoje?: { iso: string } } | null>;
+  consultarAgenda: () => Promise<{ situacao: string; horarios: HorarioDaAgenda[]; hoje?: { iso: string }; horarios_do_mesmo_dia?: boolean } | null>;
   url: (arquivo: string) => Promise<string>;
   enviarAudio: (url: string, arquivo: string) => Promise<boolean>;
   /** A trava do banco: `false` = este telefone já recebeu (ou está recebendo) o áudio. */
@@ -245,7 +245,7 @@ export async function enviarAudioDeAbertura(o: {
   if (!o.horariosJaNaResposta) try {
     const agenda = await o.consultarAgenda();
     if (agenda?.hoje?.iso) hojeIso = agenda.hoje.iso;
-    if (agenda?.situacao === 'ok') horarios = horariosDaQuebra(agenda.horarios, o.agora, hojeIso);
+    if (agenda?.situacao === 'ok') horarios = horariosDaQuebra(agenda.horarios, o.agora, hojeIso, false, agenda.horarios_do_mesmo_dia === true);
   } catch (e) {
     console.error('[crm-agente-sdr] áudio de abertura (agenda):', (e as Error)?.message ?? e);
     return { enviado: false, motivo: 'agenda_indisponivel' };

@@ -150,16 +150,22 @@ const isoDeBrasilia = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZon
  * Até dois horários para oferecer: o mais próximo e um segundo que dê escolha de verdade (outro dia; senão,
  * duas horas depois no mesmo dia; senão, o seguinte). Horário a menos de `folgaMin` de agora fica de fora:
  * o lead pode ler o toque bem depois.
+ *
+ * `mesmoDia` (chave `horarios_do_mesmo_dia`, 11/12/2026): os dois horários são do dia do mais próximo. Oferecer
+ * "hoje às 13h30 ou segunda às 10h" dá ao lead a saída de adiar três dias com ele na conversa. Outro dia só
+ * entra quando o lead pede um dia ou período sem vaga: aí quem traz é a consulta da agenda, não esta escolha.
+ * Dia com um horário só = um horário.
  */
-export function escolherHorarios(horarios: readonly HorarioDaAgenda[], agora: number, folgaMin = 60): HorarioDaAgenda[] {
+export const CHAVE_HORARIOS_DO_MESMO_DIA = 'horarios_do_mesmo_dia';
+export function escolherHorarios(horarios: readonly HorarioDaAgenda[], agora: number, folgaMin = 60, mesmoDia = false): HorarioDaAgenda[] {
   const futuros = horarios
     .filter((h) => Number.isFinite(inicioDe(h)) && inicioDe(h) - agora > folgaMin * 60_000)
     .sort((a, b) => inicioDe(a) - inicioDe(b))
     .filter((h, i, lista) => lista.findIndex((x) => x.data === h.data && x.horario === h.horario) === i);
   const primeiro = futuros[0];
   if (!primeiro) return [];
-  const resto = futuros.slice(1);
-  const segundo = resto.find((h) => h.data !== primeiro.data)
+  const resto = futuros.filter((h, i) => i > 0 && (!mesmoDia || h.data === primeiro.data));
+  const segundo = (mesmoDia ? undefined : resto.find((h) => h.data !== primeiro.data))
     ?? resto.find((h) => inicioDe(h) - inicioDe(primeiro) >= 120 * 60_000)
     ?? resto[0];
   return segundo ? [primeiro, segundo] : [primeiro];
@@ -212,7 +218,7 @@ export function falaDoHorario(o: OfertaDeHorario): string {
   return `${quem}consigo te apresentar ${o.pos || 'a pós'} numa conversa rápida no meet com o monitor. tenho ${lista}, ${pergunta}${formacao}`;
 }
 
-export type AgendaConsultada = { situacao: string; horarios: HorarioDaAgenda[] };
+export type AgendaConsultada = { situacao: string; horarios: HorarioDaAgenda[]; horarios_do_mesmo_dia?: boolean };
 export type ToqueDeHorario = {
   fala: string;
   horarios: HorarioDaAgenda[];
@@ -247,7 +253,7 @@ export async function prepararToqueDeHorario(o: {
   }
   const agenda = await o.consultar();
   if (!agenda || agenda.situacao !== 'ok') return null;
-  return montar(escolherHorarios(agenda.horarios, o.agora), true);
+  return montar(escolherHorarios(agenda.horarios, o.agora, 60, agenda.horarios_do_mesmo_dia === true), true);
 }
 
 // ── toque de horário pela agenda (10/12/2026, chave `toque_horario_na_agenda`) ──
@@ -316,7 +322,7 @@ export async function prepararToqueNaAgenda(o: {
   if (!o.restricao) {
     const agenda = await o.consultar({});
     if (!agenda || agenda.situacao !== 'ok') return null;
-    escolhidos = escolherHorarios(agenda.horarios, o.agora);
+    escolhidos = escolherHorarios(agenda.horarios, o.agora, 60, agenda.horarios_do_mesmo_dia === true);
   } else {
     const r = o.restricao;
     const recorte: PedidoDeAgenda = 'aPartirDe' in r ? { horario_inicio_desejado: r.aPartirDe } : { periodo_desejado: r.periodo };

@@ -181,8 +181,8 @@ export const PERGUNTA_DO_PERIODO = 'qual período fica melhor pra vc, manhã, ta
  * Até dois horários para a quebra. O lead está na conversa agora: basta uma folga curta.
  * A hora sai como se fala ("9h", e não o "09h" que a agenda devolve).
  */
-export function horariosDaQuebra(horarios: readonly HorarioDaAgenda[], agora: number, hojeIso: string, semHoje = false): HorarioDaAgenda[] {
-  return escolherHorarios(semHoje ? horarios.filter((h) => h.data !== hojeIso) : horarios, agora, 20).map(horarioDeSlot);
+export function horariosDaQuebra(horarios: readonly HorarioDaAgenda[], agora: number, hojeIso: string, semHoje = false, mesmoDia = false): HorarioDaAgenda[] {
+  return escolherHorarios(semHoje ? horarios.filter((h) => h.data !== hojeIso) : horarios, agora, 20, mesmoDia).map(horarioDeSlot);
 }
 
 /** O fecho da quebra: os horários da agenda, ou a pergunta do período quando ela não devolveu nenhum. */
@@ -326,13 +326,13 @@ export async function responderComAQuebra(o: {
   /** O áudio de abertura sai nesta rodada: havendo horário na agenda, a resposta fica só com a frase do valor. */
   comAudio?: boolean;
   agora?: number;
-  consultarAgenda: () => Promise<{ situacao: string; horarios: HorarioDaAgenda[] } | null>;
+  consultarAgenda: () => Promise<{ situacao: string; horarios: HorarioDaAgenda[]; horarios_do_mesmo_dia?: boolean } | null>;
   marcar: () => Promise<unknown>;
 }): Promise<Record<string, unknown>> {
   let horarios: HorarioDaAgenda[] = [];
   try {
     const agenda = await o.consultarAgenda();
-    if (agenda?.situacao === 'ok') horarios = horariosDaQuebra(agenda.horarios, o.agora ?? Date.now(), o.hojeIso, o.semHoje);
+    if (agenda?.situacao === 'ok') horarios = horariosDaQuebra(agenda.horarios, o.agora ?? Date.now(), o.hojeIso, o.semHoje, agenda.horarios_do_mesmo_dia === true);
   } catch (e) { console.error('[crm-agente-sdr] pedido de valor (agenda):', (e as Error)?.message ?? e); }
   try { await o.marcar(); }
   catch (e) { console.error('[crm-agente-sdr] pedido de valor (jornada, quebra):', (e as Error)?.message ?? e); }
