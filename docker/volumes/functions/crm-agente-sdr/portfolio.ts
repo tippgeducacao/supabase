@@ -10,6 +10,7 @@
 import { IG_PORTFOLIO_ARQUIVO, IG_PORTFOLIO_URL } from '../_shared/igWhatsapp.ts';
 import type { CtxConversa } from './tools.ts';
 import { FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
+import { falaComQuemIndicou } from './quemIndicou.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -86,5 +87,5 @@ export async function enviarPortfolio(ctx: CtxConversa, id: string, enviar: type
     envio = { ok: false, erro: (e as Error)?.message ?? String(e) };
     console.error(`[crm-agente-sdr] portfólio não saiu para ${ctx.telefone}: ${envio.erro}`);
   }
-  return resultadoPortfolio(id, envio, ctx.semPosDefinida ? FALA_DEPOIS_DO_PORTFOLIO_INDICACAO : FALA_DEPOIS_DO_PORTFOLIO);
+  return resultadoPortfolio(id, envio, ctx.semPosDefinida ? falaComQuemIndicou(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO, ctx.quemIndicou ?? '') : FALA_DEPOIS_DO_PORTFOLIO);
 }

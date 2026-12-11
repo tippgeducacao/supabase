@@ -88,6 +88,8 @@ export type CtxConversa = ContextoElegibilidade & {
   perguntaFormacaoPendente?: string;
   /** Lead de indicação/captação sem pós no cadastro: o material é o portfólio, sem a trava da graduação (indicacaoPortfolio.ts). */
   semPosDefinida?: boolean;
+  /** Quem indicou este lead, pelo cadastro da indicação (quemIndicou.ts). */
+  quemIndicou?: string;
   /** Chave `cache_prefixo_fixo`: valores dos marcadores das instruções (prefixoFixo.ts); a saída troca o que escapar. */
   marcadores?: { nome: string; curso_com_artigo: string };
   /** Persona aula com aula SEM pós relacionada (aula MVP): o material é o portfólio (portfolio.ts). */

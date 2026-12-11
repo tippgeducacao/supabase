@@ -79,6 +79,7 @@ import { CHAVE_HORARIO_ESCOLHIDO, decidirFalaDoHorarioEscolhido } from './horari
 import { cursoDaAbertura, semAberturaSobrando } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava, type VereditoDaFala } from './travasDaFala.ts';
 import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
+import { carregarQuemIndicou, CHAVE_QUEM_INDICOU, falaComQuemIndicou, notaQuemIndicou } from './quemIndicou.ts';
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
@@ -882,6 +883,16 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     promptAgente = gancho.prompt;
     tel.registrar('gancho_lote', gancho.trocas);
   }
+  // Quem indicou (quemIndicou.ts, 11/12/2026): o nome do cadastro da indicação entra como fato do lead, com ou
+  // sem pós definida. Sem ele a IA respondia "o nome do colega eu não tenho aqui".
+  if (!aulaPiloto && await chaveDeEnsaioLigada(supabase, CHAVE_QUEM_INDICOU, ctx.telefone)) {
+    const quem = await carregarQuemIndicou(supabase, ctx.telefone);
+    if (quem) {
+      ctx.quemIndicou = quem;
+      contextoEfetivo += notaQuemIndicou(quem);
+      tel.registrar('quem_indicou', { no_contexto: true, sem_pos_definida: ctx.semPosDefinida === true });
+    }
+  }
   if (ctx.semPosDefinida) {
     contextoEfetivo += NOTA_SEM_POS;
     if (portfolioJaEnviado(await carregarHistorico(supabase, remotejid))) contextoEfetivo += NOTA_PORTFOLIO_ENVIADO;
@@ -1212,8 +1223,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     const envio = await enviarPortfolio(ctx, 'portfolio-indicacao');
     tel.registrar('portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
     if (envio.portfolio_enviado === true) {
-      if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: FALA_DEPOIS_DO_PORTFOLIO_INDICACAO });
-      const enviada = await enviarFala(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO,
+      const falaDaIndicacao = falaComQuemIndicou(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO, ctx.quemIndicou ?? '');
+      if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: falaDaIndicacao });
+      const enviada = await enviarFala(falaDaIndicacao,
         (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid)));
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
       tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: true, motivo: 'portfolio_indicacao' }, Date.now() - inicioRodada);
