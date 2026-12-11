@@ -45,7 +45,7 @@ import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfoli
 import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
 import {
   cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
-  ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, formacaoRetomadaNoCiclo, lerPortao, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario,
+  ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, formacaoRetomadaNoCiclo, lerPortao, CHAVE_FOLLOWUP_NOME_ESPORADICO, nomeDaVez, NOME_FORA_DA_VEZ, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario,
   CHAVE_TOQUE_HORARIO_NA_AGENDA, ESPERA_APOS_OFERTA_MIN, PREFIXO_CONSULTA_DO_TOQUE, prepararToqueNaAgenda, restricaoDoLead, type PedidoDeAgenda, type RestricaoDoLead, type TipoDeToque, ultimoTipoDoCiclo,
 } from './followupToques.ts';
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
@@ -440,7 +440,10 @@ async function gerarFollowupDaVez(
   const remotejid = lead.remotejid;
   const tentativaAtual = (opcoes ? contarTentativasDoCiclo(history) : contarTentativas(history)) + 1;
 
-  const nome = extrairPrimeiroNome(lead.nome);
+  const nomeDoCadastro = extrairPrimeiroNome(lead.nome);
+  // O nome vai de vez em quando, não em todo toque (followupToques.ts, nomeDaVez).
+  const nome = opcoes && nomeDoCadastro && await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_NOME_ESPORADICO, lead.numero_formatado ?? remotejid)
+    ? nomeDaVez(nomeDoCadastro, tentativaAtual) : nomeDoCadastro;
   // Quem só respondeu com mensagem pronta (16/10/2026, pedido do Gustavo): "pode conversar agora?" e
   // "temos uma condição promocional liberada hoje, eu preciso falar com você hoje.", e depois silêncio.
   if (opcoes && soRoboRespondeu(history)
@@ -482,7 +485,7 @@ async function gerarFollowupDaVez(
   // Cadastro vazio pode ter resposta explícita no histórico humano. Sem essa resposta,
   // a instrução de memória manda OMITIR o dado (sem "e aí ," ou "a pós em ."). Os dados
   // vão no bloco INFORMAÇÕES DA TENTATIVA (última mensagem) — o system fica ESTÁTICO.
-  const nomeCtx = nome || '(ausente no cadastro; use apenas autoidentificação explícita do lead no histórico)';
+  const nomeCtx = nome || (nomeDoCadastro ? NOME_FORA_DA_VEZ : '(ausente no cadastro; use apenas autoidentificação explícita do lead no histórico)');
   const cursoCtx = curso || '(ausente no cadastro; use apenas curso explicitamente escolhido pelo lead no histórico)';
   let planoCarreira = opcoes ? planejarFollowupCarreira(curso, lead.jornada?.followup_carreira) : null;
   if (planoCarreira && antesDoConvite && !conviteFeito(history)) {

@@ -33,6 +33,19 @@ import { horarioDeSlot, type HorarioDaAgenda } from './horarioNoEnvio.ts';
 import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
 
 export const CHAVE_FOLLOWUP_TOQUES = 'followup_toques';
+
+// O nome do lead vai de vez em quando, não em todo toque (11/12/2026, pedido do Gustavo; chave de ensaio
+// `followup_nome_esporadico`). Todo toque abria com "Fulano, …": três, quatro mensagens seguidas começando pelo
+// nome, e a conversa ficava com cara de robô. Com a chave, o nome abre só um toque a cada três (o 3º e o 6º do
+// ciclo); os outros saem sem ele. A chamada "Fulano?" (followupFormacaoPendente.ts) é o próprio nome e não muda.
+export const CHAVE_FOLLOWUP_NOME_ESPORADICO = 'followup_nome_esporadico';
+export const NOME_A_CADA_TOQUES = 3;
+/** O nome a usar neste toque: o do cadastro na vez dele, '' nas outras. */
+export function nomeDaVez(nome: string, tentativa: number): string {
+  return Number.isFinite(tentativa) && tentativa > 0 && Math.floor(tentativa) % NOME_A_CADA_TOQUES === 0 ? nome : '';
+}
+/** O que o modelo do toque lê no lugar do nome quando ele não é da vez. */
+export const NOME_FORA_DA_VEZ = '(não use o nome da pessoa nesta mensagem)';
 export type TipoDeToque = 'horario' | 'generica' | 'mapa';
 
 /** Como o toque fica em `jornada.followup_carreira` (o mapa usa `mapa:<grupo>` com o id da pergunta). */
