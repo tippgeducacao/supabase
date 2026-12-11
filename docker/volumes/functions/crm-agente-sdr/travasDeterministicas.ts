@@ -11,6 +11,7 @@
 import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 
+import { horaNoFuso, type FusoDoLead } from './fusoDoLead.ts';
 export type OpcaoAgenda = { data: string; horario: string; vendedor_id: string; vendedor_nome?: string };
 export type ResultadoTrava = { ok: true } | { ok: false; motivo: string; mensagem: string };
 
@@ -85,7 +86,7 @@ function listaDeOpcoes(opcoes: OpcaoAgenda[]): string {
 export function conferirHorarioDaFerramenta(
   input: { data_escolhida?: unknown; horario_escolhido?: unknown; vendedor_id?: unknown },
   historico: readonly Msg[],
-  opts: { vendedorObrigatorio: boolean; agora?: Date },
+  opts: { vendedorObrigatorio: boolean; agora?: Date; fuso?: FusoDoLead | null },
 ): ResultadoTrava {
   const opcoes = opcoesDeAgenda(historico);
   const data = String(input.data_escolhida ?? '').trim();
@@ -99,7 +100,21 @@ export function conferirHorarioDaFerramenta(
   });
   if (!opcoes) return recusa('sem_consulta', 'nenhuma consulta de agenda foi feita nesta conversa.');
   const mesmoHorario = opcoes.filter((o) => o.data === data && o.horario === hora);
+  // Lead com DDD de outro fuso (fusoDoLead.ts): a hora pedida pode ser a de lá. O horário oferecido que, visto de
+  // lá, dá essa hora:
+  const vistoDeLa = opts.fuso ? opcoes.filter((o) => o.data === data && o.horario !== hora && horaNoFuso(o.horario, opts.fuso) === hora) : [];
+  if (!mesmoHorario.length && vistoDeLa.length) {
+    return recusa('horario_do_fuso_do_lead', `${hora} é o horário ${opts.fuso!.onde}, não o de Brasília. A reunião é criada em Brasília: o horário oferecido é ${data} ${vistoDeLa[0].horario}.`);
+  }
   if (!mesmoHorario.length) return recusa('horario_fora_da_consulta', `${data} ${hora} não veio de nenhuma consulta de agenda.`);
+  // A hora serve a dois horários oferecidos (um contado em Brasília, outro contado de lá): volta UMA vez para a IA
+  // confirmar com o lead. Na segunda tentativa a recusa já está no histórico e a criação segue.
+  if (vistoDeLa.length && !resultadosDeFerramenta(historico).some((r) => r.trava === 'horario_em_dois_fusos')) {
+    return { ok: false, motivo: 'horario_em_dois_fusos',
+      mensagem: `NÃO FEITO: ${hora} pode ser dois horários oferecidos. Contado em Brasília é ${data} ${hora}; contado ${opts.fuso!.onde} é ${data} ${vistoDeLa[0].horario} de Brasília. `
+        + 'Nada foi agendado. Se o lead já disse com clareza em qual fuso está falando, crie a reunião com o horário de Brasília correspondente. '
+        + 'Se não disse, pergunte qual dos dois, citando o horário de Brasília e o de lá de cada um, e só então crie. Não diga ao lead que está marcado.' };
+  }
   if (vendedor !== null && !mesmoHorario.some((o) => o.vendedor_id === vendedor)) {
     return recusa('vendedor_diferente', `${data} ${hora} existe, mas com outro vendedor (vendedor_id ${mesmoHorario.map((o) => o.vendedor_id).join(' ou ')}), não ${vendedor}.`);
   }
@@ -202,13 +217,18 @@ function horariosDeAulaNaConversa(historico: readonly Msg[]): Set<string> {
  * aceitava qualquer horário que já tivesse aparecido na conversa, inclusive de consulta antiga.
  * `aula.horario` = o "HH:MM" da aula da campanha do lead, quando há (horarioDaAula).
  */
-export function horariosNaoOfertados(resposta: string, historico: readonly Msg[], aula: { horario?: string | null } = {}): string[] {
+export function horariosNaoOfertados(resposta: string, historico: readonly Msg[], aula: { horario?: string | null; fuso?: FusoDoLead | null } = {}): string[] {
   if (!semLinks(resposta).includes('?')) return [];
   const semDuracao = resposta.replace(/\b\d{1,2}h\s+de\s+anteced\w*/gi, '').replace(/\b(24|48)h\b/gi, '');
   const oferecidos = horarios(semDuracao);
   if (!oferecidos.size) return [];
   const permitidos = new Set<string>();
-  for (const o of opcoesDeAgenda(historico) ?? []) permitidos.add(o.horario);
+  for (const o of opcoesDeAgenda(historico) ?? []) {
+    permitidos.add(o.horario);
+    // O mesmo horário no fuso que o DDD do lead sugere é horário conhecido, não inventado.
+    const deLa = horaNoFuso(o.horario, aula.fuso);
+    if (deLa) permitidos.add(deLa);
+  }
   for (const h of horariosDoLead(falasDoLeadTexto(historico))) permitidos.add(h);
   for (const r of resultadosDeFerramenta(historico)) {
     if (r.agendamento_id || r.confirmacao) for (const h of horarios(JSON.stringify(r))) permitidos.add(h);

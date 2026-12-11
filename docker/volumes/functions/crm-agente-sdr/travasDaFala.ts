@@ -12,6 +12,7 @@
 //
 // A ORDEM da lista é a ordem da conferência e faz parte da regra.
 import type { Msg } from './historico.ts';
+import type { FusoDoLead } from './fusoDoLead.ts';
 import { resumir } from './eventos.ts';
 import { conversaTexto, horariosInventados } from './horariosDaConversa.ts';
 import { afirmaReuniaoSemCriar, correcaoDaFala, horariosNaoOfertados, valoresInventados } from './travasDeterministicas.ts';
@@ -34,6 +35,8 @@ export type SituacaoDaFala = {
   agendouNestaRodada: boolean;
   /** Horário da aula da campanha ("19:00"), que não é oferta de reunião. */
   horarioDaAula: string | null;
+  /** O fuso que o DDD do lead sugere (fusoDoLead.ts): o horário de lá conta como conhecido. */
+  fuso?: FusoDoLead | null;
   /** A trava da abertura da oferta: só a produção informa (o simulador não tem a chave nem o cadastro). */
   abertura?: { cabe: boolean; ligada: () => Promise<boolean>; curso: () => string };
 };
@@ -62,7 +65,7 @@ export const TRAVAS_DA_FALA: readonly Trava[] = [
     // de agendamento real. 02/12/2026: o horário da AULA não é oferta de reunião (travasDeterministicas.ts).
     nome: 'horario', cota: 'horario', naReincidencia: 'descarta',
     barra: (s) => {
-      const inventados = s.comFicha ? horariosNaoOfertados(s.texto, s.messages, { horario: s.horarioDaAula })
+      const inventados = s.comFicha ? horariosNaoOfertados(s.texto, s.messages, { horario: s.horarioDaAula, fuso: s.fuso })
         : horariosInventados(s.texto, conversaTexto(s.messages));
       return inventados.length ? inventados : null;
     },

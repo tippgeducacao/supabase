@@ -31,6 +31,7 @@ import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { CHAVE_HORARIOS_DO_MESMO_DIA } from './followupToques.ts';
+import { carregarFusoDoLead, fatoDoFusoNaAgenda, horaDeLaNaLinha, type FusoDoLead } from './fusoDoLead.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
 import { retornoComHorario, type HorarioDaAgenda, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
 import {
@@ -91,6 +92,8 @@ export type CtxConversa = ContextoElegibilidade & {
   semPosDefinida?: boolean;
   /** O nome com que a IA se apresenta neste número (nomeDoAgente.ts). Ausente = João, como sempre. */
   personaDoNumero?: { nome: string; feminino: boolean };
+  /** O fuso que o DDD do lead sugere, com a chave `fuso_pelo_ddd` ligada para ele (fusoDoLead.ts). */
+  fusoDoLead?: FusoDoLead | null;
   /** Quem indicou este lead, pelo cadastro da indicação (quemIndicou.ts). */
   quemIndicou?: string;
   /** Chave `cache_prefixo_fixo`: valores dos marcadores das instruções (prefixoFixo.ts); a saída troca o que escapar. */
@@ -215,7 +218,7 @@ export type DadosDisponibilidade = {
   situacao: SituacaoDisponibilidade;
   hoje: { iso: string; display: string };
   data_pedida: string;
-  horarios: { data: string; dia_semana: string; horario: string; display: string; vendedor_id: unknown; vendedor_nome: unknown }[];
+  horarios: { data: string; dia_semana: string; horario: string; display: string; vendedor_id: unknown; vendedor_nome: unknown; fuso?: FusoDoLead }[];
   /** false = o lead ainda não tem a graduação registrada (a oferta é opção, não combinado). */
   formacao_checada: boolean;
   /** Os horários oferecidos de uma vez saem do mesmo dia (chave `horarios_do_mesmo_dia`). */
@@ -380,9 +383,12 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
     }
   }
 
+  // O fuso que o DDD sugere vai em cada horário: as falas de horário e o texto da agenda leem dele (fusoDoLead.ts).
+  const fuso = ctx.canal === 'webchat' || !slots.length ? null : ctx.fusoDoLead ?? await carregarFusoDoLead(supabase, ctx.telefone);
   const horarios = slots.map((s) => {
     const brt = toBrasilia(s.inicio);
-    return { data: brt.data, dia_semana: brt.diaSemana, horario: brt.horario, display: brt.display, vendedor_id: s.vendedor_id, vendedor_nome: s.vendedor_nome };
+    return { data: brt.data, dia_semana: brt.diaSemana, horario: brt.horario, display: brt.display, vendedor_id: s.vendedor_id, vendedor_nome: s.vendedor_nome,
+      ...(fuso ? { fuso } : {}) };
   });
 
   // Formação ainda NÃO verificada ⇒ o horário é uma OPÇÃO, não um combinado.
@@ -435,7 +441,7 @@ export function textoDisponibilidadeSoFatos(d: DadosDisponibilidade): string {
     const alcance = d.avanco_falhou ? ' Os dias seguintes não foram conferidos (a consulta falhou).' : ` Também não há nos ${DIAS_DE_AVANCO + 1} dias seguintes.`;
     return `Nenhum horário livre para a conversa com o monitor no período pedido.${alcance} Hoje é ${d.hoje.display} (${d.hoje.iso}).${formacao}`;
   }
-  const linhas = d.horarios.map((h) => `- ${h.display} de ${h.dia_semana}, dia ${h.data} (vendedor_id: ${h.vendedor_id}, nome: ${h.vendedor_nome})`);
+  const linhas = d.horarios.map((h) => `- ${h.display} de ${h.dia_semana}, dia ${h.data} (vendedor_id: ${h.vendedor_id}, nome: ${h.vendedor_nome})${horaDeLaNaLinha(h)}`);
   const avanco = fatoDoAvanco(d);
   return `${avanco ? `${avanco}\n` : ''}Horários livres para a conversa com o monitor (Brasília; o dia da semana já está calculado):\n${linhas.join('\n')}${formacao}`;
 }
@@ -462,7 +468,7 @@ export function textoDisponibilidade(d: DadosDisponibilidade, v2 = false): strin
         // Só o chat do site lê esta linha: no WhatsApp, agenda conferida e sem horário pausa a IA (consultaDisponibilidade).
         : `Os ${DIAS_DE_AVANCO + 1} dias seguintes também foram conferidos e não têm horário. Não peça ao lead para te chamar outro dia para conferir a agenda. Pergunte qual outro dia ou período fica bom para ele e consulte de novo agora.`);
   } else {
-    const formatted = d.horarios.map((h) => `- ${h.display} de ${h.dia_semana}, dia ${h.data} (vendedor_id: ${h.vendedor_id}, nome: ${h.vendedor_nome})`);
+    const formatted = d.horarios.map((h) => `- ${h.display} de ${h.dia_semana}, dia ${h.data} (vendedor_id: ${h.vendedor_id}, nome: ${h.vendedor_nome})${horaDeLaNaLinha(h)}`);
     const avanco = fatoDoAvanco(d);
     conteudo = (avanco ? `${avanco}\n` : '') +
       `Horários disponíveis para a conversa com o monitor (Brasília):\n${formatted.join('\n')}\n` +
@@ -477,6 +483,8 @@ export function textoDisponibilidade(d: DadosDisponibilidade, v2 = false): strin
         : '\nSe estes horários servem ao que o lead disse, ofereça agora, dizendo em uma frase curta que no período pedido não tem vaga. Se ele só pode no período pedido, consulte agora o próximo dia nesse mesmo período. Nunca peça ao lead para te chamar depois para conferir a agenda.';
     }
   }
+  const fusoDaAgenda = d.horarios.find((h) => h.fuso)?.fuso;
+  if (fusoDaAgenda) conteudo += fatoDoFusoNaAgenda(fusoDaAgenda);
   if (!d.formacao_checada) {
     conteudo += '\n⚠️ A graduação deste lead ainda NÃO foi verificada. Se ele já propôs ou escolheu '
       + 'um dia e horário que apareceu disponível, preserve essa preferência e pergunte somente a formação/conclusão que falta, sem pedir outra escolha. '
@@ -607,7 +615,7 @@ async function confirmarAgendamento(supabase: any, input: any, ctx: CtxConversa,
   // Canário (29/09/2026, travasDeterministicas.ts): data, horário e vendedor têm de ser um slot que a
   // agenda devolveu nesta conversa, e no futuro. Antes o agendamento aceitava o que a IA mandasse.
   if (ctx.ficha) {
-    const trava = conferirHorarioDaFerramenta(input, ctx.historicoConversa ?? [], { vendedorObrigatorio: true });
+    const trava = conferirHorarioDaFerramenta(input, ctx.historicoConversa ?? [], { vendedorObrigatorio: true, fuso: ctx.fusoDoLead });
     if (!trava.ok) return { resultado: trava.mensagem, trava: trava.motivo, agendamento_id: null, id: toolUseId };
   }
   // 05/09/2026: a análise pode REPROVAR depois de salvar a formação. A autorização
@@ -730,7 +738,7 @@ async function confirmarAgendamento(supabase: any, input: any, ctx: CtxConversa,
 async function remarcarAgendamento(supabase: any, input: any, ctx: CtxConversa, toolUseId: string) {
   // Canário (29/09/2026): o novo horário também tem de ter saído da agenda (sem vendedor = mantém o atual).
   if (ctx.ficha) {
-    const trava = conferirHorarioDaFerramenta(input, ctx.historicoConversa ?? [], { vendedorObrigatorio: false });
+    const trava = conferirHorarioDaFerramenta(input, ctx.historicoConversa ?? [], { vendedorObrigatorio: false, fuso: ctx.fusoDoLead });
     if (!trava.ok) return { resultado: trava.mensagem, trava: trava.motivo, id: toolUseId };
   }
   try {

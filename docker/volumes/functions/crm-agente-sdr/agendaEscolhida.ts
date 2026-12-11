@@ -8,6 +8,7 @@
 //  2. o follow-up de quem recebeu horários que ainda valem oferece os mesmos horários de novo, em vez de
 //     perguntar se faz sentido procurar (`followupDosHorarios`).
 import type { Msg } from './historico.ts';
+import { horaNoFuso, type FusoDoLead } from './fusoDoLead.ts';
 import { horarioNaGrade } from './contexto.ts';
 import { horariosDoLead, opcoesDeAgenda, resultadosDeFerramenta, type OpcaoAgenda } from './travasDeterministicas.ts';
 
@@ -29,10 +30,11 @@ export function aprovadoNaConversa(historico: readonly Msg[]): boolean {
 }
 
 /** A fala do lead escolhe um dos horários oferecidos que ainda valem? */
-export function escolheuHorarioOfertado(historico: readonly Msg[], fala: string, agora: number): boolean {
+export function escolheuHorarioOfertado(historico: readonly Msg[], fala: string, agora: number, fuso?: FusoDoLead | null): boolean {
   const horas = horariosDoLead(String(fala ?? ''));
   if (!horas.size) return false;
-  return horariosAindaValidos(historico, agora, 0).some((o) => horas.has(o.horario));
+  // Lead com DDD de outro fuso: a hora dita pode ser a de lá.
+  return horariosAindaValidos(historico, agora, 0).some((o) => horas.has(o.horario) || horas.has(horaNoFuso(o.horario, fuso)));
 }
 
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];

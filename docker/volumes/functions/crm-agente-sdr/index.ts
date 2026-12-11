@@ -83,6 +83,7 @@ import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, ehPerso
 import { carregarQuemIndicou, CHAVE_QUEM_INDICOU, falaComQuemIndicou, notaQuemIndicou } from './quemIndicou.ts';
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
+import { carregarFusoDoLead, notaDoFuso } from './fusoDoLead.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
 import { ehComandoLimpar, ehTelefoneDeTeste, limparConversaDeTeste, limpoEm } from './limparTeste.ts';
 import { carregarDesvioN8n, type DesvioN8n, vaiParaN8n } from '../_shared/desvioN8n.ts';
@@ -810,7 +811,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     // aprovada: o horário vem primeiro e é o agente que agenda quem pergunta a formação antes de criar a reunião.
     if (proximo === 'agente_validacao' && persona !== 'aula' && await chaveDeEnsaioLigada(supabase, 'agenda_escolha_fechamento', pre.telefone)) {
       const historicoAgenda = await carregarHistorico(supabase, remotejid);
-      if (escolheuHorarioOfertado(historicoAgenda, pre.conteudo, Date.now())) {
+      if (escolheuHorarioOfertado(historicoAgenda, pre.conteudo, Date.now(), await carregarFusoDoLead(supabase, pre.telefone))) {
         proximo = 'agente_qualificador';
         tel.registrar('router_corrigido', { motivo: 'escolheu_horario_ofertado', router: decisao?.agente ?? null });
       }
@@ -891,6 +892,14 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
       ctx.personaDoNumero = persona;
       contextoEfetivo += notaDoNomeDoAgente(persona);
       tel.registrar('nome_do_agente', { nome: persona.nome, feminino: persona.feminino });
+    }
+  }
+  // O fuso que o DDD sugere (fusoDoLead.ts, 11/12/2026): a agenda é de Brasília e o horário de lá vai como condição.
+  if (!aulaPiloto && ctx.canal !== 'webchat') {
+    ctx.fusoDoLead = await carregarFusoDoLead(supabase, ctx.telefone);
+    if (ctx.fusoDoLead) {
+      contextoEfetivo += notaDoFuso(ctx.fusoDoLead);
+      tel.registrar('fuso_do_lead', { sigla: ctx.fusoDoLead.sigla, diferenca: ctx.fusoDoLead.diferenca });
     }
   }
   // Quem indicou (quemIndicou.ts, 11/12/2026): o nome do cadastro da indicação entra como fato do lead, com ou
@@ -1546,7 +1555,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       const decisaoDoHorario = decidirFalaDoHorarioEscolhido({
         historico: messages, falaDoLead: conteudo, falaDaIa: iaTexto, agora: Date.now(),
         reuniaoDePe: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true,
-        perguntaDaFuncao: ctx.perguntaFormacaoPendente,
+        perguntaDaFuncao: ctx.perguntaFormacaoPendente, fuso: ctx.fusoDoLead,
         perguntaDaFicha: () => ficha ? perguntaDeFormacaoQueFalta(ficha, cursoDoCadastroParaFala(lead?.curso_interesse_original)) : null,
       });
       if (decisaoDoHorario.cabe || decisaoDoHorario.motivo !== 'sem_hora') {
@@ -1726,7 +1735,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       // IA refazer; na reincidência, conforme a trava, a fala não sai ou sai como está.
       const veredito: VereditoDaFala = resp.origem === 'fala_em_codigo' ? { acao: 'passa' } : await conferirFala({
         texto, messages, comFicha: Boolean(ctx.ficha), v2: conjuntoPrompt === 'luna-v2', leadAgendado: lead?.agendado === true,
-        marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em),
+        marcadaNaAgenda, agendouNestaRodada, horarioDaAula: horarioDaAula(aulaDaCampanha?.inicio_em), fuso: ctx.fusoDoLead,
         abertura: {
           // Prompt por etapa: a abertura da oferta só existe na abordagem (decisão de 03/12).
           cabe: porEtapa ? etapaDaVolta === 'abordagem' : agenteEfetivo === 'agente_validacao' && !aulaPiloto,

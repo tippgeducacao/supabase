@@ -30,6 +30,7 @@
 import { FALA_CRONOGRAMA_ENVIADO } from '../_shared/resultadoEnvioMaterial.ts';
 import { oQueFalta, prepararAvaliacao } from './avaliacaoPelaFicha.ts';
 import type { EntradaFicha, FichaCarregada, Jornada } from './fichaAtendimento.ts';
+import { fraseDoFuso, marcaDeBrasilia } from './fusoDoLead.ts';
 import { escolherHorarios, listaDeHorarios } from './followupToques.ts';
 import { horarioDeSlot, type HorarioDaAgenda } from './horarioNoEnvio.ts';
 import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
@@ -189,7 +190,7 @@ export function horariosDaQuebra(horarios: readonly HorarioDaAgenda[], agora: nu
 export function fechoDaQuebra(horarios: readonly HorarioDaAgenda[], hojeIso: string): string {
   const lista = listaDeHorarios(horarios, hojeIso);
   if (!lista) return PERGUNTA_DO_PERIODO;
-  return `tenho ${lista}. ${horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?'}`;
+  return `tenho ${lista}${marcaDeBrasilia(horarios)}. ${fraseDoFuso(horarios)}${horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?'}`;
 }
 
 /** A fala do 1º pedido de valor: a condição com o valor de 2026 e os horários (sem horário, a pergunta do período). */

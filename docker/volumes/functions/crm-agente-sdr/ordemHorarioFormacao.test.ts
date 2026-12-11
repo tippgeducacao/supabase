@@ -122,7 +122,7 @@ describe('horário primeiro, formação antes de criar a reunião: o conjunto v2
 
   it('quem escolheu um horário oferecido vai para o agente que agenda, com ou sem formação aprovada', () => {
     const index = fonte('index.ts');
-    expect(index).toContain('if (escolheuHorarioOfertado(historicoAgenda, pre.conteudo, Date.now())) {');
+    expect(index).toContain('if (escolheuHorarioOfertado(historicoAgenda, pre.conteudo, Date.now(), await carregarFusoDoLead(supabase, pre.telefone))) {');
     expect(index).not.toContain('aprovadoNaConversa(historicoAgenda) && escolheuHorarioOfertado');
   });
 });

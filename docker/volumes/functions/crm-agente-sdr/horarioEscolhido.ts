@@ -19,6 +19,7 @@
 // Chave de ensaio `horario_escolhido_em_codigo`. Desligada, o código só registra o que faria (evento
 // `horario_escolhido`, com a fala dele ao lado da fala da IA): é a sombra que valida a leitura antes de ligar.
 import type { Msg } from './historico.ts';
+import { horaNoFuso, type FusoDoLead } from './fusoDoLead.ts';
 import { horariosAindaValidos } from './agendaEscolhida.ts';
 import { perguntaSobreAGraduacao } from './avaliacaoPelaFicha.ts';
 import { horarioDeSlot, quandoDoHorario } from './horarioNoEnvio.ts';
@@ -28,7 +29,7 @@ import { horariosDoLead, type OpcaoAgenda } from './travasDeterministicas.ts';
 export const CHAVE_HORARIO_ESCOLHIDO = 'horario_escolhido_em_codigo';
 
 export type MotivoFora =
-  | 'sem_hora' | 'mais_de_uma_hora' | 'hora_nao_ofertada' | 'hora_em_mais_de_um_dia'
+  | 'sem_hora' | 'mais_de_uma_hora' | 'hora_nao_ofertada' | 'hora_em_mais_de_um_dia' | 'hora_em_dois_fusos'
   | 'reuniao_de_pe' | 'ia_nao_perguntou_formacao' | 'ficha_sem_pergunta' | 'lead_perguntou';
 
 // A citação que o WhatsApp embute na resposta traz horas que o lead não disse (o disparo oferece
@@ -43,15 +44,24 @@ const semAcento = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
  * O horário que a fala do lead escolhe: UMA hora dita, que casa com UM horário oferecido que ainda vale.
  * "hoje" e "amanhã" na fala desempatam a mesma hora oferecida em dois dias.
  */
-export function slotEscolhidoNaFala(historico: readonly Msg[], fala: string, agora: number): { slot: OpcaoAgenda } | { slot: null; motivo: MotivoFora } {
+export function slotEscolhidoNaFala(historico: readonly Msg[], fala: string, agora: number, fuso?: FusoDoLead | null): { slot: OpcaoAgenda } | { slot: null; motivo: MotivoFora } {
   const texto = semCitacao(fala);
   const horas = horariosDoLead(texto);
   if (!horas.size) return { slot: null, motivo: 'sem_hora' };
   if (horas.size > 1) return { slot: null, motivo: 'mais_de_uma_hora' };
   const unicos = new Map<string, OpcaoAgenda>();
-  for (const o of horariosAindaValidos(historico, agora, 0)) if (horas.has(o.horario)) unicos.set(`${o.data} ${o.horario}`, o);
+  // Lead com DDD de outro fuso (fusoDoLead.ts): a hora dita pode ser a de Brasília ou a de lá.
+  const emBrasilia = new Set<string>();
+  const deLa = new Set<string>();
+  for (const o of horariosAindaValidos(historico, agora, 0)) {
+    const chave = `${o.data} ${o.horario}`;
+    if (horas.has(o.horario)) { unicos.set(chave, o); emBrasilia.add(chave); }
+    else if (horas.has(horaNoFuso(o.horario, fuso))) { unicos.set(chave, o); deLa.add(chave); }
+  }
   let opcoes = [...unicos.values()];
   if (!opcoes.length) return { slot: null, motivo: 'hora_nao_ofertada' };
+  // A mesma hora serve a um horário contado em Brasília e a outro contado de lá: quem desfaz é a IA, perguntando.
+  if (emBrasilia.size && deLa.size) return { slot: null, motivo: 'hora_em_dois_fusos' };
   if (opcoes.length > 1) {
     const dito = semAcento(texto);
     const dia = /\bamanha\b/.test(dito) ? isoDeBrasilia(agora + 86_400_000) : /\b(?:hoje|hj)\b/.test(dito) ? isoDeBrasilia(agora) : '';
@@ -100,8 +110,9 @@ export function decidirFalaDoHorarioEscolhido(o: {
   perguntaDaFuncao?: string | null;
   /** A pergunta de formação que falta pela ficha (pedidoDeValor.ts, perguntaDeFormacaoQueFalta). */
   perguntaDaFicha: () => string | null;
+  fuso?: FusoDoLead | null;
 }): DecisaoDoHorarioEscolhido {
-  const escolha = slotEscolhidoNaFala(o.historico, o.falaDoLead, o.agora);
+  const escolha = slotEscolhidoNaFala(o.historico, o.falaDoLead, o.agora, o.fuso);
   if (!escolha.slot) return { cabe: false, motivo: escolha.motivo };
   const slot = escolha.slot;
   if (o.reuniaoDePe) return { cabe: false, motivo: 'reuniao_de_pe', slot };

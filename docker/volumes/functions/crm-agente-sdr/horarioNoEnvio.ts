@@ -13,11 +13,14 @@
 // Quando NÃO oferece (decidido aqui, não pelo modelo): já há reunião marcada, a formação foi reprovada, é
 // reenvio de um cronograma já enviado, ou a agenda não devolveu horário. A recusa da reunião pelo lead não é
 // fato que o código tenha: essa condição continua escrita no retorno, em uma frase.
+import type { FusoDoLead } from './fusoDoLead.ts';
 import { instrucaoResultadoMaterial, PERGUNTA_CONVITE_SEM_HORARIO, statusMaterial } from '../_shared/resultadoEnvioMaterial.ts';
 
 export const CHAVE_HORARIO_NO_ENVIO = 'horario_no_envio';
 
-export type HorarioDaAgenda = { data: string; dia_semana: string; horario: string; display: string; vendedor_id: unknown; vendedor_nome: unknown };
+export type HorarioDaAgenda = { data: string; dia_semana: string; horario: string; display: string; vendedor_id: unknown; vendedor_nome: unknown;
+  /** O fuso que o DDD do lead sugere (fusoDoLead.ts): a agenda põe, e as falas de horário leem daqui. */
+  fuso?: FusoDoLead };
 export type SituacaoDoEnvio = {
   /** Há reunião marcada para o lead. */
   reuniaoMarcada: boolean;
@@ -42,11 +45,12 @@ function isoMaisUm(iso: string): string {
 
 const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 /** Um slot cru (data + "HH:MM" + vendedor) no formato da agenda: com o dia da semana e a hora como se fala. */
-export function horarioDeSlot(s: { data: string; horario: string; vendedor_id: unknown; vendedor_nome?: unknown }): HorarioDaAgenda {
+export function horarioDeSlot(s: { data: string; horario: string; vendedor_id: unknown; vendedor_nome?: unknown; fuso?: FusoDoLead }): HorarioDaAgenda {
   const [a, m, d] = s.data.split('-').map(Number);
   const [h, min] = s.horario.split(':');
   return { data: s.data, dia_semana: DIAS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()], horario: s.horario,
-    display: `${Number(h)}h${min && min !== '00' ? min : ''}`, vendedor_id: s.vendedor_id, vendedor_nome: s.vendedor_nome ?? '' };
+    display: `${Number(h)}h${min && min !== '00' ? min : ''}`, vendedor_id: s.vendedor_id, vendedor_nome: s.vendedor_nome ?? '',
+    ...(s.fuso ? { fuso: s.fuso } : {}) };
 }
 
 /** "17h de hoje", "9h30 de amanhã" ou "14h de segunda-feira, dia 07/12". */

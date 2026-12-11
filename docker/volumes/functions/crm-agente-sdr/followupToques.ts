@@ -21,6 +21,7 @@
 // O toque não pede formação por conta própria (08/12/2026): quem pergunta é o agente principal, depois que o
 // lead escolhe o horário.
 // deno-lint-ignore-file no-explicit-any
+import { fraseDoFuso, marcaDeBrasilia } from './fusoDoLead.ts';
 import { cortar } from './textoSeguro.ts';
 import type { Msg } from './historico.ts';
 import type { MapaCarreira } from './carreiraPos.ts';
@@ -211,11 +212,14 @@ export function falaDoHorario(o: OfertaDeHorario): string {
   const quem = o.nome ? `${o.nome}, ` : '';
   const pergunta = o.horarios.length === 1 ? 'esse horário fica bom pra vc?' : 'qual fica melhor pra vc?';
   const formacao = o.perguntaFormacao?.trim() ? ` e só me confirma: ${perguntaSemAbertura(o.perguntaFormacao)}` : '';
+  // Lead com DDD de outro fuso (fusoDoLead.ts): o horário é de Brasília e o de lá vai como condição.
+  const brasilia = marcaDeBrasilia(o.horarios);
+  const fuso = fraseDoFuso(o.horarios);
   if (o.reoferta) {
-    return `${quem}ainda tenho ${lista} pra sua conversa com o monitor. ${o.horarios.length === 1 ? 'consegue nesse horário?' : 'consegue em algum desses?'}${formacao}`;
+    return `${quem}ainda tenho ${lista}${brasilia} pra sua conversa com o monitor. ${fuso}${o.horarios.length === 1 ? 'consegue nesse horário?' : 'consegue em algum desses?'}${formacao}`;
   }
-  if (o.conviteFeito) return `${quem}pra sua conversa com o monitor tenho ${lista}. ${pergunta}${formacao}`;
-  return `${quem}consigo te apresentar ${o.pos || 'a pós'} numa conversa rápida no meet com o monitor. tenho ${lista}, ${pergunta}${formacao}`;
+  if (o.conviteFeito) return `${quem}pra sua conversa com o monitor tenho ${lista}${brasilia}. ${fuso}${pergunta}${formacao}`;
+  return `${quem}consigo te apresentar ${o.pos || 'a pós'} numa conversa rápida no meet com o monitor. tenho ${lista}${fuso ? `${brasilia}. ${fuso}` : ', '}${pergunta}${formacao}`;
 }
 
 export type AgendaConsultada = { situacao: string; horarios: HorarioDaAgenda[]; horarios_do_mesmo_dia?: boolean };
