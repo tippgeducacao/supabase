@@ -146,9 +146,16 @@ function desdeAUltimaFalaDoLead(historico: readonly Msg[]): Msg[] {
   return [...historico];
 }
 
+// A resposta aprovada da objeção diz como ela fecha (objecoesPorTipo.ts, `origem_cta`). Quando o fecho NÃO é convite,
+// exigir horário desfaz a resposta: no teste de 10/12/2026, "vamos deixar pro ano que vem" recebeu a resposta certa
+// ("combinado, sem pressa. quer que eu te chame quando abrir a próxima turma?"), esta trava a devolveu e saiu
+// "combinado, sem pressa. pra ver isso com o monitor, tenho amanhã às 9h ou 11h30".
+const FECHOS_SEM_HORARIO = new Set(['pergunta_da_linha', 'despedida', 'sem_cta_reuniao_marcada', 'horarios_no_audio']);
+
 export function rebateSemHorario(resposta: string, historico: readonly Msg[]): boolean {
   if (RE_HORARIO_OU_PERIODO.test(resposta)) return false;
-  const rebateu = resultadosDeFerramenta(desdeAUltimaFalaDoLead(historico)).some((r) => typeof r?.resposta_objecao === 'string');
+  const rebateu = resultadosDeFerramenta(desdeAUltimaFalaDoLead(historico))
+    .some((r) => typeof r?.resposta_objecao === 'string' && !FECHOS_SEM_HORARIO.has(String(r?.origem_cta ?? '')));
   return rebateu && aprovadoNaConversa(historico);
 }
 

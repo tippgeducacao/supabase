@@ -281,6 +281,15 @@ describe('regras v2: rebate sem horário (2ª rodada do ensaio, 01/12)', () => {
     expect(rebateSemHorario(semHorario, [lead('agora não tenho dinheiro'), usou, objecao])).toBe(false);
     expect(rebateSemHorario(semHorario, [lead('sem dinheiro'), usou, objecao, usou, aprovado, lead('e é online?')])).toBe(false);
   });
+  it('resposta aprovada que não fecha em convite não é barrada (10/12/2026: "vamos deixar pro ano que vem")', () => {
+    const combinado = 'combinado, sem pressa. quer que eu te chame quando abrir a próxima turma?';
+    for (const origem_cta of ['pergunta_da_linha', 'despedida', 'sem_cta_reuniao_marcada', 'horarios_no_audio']) {
+      const h = [lead('vamos deixar pro ano que vem'), usou, tool({ resposta_objecao: combinado, origem_cta }), usou, aprovado];
+      expect(rebateSemHorario(combinado, h)).toBe(false);
+    }
+    const convite = [lead('tá caro'), usou, tool({ resposta_objecao: semHorario, origem_cta: 'da_objecao' }), usou, aprovado];
+    expect(rebateSemHorario(semHorario, convite)).toBe(true);
+  });
   it('a correção interna não conta como fala do lead', () => {
     const h = [lead('agora não tenho dinheiro'), usou, objecao, usou, aprovado, lead(correcaoDaEspera('aguardo seu contato'))];
     expect(rebateSemHorario(semHorario, h)).toBe(true);
