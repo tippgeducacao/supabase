@@ -113,6 +113,8 @@ export type CtxConversa = ContextoElegibilidade & {
   horarioNoEnvio?: boolean;
   /** O áudio de abertura sai nesta rodada, depois da resposta da IA (audioDeAbertura.ts): a ficha avisa a IA. */
   audioDeAberturaPrevisto?: boolean;
+  /** A leitura da conversa disse que o convite não cabe nesta rodada (o lead recusou, adiou, faz outra pós, é estudante). */
+  conviteNaoCabe?: boolean;
   /**
    * Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): presente = a regra vale nesta rodada.
    * `pedido` é o que a mensagem do lead trouxe; `semHoje` = ele disse que hoje não consegue;
@@ -499,6 +501,13 @@ async function consultaDisponibilidade(supabase: any, input: any, ctx: CtxConver
     return { id: toolUseId, status: 'bloqueado', horarios_no_audio: true,
       resultado: 'Nesta rodada o sistema envia, logo depois da sua resposta, o áudio de abertura e em seguida dois horários conferidos na agenda. '
         + 'Não ofereça horário nem faça o convite agora: responda só o que o lead disse.' };
+  }
+  // O lead recusou ou adiou nesta mensagem (10/12/2026): "combinado, sem pressa" seguido de "amanhã tenho 9h ou 11h"
+  // saiu no teste com falas reais. Horário não se oferece nesta rodada; se ele pedir ou propuser horário, a leitura muda.
+  if (ctx.conviteNaoCabe === true && !comDados) {
+    return { id: toolUseId, status: 'bloqueado', convite_nao_cabe: true,
+      resultado: 'Nesta mensagem o lead recusou, adiou ou disse que agora não é a hora: não ofereça horário nesta resposta. '
+        + 'Responda o que ele disse; se ele pedir ou propuser um horário, a agenda volta a ser consultada.' };
   }
   const dados = await dadosDisponibilidade(supabase, input, ctx);
   // 07/12/2026: sem recurso para a conversa com o monitor, a IA não insiste em outro dia: ela para e o lead

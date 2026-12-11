@@ -1078,9 +1078,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const sdrPosParaAudio = Boolean(ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas && !ctx.semPosDefinida
     && !foraPorRecontato && !preparo.recontatoPorEtapa && lead?.modo_recontato !== true
     && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
+  // O convite cabe agora? (fato da leitura da conversa, roteadorDeEtapa.ts). Quem quer horário está no convite.
+  const conviteNaoCabe = preparo.fatosDaEtapa?.cabe_convite_agora === false && preparo.fatosDaEtapa.lead_quer_horario !== true;
+  if (conviteNaoCabe) ctx.conviteNaoCabe = true;
   const audioDeAbertura = await prepararAudioDeAbertura(supabase, {
     telefone, remotejid, waAccountId: ctx.waAccountId, canal: ctx.canal, foraDoPublico: !sdrPosParaAudio, lead,
-    cabeConvite: preparo.fatosDaEtapa?.cabe_convite_agora ?? null });
+    cabeConvite: conviteNaoCabe ? false : preparo.fatosDaEtapa?.cabe_convite_agora ?? null });
   if (audioDeAbertura.previsto) {
     ctx.audioDeAberturaPrevisto = true;
     tel.registrar('audio_de_abertura', { previsto: true, ...audioDeAbertura.previsto });
@@ -1415,6 +1418,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       conclusaoConferida: ficha?.avaliacao.conclusaoConferidaNaReuniao === true,
       graduacaoGuardada: String(ficha?.entrada.jornada.coleta?.graduacao || ficha?.avaliacao.profissao || ficha?.entrada.graduacaoSalva || ''),
       reuniaoAnterior: preparo.recontatoPorEtapa,
+      momento: audioDeAbertura.previsto ? 'audio' : conviteNaoCabe ? 'sem_convite' : null,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;
@@ -1702,7 +1706,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           // Prompt por etapa: a abertura da oferta só existe na abordagem (decisão de 03/12).
           cabe: porEtapa ? etapaDaVolta === 'abordagem' : agenteEfetivo === 'agente_validacao' && !aulaPiloto,
           // Com o áudio de abertura nesta rodada, a abertura é ele: a trava não pede a abertura escrita.
-          ligada: async () => !audioDeAbertura.previsto && await chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone),
+          // Lead que recusou ou adiou nesta mensagem: a abertura não é exigida agora (ela volta quando o convite couber).
+          ligada: async () => !audioDeAbertura.previsto && !conviteNaoCabe && await chaveDeEnsaioLigada(supabase, 'trava_abertura', telefone),
           curso: () => cursoDaAbertura(messages, cursoDoCadastroParaFala(lead?.curso_interesse_original)),
         },
       }, corrigiuTrava);

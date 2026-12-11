@@ -142,7 +142,7 @@ Pelo que o lead disse por último, este é um momento em que cabe chamá-lo para
 - false: disse que ainda é estudante, que não concluiu a graduação ou que não é formado, e não disse que se forma nos próximos meses.
 - false: disse que não tem como pagar, que não tem tempo ou que não tem cabeça para isso agora, sem mostrar que quer fazer.
 - true: respondeu o que o SDR perguntou, cumprimentou, mostrou interesse, pediu valor, material ou informação, tirou dúvida, perguntou do que se trata ou como funciona.
-- true: quer fazer a pós e só levantou a questão do valor ("quero fazer, mas a questão são os valores").
+- true: quer fazer a pós ou disse que se interessou, e levantou a questão do valor ou do orçamento ("quero fazer, mas a questão são os valores", "me interessei, mas hoje não cabe no meu orçamento"). Interesse declarado vence a objeção de dinheiro.
 - true: perguntou ou falou de horário para a reunião.
 - Vale a última mensagem: quem recusou antes e agora voltou a perguntar ou a mostrar interesse é true.
 - Na dúvida, true.`;

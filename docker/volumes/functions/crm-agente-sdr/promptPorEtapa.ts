@@ -161,8 +161,32 @@ Objetivo desta resposta: a pessoa comparecer.
 - Reunião criada ou remarcada: o sistema envia ao lead a confirmação com data, monitor e link. Essa mensagem não é sua.`,
 };
 
-export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string): string {
-  return BLOCOS[etapa].replace('%CURSO%', cursoComArtigo.trim() || 'da pós');
+/**
+ * O momento desta rodada, lido antes de a IA responder (10/12/2026, segunda rodada de testes com falas reais):
+ *  - 'audio': o áudio de abertura sai logo depois da resposta. Ele é a abertura e o convite. Com o bloco de sempre a
+ *    IA escrevia a abertura inteira por texto (cortada depois, sobrava "Oi. Consegue conversar ainda hoje?").
+ *  - 'sem_convite': o lead recusou, adiou ou disse que não é a hora (`cabe_convite_agora` = false). Com o bloco de
+ *    sempre ("chegar ao convite") a IA respondia "combinado, sem pressa" e oferecia horário na mesma mensagem.
+ */
+export type MomentoDaRodada = 'audio' | 'sem_convite' | null;
+
+export const BLOCO_ABORDAGEM_COM_AUDIO = `## ETAPA: ABORDAGEM
+Objetivo desta resposta: responder o que o lead disse, curto.
+- Logo depois da sua resposta o sistema envia um áudio gravado, que faz a abertura da oferta e o convite para a conversa com o monitor, e em seguida dois horários conferidos na agenda.
+- Por isso esta resposta não traz a abertura da oferta, o convite nem pergunta de agenda: a pergunta de convite desta rodada é a dos horários.
+- Ele perguntou do que se trata, quem fala ou para que é o horário: diga em uma frase que é uma conversa rápida com um monitor especialista no meet e que já explica no áudio.
+- Se ainda não fez, pode fazer uma pergunta de carreira do MAPA DA PÓS. Senão, termine sem pergunta.
+- Lead veio de indicação sem pós definida: descubra a pós antes das perguntas de carreira.`;
+
+export const MOMENTO_SEM_CONVITE = `## MOMENTO DO LEAD (lido pelo sistema nesta mensagem)
+Ele recusou, adiou ou disse que agora não é a hora. Objetivo desta resposta: responder isso.
+- Esta resposta não traz a abertura da oferta nem oferta de horário. Se a resposta aprovada da objeção terminar numa pergunta, é ela a pergunta desta resposta.
+- Se ele reabrir a conversa depois, o convite volta.`;
+
+export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string, momento: MomentoDaRodada = null): string {
+  if (momento === 'audio' && etapa === 'abordagem') return BLOCO_ABORDAGEM_COM_AUDIO;
+  const bloco = BLOCOS[etapa].replace('%CURSO%', cursoComArtigo.trim() || 'da pós');
+  return momento === 'sem_convite' && (etapa === 'abordagem' || etapa === 'convite') ? `${bloco}\n\n${MOMENTO_SEM_CONVITE}` : bloco;
 }
 
 const QUEM_CONVIDOU: Record<OrigemDoConvite, string> = {
@@ -287,9 +311,11 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   conclusaoConferida?: boolean;
   /** Recontato no motor por etapa (recontatoPorEtapa.ts): ele já teve reunião marcada e faltou. */
   reuniaoAnterior?: boolean;
+  /** O momento da rodada (áudio de abertura saindo, ou lead que recusou/adiou): muda o bloco da etapa. */
+  momento?: MomentoDaRodada;
 }): VoltaPorEtapa {
   const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada, reuniaoAnterior: d.reuniaoAnterior === true });
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '') };
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '') };
 }
