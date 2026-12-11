@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  cabeFigurinhaNoToque, carregarFigurinha, enviarFigurinha, figurinhasJaEnviadas, jornadaComFigurinha,
+  cabeFigurinhaNoToque, carregarFigurinha, ehRegistroDeFigurinha, enviarFigurinha, figurinhasJaEnviadas, jornadaComFigurinha,
   registroDaFigurinhaNoHistorico, urlDaFigurinha,
 } from './followupFigurinha';
 
@@ -36,6 +36,25 @@ describe('o que entra na memória da conversa', () => {
     const m = registroDaFigurinhaNoHistorico(FIGURINHA) as any;
     expect(m.role).toBe('assistant');
     expect(m.content[0].text).toBe(`[Figurinha enviada ao lead: ${FIGURINHA.descricao}]`);
+  });
+});
+
+describe('a figurinha é um toque a mais, na frente', () => {
+  const fonte = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'followup.ts'), 'utf8');
+
+  it('reconhece o próprio registro no histórico', () => {
+    expect(ehRegistroDeFigurinha(registroDaFigurinhaNoHistorico(FIGURINHA))).toBe(true);
+    expect(ehRegistroDeFigurinha({ role: 'assistant', content: 'tenho hoje às 15h ou 17h' } as any)).toBe(false);
+    expect(ehRegistroDeFigurinha({ role: 'user', content: '[Figurinha enviada ao lead: x]' } as any)).toBe(false);
+    expect(ehRegistroDeFigurinha(undefined)).toBe(false);
+  });
+
+  it('o toque da figurinha não conta como tentativa: o de horário não é pulado', () => {
+    expect(fonte).toContain('if (texto.includes(MARCADOR_FOLLOWUP)) { if (!ehRegistroDeFigurinha(history[i + 1])) n++; continue; }');
+  });
+
+  it('com a figurinha já no histórico, ela não sai de novo', () => {
+    expect(fonte).toContain('&& !history.some(ehRegistroDeFigurinha)');
   });
 });
 

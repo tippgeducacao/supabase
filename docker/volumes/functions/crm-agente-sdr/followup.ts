@@ -43,7 +43,7 @@ import { conviteFeito, followupDaPendencia } from './followupPendencia.ts';
 import { cursoDaConversa } from './ganchoLote.ts';
 import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfolio.ts';
 import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
-import { cabeFigurinhaNoToque, carregarFigurinha, CHAVE_FOLLOWUP_FIGURINHA, enviarFigurinha, jornadaComFigurinha, registroDaFigurinhaNoHistorico } from './followupFigurinha.ts';
+import { cabeFigurinhaNoToque, carregarFigurinha, CHAVE_FOLLOWUP_FIGURINHA, ehRegistroDeFigurinha, enviarFigurinha, jornadaComFigurinha, registroDaFigurinhaNoHistorico } from './followupFigurinha.ts';
 import {
   cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
   ID_TOQUE_HORARIO, ID_TOQUE_TEM_POS, formacaoRetomadaNoCiclo, lerPortao, CHAVE_FOLLOWUP_NOME_ESPORADICO, nomeDaVez, NOME_FORA_DA_VEZ, parDaConsulta, passoDoMapaNoCiclo, perguntasJaFeitas, prepararToqueDeHorario,
@@ -270,7 +270,8 @@ export function contarTentativasDoCiclo(history: Msg[]): number {
     const m = history[i];
     if (m.role !== 'user') continue;
     const texto = blocosParaTexto(m.content);
-    if (texto.includes(MARCADOR_FOLLOWUP)) { n++; continue; }
+    // O toque da figurinha não conta: ela vai na frente e a sequência começa inteira depois dela (followupFigurinha.ts).
+    if (texto.includes(MARCADOR_FOLLOWUP)) { if (!ehRegistroDeFigurinha(history[i + 1])) n++; continue; }
     if (texto.startsWith('[CORRECAO_INTERNA_AUTO_IGNORE]') || texto === INICIO_HISTORICO_HUMANO) continue;
     if (ehMensagemRealDoLead(m)) break;
   }
@@ -820,6 +821,7 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     // Figurinha no primeiro toque do ciclo (followupFigurinha.ts): sai uma vez por lead, e o que ela mostra entra
     // no histórico em palavras. Não saiu = o toque de texto de sempre assume, logo abaixo.
     if (contaLead && cabeFigurinhaNoToque({ tentativasNoCiclo: contarTentativasDoCiclo(history), jornada: lead.jornada })
+      && !history.some(ehRegistroDeFigurinha)
       && await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FIGURINHA, lead.numero_formatado ?? remotejid)) {
       const figurinha = await carregarFigurinha(supabase);
       if (figurinha) {

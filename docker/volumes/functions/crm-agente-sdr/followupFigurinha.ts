@@ -3,6 +3,8 @@
 // O primeiro toque depois do silêncio do lead passa a ser uma figurinha ("tem gente aí", o cavalo espiando pela
 // janela), no lugar de um texto. Quebra o padrão de mensagem de vendedor e pede só um sinal de vida.
 //
+//  · A figurinha é um toque a mais, na frente: a sequência de sempre (horário, pergunta, carreira…) começa
+//    inteira depois dela (ehRegistroDeFigurinha).
 //  · "Primeiro toque" é a primeira tentativa REAL do ciclo (nenhum marcador de follow-up depois da última fala do
 //    lead), e não o estágio 1: o estágio pula quando a esteira atrasa.
 //  · A figurinha sai uma vez por lead (jornada.figurinhas_followup). No ciclo seguinte o primeiro toque volta a
@@ -35,9 +37,23 @@ export function cabeFigurinhaNoToque(o: { tentativasNoCiclo: number; jornada: Jo
   return o.tentativasNoCiclo === 0 && !figurinhasJaEnviadas(o.jornada).includes(o.chave ?? FIGURINHA_DO_PRIMEIRO_TOQUE);
 }
 
+const ABRE_O_REGISTRO = '[Figurinha enviada ao lead:';
+
 /** O que entra no histórico no lugar da imagem. */
 export function registroDaFigurinhaNoHistorico(f: FigurinhaDoFollowup): Msg {
-  return { role: 'assistant', content: [{ type: 'text', text: `[Figurinha enviada ao lead: ${f.descricao}]` }] } as Msg;
+  return { role: 'assistant', content: [{ type: 'text', text: `${ABRE_O_REGISTRO} ${f.descricao}]` }] } as Msg;
+}
+
+/**
+ * Esta mensagem do histórico é o registro de uma figurinha? A figurinha é um toque A MAIS, na frente: ela não
+ * conta como tentativa da sequência (followup.ts, contarTentativasDoCiclo). Contando, o toque de horário, que é
+ * o primeiro da sequência, era pulado e só voltava com 4 horas de silêncio.
+ */
+export function ehRegistroDeFigurinha(m: Msg | null | undefined): boolean {
+  if (m?.role !== 'assistant') return false;
+  const texto = typeof m.content === 'string' ? m.content
+    : Array.isArray(m.content) ? m.content.filter((b: any) => b?.type === 'text').map((b: any) => String(b.text ?? '')).join('\n') : '';
+  return texto.trimStart().startsWith(ABRE_O_REGISTRO);
 }
 
 /** A jornada com a figurinha marcada como enviada. */
