@@ -4,13 +4,19 @@
 // cria e desliga LINKS DE CADASTRO, CONVIDA uma pessoa pelo e-mail, REENVIA o link e ANEXA o contrato
 // assinado. O token do link aparece uma vez só, na resposta; no banco fica o hash. A conta do
 // embaixador é criada pela edge emb-cadastro-publico, quando ele preenche o cadastro.
+// 10/12/2026: o pagamento do mês — a nota que o embaixador mandou vai ao financeiro, é recusada (com motivo)
+// ou recebe o comprovante e vira paga. A regra mora no banco (emb_pagamento_aplicar, só service_role), que
+// também move a tarefa da lista Pagamento de Embaixadores no Gestor; recusa e pagamento avisam por e-mail.
 // Ver docs/Embaixadores.md.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import {
-  emailValido, enviarEmailDoEmbaixador, hashToken, linkDoToken, novoToken, origemDoPortal,
+  emailValido, enviarEmailDoEmbaixador, enviarEmailDoPagamento, hashToken, linkDoToken, novoToken, origemDoPortal,
   VALIDADE_CONVITE_MS, VALIDADE_NOVA_SENHA_MS,
 } from "../_shared/embaixadores.ts";
+import {
+  arquivoDoDataUrl, caminhoDoComprovante, statusDoErroDoBanco, TIPOS_COMPROVANTE,
+} from "../_shared/embNotaFiscal.ts";
 import { normalizarWhatsapp } from "../_shared/embaixadorCadastro.ts";
 
 const corsHeaders = {
@@ -19,7 +25,8 @@ const corsHeaders = {
 };
 
 interface Corpo {
-  acao?: "criar_link" | "convidar" | "reenviar" | "anexar_contrato";
+  acao?: "criar_link" | "convidar" | "reenviar" | "anexar_contrato"
+    | "pagamento_enviar_financeiro" | "pagamento_recusar" | "pagamento_pagar";
   rotulo?: string;
   usos_max?: number | null;
   validade_dias?: number | null;
@@ -29,6 +36,10 @@ interface Corpo {
   embaixador_id?: string;
   arquivo?: string;
   data?: string;
+  /** pagamento_*: a linha de emb_fechamentos (embaixador × mês). */
+  fechamento_id?: string;
+  /** pagamento_recusar: o motivo, que o embaixador lê no painel. */
+  motivo?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -146,6 +157,55 @@ Deno.serve(async (req) => {
       if (error) return json({ error: error.message }, 500);
       await registrar(emb.id, "anexou_contrato", emb.nome, { data });
       return json({ ok: true, path });
+    }
+
+    // --- Pagamento do mês (10/12/2026) --------------------------------------------------------------
+    if (corpo.acao === "pagamento_enviar_financeiro" || corpo.acao === "pagamento_recusar" || corpo.acao === "pagamento_pagar") {
+      if (!corpo.fechamento_id || !UUID.test(corpo.fechamento_id)) return json({ error: "Pagamento inválido." }, 400);
+      const { data: linha } = await admin.from("emb_fechamentos").select("id, embaixador_id, competencia, etapa")
+        .eq("id", corpo.fechamento_id).maybeSingle();
+      const f = linha as { id: string; embaixador_id: string; competencia: string; etapa: string } | null;
+      if (!f) return json({ error: "Pagamento não encontrado." }, 404);
+
+      let comprovante: string | null = null;
+      let pagoEm: string | null = null;
+      if (corpo.acao === "pagamento_pagar") {
+        if (!["nf_enviada", "no_financeiro"].includes(f.etapa)) {
+          return json({ error: "Este mês já foi pago ou está com a nota recusada. Recarregue a página." }, 409);
+        }
+        pagoEm = /^\d{4}-\d{2}-\d{2}$/.test(corpo.data ?? "") ? corpo.data! : null;
+        if (!pagoEm) return json({ error: "Informe a data do pagamento." }, 400);
+        const arquivo = arquivoDoDataUrl(corpo.arquivo, TIPOS_COMPROVANTE);
+        if (!arquivo) return json({ error: "Envie o comprovante em PDF, JPG ou PNG, com até 10 MB." }, 400);
+        comprovante = caminhoDoComprovante(f.embaixador_id, f.competencia, Date.now(), arquivo.tipo);
+        const { error: eUp } = await admin.storage.from("emb-docs")
+          .upload(comprovante, arquivo.bytes, { contentType: arquivo.mime, upsert: false });
+        if (eUp) return json({ error: "Não foi possível guardar o comprovante." }, 500);
+      }
+
+      const acao = corpo.acao === "pagamento_enviar_financeiro" ? "enviar_financeiro" : corpo.acao === "pagamento_recusar" ? "recusar" : "pagar";
+      const { data: feito, error: erroBanco } = await admin.rpc("emb_pagamento_aplicar", {
+        p_id: f.id, p_acao: acao, p_por: usuarioId, p_motivo: corpo.motivo ?? null, p_comprovante: comprovante, p_pago_em: pagoEm,
+      });
+      if (erroBanco) {
+        if (comprovante) await admin.storage.from("emb-docs").remove([comprovante]);
+        const status = statusDoErroDoBanco((erroBanco as { code?: string }).code);
+        if (status === 500) console.error("[emb-acessos] pagamento", erroBanco);
+        return json({ error: status === 500 ? "Não foi possível registrar. Tente de novo." : erroBanco.message }, status);
+      }
+      const r = feito as {
+        etapa: string; competencia: string; valor: number; motivo: string | null; pago_em: string | null; envio: number;
+        embaixador: { nome: string; email: string };
+      };
+      let emailEnviado: boolean | null = null;
+      if (acao !== "enviar_financeiro" && r.embaixador?.email) {
+        emailEnviado = await enviarEmailDoPagamento(admin, {
+          para: r.embaixador.email, nome: r.embaixador.nome, mes: r.competencia, valor: r.valor,
+          situacao: acao === "pagar" ? "pago" : "recusada", motivo: r.motivo, pagoEm: r.pago_em, origem,
+          chave: `${f.id}:${acao === "pagar" ? "pago" : `recusada:${r.envio}`}`,
+        });
+      }
+      return json({ ok: true, etapa: r.etapa, email_enviado: emailEnviado });
     }
 
     return json({ error: "Ação desconhecida." }, 400);

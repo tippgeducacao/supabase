@@ -1,4 +1,4 @@
-// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto, trocar_foto, ligar_pagina e pedir_troca_senha exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na própria conta; a última só manda o link ao e-mail dela.
+// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto, trocar_foto, ligar_pagina, pedir_troca_senha, enviar_nf e ver_comprovante exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na própria conta; pedir_troca_senha só manda o link ao e-mail dela; enviar_nf guarda a nota no bucket privado emb-docs e o banco (emb_pagamento_nf_recebida, só service_role) confere mês encerrado, valor > 0 e mês não pago; ver_comprovante só devolve link assinado de 10 min do comprovante do próprio mês pago.
 //
 // Edge Function: emb-cadastro-publico — Programa de Embaixadores (23/11/2026).
 // 24/11/2026: o cadastro aberto é um LINK ÚNICO, /embaixador/cadastro (sem código), que a gestão pausa e
@@ -6,6 +6,8 @@
 // O embaixador abre o link, preenche o cadastro com a foto, aceita o
 // termo e cria a senha. A conta nasce no Auth com role = 'embaixador' (só alcança /rpc/emb_portal_*)
 // e SEM profile. Também: confirmar o e-mail, criar nova senha e "esqueci a senha".
+// 10/12/2026: o embaixador manda a nota fiscal do mês encerrado (enviar_nf) e vê o comprovante do mês pago
+// (ver_comprovante); a nota abre a tarefa da Laura no Gestor (lista Pagamento de Embaixadores).
 // Nunca toca em conta de colaborador nem da IES. Ver docs/Embaixadores.md.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { problemaDaSenha } from "../_shared/senhaForte.ts";
@@ -16,6 +18,9 @@ import {
   emailValido, enviarEmailDoEmbaixador, hashToken, ipDoPedido, linkDoToken, novoToken, origemDoPortal,
   VALIDADE_CONFIRMAR_EMAIL_MS, VALIDADE_NOVA_SENHA_MS,
 } from "../_shared/embaixadores.ts";
+import {
+  arquivoDoDataUrl, caminhoDaNota, mesDoPedido, statusDoErroDoBanco, TIPOS_NF,
+} from "../_shared/embNotaFiscal.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,7 +28,8 @@ const corsHeaders = {
 };
 
 interface Corpo {
-  acao?: "conferir" | "cadastrar" | "confirmar_email" | "criar_senha" | "esqueci" | "minha_foto" | "trocar_foto" | "ligar_pagina" | "pedir_troca_senha";
+  acao?: "conferir" | "cadastrar" | "confirmar_email" | "criar_senha" | "esqueci" | "minha_foto" | "trocar_foto" | "ligar_pagina" | "pedir_troca_senha"
+    | "enviar_nf" | "ver_comprovante";
   token?: string;
   dados?: CadastroEmbaixador;
   senha?: string;
@@ -32,6 +38,10 @@ interface Corpo {
   turnstile_token?: string;
   /** ligar_pagina: o link da página que o marketing fez para o embaixador. */
   link?: string;
+  /** enviar_nf / ver_comprovante: o mês (AAAA-MM). */
+  mes?: string;
+  /** enviar_nf: a nota em data URL (PDF, XML, JPG ou PNG, até 10 MB). */
+  arquivo?: string;
 }
 
 interface Convite {
@@ -146,7 +156,8 @@ Deno.serve(async (req) => {
     // ---------------------------------------------------------------------------------------------
     // Ações do embaixador logado: foto (26/11/2026) e pedido de nova senha (04/12/2026). O Storage é privado
     // e o papel 'embaixador' não o alcança: a conta é conferida aqui pelo token e só mexe na própria linha.
-    if (corpo.acao === "minha_foto" || corpo.acao === "trocar_foto" || corpo.acao === "ligar_pagina" || corpo.acao === "pedir_troca_senha") {
+    if (corpo.acao === "minha_foto" || corpo.acao === "trocar_foto" || corpo.acao === "ligar_pagina" || corpo.acao === "pedir_troca_senha"
+      || corpo.acao === "enviar_nf" || corpo.acao === "ver_comprovante") {
       const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const { data: quem } = token ? await admin.auth.getUser(token) : { data: { user: null } };
       const conta = quem?.user as { id: string; role?: string } | null | undefined;
@@ -176,6 +187,46 @@ Deno.serve(async (req) => {
         }
         await registrar(emb.id, "embaixador", "ligou_pagina", { de: emb.apelido, para: novo });
         return json({ ok: true, apelido: novo });
+      }
+
+      // Nota fiscal do mês encerrado (10/12/2026). A regra (mês fechado, valor > 0, não pago, não no financeiro)
+      // mora no banco; aqui o arquivo é conferido (tipo pelo conteúdo, até 10 MB) e guardado no bucket privado.
+      if (corpo.acao === "enviar_nf") {
+        const mes = mesDoPedido(corpo.mes);
+        if (!mes) return json({ error: "Mês inválido." }, 400);
+        const arquivo = arquivoDoDataUrl(corpo.arquivo, TIPOS_NF);
+        if (!arquivo) return json({ error: "Envie a nota fiscal em PDF, XML, JPG ou PNG, com até 10 MB." }, 400);
+        const caminho = caminhoDaNota(emb.id, mes, Date.now(), arquivo.tipo);
+        const { error: erroEnvio } = await admin.storage.from("emb-docs")
+          .upload(caminho, arquivo.bytes, { contentType: arquivo.mime, upsert: false });
+        if (erroEnvio) {
+          console.error("[emb-cadastro-publico] enviar_nf upload", erroEnvio.message);
+          return json({ error: "Não foi possível guardar a nota. Tente de novo." }, 500);
+        }
+        const { data: feito, error: erroBanco } = await admin.rpc("emb_pagamento_nf_recebida", {
+          p_emb: emb.id, p_mes: mes, p_nf_path: caminho,
+        });
+        if (erroBanco) {
+          await admin.storage.from("emb-docs").remove([caminho]);
+          const status = statusDoErroDoBanco((erroBanco as { code?: string }).code);
+          if (status === 500) console.error("[emb-cadastro-publico] enviar_nf", erroBanco);
+          return json({ error: status === 500 ? "Não foi possível registrar a nota. Tente de novo." : erroBanco.message }, status);
+        }
+        const r = feito as { etapa: string; envio: number; valor: number };
+        return json({ ok: true, etapa: r.etapa, envio: r.envio, valor: r.valor });
+      }
+
+      // Comprovante do mês pago: link assinado de 10 min, só do próprio embaixador.
+      if (corpo.acao === "ver_comprovante") {
+        const mes = mesDoPedido(corpo.mes);
+        if (!mes) return json({ error: "Mês inválido." }, 400);
+        const { data: linha } = await admin.from("emb_fechamentos").select("comprovante_path")
+          .eq("embaixador_id", emb.id).eq("competencia", mes).eq("etapa", "pago").maybeSingle();
+        const caminhoComp = (linha as { comprovante_path: string | null } | null)?.comprovante_path;
+        if (!caminhoComp) return json({ error: "Comprovante não encontrado." }, 404);
+        const { data: assinado } = await admin.storage.from("emb-docs").createSignedUrl(caminhoComp, 600);
+        if (!assinado?.signedUrl) return json({ error: "Não foi possível abrir o comprovante. Tente de novo." }, 500);
+        return json({ ok: true, url: linkPublico(assinado.signedUrl) });
       }
 
       // O link vai só para o e-mail do cadastro; o corpo do pedido não escolhe destinatário.

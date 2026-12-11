@@ -2,6 +2,7 @@
 // convida e cria links) e emb-cadastro-publico (o embaixador se cadastra, confirma o e-mail e cria a
 // senha). Token, hash e origem são os mesmos do Portal da IES (iesPortal.ts). Ver docs/Embaixadores.md.
 export { emailValido, hashToken, novoToken, origemDoPortal } from "./iesPortal.ts";
+import { emailDoPagamento } from "./embNotaFiscal.ts";
 
 /** Convite pessoal 7 dias; nova senha 1 hora; confirmar e-mail 7 dias. */
 export const VALIDADE_CONVITE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -72,10 +73,28 @@ export async function remetenteDoPrograma(admin: any): Promise<string | null> {
 export async function enviarEmailDoEmbaixador(admin: any, p: {
   para: string; nome: string; link: string; motivo: MotivoEmail; chave: string;
 }): Promise<boolean> {
+  return await enviarEmailDoPrograma(admin, {
+    para: p.para, nome: p.nome, ...emailDoEmbaixador(p), contexto: "emb_link", chave: p.chave,
+  });
+}
+
+/** Aviso de pagamento ao embaixador (10/12/2026): nota recusada ou pagamento feito. Nunca lança. */
+// deno-lint-ignore no-explicit-any
+export async function enviarEmailDoPagamento(admin: any, p: {
+  para: string; nome: string; mes: string; valor: number | string; situacao: "pago" | "recusada";
+  motivo?: string | null; pagoEm?: string | null; origem: string; chave: string;
+}): Promise<boolean> {
+  const conteudo = emailDoPagamento({ ...p, link: `${p.origem}/embaixador/painel/financeiro` });
+  return await enviarEmailDoPrograma(admin, { para: p.para, nome: p.nome, ...conteudo, contexto: "emb_pagamento", chave: p.chave });
+}
+
+// deno-lint-ignore no-explicit-any
+async function enviarEmailDoPrograma(admin: any, p: {
+  para: string; nome: string; assunto: string; html: string; texto: string; contexto: string; chave: string;
+}): Promise<boolean> {
   try {
     const remetente = await remetenteDoPrograma(admin);
     if (!remetente) return false;
-    const { assunto, html, texto } = emailDoEmbaixador(p);
     const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/email-send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`, "Content-Type": "application/json" },
@@ -83,11 +102,11 @@ export async function enviarEmailDoEmbaixador(admin: any, p: {
         remetente_id: remetente,
         destinatario_email: p.para,
         destinatario_nome: p.nome,
-        assunto,
-        corpo_html: html,
-        corpo_texto: texto,
-        contexto_tipo: "emb_link",
-        idempotencia_key: `emb_link:${p.chave}`,
+        assunto: p.assunto,
+        corpo_html: p.html,
+        corpo_texto: p.texto,
+        contexto_tipo: p.contexto,
+        idempotencia_key: `${p.contexto}:${p.chave}`,
       }),
     });
     if (!r.ok) console.error("[embaixadores] email-send", r.status, await r.text());

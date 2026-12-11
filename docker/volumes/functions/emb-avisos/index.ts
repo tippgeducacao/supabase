@@ -2,38 +2,33 @@
 // O cron (a cada 1 min, só quando há pendência) chama esta edge; ela manda o e-mail de reunião marcada,
 // remarcada ou cancelada, e os lembretes de 2 h, 30 min e na hora (03/12/2026), ao embaixador dono do
 // indicado e marca o que saiu em emb_avisos_reuniao.
+// Desde 10/12/2026 também o WhatsApp (whatsapp.ts): convite da reunião e os mesmos lembretes do indicado.
 // Porta: segredo próprio no cabeçalho (app_secrets EMB_AVISOS_SECRET) ou a chave de serviço.
 // Ver docs/Embaixadores.md.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { remetenteDoPrograma } from "../_shared/embaixadores.ts";
 import { emailDeReuniao, type AvisoPendente } from "./aviso.ts";
+import { avisosPorWhatsapp } from "./whatsapp.ts";
 
 const APP = (Deno.env.get("APP_URL") || "https://sistemappgvet.ppgeducacao.site").replace(/\/$/, "");
+const AGENDA = `${APP}/embaixador/painel/agenda`;
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
 
-Deno.serve(async (req) => {
-  if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: segredo } = await admin.from("app_secrets").select("valor").eq("chave", "EMB_AVISOS_SECRET").maybeSingle();
-  try {
-    await exigirAcesso(req, { servico: true, segredo: { cabecalho: "x-emb-avisos-secret", valor: (segredo as { valor?: string } | null)?.valor } });
-  } catch (e) {
-    return respostaAcessoNegado(e);
-  }
-
+async function avisosPorEmail(admin: SupabaseClient) {
   const { data, error } = await admin.rpc("emb_avisos_pendentes");
   if (error) {
     console.error("[emb-avisos] pendentes", error);
-    return json({ error: "Não foi possível ler os avisos." }, 500);
+    return { email: "erro_pendentes" };
   }
   const pendentes = (data ?? []) as AvisoPendente[];
-  if (!pendentes.length) return json({ ok: true, enviados: 0 });
+  if (!pendentes.length) return { enviados: 0 };
   const remetente = await remetenteDoPrograma(admin);
-  if (!remetente) return json({ error: "Nenhum remetente de e-mail ativo." }, 503);
+  if (!remetente) {
+    console.error("[emb-avisos] nenhum remetente de e-mail ativo");
+    return { email: "sem_remetente", pendentes: pendentes.length };
+  }
 
   let enviados = 0;
   for (const a of pendentes) {
@@ -44,7 +39,7 @@ Deno.serve(async (req) => {
     const { error: erroMarca } = await admin.from("emb_avisos_reuniao")
       .upsert({ ...chave, embaixador_id: a.embaixador_id, tentativas }, { onConflict: "agendamento_id,data_agendamento,tipo" });
     if (erroMarca) { console.error("[emb-avisos] marcar", erroMarca); continue; }
-    const { assunto, html, texto } = emailDeReuniao(a, `${APP}/embaixador/painel/agenda`);
+    const { assunto, html, texto } = emailDeReuniao(a, AGENDA);
     const resposta = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/email-send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`, "Content-Type": "application/json" },
@@ -67,5 +62,26 @@ Deno.serve(async (req) => {
     await admin.from("emb_avisos_reuniao").update({ enviado_em: new Date().toISOString() }).match(chave);
     enviados += 1;
   }
-  return json({ ok: true, pendentes: pendentes.length, enviados });
+  return { pendentes: pendentes.length, enviados };
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: segredo } = await admin.from("app_secrets").select("valor").eq("chave", "EMB_AVISOS_SECRET").maybeSingle();
+  try {
+    await exigirAcesso(req, { servico: true, segredo: { cabecalho: "x-emb-avisos-secret", valor: (segredo as { valor?: string } | null)?.valor } });
+  } catch (e) {
+    return respostaAcessoNegado(e);
+  }
+
+  // Um canal não segura o outro: e-mail sem remetente não impede o WhatsApp, e vice-versa.
+  const email = await avisosPorEmail(admin);
+  const whatsapp = await avisosPorWhatsapp(admin, AGENDA).catch((e) => {
+    console.error("[emb-avisos] whatsapp", e);
+    return { whatsapp: "erro" };
+  });
+  return json({ ok: true, ...email, ...whatsapp });
 });

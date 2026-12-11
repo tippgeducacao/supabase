@@ -4,7 +4,8 @@
 //   pagina    → dados da página + lista de pós (conta 1 visita quando `contar`).
 //   cadastrar → manda o lead ao roteador dos sites como formulário da pós escolhida no site PPGVET
 //               (cai na ficha form-pos-<sigla>: card, distribuição e mensagem de sempre; contato que já
-//               existe mantém o dono) e grava o vínculo com o embaixador (vale o primeiro cadastro).
+//               existe mantém o dono) e grava o vínculo com o embaixador (vale o último cadastro, menos
+//               quem já fez a matrícula, desde 10/12/2026).
 // Ver docs/Embaixadores.md.
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { emailValido, normalizarWhatsapp } from "../_shared/embaixadorCadastro.ts";

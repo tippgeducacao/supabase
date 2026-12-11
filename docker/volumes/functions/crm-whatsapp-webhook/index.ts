@@ -6,6 +6,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { extrairReferral } from "../_shared/waProviders.ts";
 import { carimboInbound } from "./carimbo.ts";
+import { ehEmbaixadorNoNumeroDosAvisos, marcarSemIa } from "./embaixadorSemIa.ts";
 import { detalheNaoSuportada } from "./naoSuportada.ts";
 import { prepararPortfolioInstagram } from "./portfolioInstagram.ts";
 import { alertaDeFalhaDeConta, statusProvaEntrega, TIPO_ALERTA_ENTREGA, type AlertaEntrega } from "./alertaEntrega.ts";
@@ -1351,6 +1352,11 @@ Deno.serve(async (req) => {
               // Idem: é a ramificação do SAC v2 (trigger em onb_avaliacao_d15) quem decide o
               // que acontece com a nota — o assistente de IA não precisa (nem deve) reagir.
               console.log(`[crm-whatsapp-webhook] resposta de Flow (avaliação) — relay ao agente pulado`);
+            } else if (accountIaAtivo && await ehEmbaixadorNoNumeroDosAvisos(admin, accountId, phoneDigits)) {
+              // Embaixador respondendo ao aviso da reunião do indicado (10/12/2026): fica no SAC, sem IA.
+              capturaEntrada.anotar(msgId, { decisao: "embaixador_sem_ia" });
+              await marcarSemIa(admin, msgId, `${canonicalBrDigits(phoneDigits)}@s.whatsapp.net`, conteudoComQuote ?? "");
+              console.log("[crm-whatsapp-webhook] resposta de embaixador no número dos avisos — relay ao agente pulado");
             } else if (accountIaAtivo && redelivery) {
               capturaEntrada.anotar(msgId, { decisao: "mensagem_antiga", idade_segundos: idadeS });
               console.warn(
