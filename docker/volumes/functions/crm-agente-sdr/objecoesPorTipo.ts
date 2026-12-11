@@ -85,7 +85,16 @@ export const INSTRUCAO_PRAZO_CURTO = 'Ele já disse quando volta a falar: não p
   + 'Prazo maior que 7 dias (mês que vem, ano que vem):';
 
 export type OrigemDoCta = 'horario_oferecido' | 'da_objecao' | 'sem_cta_reuniao_marcada' | 'pergunta_da_linha' | 'despedida'
-  | 'horario_da_agenda' | 'horarios_no_audio';
+  | 'horario_da_agenda' | 'horarios_no_audio' | 'horario_recusado';
+
+/**
+ * Objeção de tempo depois de uma oferta de horário: o lead está dizendo que aqueles horários não servem. O horário
+ * oferecido não pode ser o CTA (11/12/2026, conversa real: ofereceu 10h e 13h30, o lead respondeu "nenhum desses
+ * horários eu consigo hoje, trabalho das 12h até as 17h" e ouviu "hoje às 10h ou 13h30 ainda estão livres"; havia
+ * 17h e 17h30 na agenda e ninguém consultou). Fecha na pergunta do período da linha, e a instrução manda consultar a
+ * agenda na janela que ele disse.
+ */
+export const CHAVE_OBJECAO_TEMPO = 'objecao_tempo';
 
 /**
  * A chave da linha: o tipo da objeção, com as variações que dependem do que o lead escreveu e, no dinheiro, do
@@ -124,14 +133,16 @@ export function respostaDaObjecao(linha: LinhaDaObjecao, s: SituacaoDaObjecao): 
   const explicou = !s.conviteFeito && !s.reuniaoMarcada && Boolean(linha.sobre_a_reuniao?.trim());
   const corpo = junta(linha.argumento, explicou ? linha.sobre_a_reuniao : null);
   if (s.reuniaoMarcada) return { texto: corpo, cta: '', origem_cta: 'sem_cta_reuniao_marcada', explicou_reuniao: explicou };
-  const doHorario = followupDosHorarios(s.historico, '', s.agora);
-  const daAgenda = doHorario ? '' : String(s.fechoDaAgenda ?? '').trim();
+  const oferecido = followupDosHorarios(s.historico, '', s.agora);
+  const recusado = Boolean(oferecido) && linha.chave === CHAVE_OBJECAO_TEMPO;
+  const doHorario = recusado ? '' : oferecido;
+  const daAgenda = oferecido ? '' : String(s.fechoDaAgenda ?? '').trim();
   // Rodada do áudio de abertura: o convite e os horários são dele, em qualquer linha de convite. Duas perguntas
   // seguidas ("quer acessar essa condição ou não?" e, depois do áudio, "qual fica melhor pra vc?") saíram no teste de 10/12.
   if (daAgenda && s.audioPrevisto) return { texto: corpo, cta: '', origem_cta: 'horarios_no_audio', explicou_reuniao: explicou };
   if (daAgenda && linha.fecho === 'horarios') return { texto: junta(corpo, daAgenda), cta: daAgenda, origem_cta: 'horario_da_agenda', explicou_reuniao: explicou };
   const cta = doHorario || linha.cta.trim();
-  return { texto: junta(corpo, cta), cta, origem_cta: doHorario ? 'horario_oferecido' : 'da_objecao', explicou_reuniao: explicou };
+  return { texto: junta(corpo, cta), cta, origem_cta: doHorario ? 'horario_oferecido' : recusado ? 'horario_recusado' : 'da_objecao', explicou_reuniao: explicou };
 }
 
 /** A linha fecha nos horários e ainda falta consultar a agenda? (sem reunião marcada e sem horário oferecido que ainda valha) */
@@ -149,6 +160,10 @@ export function instrucaoDaObjecao(origem: OrigemDoCta): string {
   if (origem === 'sem_cta_reuniao_marcada') return `${base} A reunião dele já está marcada: não ofereça horário nem convide de novo.`;
   if (origem === 'horarios_no_audio') return `${base} Logo depois da sua resposta o sistema envia o áudio de abertura e dois horários conferidos na agenda: termine no texto, sem convite, sem horário e sem pergunta.`;
   if (origem === 'horario_da_agenda') return `${base} A última frase traz os horários conferidos agora na agenda: termine nela, com os mesmos horários, sem trocar por outra pergunta e sem fazer uma segunda. Não consulte a agenda de novo para repetir a oferta.`;
+  if (origem === 'horario_recusado') return `${base} Os horários oferecidos antes não servem para ele: não repita nenhum. `
+    + 'Se a fala dele diz quando pode ou quando não pode ("trabalho das 12h às 17h", "só à noite", "amanhã cedo"), chame consulta_disponibilidade '
+    + 'nessa janela (horario_inicio_desejado ou periodo_desejado, e data_desejada se ele disse o dia) e feche com os horários que voltarem, no lugar '
+    + 'da pergunta do texto. Se ele não disse quando pode, termine na pergunta do texto, sem fazer uma segunda.';
   return `${base} A última frase do texto é a pergunta desta resposta: termine nela, sem trocar por outra e sem fazer uma segunda pergunta.`
     + (origem === 'horario_oferecido' ? ' O horário citado já foi conferido na agenda: não chame consulta_disponibilidade para repetir a oferta.' : '');
 }

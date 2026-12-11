@@ -268,6 +268,8 @@ const ACRESCIMO: Record<string, string> = {
   consulta_objecoes: 'Quando usar: dinheiro, "achei caro", outra pós, medo de não dar conta, prefere WhatsApp ou não quer reunião, '
     + 'falta de tempo (para fazer a pós ou para a conversa: "sem tempo", "essa semana tá corrida", "agenda cheia") '
     + 'e adiamento ("vou pensar", "depois te falo", "vou ver com calma", com ou sem motivo); chame com a fala literal dele. '
+    + 'Quem diz quando pode ou quando não pode ("trabalho das 12h às 17h", "só depois das 18h", "nenhum desses horários eu consigo") '
+    + 'não está sem tempo: está escolhendo horário. Vá direto a consulta_disponibilidade na janela que ele disse. '
     + 'Lead sem tempo para a conversa: chame esta ferramenta ANTES de oferecer horário. Quanto mais longe o horário, menos o lead '
     + 'marca e menos comparece: o argumento vem primeiro, e dia mais distante só quando ele mesmo pedir a data. '
     + '"Não vou poder participar" ou "não posso ir" de quem já tem reunião marcada é objeção de tempo ou de canal '
@@ -275,7 +277,10 @@ const ACRESCIMO: Record<string, string> = {
     + 'Fica fora só a ausência momentânea ("agora não posso falar", "estou atendendo"). '
     + 'A resposta aprovada é o argumento: use inteira; pode abrir com uma reação curta. Depois do argumento, volte ao objetivo da etapa.',
   consulta_disponibilidade: 'Lead sem tempo para a conversa ("essa semana tá corrida", "agenda cheia") não está pedindo data: '
-    + 'passe antes por consulta_objecoes, em vez de oferecer um dia mais distante.',
+    + 'passe antes por consulta_objecoes, em vez de oferecer um dia mais distante. '
+    + 'Lead que recusa os horários oferecidos ou diz a janela em que pode ("trabalho das 12h às 17h", "só à noite") está pedindo outro horário: '
+    + 'consulte de novo nessa janela, com horario_inicio_desejado ou periodo_desejado, no mesmo dia antes de passar para o seguinte, '
+    + 'e nunca repita os horários que ele recusou.',
   pausa_ia: 'Uma objeção não é recusa: por desinteresse, só use depois de uma segunda recusa clara; antes disso, uma pergunta curta sobre o que pesa. '
     + '"Não vou poder participar" da reunião marcada não é pedido de cancelamento: é objeção de tempo ou de canal e passa antes por consulta_objecoes.\n' + SAIDAS,
   agendar_retorno: 'Uma objeção não é recusa: só use com pedido de prazo do próprio lead ou depois de uma segunda recusa clara.',
