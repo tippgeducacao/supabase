@@ -14,8 +14,14 @@
 //   3. a MÍDIA na conta: imagem por upload (vira hash), vídeo por link (a Meta baixa e processa);
 //   4. o CRIATIVO: o da referência com a peça nova e o que o pedido pediu (texto, título, descrição,
 //      botão e, para página ou conversão no site, o link);
-//   5. o ANÚNCIO, com o nome reservado. Nasce LIGADO se o pedido já começou e PAUSADO se não: a
-//      agenda (`trafego_agenda_devida`) liga no dia e pausa no fim do dia da parada.
+//   5. o ANÚNCIO, com o nome reservado. Nasce SEMPRE pausado, é CONFERIDO (lido de volta da Meta: nome,
+//      mídia, texto, botão, destino e UTMs) e só então é ligado, se o pedido já começou; senão a agenda
+//      (`trafego_agenda_devida`) liga no dia e pausa no fim do dia da parada.
+//
+// 11/12/2026 (MD "PPG — Subir criativo novo, modelo infinita", entregue pelo diretor): o conjunto novo nasce
+// com a OTIMIZAÇÃO do pedido (lead ou lead qualificado; ver `otimizacaoDoConjunto`), campanha infinita não
+// dá data de fim ao conjunto, o conjunto cheio (50 anúncios) para a peça com a explicação, o texto nunca
+// sobe vazio, e os ajustes de Advantage+ seguem a régua do MD.
 // Cada id da Meta é gravado na peça na hora em que nasce: a tentativa seguinte continua de onde
 // parou, e o anúncio é procurado pelo nome antes de ser criado (nunca dois com o mesmo nome).
 //
@@ -38,6 +44,20 @@ export const MAX_CONFERENCIAS_VIDEO = 30;
 const FOLGA_MS = 15_000;
 
 export type Tipo = "imagem" | "video";
+/** O que o conjunto novo procura: 'reuniao' = lead qualificado (evento do CRM crm_reuniao_agendada), 'lead' = cadastro. */
+export type Otimizacao = "reuniao" | "lead";
+
+/** O pixel da PPGVET (conjunto de dados 5865): o evento Lead dos sites. */
+export const PIXEL_PPGVET = "328582603655865";
+/** Teto da Meta por conjunto (subcódigo 2490588): pausado também conta, e anúncio nunca é apagado para abrir vaga. */
+export const MAXIMO_POR_CONJUNTO = 50;
+/**
+ * Os UTMs da casa, para quando o anúncio de referência não tem. O `utm_content={{ad.name}}` é o que liga o
+ * lead ao criativo (Dashboard por Pós, Melhores Criativos). UTM mora sempre aqui, nunca no link.
+ */
+export const UTM_PADRAO =
+  "utm_source=meta&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}"
+  + "&utm_placement={{placement}}&utm_platform={{site_source_name}}&utm_id={{campaign.id}}&utm_adset_id={{adset.id}}&utm_ad_id={{ad.id}}";
 export type StatusInicial = "ACTIVE" | "PAUSED";
 
 export interface PedidoDaPeca {
@@ -63,6 +83,8 @@ export interface PedidoDaPeca {
   chamada: string | null;
   link_destino: string | null;
   subida_pedida_por?: string | null;
+  /** Conjunto novo: 'reuniao' = lead qualificado, 'lead' = lead simples; null = copia o modelo como ele é. */
+  otimizacao?: Otimizacao | null;
 }
 
 export interface PecaNaFila {
@@ -240,12 +262,106 @@ export function meiaNoiteEmBrasilia(ymd: string, maisDias = 0): number | null {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + maisDias, 3, 0, 0);
 }
 
-/** Início e fim do conjunto novo (unix, em segundos): do início do pedido até o fim do dia da parada. */
-export function agendaDoConjunto(p: PedidoDaPeca, agora: number): { start_time: number; end_time?: number } {
+/**
+ * Início e fim do conjunto novo (unix, em segundos): do início do pedido até o fim do dia da parada.
+ * `semFim`: conjunto de campanha infinita não termina (quem para é o anúncio, pela agenda).
+ */
+export function agendaDoConjunto(p: PedidoDaPeca, agora: number, semFim = false): { start_time: number; end_time?: number } {
   const inicio = p.data_inicio ? meiaNoiteEmBrasilia(p.data_inicio) : null;
   const start = Math.max(agora + 60_000, inicio ?? 0);
-  const fim = p.data_parada ? meiaNoiteEmBrasilia(p.data_parada, 1) : null;
+  const fim = p.data_parada && !semFim ? meiaNoiteEmBrasilia(p.data_parada, 1) : null;
   return { start_time: Math.floor(start / 1000), ...(fim && fim > start ? { end_time: Math.floor(fim / 1000) } : {}) };
+}
+
+/** Campanha do modelo infinita (`FORM_LEAD_POS-NUTRICAO-COMERCIAL_infinita`): conjunto sem fim e sem verba. */
+export function ehInfinita(nomeDaCampanha: string | null | undefined): boolean {
+  return /_infinita/i.test(nomeDaCampanha ?? "");
+}
+
+// ---------------------------------------------------------------------------------------------
+// A otimização do conjunto
+// ---------------------------------------------------------------------------------------------
+
+export interface ConjuntoDaMeta {
+  id: string;
+  name?: string;
+  campaign_id?: string;
+  campaign?: { name?: string };
+  daily_budget?: string;
+  lifetime_budget?: string;
+  optimization_goal?: string;
+  billing_event?: string;
+  destination_type?: string;
+  promoted_object?: Record<string, unknown>;
+  targeting?: Record<string, unknown>;
+}
+
+/**
+ * O que o conjunto procura, lido como ele está na Meta (conferido em 11/12/2026 nas infinitas):
+ *   - site, lead qualificado: OFFSITE_CONVERSIONS + Lead do pixel + `lead_ads_custom_event_str: crm_reuniao_agendada`;
+ *   - formulário, lead qualificado: QUALITY_LEAD + `custom_event_str: crm_reuniao_agendada`;
+ *   - site, lead: OFFSITE_CONVERSIONS + Lead do pixel, sem as chaves lead_ads_*;
+ *   - formulário, lead: LEAD_GENERATION.
+ */
+export function otimizacaoDoConjunto(c: Pick<ConjuntoDaMeta, "optimization_goal" | "promoted_object">): Otimizacao | null {
+  const po = c.promoted_object ?? {};
+  const evento = String(po.lead_ads_custom_event_str ?? po.custom_event_str ?? "");
+  if (c.optimization_goal === "QUALITY_LEAD" || /reuniao/i.test(evento)) return "reuniao";
+  if (c.optimization_goal === "LEAD_GENERATION") return "lead";
+  if (c.optimization_goal === "OFFSITE_CONVERSIONS" && po.custom_event_type === "LEAD") return "lead";
+  return null;
+}
+
+/**
+ * O conjunto de LEAD criado do zero a partir do modelo (o objeto otimizado não muda depois de criado,
+ * subcódigo 1885090, então a cópia de um conjunto de lead qualificado não serve). Vem do modelo o
+ * público inteiro e os posicionamentos; a expansão de público sai desligada (o conjunto criado pela
+ * API nasce com `custom_audience: 1`, armadilha do MD). `verba` em centavos só quando a verba é do conjunto.
+ */
+/**
+ * Posicionamentos que a Meta não aceita mais em conjunto NOVO. A cópia herda o do modelo sem reclamar; o
+ * conjunto criado do zero é recusado (subcódigo 2490589, "O posicionamento Explorar do Instagram está
+ * obsoleto"): pego no teste real de 11/12/2026, o 00_QUENTE GERAL da LP da NGB ainda tem "explore".
+ */
+const POSICOES_OBSOLETAS: Record<string, string[]> = { instagram_positions: ["explore"] };
+
+export function conjuntoDeLead(
+  m: ConjuntoDaMeta,
+  nome: string,
+  campanha: string,
+  agenda: { start_time: number; end_time?: number },
+  verba: number | null,
+): Record<string, unknown> {
+  const noSite = m.destination_type === "WEBSITE" || m.optimization_goal === "OFFSITE_CONVERSIONS";
+  const po = m.promoted_object ?? {};
+  if (!noSite && !po.page_id) {
+    throw new ErroSubida("O conjunto de onde copiar não diz de qual página é o formulário. Escolha outro conjunto modelo.", false);
+  }
+  const targeting: Record<string, unknown> = JSON.parse(JSON.stringify(m.targeting ?? {}));
+  for (const [campo, fora] of Object.entries(POSICOES_OBSOLETAS)) {
+    const lista = targeting[campo];
+    if (Array.isArray(lista)) targeting[campo] = lista.filter((x) => !fora.includes(String(x)));
+  }
+  targeting.targeting_relaxation_types = { lookalike: 0, custom_audience: 0 };
+  targeting.targeting_automation = { advantage_audience: 0 };
+  const params: Record<string, unknown> = {
+    name: nome,
+    campaign_id: campanha,
+    status: "ACTIVE",
+    billing_event: "IMPRESSIONS",
+    optimization_goal: noSite ? "OFFSITE_CONVERSIONS" : "LEAD_GENERATION",
+    destination_type: noSite ? "WEBSITE" : (m.destination_type || "ON_AD"),
+    promoted_object: noSite
+      ? { pixel_id: String(po.pixel_id ?? PIXEL_PPGVET), custom_event_type: "LEAD" }
+      : { page_id: String(po.page_id) },
+    targeting,
+    ...agenda,
+  };
+  if (verba) {
+    params.daily_budget = verba;
+    params.bid_strategy = "LOWEST_COST_WITHOUT_CAP";
+  }
+  return params;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -293,7 +409,16 @@ export interface AnuncioDaMeta {
     object_story_spec?: HistoriaDoAnuncio;
     url_tags?: string;
     degrees_of_freedom_spec?: { creative_features_spec?: Record<string, unknown>; [k: string]: unknown };
+    /** Anúncio com várias opções de texto (Advantage+): o texto mora aqui, não no link_data. */
+    asset_feed_spec?: { bodies?: { text?: string }[]; titles?: { text?: string }[]; descriptions?: { text?: string }[] };
   };
+}
+
+/** Os textos do anúncio: o do link/vídeo e, na falta, a 1ª opção do asset_feed_spec (regra do MD). */
+export interface TextosDoAnuncio {
+  texto: string | null;
+  titulo: string | null;
+  descricao: string | null;
 }
 
 export interface Referencia {
@@ -302,8 +427,9 @@ export interface Referencia {
   tipo: Tipo;
   historia: HistoriaDoAnuncio;
   url_tags: string | null;
-  /** Os ajustes de Advantage+ do anúncio (degrees_of_freedom_spec), copiados como estão. */
+  /** Os ajustes de Advantage+ do anúncio (degrees_of_freedom_spec), passados por `ajustesDoCriativo`. */
   ajustes: Record<string, unknown> | null;
+  textos: TextosDoAnuncio;
 }
 
 /** Só serve de referência anúncio de UMA imagem ou UM vídeo com página (carrossel e post pronto não). */
@@ -314,14 +440,36 @@ function tipoDaHistoria(h: HistoriaDoAnuncio | undefined): Tipo | null {
   return null;
 }
 
-/** O melhor modelo para a peça: ligado antes de pausado, mesmo tipo (imagem/vídeo) antes de outro. */
+const limpo = (v: string | null | undefined) => {
+  const t = (v ?? "").trim();
+  return t ? t : null;
+};
+
+export function textosDoAnuncio(a: AnuncioDaMeta): TextosDoAnuncio {
+  const h = a.creative?.object_story_spec;
+  const f = a.creative?.asset_feed_spec;
+  const ld = h?.link_data;
+  const vd = h?.video_data;
+  return {
+    texto: limpo(ld?.message) ?? limpo(vd?.message) ?? limpo(f?.bodies?.[0]?.text),
+    titulo: limpo(ld?.name) ?? limpo(vd?.title) ?? limpo(f?.titles?.[0]?.text),
+    descricao: limpo(ld?.description) ?? limpo(vd?.link_description) ?? limpo(f?.descriptions?.[0]?.text),
+  };
+}
+
+/**
+ * O melhor modelo para a peça: COM TEXTO antes de sem (o MD: "doador = um anúncio do mesmo conjunto que
+ * tem texto de verdade"; em 10/12 as peças da aula da NGB copiaram um anúncio sem texto e subiram sem
+ * texto), ligado antes de pausado, mesmo tipo (imagem/vídeo) antes de outro.
+ */
 export function escolherReferencia(anuncios: AnuncioDaMeta[], tipo: Tipo): Referencia | null {
-  let melhor: { a: AnuncioDaMeta; t: Tipo; nota: number } | null = null;
+  let melhor: { a: AnuncioDaMeta; t: Tipo; nota: number; textos: TextosDoAnuncio } | null = null;
   for (const a of anuncios) {
     const t = tipoDaHistoria(a.creative?.object_story_spec);
     if (!t) continue;
-    const nota = (a.effective_status === "ACTIVE" ? 2 : 0) + (t === tipo ? 1 : 0);
-    if (!melhor || nota > melhor.nota) melhor = { a, t, nota };
+    const textos = textosDoAnuncio(a);
+    const nota = (textos.texto ? 4 : 0) + (a.effective_status === "ACTIVE" ? 2 : 0) + (t === tipo ? 1 : 0);
+    if (!melhor || nota > melhor.nota) melhor = { a, t, nota, textos };
   }
   if (!melhor) return null;
   const c = melhor.a.creative!;
@@ -332,13 +480,37 @@ export function escolherReferencia(anuncios: AnuncioDaMeta[], tipo: Tipo): Refer
     historia: c.object_story_spec!,
     url_tags: c.url_tags ?? null,
     ajustes: c.degrees_of_freedom_spec ?? null,
+    textos: melhor.textos,
   };
 }
 
-const limpo = (v: string | null | undefined) => {
-  const t = (v ?? "").trim();
-  return t ? t : null;
-};
+/** Recursos de Advantage+ que ficam SEMPRE desligados no criativo novo (régua do MD). */
+const SEMPRE_DESLIGADOS = ["audio", "enhance_cta", "show_destination_blurbs", "image_touchups"];
+/** A Meta devolve na leitura e recusa na criação (erro 3858504). */
+const NUNCA_ENVIAR = ["standard_enhancements", "standard_enhancements_catalog"];
+
+/** Os ajustes de Advantage+ do anúncio de referência, sem os que a Meta recusa e com os quatro do MD desligados. */
+export function ajustesDoCriativo(ajustes: Record<string, unknown> | null): Record<string, unknown> {
+  const dof: Record<string, unknown> = ajustes ? JSON.parse(JSON.stringify(ajustes)) : {};
+  const spec = { ...((dof.creative_features_spec as Record<string, unknown> | undefined) ?? {}) };
+  for (const n of NUNCA_ENVIAR) delete spec[n];
+  for (const n of SEMPRE_DESLIGADOS) spec[n] = { enroll_status: "OPT_OUT" };
+  dof.creative_features_spec = spec;
+  return dof;
+}
+
+/** Tira os utm_* do link: os UTMs vão no `url_tags` do criativo, nunca no endereço (regra do MD). */
+export function semUtm(link: string): string {
+  try {
+    const u = new URL(link);
+    const tirar = [...u.searchParams.keys()].filter((k) => /^utm_/i.test(k));
+    if (!tirar.length) return link;
+    for (const k of tirar) u.searchParams.delete(k);
+    return u.toString();
+  } catch {
+    return link;
+  }
+}
 
 function semVazios<T extends Record<string, unknown>>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== "")) as T;
@@ -366,10 +538,18 @@ export function montarCriativo(ref: Referencia, peca: PecaNaFila, midia: MidiaNa
   const linkRef = limpo(ld.link) ?? limpo(ctaRef?.value?.link as string | undefined);
 
   const usaLinkDoPedido = DESTINOS_COM_LINK.has(p.destino ?? "") && !!limpo(p.link_destino);
-  const link = usaLinkDoPedido ? limpo(p.link_destino)! : linkRef;
-  const texto = limpo(p.texto_principal) ?? limpo(ld.message) ?? limpo(vd.message);
-  const titulo = limpo(p.titulo) ?? limpo(ld.name) ?? limpo(vd.title);
-  const descricao = limpo(p.descricao) ?? limpo(ld.description) ?? limpo(vd.link_description);
+  const linkBruto = usaLinkDoPedido ? limpo(p.link_destino)! : linkRef;
+  const link = linkBruto ? semUtm(linkBruto) : null;
+  const texto = limpo(p.texto_principal) ?? ref.textos.texto;
+  const titulo = limpo(p.titulo) ?? ref.textos.titulo;
+  const descricao = limpo(p.descricao) ?? ref.textos.descricao;
+  // O MD confere "mensagem não vazia" antes de ligar: anúncio sem texto não sobe.
+  if (!texto) {
+    throw new ErroSubida(
+      "Sem texto principal: o pedido não tem e nenhum anúncio do conjunto tem para copiar. Escreva o texto principal na pasta (Ajustar) e suba de novo.",
+      false,
+    );
+  }
 
   let cta: ChamadaMeta | null = ctaRef ? JSON.parse(JSON.stringify(ctaRef)) : null;
   if (limpo(p.chamada)) cta = { ...(cta ?? {}), type: limpo(p.chamada)! };
@@ -405,8 +585,8 @@ export function montarCriativo(ref: Referencia, peca: PecaNaFila, midia: MidiaNa
   return semVazios({
     name: peca.nome_final,
     object_story_spec: historia,
-    url_tags: ref.url_tags,
-    degrees_of_freedom_spec: ref.ajustes ? JSON.parse(JSON.stringify(ref.ajustes)) : null,
+    url_tags: limpo(ref.url_tags) ?? UTM_PADRAO,
+    degrees_of_freedom_spec: ajustesDoCriativo(ref.ajustes),
   });
 }
 
@@ -419,6 +599,64 @@ export function ajustesCitados(erro: ErroDaMeta | undefined, criativo: Record<st
 }
 
 // ---------------------------------------------------------------------------------------------
+// A conferência do anúncio criado (o MD: "{success:true} não prova nada")
+// ---------------------------------------------------------------------------------------------
+
+export interface AnuncioLido {
+  id?: string;
+  name?: string;
+  status?: string;
+  creative?: { object_story_spec?: HistoriaDoAnuncio; url_tags?: string };
+}
+
+/**
+ * O que não bate entre o anúncio lido de volta e o criativo enviado. Vazio = conferido. Confere nome,
+ * mídia (hash da imagem / id do vídeo), texto principal não vazio, título e botão quando foram enviados,
+ * destino (link ou formulário) e UTMs.
+ */
+export function problemasDoAnuncio(lido: AnuncioLido, nome: string, criativo: Record<string, unknown>): string[] {
+  const enviado = (criativo.object_story_spec ?? {}) as HistoriaDoAnuncio;
+  const h = lido.creative?.object_story_spec ?? {};
+  const e = enviado.link_data ?? enviado.video_data ?? {};
+  const l = h.link_data ?? h.video_data ?? {};
+  const out: string[] = [];
+  if (lido.name !== nome) out.push(`o nome (${lido.name ?? "vazio"})`);
+  if (enviado.link_data && h.link_data?.image_hash !== enviado.link_data.image_hash) out.push("a imagem");
+  if (enviado.video_data && String(h.video_data?.video_id ?? "") !== String(enviado.video_data.video_id ?? "")) out.push("o vídeo");
+  if (!limpo(l.message as string | undefined)) out.push("o texto principal (veio vazio)");
+  const tituloEnviado = (e as DadosDeLink).name ?? (e as DadosDeVideo).title;
+  const tituloLido = (l as DadosDeLink).name ?? (l as DadosDeVideo).title;
+  if (tituloEnviado && !limpo(tituloLido as string | undefined)) out.push("o título (veio vazio)");
+  const ctaEnviado = e.call_to_action as ChamadaMeta | undefined;
+  const ctaLido = l.call_to_action as ChamadaMeta | undefined;
+  if (ctaEnviado?.type && ctaLido?.type !== ctaEnviado.type) out.push("o botão");
+  const destinoEnviado = ctaEnviado?.value?.lead_gen_form_id ?? (e as DadosDeLink).link ?? ctaEnviado?.value?.link;
+  const destinoLido = ctaLido?.value?.lead_gen_form_id ?? (l as DadosDeLink).link ?? ctaLido?.value?.link;
+  if (destinoEnviado && !destinoLido) out.push("o destino (link ou formulário)");
+  if (criativo.url_tags && lido.creative?.url_tags !== criativo.url_tags) out.push("os UTMs");
+  return out;
+}
+
+/** "O conjunto 00_QUENTE GERAL já tem 50 anúncios…" (o teto da Meta; anúncio pausado também conta). */
+export function textoConjuntoCheio(ocupados: number): string {
+  return `O conjunto já tem ${ocupados} anúncios, o máximo da Meta é ${MAXIMO_POR_CONJUNTO} (pausado também conta, e nenhum anúncio é apagado para abrir vaga). `
+    + "Abra o próximo conjunto da campanha no Gerenciador (00_, 01_, 02_…), troque o conjunto da pasta em Ajustar e suba de novo.";
+}
+
+const EM_USO = ["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"];
+
+async function ocupacaoDo(deps: Dependencias, r: Rodada, token: string, conta: string, conjunto: string): Promise<number> {
+  const ja = r.ocupacao.get(conjunto);
+  if (ja !== undefined) return ja;
+  const j = await chamarMeta<{ data?: unknown[]; summary?: { total_count?: number } }>(
+    deps, token, "GET", `${conjunto}/ads`, { fields: "id", limit: 1, summary: true, effective_status: EM_USO }, conta,
+  );
+  const n = Number(j.summary?.total_count ?? j.data?.length ?? 0);
+  r.ocupacao.set(conjunto, n);
+  return n;
+}
+
+// ---------------------------------------------------------------------------------------------
 // A subida de uma peça
 // ---------------------------------------------------------------------------------------------
 
@@ -427,11 +665,16 @@ interface Rodada {
   campanhas: Map<string, string>;
   conjuntos: Map<string, string>;
   anunciosDoConjunto: Map<string, AnuncioDaMeta[]>;
+  /** Quantos anúncios cada conjunto tem (o teto da Meta é 50), contado uma vez por rodada. */
+  ocupacao: Map<string, number>;
 }
 
-const novaRodada = (): Rodada => ({ tokens: new Map(), campanhas: new Map(), conjuntos: new Map(), anunciosDoConjunto: new Map() });
+const novaRodada = (): Rodada => ({
+  tokens: new Map(), campanhas: new Map(), conjuntos: new Map(), anunciosDoConjunto: new Map(), ocupacao: new Map(),
+});
 
-const CAMPOS_REFERENCIA = "id,name,effective_status,creative{id,object_story_spec,url_tags,degrees_of_freedom_spec}";
+const CAMPOS_REFERENCIA =
+  "id,name,effective_status,creative{id,object_story_spec,url_tags,degrees_of_freedom_spec,asset_feed_spec{bodies,titles,descriptions}}";
 
 async function anunciosDe(deps: Dependencias, r: Rodada, token: string, conta: string, origem: string): Promise<AnuncioDaMeta[]> {
   const ja = r.anunciosDoConjunto.get(origem);
@@ -523,15 +766,30 @@ async function campanhaNova(deps: Dependencias, r: Rodada, token: string, conta:
   return id;
 }
 
-/** O conjunto novo: cópia do conjunto modelo. `destino` = a campanha nova (senão fica na campanha do modelo). */
-async function criarConjunto(deps: Dependencias, token: string, conta: string, p: PedidoDaPeca, agora: number, destino?: string): Promise<string> {
+export type JeitoDoConjunto = "copia" | "do_zero";
+
+/**
+ * O conjunto novo. `destino` = a campanha nova (senão fica na campanha do modelo).
+ *   - otimização do pedido igual à do modelo (ou pedido antigo, sem otimização): CÓPIA do modelo, que leva
+ *     público, otimização e posicionamentos;
+ *   - pedido de LEAD com modelo de lead qualificado: conjunto criado DO ZERO com o público e os
+ *     posicionamentos do modelo e a otimização de lead (`conjuntoDeLead`);
+ *   - pedido de LEAD QUALIFICADO com modelo de lead: para, com a explicação (a Meta não deixa o sistema
+ *     escrever o evento do CRM no conjunto, erro 2490291; o caminho é copiar um que já tem).
+ * Campanha infinita: o conjunto nasce sem data de fim.
+ */
+async function criarConjunto(
+  deps: Dependencias, token: string, conta: string, p: PedidoDaPeca, agora: number, destino?: string,
+): Promise<{ id: string; jeito: JeitoDoConjunto }> {
   const modelo = limpo(p.meta_adset_modelo_id);
   const nome = limpo(p.conjunto_nome);
   if (!modelo) throw new ErroSubida("Escolha no pedido o conjunto de onde copiar o público.", false);
   if (!nome) throw new ErroSubida("O pedido está sem o nome do conjunto novo.", false);
 
-  const m = await chamarMeta<{ id: string; campaign_id?: string; daily_budget?: string; lifetime_budget?: string }>(
-    deps, token, "GET", modelo, { fields: "id,campaign_id,daily_budget,lifetime_budget" }, conta,
+  const m = await chamarMeta<ConjuntoDaMeta>(
+    deps, token, "GET", modelo,
+    { fields: "id,campaign_id,campaign{name},daily_budget,lifetime_budget,optimization_goal,billing_event,destination_type,promoted_object,targeting" },
+    conta,
   );
   // Na campanha nova o conjunto tem de ser da campanha modelo: a cópia segue as regras de verba e de
   // objetivo da campanha onde entra, e só a campanha modelo garante que são as mesmas do conjunto.
@@ -540,24 +798,44 @@ async function criarConjunto(deps: Dependencias, token: string, conta: string, p
     throw new ErroSubida("O conjunto de onde copiar o público precisa ser da campanha modelo. Troque no pedido (ele volta para a aprovação).", false);
   }
   const campanha = destino ?? m.campaign_id ?? p.meta_campaign_id;
+  if (!campanha) throw new ErroSubida("Não achei a campanha do conjunto de onde copiar.", false);
+  const agenda = agendaDoConjunto(p, agora, ehInfinita(destino ? p.campanha_nome : m.campaign?.name));
   // Uma rodada anterior criou e caiu antes de gravar? Usa o que já está lá.
-  if (campanha) {
-    const ja = await acharPorNome(deps, token, conta, `${campanha}/adsets`, nome);
-    if (ja) return ja;
+  const ja = await acharPorNome(deps, token, conta, `${campanha}/adsets`, nome);
+  if (ja) return { id: ja, jeito: "copia" };
+
+  const centavos = verbaEmCentavos(p);
+  // Verba no conjunto só quando o modelo tem verba no conjunto (com verba na campanha, quem manda é ela).
+  const verbaNoConjunto = Number(m.daily_budget) > 0;
+  const doModelo = otimizacaoDoConjunto(m);
+  const pedida = p.otimizacao ?? null;
+
+  if (pedida === "lead" && doModelo !== "lead") {
+    const verba = verbaNoConjunto ? (centavos ?? Number(m.daily_budget)) : null;
+    const c = await chamarMeta<{ id?: string }>(
+      deps, token, "POST", `act_${conta}/adsets`, conjuntoDeLead(m, nome, campanha, agenda, verba), conta,
+    );
+    if (!c.id) throw new ErroSubida("A Meta criou o conjunto mas não devolveu o código dele. Confira no Gerenciador antes de tentar de novo.", false);
+    return { id: c.id, jeito: "do_zero" };
   }
+  if (pedida === "reuniao" && doModelo !== "reuniao") {
+    throw new ErroSubida(
+      "Para lead qualificado, o conjunto de onde copiar precisa ser um que já otimiza por reunião agendada (a Meta não deixa o sistema criar essa otimização). Troque o conjunto de onde copiar na pasta (Ajustar).",
+      false,
+    );
+  }
+
   const copia = await chamarMeta<{ copied_adset_id?: string }>(
     deps, token, "POST", `${modelo}/copies`,
-    { deep_copy: false, status_option: "ACTIVE", ...agendaDoConjunto(p, agora), ...(destino ? { campaign_id: destino } : {}) },
+    { deep_copy: false, status_option: "ACTIVE", ...agenda, ...(destino ? { campaign_id: destino } : {}) },
     conta,
   );
   const id = copia.copied_adset_id;
   if (!id) throw new ErroSubida("A Meta copiou o conjunto mas não devolveu o código dele. Confira no Gerenciador antes de tentar de novo.", false);
   const ajuste: Params = { name: nome };
-  // Verba no conjunto só quando o modelo tem verba no conjunto (com verba na campanha, quem manda é ela).
-  const centavos = verbaEmCentavos(p);
-  if (Number(m.daily_budget) > 0 && centavos) ajuste.daily_budget = centavos;
+  if (verbaNoConjunto && centavos) ajuste.daily_budget = centavos;
   await chamarMeta(deps, token, "POST", id, ajuste, conta);
-  return id;
+  return { id, jeito: "copia" };
 }
 
 /** O conjunto onde a peça entra. null = outra rodada está criando o conjunto novo agora: espere. */
@@ -574,14 +852,18 @@ async function conjuntoAlvo(deps: Dependencias, r: Rodada, token: string, conta:
   try {
     // Campanha nova: criada debaixo da mesma trava do conjunto, antes dele.
     const destino = p.campanha_modo === "nova" ? await campanhaNova(deps, r, token, conta, peca) : undefined;
-    const id = await criarConjunto(deps, token, conta, p, agora, destino);
+    const { id, jeito } = await criarConjunto(deps, token, conta, p, agora, destino);
     await deps.gravarPedido(peca.pedido_id, { meta_adset_criado_id: id, conjunto_criando_em: null });
     r.conjuntos.set(peca.pedido_id, id);
     await deps.registrarAcao({
       ad_account_id: conta, nivel: "conjunto", objeto_id: id, acao: "criar",
       objeto_nome: p.conjunto_nome, status_depois: "ACTIVE", feito_por: p.subida_pedida_por ?? null,
     });
-    await deps.registrarEvento(peca.pedido_id, peca.task_id, "conjunto_criado", { adset_id: id, nome: p.conjunto_nome, modelo: p.meta_adset_modelo_id });
+    // O público salvo não vem pela API (nem se lê nem se grava: #100/#10): a pasta avisa o gestor para
+    // vincular no Gerenciador (Editar › Público › Usar um público salvo › Publicar).
+    await deps.registrarEvento(peca.pedido_id, peca.task_id, "conjunto_criado", {
+      adset_id: id, nome: p.conjunto_nome, modelo: p.meta_adset_modelo_id, otimizacao: p.otimizacao ?? null, jeito,
+    });
     return id;
   } catch (e) {
     await deps.gravarPedido(peca.pedido_id, { conjunto_criando_em: null }).catch(() => {});
@@ -666,13 +948,16 @@ export async function subirPeca(deps: Dependencias, r: Rodada, peca: PecaNaFila)
       }
       miniatura = (await miniaturaDoVideo(deps, token, conta, videoId)) ?? undefined;
       if (!miniatura) throw new ErroSubida("O vídeo está pronto, mas a Meta ainda não gerou a miniatura dele.", true);
+    } else if (videoId) {
+      // criativo já criado numa tentativa anterior: a miniatura só serve para montar o que é conferido
+      miniatura = (await miniaturaDoVideo(deps, token, conta, videoId)) ?? "-";
     }
 
-    // Criativo
+    // Criativo (montado mesmo quando já existe: é com ele que o anúncio é conferido)
+    const ref = await referenciaDaPeca(deps, r, token, conta, peca, alvo);
+    const criativo = montarCriativo(ref, peca, { image_hash: hash ?? undefined, video_id: videoId ?? undefined, miniatura });
     let criativoId = peca.meta_creative_id;
     if (!criativoId) {
-      const ref = await referenciaDaPeca(deps, r, token, conta, peca, alvo);
-      const criativo = montarCriativo(ref, peca, { image_hash: hash ?? undefined, video_id: videoId ?? undefined, miniatura });
       for (let volta = 0; ; volta++) {
         try {
           const c = await chamarMeta<{ id?: string }>(deps, token, "POST", `act_${conta}/adcreatives`, criativo, conta);
@@ -690,38 +975,78 @@ export async function subirPeca(deps: Dependencias, r: Rodada, peca: PecaNaFila)
       await deps.gravarPeca(id, { meta_creative_id: criativoId, subida_status: "na_fila" });
     }
 
-    // Anúncio (procurado pelo nome antes: nunca dois com o mesmo nome no conjunto)
+    // Anúncio (procurado pelo nome antes: nunca dois com o mesmo nome no conjunto). Nasce SEMPRE pausado.
     const statusInicial = await deps.statusInicial(id);
     let adId = await acharPorNome(deps, token, conta, `${alvo}/ads`, peca.nome_final);
     let criouAgora = false;
     if (!adId) {
-      const a = await chamarMeta<{ id?: string }>(
-        deps, token, "POST", `act_${conta}/ads`,
-        { name: peca.nome_final, adset_id: alvo, creative: { creative_id: criativoId }, status: statusInicial },
-        conta,
-      );
+      const ocupados = await ocupacaoDo(deps, r, token, conta, alvo);
+      if (ocupados >= MAXIMO_POR_CONJUNTO) throw new ErroSubida(textoConjuntoCheio(ocupados), false);
+      let a: { id?: string };
+      try {
+        a = await chamarMeta<{ id?: string }>(
+          deps, token, "POST", `act_${conta}/ads`,
+          { name: peca.nome_final, adset_id: alvo, creative: { creative_id: criativoId }, status: "PAUSED" },
+          conta,
+        );
+      } catch (e) {
+        if (e instanceof ErroSubida && e.meta?.error_subcode === 2490588) throw new ErroSubida(textoConjuntoCheio(MAXIMO_POR_CONJUNTO), false, e.meta);
+        throw e;
+      }
       if (!a.id) throw new ErroSubida("A Meta não devolveu o código do anúncio. Confira no Gerenciador antes de tentar de novo.", false);
       adId = a.id;
       criouAgora = true;
+      r.ocupacao.set(alvo, ocupados + 1);
     }
-    const agoraIso = new Date(deps.agora?.() ?? Date.now()).toISOString();
+    const agoraIso = () => new Date(deps.agora?.() ?? Date.now()).toISOString();
+    if (criouAgora) {
+      await deps.gravarPeca(id, { meta_ad_id: adId, meta_adset_id: alvo });
+      await deps.registrarAcao({
+        ad_account_id: conta, nivel: "anuncio", objeto_id: adId, acao: "criar",
+        objeto_nome: peca.nome_final, status_depois: "PAUSED", feito_por: peca.pedido.subida_pedida_por ?? null,
+      });
+    }
+
+    // Conferência: lido de volta da Meta. Não bateu = fica PAUSADO, e a agenda não liga.
+    const lido = await chamarMeta<AnuncioLido>(
+      deps, token, "GET", adId, { fields: "id,name,status,creative{object_story_spec,url_tags}" }, conta,
+    );
+    const problemas = problemasDoAnuncio(lido, peca.nome_final, criativo);
+    if (problemas.length) {
+      const erro = `O anúncio foi criado PAUSADO e não vai ligar: a conferência na Meta não bateu ${problemas.join(", ")}. Corrija no Gerenciador.`;
+      await deps.gravarPeca(id, {
+        subida_status: "criado", meta_ad_id: adId, meta_adset_id: alvo, subido_em: agoraIso(), subida_erro: erro,
+        subida_lock_em: null, agenda_ligado_em: agoraIso(),
+      });
+      await deps.registrarEvento(peca.pedido_id, peca.task_id, "subida_erro", { criativo_id: id, nome: peca.nome_final, erro }).catch(() => {});
+      return { status: "erro", erro };
+    }
+
+    // Conferido: liga agora se o pedido já começou (senão a agenda liga no dia).
+    let statusFinal: StatusInicial = "PAUSED";
+    if (statusInicial === "ACTIVE") {
+      if (lido.status !== "ACTIVE") {
+        await chamarMeta(deps, token, "POST", adId, { status: "ACTIVE" }, conta);
+        const depois = await chamarMeta<AnuncioLido>(deps, token, "GET", adId, { fields: "status" }, conta);
+        if (depois.status !== "ACTIVE") throw new ErroSubida("A Meta aceitou ligar o anúncio, mas ele continua pausado. Tentando de novo.", true);
+        await deps.registrarAcao({
+          ad_account_id: conta, nivel: "anuncio", objeto_id: adId, acao: "ativar",
+          objeto_nome: peca.nome_final, status_depois: "ACTIVE", feito_por: peca.pedido.subida_pedida_por ?? null,
+        });
+      }
+      statusFinal = "ACTIVE";
+    }
     await deps.gravarPeca(id, {
       subida_status: "criado",
       meta_ad_id: adId,
       meta_adset_id: alvo,
-      subido_em: agoraIso,
+      subido_em: agoraIso(),
       subida_erro: null,
       subida_lock_em: null,
-      // nasceu ligado = a agenda não precisa ligar
-      ...(statusInicial === "ACTIVE" ? { agenda_ligado_em: agoraIso } : {}),
+      // ligado na subida = a agenda não precisa ligar
+      ...(statusFinal === "ACTIVE" ? { agenda_ligado_em: agoraIso() } : {}),
     });
-    if (criouAgora) {
-      await deps.registrarAcao({
-        ad_account_id: conta, nivel: "anuncio", objeto_id: adId, acao: "criar",
-        objeto_nome: peca.nome_final, status_depois: statusInicial, feito_por: peca.pedido.subida_pedida_por ?? null,
-      });
-    }
-    return { status: "criado", ad_id: adId, status_meta: statusInicial };
+    return { status: "criado", ad_id: adId, status_meta: statusFinal };
   } catch (e) {
     const erro = e instanceof ErroSubida ? e : new ErroSubida(e instanceof Error ? e.message : String(e), true);
     const tentativas = (peca.tentativas ?? 0) + 1;

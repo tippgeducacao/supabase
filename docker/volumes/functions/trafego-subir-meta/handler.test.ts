@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
-  agendaDoConjunto, ajustesCitados, cumprirAgenda, escolherReferencia, meiaNoiteEmBrasilia, montarCriativo, rodar,
+  agendaDoConjunto, ajustesCitados, ajustesDoCriativo, conjuntoDeLead, cumprirAgenda, escolherReferencia, meiaNoiteEmBrasilia,
+  montarCriativo, otimizacaoDoConjunto, problemasDoAnuncio, rodar, semUtm, UTM_PADRAO,
   type AcaoDaAgenda, type AnuncioDaMeta, type Dependencias, type PecaNaFila, type PedidoDaPeca, type RegistroDeAcao,
 } from "./handler";
 
 const resp = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
 
-type Rota = [string, RegExp, (url: URL, corpo: Record<string, string>) => unknown | [unknown, number]];
+type Chamada = { metodo: string; caminho: string; corpo: Record<string, string>; url: URL };
+type Rota = [string, RegExp, (url: URL, corpo: Record<string, string>, chamadas: Chamada[]) => unknown | [unknown, number]];
 
 /** Meta falsa: cada rota responde por método + caminho; guarda o que foi pedido (corpo já lido). */
 function metaFalsa(rotas: Rota[]) {
-  const chamadas: { metodo: string; caminho: string; corpo: Record<string, string>; url: URL }[] = [];
+  const chamadas: Chamada[] = [];
   const f = (async (entrada: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(entrada));
     const metodo = init?.method ?? "GET";
@@ -22,7 +24,7 @@ function metaFalsa(rotas: Rota[]) {
     chamadas.push({ metodo, caminho, corpo, url });
     for (const [m, re, responder] of rotas) {
       if (m === metodo && re.test(caminho)) {
-        const r = responder(url, corpo);
+        const r = responder(url, corpo, chamadas);
         return Array.isArray(r) ? resp(r[0], r[1] as number) : resp(r);
       }
     }
@@ -32,6 +34,11 @@ function metaFalsa(rotas: Rota[]) {
 }
 
 const DOF = { creative_features_spec: { advantage_plus_creative: { enroll_status: "OPT_OUT" }, biz_ai: { enroll_status: "OPT_OUT" } } };
+const DESLIGADO = { enroll_status: "OPT_OUT" };
+/** O DOF como sai no criativo novo: o da referência + os quatro que o MD manda deixar desligados. */
+const DOF_ENVIADO = {
+  creative_features_spec: { ...DOF.creative_features_spec, audio: DESLIGADO, enhance_cta: DESLIGADO, show_destination_blurbs: DESLIGADO, image_touchups: DESLIGADO },
+};
 
 const REF_IMAGEM: AnuncioDaMeta = {
   id: "ad-ref",
@@ -44,6 +51,7 @@ const REF_IMAGEM: AnuncioDaMeta = {
       instagram_user_id: "ig1",
       link_data: {
         link: "https://site.ppgvet.com.br/pos-ngb",
+        message: "Texto da referência",
         image_hash: "hash-velho",
         call_to_action: { type: "SEE_DETAILS", value: { link: "https://site.ppgvet.com.br/pos-ngb" } },
       },
@@ -136,11 +144,31 @@ function bancoFalso(f: typeof fetch, fila: PecaNaFila[], extra: Partial<Dependen
   return { deps, gravadas, pedidos, acoes, eventos, ultima };
 }
 
+/** A Meta devolve o anúncio como foi criado: nome do último POST de anúncio, criativo do último POST de criativo. */
+const ecoDoAnuncio = (_u: URL, _c: Record<string, string>, ch: Chamada[]) => {
+  const ultimo = (f: (c: Chamada) => boolean) => [...ch].reverse().find(f);
+  const ad = ultimo((c) => c.metodo === "POST" && /^act_\d+\/ads$/.test(c.caminho));
+  const cr = ultimo((c) => c.metodo === "POST" && c.caminho.endsWith("/adcreatives"));
+  const ligou = ultimo((c) => c.metodo === "POST" && /^ad-/.test(c.caminho));
+  return {
+    id: "ad-novo",
+    name: ad?.corpo.name,
+    status: ligou?.corpo.status ?? ad?.corpo.status,
+    creative: cr ? { object_story_spec: JSON.parse(cr.corpo.object_story_spec), url_tags: cr.corpo.url_tags } : undefined,
+  };
+};
+
+/** Lista de anúncios do conjunto: a busca pelo nome, a contagem (teto de 50) e a lista de referência. */
+const anunciosDoConjunto = (lista: AnuncioDaMeta[], ocupados = 3) => (u: URL) =>
+  u.searchParams.get("filtering") ? { data: [] } : u.searchParams.get("summary") ? { data: [], summary: { total_count: ocupados } } : { data: lista };
+
 const ROTAS_BASE: Rota[] = [
-  ["GET", /^adset1\/ads$/, (u) => (u.searchParams.get("filtering") ? { data: [] } : { data: [REF_IMAGEM] })],
+  ["GET", /^adset1\/ads$/, anunciosDoConjunto([REF_IMAGEM])],
   ["POST", /^act_1187337038878748\/adimages$/, (_u, c) => ({ images: { [String(c.filename).replace("arquivo:", "")]: { hash: "hash-novo" } } })],
   ["POST", /^act_1187337038878748\/adcreatives$/, () => ({ id: "cr-novo" })],
   ["POST", /^act_1187337038878748\/ads$/, () => ({ id: "ad-novo" })],
+  ["GET", /^ad-novo$/, ecoDoAnuncio],
+  ["POST", /^ad-novo$/, () => ({ success: true })],
 ];
 
 describe("datas em Brasília", () => {
@@ -173,12 +201,13 @@ describe("o criativo novo a partir do anúncio de referência", () => {
         instagram_user_id: "ig1",
         link_data: {
           link: "https://aula.ppgvet.com.br/12-01-27",
+          message: "Texto da referência",
           image_hash: "hash-novo",
           call_to_action: { type: "SEE_DETAILS", value: { link: "https://aula.ppgvet.com.br/12-01-27" } },
         },
       },
       url_tags: "utm_source=meta&utm_content={{ad.name}}",
-      degrees_of_freedom_spec: DOF,
+      degrees_of_freedom_spec: DOF_ENVIADO,
     });
   });
 
@@ -200,6 +229,7 @@ describe("o criativo novo a partir do anúncio de referência", () => {
     expect((c.object_story_spec as Record<string, unknown>).video_data).toEqual({
       video_id: "v1",
       image_url: "https://thumb",
+      message: "Texto da referência",
       title: "T",
       call_to_action: { type: "SEE_DETAILS", value: { link: "https://aula.ppgvet.com.br/12-01-27" } },
     });
@@ -208,7 +238,7 @@ describe("o criativo novo a partir do anúncio de referência", () => {
   it("escolhe ligado antes de pausado e o mesmo tipo da peça; carrossel e post pronto não servem", () => {
     const video: AnuncioDaMeta = {
       id: "ad-video", effective_status: "PAUSED",
-      creative: { object_story_spec: { page_id: "pg1", video_data: { video_id: "x" } } },
+      creative: { object_story_spec: { page_id: "pg1", video_data: { video_id: "x", message: "Texto do vídeo" } } },
     };
     const carrossel: AnuncioDaMeta = {
       id: "ad-carrossel", effective_status: "ACTIVE",
@@ -220,10 +250,122 @@ describe("o criativo novo a partir do anúncio de referência", () => {
     expect(escolherReferencia([carrossel, postPronto], "imagem")).toBeNull();
   });
 
+  it("com texto antes de sem texto: o anúncio ligado sem texto perde para o pausado com texto (inclusive o texto do asset_feed_spec)", () => {
+    const semTexto: AnuncioDaMeta = {
+      ...REF_IMAGEM, id: "ad-sem-texto",
+      creative: { ...REF_IMAGEM.creative, object_story_spec: { page_id: "pg1", link_data: { link: "https://site.ppgvet.com.br/pos-ngb" } } },
+    };
+    const comFeed: AnuncioDaMeta = {
+      ...semTexto, id: "ad-feed", effective_status: "PAUSED",
+      creative: { ...semTexto.creative, asset_feed_spec: { bodies: [{ text: "Texto do feed" }], titles: [{ text: "Título do feed" }] } },
+    };
+    const r = escolherReferencia([semTexto, comFeed], "imagem")!;
+    expect(r.anuncio_id).toBe("ad-feed");
+    expect(r.textos).toEqual({ texto: "Texto do feed", titulo: "Título do feed", descricao: null });
+    const c = montarCriativo(r, peca(), { image_hash: "h" });
+    expect((c.object_story_spec as { link_data: Record<string, unknown> }).link_data).toMatchObject({ message: "Texto do feed", name: "Título do feed" });
+  });
+
+  it("sem texto no pedido e em nenhum anúncio do conjunto: não monta (o anúncio sairia sem texto, como em 10/12)", () => {
+    const semTexto: AnuncioDaMeta = {
+      ...REF_IMAGEM, creative: { ...REF_IMAGEM.creative, object_story_spec: { page_id: "pg1", link_data: { link: "https://x.com" } } },
+    };
+    const r = escolherReferencia([semTexto], "imagem")!;
+    expect(() => montarCriativo(r, peca(), { image_hash: "h" })).toThrow(/Sem texto principal/);
+    expect(montarCriativo(r, peca({}, { texto_principal: "Do pedido" }), { image_hash: "h" })).toBeTruthy();
+  });
+
+  it("Advantage+: tira os dois que a Meta recusa e deixa os quatro do MD desligados, mesmo sem ajuste na referência", () => {
+    const vindo = { creative_features_spec: { standard_enhancements: { enroll_status: "OPT_IN" }, standard_enhancements_catalog: DESLIGADO, audio: { enroll_status: "OPT_IN" }, cv_transformation: { enroll_status: "OPT_IN" } } };
+    expect(ajustesDoCriativo(vindo)).toEqual({ creative_features_spec: { audio: DESLIGADO, cv_transformation: { enroll_status: "OPT_IN" }, enhance_cta: DESLIGADO, show_destination_blurbs: DESLIGADO, image_touchups: DESLIGADO } });
+    expect(ajustesDoCriativo(null)).toEqual({ creative_features_spec: { audio: DESLIGADO, enhance_cta: DESLIGADO, show_destination_blurbs: DESLIGADO, image_touchups: DESLIGADO } });
+    // não mexe no objeto da referência (é reaproveitado pela rodada)
+    expect(vindo.creative_features_spec.standard_enhancements).toBeTruthy();
+  });
+
+  it("UTM só no url_tags: sai do link do pedido; sem UTM na referência, entra o padrão da casa", () => {
+    expect(semUtm("https://site.ppgvet.com.br/pos-ngb?utm_source=x&utm_campaign=y&ref=1")).toBe("https://site.ppgvet.com.br/pos-ngb?ref=1");
+    expect(semUtm("http://fb.me/")).toBe("http://fb.me/");
+    const ref = escolherReferencia([{ ...REF_IMAGEM, creative: { ...REF_IMAGEM.creative, url_tags: undefined } }], "imagem")!;
+    const c = montarCriativo(ref, peca({}, { link_destino: "https://aula.ppgvet.com.br/12-01-27?utm_source=ig" }), { image_hash: "h" });
+    expect(c.url_tags).toBe(UTM_PADRAO);
+    expect((c.object_story_spec as { link_data: { link: string } }).link_data.link).toBe("https://aula.ppgvet.com.br/12-01-27");
+  });
+
+  it("conferência: nome, imagem, texto vazio, botão e UTMs que não batem", () => {
+    const enviado = montarCriativo(escolherReferencia([REF_IMAGEM], "imagem")!, peca(), { image_hash: "hash-novo" });
+    const lido = { name: "ad05090_NGB_AV_v01_c01_e03_12-01-27", creative: { object_story_spec: enviado.object_story_spec as never, url_tags: enviado.url_tags as string } };
+    expect(problemasDoAnuncio(lido, "ad05090_NGB_AV_v01_c01_e03_12-01-27", enviado)).toEqual([]);
+    const ruim = { name: "outro", creative: { object_story_spec: { page_id: "pg1", link_data: { link: "https://aula.ppgvet.com.br/12-01-27", image_hash: "x", call_to_action: { type: "LEARN_MORE" } } }, url_tags: "" } };
+    expect(problemasDoAnuncio(ruim, "ad05090_NGB_AV_v01_c01_e03_12-01-27", enviado)).toEqual([
+      "o nome (outro)", "a imagem", "o texto principal (veio vazio)", "o botão", "os UTMs",
+    ]);
+  });
+
   it("acha no erro da Meta o ajuste de Advantage+ que ela recusou", () => {
     const c = { degrees_of_freedom_spec: DOF };
     expect(ajustesCitados({ message: "Invalid parameter", error_user_msg: "The feature biz_ai is not supported." }, c)).toEqual(["biz_ai"]);
     expect(ajustesCitados({ message: "Invalid parameter" }, c)).toEqual([]);
+  });
+});
+
+/** Os quatro jeitos das infinitas na Meta (lidos em 11/12/2026). */
+const SITE_QUALIFICADO = {
+  optimization_goal: "OFFSITE_CONVERSIONS", destination_type: "WEBSITE", billing_event: "IMPRESSIONS",
+  promoted_object: {
+    pixel_id: "328582603655865", custom_event_type: "LEAD", lead_ads_form_event_source_type: "offsite_web", lead_ads_custom_event_type: "OTHER",
+    lead_ads_custom_event_str: "crm_reuniao_agendada", lead_ads_offsite_conversion_type: "clo", multi_event_product: 2, smart_pse_enabled: false,
+  },
+  targeting: { publisher_platforms: ["instagram"], instagram_positions: ["stream", "story", "reels"], custom_audiences: [{ id: "ca1", name: "Quente" }], geo_locations: { countries: ["BR"] } },
+};
+const FORM_QUALIFICADO = {
+  optimization_goal: "QUALITY_LEAD", destination_type: "ON_AD",
+  promoted_object: { pixel_id: "328582603655865", custom_event_type: "OTHER", page_id: "100404668906323", custom_event_str: "crm_reuniao_agendada", ads_signal_source_type: "capi_crm" },
+  targeting: { publisher_platforms: ["instagram"] },
+};
+
+describe("a otimização do conjunto novo", () => {
+  it("lê o que o conjunto procura: reunião (site e formulário) ou lead", () => {
+    expect(otimizacaoDoConjunto(SITE_QUALIFICADO)).toBe("reuniao");
+    expect(otimizacaoDoConjunto(FORM_QUALIFICADO)).toBe("reuniao");
+    expect(otimizacaoDoConjunto({ optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: { pixel_id: "1", custom_event_type: "LEAD" } })).toBe("lead");
+    expect(otimizacaoDoConjunto({ optimization_goal: "LEAD_GENERATION", promoted_object: { page_id: "1" } })).toBe("lead");
+    expect(otimizacaoDoConjunto({ optimization_goal: "LINK_CLICKS" })).toBeNull();
+  });
+
+  it("lead no site: Lead do pixel, sem as chaves de lead qualificado; público e posicionamentos do modelo, sem expansão", () => {
+    const agenda = { start_time: 100 };
+    const c = conjuntoDeLead({ id: "m", ...SITE_QUALIFICADO }, "00_QUENTE GERAL", "camp-nova", agenda, null);
+    expect(c).toEqual({
+      name: "00_QUENTE GERAL", campaign_id: "camp-nova", status: "ACTIVE", billing_event: "IMPRESSIONS",
+      optimization_goal: "OFFSITE_CONVERSIONS", destination_type: "WEBSITE",
+      promoted_object: { pixel_id: "328582603655865", custom_event_type: "LEAD" },
+      targeting: {
+        ...SITE_QUALIFICADO.targeting,
+        targeting_relaxation_types: { lookalike: 0, custom_audience: 0 },
+        targeting_automation: { advantage_audience: 0 },
+      },
+      start_time: 100,
+    });
+    // não mexe no público do modelo
+    expect((SITE_QUALIFICADO.targeting as Record<string, unknown>).targeting_automation).toBeUndefined();
+  });
+
+  it("tira o Explorar do Instagram, que a Meta recusa em conjunto novo (2490589), e mantém o resto", () => {
+    const modelo = { id: "m", ...SITE_QUALIFICADO, targeting: { ...SITE_QUALIFICADO.targeting, instagram_positions: ["stream", "explore", "explore_home", "reels"] } };
+    const c = conjuntoDeLead(modelo, "00_X", "c", { start_time: 1 }, null);
+    expect((c.targeting as Record<string, unknown>).instagram_positions).toEqual(["stream", "explore_home", "reels"]);
+    expect(modelo.targeting.instagram_positions).toContain("explore");
+  });
+
+  it("lead no formulário: LEAD_GENERATION com a página; verba no conjunto leva o lance mais barato", () => {
+    const c = conjuntoDeLead({ id: "m", ...FORM_QUALIFICADO }, "01_X", "c", { start_time: 1, end_time: 2 }, 5000);
+    expect(c).toMatchObject({
+      optimization_goal: "LEAD_GENERATION", destination_type: "ON_AD", promoted_object: { page_id: "100404668906323" },
+      daily_budget: 5000, bid_strategy: "LOWEST_COST_WITHOUT_CAP", end_time: 2,
+    });
+    expect(() => conjuntoDeLead({ id: "m", optimization_goal: "QUALITY_LEAD", destination_type: "ON_AD", promoted_object: {} }, "x", "c", { start_time: 1 }, null))
+      .toThrow(/de qual página/);
   });
 });
 
@@ -250,20 +392,27 @@ describe("subir uma peça", () => {
     expect(chamadas.every((c) => !c.url.searchParams.has("access_token"))).toBe(true);
   });
 
-  it("já começou: nasce LIGADO e a agenda já conta como ligada", async () => {
-    const { f } = metaFalsa(ROTAS_BASE);
+  it("já começou: nasce PAUSADO, é conferido e só então é ligado; a agenda já conta como ligada", async () => {
+    const { f, chamadas } = metaFalsa(ROTAS_BASE);
     const b = bancoFalso(f, [peca()], { statusInicial: async () => "ACTIVE" });
     await rodar(b.deps);
-    expect(b.ultima("c1")).toMatchObject({ subida_status: "criado" });
+    expect(chamadas.find((c) => c.metodo === "POST" && c.caminho.endsWith("/ads"))!.corpo.status).toBe("PAUSED");
+    const ordem = chamadas.filter((c) => /^ad-novo$/.test(c.caminho)).map((c) => `${c.metodo}:${c.corpo.status ?? c.url.searchParams.get("fields")}`);
+    expect(ordem).toEqual(["GET:id,name,status,creative{object_story_spec,url_tags}", "POST:ACTIVE", "GET:status"]);
+    expect(b.ultima("c1")).toMatchObject({ subida_status: "criado", subida_erro: null });
     expect(b.ultima("c1").agenda_ligado_em).toBeTruthy();
+    expect(b.acoes.map((a) => `${a.acao}:${a.status_depois}`)).toEqual(["criar:PAUSED", "ativar:ACTIVE"]);
   });
 
   it("anúncio com o mesmo nome já no conjunto (tentativa anterior caiu): adota, não cria outro", async () => {
+    const ja = peca({ meta_image_hash: "h", meta_creative_id: "cr-ja" });
+    const comoFoiCriado = montarCriativo(escolherReferencia([REF_IMAGEM], "imagem")!, ja, { image_hash: "h" });
     const { f, chamadas } = metaFalsa([
       ["GET", /^adset1\/ads$/, (u) => (u.searchParams.get("filtering") ? { data: [{ id: "ad-ja", name: "ad05090_NGB_AV_v01_c01_e03_12-01-27" }] } : { data: [REF_IMAGEM] })],
+      ["GET", /^ad-ja$/, () => ({ id: "ad-ja", name: ja.nome_final, status: "PAUSED", creative: { object_story_spec: comoFoiCriado.object_story_spec, url_tags: comoFoiCriado.url_tags } })],
       ...ROTAS_BASE.slice(1),
     ]);
-    const b = bancoFalso(f, [peca({ meta_image_hash: "h", meta_creative_id: "cr-ja" })]);
+    const b = bancoFalso(f, [ja]);
     await rodar(b.deps);
     expect(chamadas.some((c) => c.metodo === "POST")).toBe(false);
     expect(b.ultima("c1")).toMatchObject({ meta_ad_id: "ad-ja", subida_status: "criado" });
@@ -277,7 +426,7 @@ describe("subir uma peça", () => {
       ["POST", /^modelo1\/copies$/, () => ({ copied_adset_id: "adset-novo" })],
       ["POST", /^adset-novo$/, () => ({ success: true })],
       ["GET", /^modelo1\/ads$/, () => ({ data: [REF_IMAGEM] })],
-      ["GET", /^adset-novo\/ads$/, () => ({ data: [] })],
+      ["GET", /^adset-novo\/ads$/, () => ({ data: [], summary: { total_count: 0 } })],
       ...ROTAS_BASE.slice(1),
     ]);
     const ped = { conjunto_modo: "novo", meta_adset_id: null, meta_adset_modelo_id: "modelo1", conjunto_nome: "12.26_AULA_NGB", orcamento_diario: "15.00" };
@@ -309,7 +458,7 @@ describe("subir uma peça", () => {
       ["POST", /^modelo1\/copies$/, () => ({ copied_adset_id: "adset-novo" })],
       ["POST", /^adset-novo$/, () => ({ success: true })],
       ["GET", /^modelo1\/ads$/, () => ({ data: [REF_IMAGEM] })],
-      ["GET", /^adset-novo\/ads$/, () => ({ data: [] })],
+      ["GET", /^adset-novo\/ads$/, () => ({ data: [], summary: { total_count: 0 } })],
       ...ROTAS_BASE.slice(1),
     ];
 
@@ -377,6 +526,81 @@ describe("subir uma peça", () => {
       expect(chamadas.some((c) => c.caminho === "modelo1/copies")).toBe(false);
       // a campanha já nasceu e ficou gravada: a próxima tentativa não copia de novo
       expect(b.pedidos.p1[0]).toEqual({ meta_campanha_criada_id: "camp-nova" });
+    });
+  });
+
+  describe("otimização e campanha infinita", () => {
+    const PED: Partial<PedidoDaPeca> = { conjunto_modo: "novo", meta_adset_id: null, meta_adset_modelo_id: "modelo1", conjunto_nome: "01_QUENTE GERAL" };
+    const rotas = (modelo: Record<string, unknown>): Rota[] => [
+      ["GET", /^modelo1$/, () => ({ id: "modelo1", campaign_id: "camp1", campaign: { name: "LP_LEAD_POS-NUTRICAO-COMERCIAL_infinita" }, ...modelo })],
+      ["GET", /^camp1\/adsets$/, () => ({ data: [] })],
+      ["POST", /^act_1187337038878748\/adsets$/, () => ({ id: "adset-novo" })],
+      ["POST", /^modelo1\/copies$/, () => ({ copied_adset_id: "adset-novo" })],
+      ["POST", /^adset-novo$/, () => ({ success: true })],
+      ["GET", /^modelo1\/ads$/, () => ({ data: [REF_IMAGEM] })],
+      ["GET", /^adset-novo\/ads$/, () => ({ data: [], summary: { total_count: 0 } })],
+      ...ROTAS_BASE.slice(1),
+    ];
+
+    it("pedido de LEAD com modelo de lead qualificado: cria o conjunto do zero com o Lead do pixel, sem fim (campanha infinita)", async () => {
+      const { f, chamadas } = metaFalsa(rotas(SITE_QUALIFICADO));
+      const b = bancoFalso(f, [peca({}, { ...PED, otimizacao: "lead" })]);
+      const r = await rodar(b.deps);
+      expect(r.pecas.criados).toBe(1);
+      expect(chamadas.some((c) => c.caminho === "modelo1/copies")).toBe(false);
+      const criado = chamadas.find((c) => c.caminho === "act_1187337038878748/adsets")!.corpo;
+      expect(criado).toMatchObject({ name: "01_QUENTE GERAL", campaign_id: "camp1", optimization_goal: "OFFSITE_CONVERSIONS", destination_type: "WEBSITE" });
+      expect(JSON.parse(criado.promoted_object)).toEqual({ pixel_id: "328582603655865", custom_event_type: "LEAD" });
+      expect(criado.end_time).toBeUndefined();
+      expect(criado.daily_budget).toBeUndefined();
+      expect(b.eventos.find((e) => e.tipo === "conjunto_criado")!.detalhe).toMatchObject({ otimizacao: "lead", jeito: "do_zero" });
+    });
+
+    it("pedido de lead qualificado com modelo de lead qualificado: copia, e na infinita sem data de fim", async () => {
+      const { f, chamadas } = metaFalsa(rotas(SITE_QUALIFICADO));
+      const b = bancoFalso(f, [peca({}, { ...PED, otimizacao: "reuniao" })]);
+      expect((await rodar(b.deps)).pecas.criados).toBe(1);
+      const copia = chamadas.find((c) => c.caminho === "modelo1/copies")!.corpo;
+      expect(copia.start_time).toBe(String(Date.UTC(2026, 11, 23, 3) / 1000));
+      expect(copia.end_time).toBeUndefined();
+      expect(chamadas.some((c) => c.caminho === "act_1187337038878748/adsets")).toBe(false);
+    });
+
+    it("pedido de lead qualificado com modelo de lead: para com a explicação, sem criar nada", async () => {
+      const { f, chamadas } = metaFalsa(rotas({ optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: { pixel_id: "1", custom_event_type: "LEAD" } }));
+      const b = bancoFalso(f, [peca({}, { ...PED, otimizacao: "reuniao" })]);
+      await rodar(b.deps);
+      expect(b.ultima("c1")).toMatchObject({ subida_status: "erro", subida_erro: expect.stringContaining("já otimiza por reunião agendada") });
+      expect(chamadas.some((c) => c.metodo === "POST")).toBe(false);
+    });
+  });
+
+  it("conjunto com 50 anúncios: para antes de criar, com o caminho (abrir o próximo conjunto)", async () => {
+    const { f, chamadas } = metaFalsa([["GET", /^adset1\/ads$/, anunciosDoConjunto([REF_IMAGEM], 50)], ...ROTAS_BASE.slice(1)]);
+    const b = bancoFalso(f, [peca()]);
+    await rodar(b.deps);
+    expect(b.ultima("c1")).toMatchObject({ subida_status: "erro", subida_erro: expect.stringContaining("o máximo da Meta é 50") });
+    expect(chamadas.some((c) => c.metodo === "POST" && c.caminho.endsWith("/ads"))).toBe(false);
+    const contagem = chamadas.find((c) => c.url.searchParams.get("summary"))!;
+    expect(JSON.parse(contagem.url.searchParams.get("effective_status")!)).toContain("PAUSED");
+  });
+
+  it("conferência que não bate (a Meta devolveu sem texto): fica PAUSADO, não liga, e a agenda também não liga", async () => {
+    const { f, chamadas } = metaFalsa([
+      ["GET", /^ad-novo$/, (u, c, ch) => {
+        const eco = ecoDoAnuncio(u, c, ch) as { creative: { object_story_spec: { link_data: Record<string, unknown> } } };
+        delete eco.creative.object_story_spec.link_data.message;
+        return eco;
+      }],
+      ...ROTAS_BASE,
+    ]);
+    const b = bancoFalso(f, [peca()], { statusInicial: async () => "ACTIVE" });
+    const r = await rodar(b.deps);
+    expect(r.pecas.erros).toBe(1);
+    expect(chamadas.some((c) => c.metodo === "POST" && c.caminho === "ad-novo")).toBe(false);
+    expect(b.ultima("c1")).toMatchObject({
+      subida_status: "criado", meta_ad_id: "ad-novo", subida_erro: expect.stringContaining("o texto principal (veio vazio)"),
+      agenda_ligado_em: expect.any(String),
     });
   });
 
@@ -453,7 +677,8 @@ describe("subir uma peça", () => {
     const r = await rodar(b.deps);
     expect(r.pecas.criados).toBe(1);
     const enviados = chamadas.filter((c) => c.caminho.endsWith("/adcreatives")).map((c) => Object.keys(JSON.parse(c.corpo.degrees_of_freedom_spec).creative_features_spec));
-    expect(enviados).toEqual([["advantage_plus_creative", "biz_ai"], ["advantage_plus_creative"]]);
+    const quatro = ["audio", "enhance_cta", "show_destination_blurbs", "image_touchups"];
+    expect(enviados).toEqual([["advantage_plus_creative", "biz_ai", ...quatro], ["advantage_plus_creative", ...quatro]]);
   });
 
   it("conjunto sem anúncio que sirva de modelo: para com a explicação", async () => {
