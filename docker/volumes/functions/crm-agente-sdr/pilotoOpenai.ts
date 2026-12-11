@@ -81,13 +81,19 @@ export async function selecionarProvedorDoLead(supabase: any, telefone: string):
       const esforco = ESFORCOS_CLAUDE.includes(data.claude_esforco) ? data.claude_esforco : 'high';
       return { ...provedorAnthropicModelo(modelo, esforco), origem: 'lista' } as ProvedorIA;
     }
-    // Recontato (não compareceu): sempre Sonnet 5.5, antes da nota e da Luna.
-    const doRecontato = await provedorDoRecontato(supabase, telefone);
-    if (doRecontato) return doRecontato;
-    // Modelo por nota do lead: vem depois do piloto por telefone e antes da Luna.
-    const pelaNota = await provedorPelaNota(supabase, telefone, data);
-    if (pelaNota) return pelaNota;
     const naLista = casa(data.luna_telefones);
+    // Teste nos dois modelos (11/12/2026): telefone de teste em `luna_forcada_telefones` sai pela Luna mesmo com
+    // nota do Claude ou recontato. A nota do lead é recalculada a cada mensagem, então trocar a nota não segura o
+    // teste. Exige estar também em `luna_telefones`: lead de verdade nunca entra aqui.
+    const lunaForcada = naLista && casa(data.luna_forcada_telefones);
+    if (!lunaForcada) {
+      // Recontato (não compareceu): sempre Sonnet 5.5, antes da nota e da Luna.
+      const doRecontato = await provedorDoRecontato(supabase, telefone);
+      if (doRecontato) return doRecontato;
+      // Modelo por nota do lead: vem depois do piloto por telefone e antes da Luna.
+      const pelaNota = await provedorPelaNota(supabase, telefone, data);
+      if (pelaNota) return pelaNota;
+    }
     const percentual = Number(data.luna_percentual);
     const noPercentual = !naLista && Number.isInteger(percentual) && percentual > 0 && percentual <= 100
       && String(telefone ?? '').replace(/\D/g, '').length >= 8 && baldeDoLead(telefone) < percentual;

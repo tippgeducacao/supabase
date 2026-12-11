@@ -25,6 +25,18 @@ describe('modelo por nota do lead', () => {
     expect(p).toMatchObject({ formato: 'openai', origem: 'percentual' });
   });
 
+  it('telefone de teste em luna_forcada_telefones sai pela Luna mesmo com nota do Claude', async () => {
+    const config = { luna_percentual: 100, luna_telefones: ['5546988166051'], luna_forcada_telefones: ['5546988166051'], claude_notas: NOTAS };
+    const db = banco(config, 'A1');
+    expect(await selecionarProvedorDoLead(db, '5546988166051')).toMatchObject({ formato: 'openai', origem: 'lista' });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('luna_forcada_telefones não vale para quem não está na lista de teste', async () => {
+    const config = { luna_percentual: 100, luna_telefones: [], luna_forcada_telefones: ['5511912345678'], claude_notas: NOTAS };
+    expect(await selecionarProvedorDoLead(banco(config, 'A1'), '5511912345678')).toMatchObject({ formato: 'anthropic', origem: 'nota' });
+  });
+
   it('lista vazia não lê a nota e não muda ninguém', async () => {
     const db = banco({ ...LUNA_PARA_TODOS, claude_notas: [] }, 'A1');
     expect(await selecionarProvedorDoLead(db, '5511912345678')).toMatchObject({ formato: 'openai' });
