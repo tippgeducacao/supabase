@@ -255,19 +255,45 @@ function canonicalBrPhoneWh(raw: string): string {
  * primeiro) e `plantao_em` (quando abre para todos). Relógio de cliente diverge; se cada
  * aba calculasse o plantão sozinha, ou todas tocariam juntas ou nenhuma tocaria.
  */
+/**
+ * O telefone tem bloqueio ATIVO em crm_bloqueio_whatsapp? Mesma régua de telefone do banco
+ * (fn_canon_ddd8). Falha na consulta = não bloqueado: um erro aqui não pode calar o telefone
+ * de quem não está bloqueado.
+ */
+async function numeroBloqueado(admin: any, telefone: string): Promise<boolean> {
+  try {
+    const { data: canon, error } = await admin.rpc("fn_canon_ddd8", { p: telefone });
+    if (error) throw error;
+    if (!canon) return false;
+    const { data, error: e2 } = await admin
+      .from("crm_bloqueio_whatsapp")
+      .select("canon")
+      .eq("canon", canon)
+      .eq("ativo", true)
+      .limit(1);
+    if (e2) throw e2;
+    return (data?.length ?? 0) > 0;
+  } catch (e) {
+    console.error("[crm-whatsapp-webhook] checar bloqueio da ligação falhou:", e instanceof Error ? e.message : String(e));
+    return false;
+  }
+}
+
 async function processarEventoChamada(admin: any, value: any): Promise<number> {
   let n = 0;
   const phoneNumberId = value?.metadata?.phone_number_id;
 
   // Resolve a conta uma vez (as duas listas abaixo pertencem ao mesmo número).
   let accountId: string | null = null;
+  let accountToken: string | null = null;
   if (phoneNumberId) {
     const { data } = await admin
       .from("crm_whatsapp_accounts")
-      .select("id")
+      .select("id, access_token")
       .eq("phone_number_id", phoneNumberId)
       .limit(1);
     accountId = data?.[0]?.id ?? null;
+    accountToken = data?.[0]?.access_token ?? null;
   }
 
   for (const call of value?.calls ?? []) {
@@ -303,6 +329,24 @@ async function processarEventoChamada(admin: any, value: any): Promise<number> {
       } else if (accountId) {
         // Entrada: o lead está ligando. A linha é o que a tela assina para tocar.
         const de = String(call?.from ?? "");
+
+        // Número BLOQUEADO (crm_bloqueio_whatsapp, o botão "Bloquear" do contato): recusa na
+        // Meta e não toca para ninguém, nem sobe o card no SAC. Caso de 11/12/2026: contato
+        // bloqueado às 09:05 ligou 8 vezes até 11:57 e todas tocaram. Só o bloqueio explícito
+        // conta aqui (arquivado, não perturbe e recontato barram envio nosso, não ligação).
+        if (await numeroBloqueado(admin, de)) {
+          const r = phoneNumberId && accountToken
+            ? await fetch(`https://graph.facebook.com/v23.0/${phoneNumberId}/calls`, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${accountToken}`, "Content-Type": "application/json" },
+              body: JSON.stringify({ messaging_product: "whatsapp", call_id: callId, action: "reject" }),
+            }).then(async (res) => `${res.status} ${(await res.text()).slice(0, 300)}`)
+              .catch((e) => `erro ${e instanceof Error ? e.message : String(e)}`)
+            : "sem token da conta";
+          console.log(`[crm-whatsapp-webhook] chamada de número bloqueado ${de} recusada (call=${callId}) meta=${r}`);
+          n++;
+          continue;
+        }
 
         // Para QUEM toca. A ligação chega num número, não numa pessoa.
         //
