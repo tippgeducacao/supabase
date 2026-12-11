@@ -76,7 +76,7 @@ export const notaDoNomeCurto = (pedido: string) =>
 // "criação de galinha poedeira" (MBA Postura Comercial), "vendas e marketing na produção animal", "gestão de
 // fazenda leiteira". A IA recebia a lista inteira de alternativas e escolhia pelo que entendia do nome.
 // Cada pós tem uma linha de assunto (cursos_pos_graduacao.assunto). Sem achar pelo nome, procura as palavras do
-// lead no nome E no assunto, e fica com as pós que casam mais palavras. Nunca adota a pós sozinha: devolve as
+// lead no assunto, e fica com as pós que casam mais palavras. Nunca adota a pós sozinha: devolve as
 // opções para a IA apresentar pelo assunto e perguntar. Palavra genérica não conta; muitas pós = termo genérico.
 export const CHAVE_CATALOGO_PELO_ASSUNTO = 'catalogo_pelo_assunto';
 
@@ -98,7 +98,9 @@ export function buscarPeloAssunto<C extends CursoComAssunto>(cursos: readonly C[
   const palavras = palavrasDoNome(pedido).filter((p) => !GENERICAS.has(p));
   if (!palavras.length) return [];
   const pontos = cursos.map((c) => {
-    const doCurso = new Set(palavrasDoNome(`${c.nome} ${assuntoQueConta(c.assunto)}`));
+    // Só o assunto, sem o nome: o nome já foi tentado antes (buscarPorPalavras), e é ele que engana. "Gestão
+    // comercial" casava com "Postura Comercial" pelo título.
+    const doCurso = new Set(palavrasDoNome(assuntoQueConta(c.assunto)));
     return { c, casadas: palavras.filter((p) => doCurso.has(p)) };
   });
   const melhor = Math.max(0, ...pontos.map((x) => x.casadas.length));

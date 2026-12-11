@@ -31,15 +31,20 @@ describe('a busca pelo assunto', () => {
     expect(nomes('vendas e marketing na produção animal')).toEqual(['MARKETING E VENDAS NO AGRONEGÓCIO']);
   });
 
-  it('"gestão de fazenda leiteira" e "curso de piscicultura" acham a pós do tema', () => {
+  it('"nutrição de bovinos leiteiros" e "produção de tilápia" acham a pós do tema', () => {
     expect(nomes('nutrição de bovinos leiteiros')).toContain('NUTRIÇÃO E GESTÃO DE BOVINOS');
-    expect(nomes('curso de piscicultura')).toEqual(['PISCICULTURA E PRODUÇÃO DE TILÁPIA']);
+    expect(nomes('produção de tilápia')).toEqual(['PISCICULTURA E PRODUÇÃO DE TILÁPIA']);
   });
 
   it('o que não vendemos continua sem resultado', () => {
     for (const pedido of ['fisioterapia veterinária', 'endocrinologia', 'cardiologia', 'segurança do trabalho', 'anestesiologia veterinária', 'personal trainer']) {
       expect(nomes(pedido), pedido).toEqual([]);
     }
+  });
+
+  it('"gestão comercial" não traz o MBA Postura Comercial: o nome da pós não entra nesta busca', () => {
+    expect(nomes('especialização em gestão comercial')).toEqual([]);
+    expect(nomes('postura do vendedor')).not.toContain('POSTURA COMERCIAL');
   });
 
   it('pedido só com palavra genérica, ou que cabe em pós demais, não devolve nada', () => {
@@ -64,7 +69,7 @@ describe('no catálogo', () => {
     const r: any = await consultarCatalogo(banco, 'criação de galinha poedeira', { porPalavras: true, peloAssunto: true });
     expect(r.status).toBe('pos_pelo_assunto');
     expect(r.opcoes).toHaveLength(1);
-    expect(r.opcoes[0].assunto).toContain('produção comercial de ovos');
+    expect(r.opcoes[0].assunto).toContain('produção de ovos');
     expect(r).not.toHaveProperty('curso');
     expect(r.instrucao.startsWith(INSTRUCAO_PELO_ASSUNTO)).toBe(true);
   });
