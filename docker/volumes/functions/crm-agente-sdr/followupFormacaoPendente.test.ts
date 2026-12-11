@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { formacaoPendente, ID_TOQUE_FORMACAO, ultimaFalaSemResposta } from './followupFormacaoPendente';
+import { falaDaChamada, formacaoPendente, ID_TOQUE_FORMACAO, silencioViraChamada, ultimaFalaSemResposta } from './followupFormacaoPendente';
 import { formacaoRetomadaNoCiclo, ESCOPO_TOQUE } from './followupToques';
 
 // O toque parte de onde a conversa parou (11/12/2026). Caso real de 10/12: o lead escolheu "10h", a IA pediu a
@@ -88,6 +88,27 @@ describe('os toques não mudam onde a conversa parou', () => {
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_followup_1', content: '{}' }] },
       { role: 'assistant', content: [{ type: 'text', text: 'Ana, ainda tenho hoje às 14h pra sua conversa com o monitor. Consegue nesse horário?' }] }] as any;
     expect(ultimaFalaSemResposta(h)?.nossa).toMatch(/^Pra eu fechar o agendamento/);
+  });
+});
+
+describe('no lugar do silêncio, a chamada pelo nome', () => {
+  it('a fala é só o nome com interrogação; sem nome não há fala', () => {
+    expect(falaDaChamada('Gustavo')).toBe('Gustavo?');
+    expect(falaDaChamada('')).toBe('');
+  });
+
+  it('toque segurado pelo portão, formação reprovada e sequência do robô seguem em silêncio', () => {
+    expect(silencioViraChamada('sem retomada')).toBe(true);
+    for (const rotulo of ['toque_horario_retido:recusou_conversa', 'toque_formacao_retido:ja_respondeu', 'formacao_reprovada', 'sequencia_do_robo_fim']) {
+      expect(silencioViraChamada(rotulo)).toBe(false);
+    }
+  });
+
+  it('o motor só chama depois do toque de formação, uma vez por ciclo e com a pendência de pé', () => {
+    const fonte = readFileSync(join(__dirname, 'followup.ts'), 'utf8');
+    expect(fonte).toMatch(/if \(formacaoRetomadaNoCiclo\(lead\.jornada, ciclo, ID_TOQUE_CHAMADA\)\) return gerado;/);
+    expect(fonte).toMatch(/if \(!formacaoRetomadaNoCiclo\(lead\.jornada, ciclo, ID_TOQUE_FORMACAO\)\) return gerado;/);
+    expect(fonte).toMatch(/pendente\?\.situacao === 'aguardando' \? falaDaChamada/);
   });
 });
 

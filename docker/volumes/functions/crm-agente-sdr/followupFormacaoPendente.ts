@@ -33,6 +33,22 @@ import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
 export const CHAVE_FOLLOWUP_FORMACAO_PENDENTE = 'followup_formacao_pendente';
 /** Como o toque fica em `jornada.followup_carreira`, no escopo dos toques. */
 export const ID_TOQUE_FORMACAO = 'formacao';
+/**
+ * O toque de chamada (11/12/2026, pedido do Gustavo): com a pergunta da graduação já retomada e sem pergunta de
+ * carreira para fazer, o toque seria silêncio. No lugar dele vai só o nome ("Gustavo?"), uma vez por ciclo.
+ * Sem nome no cadastro, ou já enviado neste ciclo, fica o silêncio.
+ */
+export const ID_TOQUE_CHAMADA = 'chamada';
+export function falaDaChamada(nome: string): string {
+  const n = String(nome ?? '').trim();
+  return n ? `${n}?` : '';
+}
+
+/** O silêncio deste toque pode virar a chamada? Toque segurado pelo portão e formação reprovada seguem em silêncio. */
+export function silencioViraChamada(finalAnswer: string): boolean {
+  return !/retido|reprovada|robo/i.test(String(finalAnswer ?? ''));
+}
+
 /** O horário escolhido só entra na fala se ainda faltar mais que isto para ele (o lead pode ler o toque depois). */
 const FOLGA_DO_HORARIO_MIN = 60;
 

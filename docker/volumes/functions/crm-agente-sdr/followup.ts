@@ -49,7 +49,7 @@ import {
   CHAVE_TOQUE_HORARIO_NA_AGENDA, ESPERA_APOS_OFERTA_MIN, PREFIXO_CONSULTA_DO_TOQUE, prepararToqueNaAgenda, restricaoDoLead, type PedidoDeAgenda, type RestricaoDoLead, type TipoDeToque, ultimoTipoDoCiclo,
 } from './followupToques.ts';
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
-import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, formacaoPendente, ID_TOQUE_FORMACAO } from './followupFormacaoPendente.ts';
+import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal } from './trocaDeNumero.ts';
@@ -406,7 +406,29 @@ async function portaoDoToque(
 }
 
 // ── geração pelo provedor selecionado: OpenAI no piloto, Anthropic nos demais ──
-export async function gerarFollowup(
+type FollowupGerado = { message: string; final_answer: string; provedorResposta: 'openai' | 'anthropic'; perguntaCarreira?: { escopo: string; pergunta_id: string }; consultaAgenda?: Msg[] };
+
+/**
+ * O follow-up da vez. Com a pergunta da graduação pendente e já retomada (followupFormacaoPendente.ts), o toque
+ * que sairia em silêncio vira a chamada pelo nome ("Gustavo?"), uma vez por ciclo.
+ */
+export async function gerarFollowup(...args: Parameters<typeof gerarFollowupDaVez>): Promise<FollowupGerado> {
+  const gerado = await gerarFollowupDaVez(...args);
+  const [supabase, lead, , tel, history, , opcoes] = args;
+  if (gerado.message || !opcoes || !silencioViraChamada(gerado.final_answer)) return gerado;
+  const ciclo = lead.timestamp_mensagem;
+  if (formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_CHAMADA)) return gerado;
+  if (!formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_FORMACAO)) return gerado;
+  if (!(await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FORMACAO_PENDENTE, lead.numero_formatado ?? lead.remotejid))) return gerado;
+  const pendente = formacaoPendente({ historico: history, agora: Date.now(), nome: '', jaRetomada: true });
+  const fala = pendente?.situacao === 'aguardando' ? falaDaChamada(extrairPrimeiroNome(lead.nome)) : '';
+  if (!fala) return gerado;
+  tel.registrar('followup_toque', { tipo: 'chamada', enviar: true, motivo: 'ok', no_lugar_de: gerado.final_answer });
+  return { message: fala, final_answer: 'toque_chamada', provedorResposta: gerado.provedorResposta,
+    perguntaCarreira: { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_CHAMADA } };
+}
+
+async function gerarFollowupDaVez(
   supabase: any,
   lead: any,
   stage: number,
