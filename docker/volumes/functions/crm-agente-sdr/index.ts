@@ -79,6 +79,7 @@ import { CHAVE_HORARIO_ESCOLHIDO, decidirFalaDoHorarioEscolhido } from './horari
 import { cursoDaAbertura, semAberturaSobrando } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava, type VereditoDaFala } from './travasDaFala.ts';
 import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
+import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, ehPersonaPadrao, leadSeChamaJoao, notaDoNomeDoAgente } from './nomeDoAgente.ts';
 import { carregarQuemIndicou, CHAVE_QUEM_INDICOU, falaComQuemIndicou, notaQuemIndicou } from './quemIndicou.ts';
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
@@ -883,6 +884,15 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     promptAgente = gancho.prompt;
     tel.registrar('gancho_lote', gancho.trocas);
   }
+  // O nome da IA é do número (nomeDoAgente.ts, 11/12/2026): Amanda no número da Amanda, Ana nos femininos sem nome.
+  if (!aulaPiloto && ctx.canal !== 'webchat' && await chaveDeEnsaioLigada(supabase, CHAVE_NOME_DO_AGENTE, ctx.telefone)) {
+    const persona = await carregarPersonaDoNumero(supabase, ctx.waAccountId);
+    if (!ehPersonaPadrao(persona)) {
+      ctx.personaDoNumero = persona;
+      contextoEfetivo += notaDoNomeDoAgente(persona);
+      tel.registrar('nome_do_agente', { nome: persona.nome, feminino: persona.feminino });
+    }
+  }
   // Quem indicou (quemIndicou.ts, 11/12/2026): o nome do cadastro da indicação entra como fato do lead, com ou
   // sem pós definida. Sem ele a IA respondia "o nome do colega eu não tenho aqui".
   if (!aulaPiloto && await chaveDeEnsaioLigada(supabase, CHAVE_QUEM_INDICOU, ctx.telefone)) {
@@ -1439,8 +1449,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     const baseFicha = volta ? volta.checkpoint : regrasSubstitutas ? undefined : aulaPiloto ? `DADOS COLETADOS (não são um roteiro): ${JSON.stringify(entradaSemParcela(ficha?.entrada ?? {}))}`
       : ctx.semPosDefinida && ficha?.texto ? fichaSemPos(ficha.texto) : ficha?.texto;
     const pedidoPrincipal = {
-      promptAgente: volta ? volta.promptAgente : promptAgente,
-      ...(volta ? { porEtapa: { bloco: volta.bloco } } : {}),
+      // O texto por etapa é só nosso; o prompt inteiro já leva o nome do lead, e um lead João não vira outro nome.
+      promptAgente: !ctx.personaDoNumero ? (volta ? volta.promptAgente : promptAgente)
+        : volta ? comNomeDoAgente(volta.promptAgente, ctx.personaDoNumero)
+        : leadSeChamaJoao(lead?.nome) ? promptAgente : comNomeDoAgente(promptAgente, ctx.personaDoNumero),
+      ...(volta ? { porEtapa: { bloco: ctx.personaDoNumero ? comNomeDoAgente(volta.bloco, ctx.personaDoNumero) : volta.bloco } } : {}),
       contextoEntregaMateriais,
       // Sem o bloco (leitura falhou), a instrução também fica de fora: ela aponta para ele.
       // Perguntas já feitas + respostas vêm do histórico a cada volta (perguntasRecentes.ts).

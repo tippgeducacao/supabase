@@ -49,6 +49,7 @@ import {
   CHAVE_TOQUE_HORARIO_NA_AGENDA, ESPERA_APOS_OFERTA_MIN, PREFIXO_CONSULTA_DO_TOQUE, prepararToqueNaAgenda, restricaoDoLead, type PedidoDeAgenda, type RestricaoDoLead, type TipoDeToque, ultimoTipoDoCiclo,
 } from './followupToques.ts';
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
+import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, notaDoNomeDoAgente, PERSONA_PADRAO } from './nomeDoAgente.ts';
 import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -639,6 +640,10 @@ async function gerarFollowupDaVez(
     escolha && comMapa ? dadosDaEscolha(escolha, comMapa.mapa, nome, posFalada, lead.jornada?.coleta)
       : toqueFixo ? dadosDoToque(toqueFixo, nome, posFalada, lead.jornada?.coleta) : '', opcoes?.idsValidos !== false);
 
+  // O nome da IA é do número também na retomada (nomeDoAgente.ts): o toque não se apresenta como João no número da Amanda.
+  const personaFollowup = opcoes && await chaveDeEnsaioLigada(supabase, CHAVE_NOME_DO_AGENTE, lead.numero_formatado ?? remotejid)
+    ? await carregarPersonaDoNumero(supabase, await contaDoLead(supabase, String(remotejid).split('@')[0], { direcao: 'inbound' }).catch(() => null))
+    : PERSONA_PADRAO;
   const inicio = Date.now();
   // thinking disabled EXPLÍCITO: no Sonnet 5, omitir liga o adaptativo — o follow-up
   // devolve JSON curto em 1024 tokens (thinking truncaria a resposta).
@@ -651,9 +656,9 @@ async function gerarFollowupDaVez(
     // mantém o TTL de 5 min sempre quente, então quase toda chamada lê a 0,1x.
     // O temporal (muda a cada minuto) fica FORA do prefixo, depois do breakpoint.
     system: [
-      { type: 'text', text: noMapa ? FOLLOWUP_MAPA_SYSTEM : opcoes ? FOLLOWUP_PILOTO_SYSTEM : FOLLOWUP_SYSTEM },
+      { type: 'text', text: comNomeDoAgente(noMapa ? FOLLOWUP_MAPA_SYSTEM : opcoes ? FOLLOWUP_PILOTO_SYSTEM : FOLLOWUP_SYSTEM, personaFollowup) },
       { type: 'text', text: INSTRUCAO_MEMORIA_HUMANA, cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: contextoTemporal },
+      { type: 'text', text: contextoTemporal + notaDoNomeDoAgente(personaFollowup) },
     ],
     messages,
   };

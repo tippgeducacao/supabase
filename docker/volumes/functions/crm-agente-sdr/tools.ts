@@ -88,6 +88,8 @@ export type CtxConversa = ContextoElegibilidade & {
   perguntaFormacaoPendente?: string;
   /** Lead de indicação/captação sem pós no cadastro: o material é o portfólio, sem a trava da graduação (indicacaoPortfolio.ts). */
   semPosDefinida?: boolean;
+  /** O nome com que a IA se apresenta neste número (nomeDoAgente.ts). Ausente = João, como sempre. */
+  personaDoNumero?: { nome: string; feminino: boolean };
   /** Quem indicou este lead, pelo cadastro da indicação (quemIndicou.ts). */
   quemIndicou?: string;
   /** Chave `cache_prefixo_fixo`: valores dos marcadores das instruções (prefixoFixo.ts); a saída troca o que escapar. */
