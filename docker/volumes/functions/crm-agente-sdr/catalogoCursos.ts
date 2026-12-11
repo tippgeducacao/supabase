@@ -21,6 +21,10 @@ const ONLINE = new Set([
 ]);
 
 type Curso = { id: string; nome: string };
+/** O nome de uma pós pode enganar: quem diz do que ela trata é o campo `assunto`. */
+export const SOBRE_O_ASSUNTO = 'O campo assunto diz do que cada pós trata: é por ele, e não pelo nome, que se sabe se uma pós serve ao que o lead busca '
+  + '(o nome pode enganar: "Postura Comercial" é produção de ovos, não vendas). Só apresente uma pós como alternativa quando o assunto dela for o que o lead pediu; '
+  + 'se nenhuma for, diga que não temos pós nesse tema.';
 export interface ConsultaCatalogo {
   select(campos: string): ConsultaCatalogo;
   eq(campo: string, valor: string | boolean): ConsultaCatalogo;
@@ -30,11 +34,17 @@ export interface BancoCatalogo {
   from(tabela: string): ConsultaCatalogo;
   rpc(nome: string, parametros: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }>;
 }
-export function dadosDoCurso(curso: Curso) {
+/**
+ * `assunto` (11/12/2026): do que a pós trata, em uma linha (cursos_pos_graduacao.assunto). O catálogo devolvia só
+ * o nome, e a IA deduzia o assunto pelo título: ofereceu o "MBA em Postura Comercial" (produção de ovos) como "o
+ * mais próximo de vendas" a um veterinário que pediu marketing e vendas.
+ */
+export function dadosDoCurso(curso: Curso, assunto?: string | null) {
   return {
     id: curso.id,
     nome_oficial: curso.nome,
     nome: curso.nome.replace(/^p[oó]s\s*\|\s*/i, '').replace(/^mba\s*\|\s*/i, 'MBA ').trim(),
+    ...(String(assunto ?? '').trim() ? { assunto: String(assunto).trim() } : {}),
     modalidades: SEMIPRESENCIAIS.has(curso.id) ? ['online', 'semipresencial']
       : ONLINE.has(curso.id) ? ['online'] : [],
     modalidade_confirmada: SEMIPRESENCIAIS.has(curso.id) || ONLINE.has(curso.id),
@@ -80,7 +90,14 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
   const { data, error } = await supabase.from('cursos').select('id,nome')
     .eq('ativo', true).eq('modalidade', 'Pós-Graduação').order('nome');
   if (error || !data?.length) return catalogoIndisponivel();
-  const cursos = (data as Curso[]).map(dadosDoCurso);
+  // O assunto de cada pós. Falha nesta leitura não derruba o catálogo: os cursos saem sem o assunto.
+  const assuntos = new Map<string, string>();
+  try {
+    const lido = await supabase.from('cursos_pos_graduacao').select('curso_id,assunto').eq('status', 'ativo').order('pos_graduacao') as unknown as
+      { data: { curso_id?: string | null; assunto?: string | null }[] | null; error: unknown };
+    if (!lido.error) for (const l of lido.data ?? []) if (l?.curso_id && l.assunto) assuntos.set(l.curso_id, l.assunto);
+  } catch { /* segue sem assunto */ }
+  const cursos = (data as Curso[]).map((c) => dadosDoCurso(c, assuntos.get(c.id)));
   // Uma alternativa deve respeitar o foco explicitamente informado, não apenas
   // palavras semelhantes no título (clínica de pequenos ≠ clínica de bovinos).
   const focoCompanhia = /\b(pequenos|companhia|caes|gatos)\b/.test(normalizar(alvo));
@@ -89,7 +106,8 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
     ? ' O foco informado é pequenos animais: não sugira Bovinos ou outras espécies como substitutos. Se apresentar Comportamento e Bem-estar de Animais de Companhia e Silvestres, explique que é outra área, não uma pós clínica/cirúrgica; pergunte se há interesse sem presumir.'
     : ' Sugira apenas alternativas pertinentes à área explicitamente informada pelo lead; se faltar essa informação, pergunte o foco antes de sugerir.';
   const limites = 'Use apenas os cursos ativos retornados. Modalidades são específicas de cada curso; lista vazia significa não confirmada. Não invente frequência, cidade, encontros, carga horária, disciplinas ou obrigatoriedade presencial. Responda à dúvida primeiro; depois retome somente a qualificação ou o agendamento pendente. Não use prefixos PÓS | / MBA | na conversa.';
-  if (!alvo.trim()) return { status: 'catalogo_disponivel', cursos, instrucao: limites };
+  // A nota do assunto vai onde a IA ESCOLHE entre pós (lista, várias, alternativas). Com a pós já confirmada ela não muda nada.
+  if (!alvo.trim()) return { status: 'catalogo_disponivel', cursos, instrucao: `${SOBRE_O_ASSUNTO} ${limites}` };
   // Com a busca por palavras, "Pós em X" e "MBA em X" são o nome X (antes "Pós em X" não casava com o nome exato).
   const pedido = porPalavras ? semPrefixoDePos(alvo) || alvo : alvo;
   const exato = cursos.find(c => c.id === alvo || normalizar(c.nome_oficial) === normalizar(pedido) || normalizar(c.nome) === normalizar(pedido));
@@ -102,12 +120,12 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
     const candidato = cursos.find(c => c.id === resolvido?.id);
     // Sem nome igual nem apelido: as palavras do lead dentro dos nomes das pós (catalogoPorPalavras.ts).
     const busca = porPalavras && (!candidato || resolvido?.via === 'fuzzy') ? buscarPorPalavras(cursos, pedido) : null;
-    if (busca?.tipo === 'varias') return { status: 'varias_correspondencias', consulta: alvo, opcoes: busca.opcoes, instrucao: `${INSTRUCAO_VARIAS_POS} ${limites}` };
+    if (busca?.tipo === 'varias') return { status: 'varias_correspondencias', consulta: alvo, opcoes: busca.opcoes, instrucao: `${SOBRE_O_ASSUNTO} ${INSTRUCAO_VARIAS_POS} ${limites}` };
     if (busca?.tipo === 'uma') { curso = busca.curso; notaCurta = notaDoNomeCurto(alvo); }
     else if (resolvido?.via === 'fuzzy' && candidato) return {
       status: 'curso_nao_confirmado', consulta: alvo, alternativas_disponiveis: alternativas,
       possivel_correspondencia: focoCompanhia ? undefined : candidato.nome,
-      instrucao: (focoCompanhia
+      instrucao: `${SOBRE_O_ASSUNTO} ` + (focoCompanhia
         ? 'O nome pedido NÃO está confirmado no catálogo: a busca retornou apenas semelhança textual de outra espécie/área. Não adote o resultado aproximado, não confirme que oferecemos a pós pedida e não ofereça matrícula/agenda para ela. Explique que não temos essa pós com esse nome no catálogo atual. Se houver outra pós pertinente, apresente-a como alternativa distinta e aguarde a escolha explícita do lead antes de trocar o interesse.'
         : 'Há apenas semelhança textual, que não comprova qual pós o lead quer. Não adote a correspondência automaticamente nem diga que a pós não existe só por diferença na escrita. Pergunte se ele se refere ao nome oficial em possivel_correspondencia. Aguarde a confirmação e consulte novamente com esse nome antes de registrar o interesse ou seguir para materiais/agenda.') + orientarAlternativas,
     };
@@ -115,7 +133,7 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
   }
   if (!curso) return {
     status: 'curso_nao_encontrado', consulta: alvo, alternativas_disponiveis: alternativas,
-    instrucao: 'Não temos essa pós no catálogo ativo. Diga isso claramente, sem fingir que a oferecemos. Não prometa matrícula/agenda para ela. Só sugira alternativas existentes pertinentes à área do lead, como cursos diferentes; aguarde escolha explícita antes de trocar o interesse.' + orientarAlternativas,
+    instrucao: `${SOBRE_O_ASSUNTO} ` + 'Não temos essa pós no catálogo ativo. Diga isso claramente, sem fingir que a oferecemos. Não prometa matrícula/agenda para ela. Só sugira alternativas existentes pertinentes à área do lead, como cursos diferentes; aguarde escolha explícita antes de trocar o interesse.' + orientarAlternativas,
   };
   return { status: 'curso_confirmado', curso, instrucao: limites + notaCurta };
 }
