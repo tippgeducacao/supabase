@@ -3,7 +3,7 @@
 // comercial também contém divergências; não usá-lo para inferir essa modalidade.
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda } from './cursosLivresVenda.ts';
-import { buscarPorPalavras, INSTRUCAO_VARIAS_POS, notaDoNomeCurto, semPrefixoDePos } from './catalogoPorPalavras.ts';
+import { buscarPeloAssunto, buscarPorPalavras, INSTRUCAO_PELO_ASSUNTO, INSTRUCAO_VARIAS_POS, notaDoNomeCurto, semPrefixoDePos } from './catalogoPorPalavras.ts';
 const SEMIPRESENCIAIS = new Set([
   '482013e3-7634-4b7d-8e5e-73416548ca5c', // Clínica Médica e Cirúrgica de Bovinos
   'd391cef0-f4d6-4b1d-a32d-2238427fbe9c', // Reprodução, Nutrição e Gestão de Bovinos (3em1)
@@ -66,7 +66,7 @@ function catalogoIndisponivel() {
 // Somente leitura. Nenhuma similaridade autoriza adotar outra área como interesse.
 // O resolver legado chega a devolver Bovinos para "clínica ... pequenos animais".
 // `porPalavras` (catalogoPorPalavras.ts, chave de ensaio): nome curto do lead casa pelas palavras dentro do nome.
-export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opcoes: { porPalavras?: boolean } = {}) {
+export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opcoes: { porPalavras?: boolean; peloAssunto?: boolean } = {}) {
   const ofertaLivre = consultarCursosLivresVenda(alvo);
   if (ofertaLivre) return ofertaLivre;
   const cursoLivre = consultarCattleClinic(alvo);
@@ -76,7 +76,7 @@ export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opco
     return alvo.trim() ? resultado : { ...resultado, cursos_livres: lista && 'cursos' in lista ? lista.cursos : [] };
   };
   try {
-    const resultado = await consultarCatalogoInterno(supabase, alvo, opcoes.porPalavras === true);
+    const resultado = await consultarCatalogoInterno(supabase, alvo, opcoes.porPalavras === true, opcoes.peloAssunto === true);
     // A lista de livres não passa pelo filtro acadêmico exclusivo das pós.
     return comLivres(resultado);
   } catch {
@@ -86,7 +86,7 @@ export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opco
   }
 }
 
-async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, porPalavras = false) {
+async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, porPalavras = false, peloAssunto = false) {
   const { data, error } = await supabase.from('cursos').select('id,nome')
     .eq('ativo', true).eq('modalidade', 'Pós-Graduação').order('nome');
   if (error || !data?.length) return catalogoIndisponivel();
@@ -131,6 +131,9 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
     };
     else curso = candidato;
   }
+  // Sem achar pelo nome: as pós que tratam do que o lead pediu, pelo assunto (catalogoPorPalavras.ts).
+  const pelasPalavras = !curso && peloAssunto ? buscarPeloAssunto(cursos, pedido) : [];
+  if (pelasPalavras.length) return { status: 'pos_pelo_assunto', consulta: alvo, opcoes: pelasPalavras, instrucao: `${INSTRUCAO_PELO_ASSUNTO} ${limites}` };
   if (!curso) return {
     status: 'curso_nao_encontrado', consulta: alvo, alternativas_disponiveis: alternativas,
     instrucao: `${SOBRE_O_ASSUNTO} ` + 'Não temos essa pós no catálogo ativo. Diga isso claramente, sem fingir que a oferecemos. Não prometa matrícula/agenda para ela. Só sugira alternativas existentes pertinentes à área do lead, como cursos diferentes; aguarde escolha explícita antes de trocar o interesse.' + orientarAlternativas,

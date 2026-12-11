@@ -40,7 +40,7 @@ import {
 } from './pedidoDeValor.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
-import { CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
+import { CHAVE_CATALOGO_PELO_ASSUNTO, CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda, ultimoCursoLivreDeclarado } from './cursosLivresVenda.ts';
 import { falasDoLead } from './perguntasRecentes.ts';
@@ -1462,7 +1462,10 @@ async function consultaPosDisponiveis(supabase: any, input: any, ctx: CtxConvers
     instrucao: 'Use curso_consulta para uma dúvida OU trocar_para para escolha explícita; nunca ambos.' };
   // Nome curto do lead ("medicina integrativa") casa pelas palavras dentro do nome da pós (catalogoPorPalavras.ts).
   const porPalavras = await chaveDeEnsaioLigada(supabase, CHAVE_CATALOGO_POR_PALAVRAS, ctx.telefone);
-  let resultado: any = await consultarCatalogo(supabase, consulta || troca, { porPalavras });
+  // Sem achar pelo nome, procura no assunto de cada pós (catalogoPorPalavras.ts, buscarPeloAssunto). Só na consulta:
+  // troca de interesse exige o nome da pós.
+  const peloAssunto = !troca && await chaveDeEnsaioLigada(supabase, CHAVE_CATALOGO_PELO_ASSUNTO, ctx.telefone);
+  let resultado: any = await consultarCatalogo(supabase, consulta || troca, { porPalavras, peloAssunto });
   // Toda lista que a IA pode oferecer como opção sai filtrada pela formação (26/10/2026, caso Jemima).
   if (resultado.status === 'catalogo_disponivel' || Array.isArray(resultado.alternativas_disponiveis)) {
     const campo = resultado.status === 'catalogo_disponivel' ? 'cursos' : 'alternativas_disponiveis';

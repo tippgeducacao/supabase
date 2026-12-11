@@ -69,3 +69,47 @@ export const INSTRUCAO_VARIAS_POS = 'O lead usou um nome curto que cabe em mais 
 /** O que a IA faz quando o nome curto é de uma pós só. */
 export const notaDoNomeCurto = (pedido: string) =>
   ` O lead disse "${pedido}": é esta pós. Confirme que temos, dizendo o nome completo uma vez; depois pode chamá-la pelo nome curto que ele usou.`;
+
+// ── busca pelo ASSUNTO (11/12/2026, chave de ensaio `catalogo_pelo_assunto`) ─────────────────────────────────
+// A busca acima só olha o NOME. Em 14 dias, 206 de 1.762 consultas voltaram "não temos essa pós" e pelo menos 68
+// pediam algo que vendemos, com palavras que não estão no título: "pós em avicultura" (os nomes dizem "avícola"),
+// "criação de galinha poedeira" (MBA Postura Comercial), "vendas e marketing na produção animal", "gestão de
+// fazenda leiteira". A IA recebia a lista inteira de alternativas e escolhia pelo que entendia do nome.
+// Cada pós tem uma linha de assunto (cursos_pos_graduacao.assunto). Sem achar pelo nome, procura as palavras do
+// lead no nome E no assunto, e fica com as pós que casam mais palavras. Nunca adota a pós sozinha: devolve as
+// opções para a IA apresentar pelo assunto e perguntar. Palavra genérica não conta; muitas pós = termo genérico.
+export const CHAVE_CATALOGO_PELO_ASSUNTO = 'catalogo_pelo_assunto';
+
+type CursoComAssunto = CursoDoCatalogo & { assunto?: string };
+
+/**
+ * O assunto sem a parte que diz o que a pós NÃO é ("NÃO é curso de vendas, de marketing…"). Essa parte existe
+ * para a IA ler; na busca, as palavras dela fariam a pós aparecer justamente para quem pede o que ela não é.
+ */
+const assuntoQueConta = (assunto: string | undefined) => semAcento(String(assunto ?? '')).split(/\bnao\s+e\b/)[0];
+
+/**
+ * As pós que tratam do que o lead pediu, pelas palavras do nome e do assunto. [] = nenhuma, ou termo genérico demais.
+ * Ficam as pós que casam mais palavras do pedido, e só valem se a melhor casa mais da metade delas ("criação de
+ * galinha poedeira") ou se, juntas, cobrem o pedido inteiro ("avicultura e suinocultura"). "Segurança do trabalho"
+ * casa só "segurança" com a pós de segurança de alimentos: metade, e o resto sem dono, então não vale.
+ */
+export function buscarPeloAssunto<C extends CursoComAssunto>(cursos: readonly C[], pedido: string): C[] {
+  const palavras = palavrasDoNome(pedido).filter((p) => !GENERICAS.has(p));
+  if (!palavras.length) return [];
+  const pontos = cursos.map((c) => {
+    const doCurso = new Set(palavrasDoNome(`${c.nome} ${assuntoQueConta(c.assunto)}`));
+    return { c, casadas: palavras.filter((p) => doCurso.has(p)) };
+  });
+  const melhor = Math.max(0, ...pontos.map((x) => x.casadas.length));
+  if (!melhor) return [];
+  const melhores = pontos.filter((x) => x.casadas.length === melhor);
+  const cobertas = new Set(melhores.flatMap((x) => x.casadas));
+  if (melhor * 2 <= palavras.length && cobertas.size < palavras.length) return [];
+  return melhores.length <= MAX_OPCOES ? melhores.map((x) => x.c) : [];
+}
+
+/** O que a IA faz com as pós achadas pelo assunto. */
+export const INSTRUCAO_PELO_ASSUNTO = 'Com o nome que o lead disse não temos pós. Pelo assunto, as pós em opcoes tratam do que ele pediu: leia o assunto de cada uma. '
+  + 'Diga que com esse nome não temos, apresente as que de fato tratam do que ele busca, dizendo do que cada uma trata, e pergunte se alguma é o que ele procura. '
+  + 'Se o assunto de nenhuma for o que ele pediu, diga que não temos pós nesse tema. Não troque o interesse nem ofereça horário antes de ele escolher.';
