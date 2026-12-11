@@ -638,6 +638,18 @@ export function problemasDoAnuncio(lido: AnuncioLido, nome: string, criativo: Re
 }
 
 /** "O conjunto 00_QUENTE GERAL já tem 50 anúncios…" (o teto da Meta; anúncio pausado também conta). */
+/**
+ * Campanha com verba na campanha e lance de menor custo: a Meta exige a MESMA otimização em todos os
+ * conjuntos (subcódigo 1885760). No site o lead e o lead qualificado são os dois OFFSITE_CONVERSIONS e
+ * convivem; no formulário são QUALITY_LEAD e LEAD_GENERATION e não. Pego no teste real de 11/12/2026, na
+ * FORM_LEAD_POS-NUTRICAO-COMERCIAL_infinita.
+ */
+export const OTIMIZACAO_MISTURADA = 1885760;
+export function textoOtimizacaoMisturada(): string {
+  return "Nesta campanha a verba é da campanha, e a Meta exige a mesma otimização em todos os conjuntos: os que já estão nela otimizam por lead qualificado. "
+    + "Para subir por Lead, troque a campanha para Nova na pasta (Ajustar), ou escolha um conjunto de onde copiar que já otimize por lead.";
+}
+
 export function textoConjuntoCheio(ocupados: number): string {
   return `O conjunto já tem ${ocupados} anúncios, o máximo da Meta é ${MAXIMO_POR_CONJUNTO} (pausado também conta, e nenhum anúncio é apagado para abrir vaga). `
     + "Abra o próximo conjunto da campanha no Gerenciador (00_, 01_, 02_…), troque o conjunto da pasta em Ajustar e suba de novo.";
@@ -812,9 +824,17 @@ async function criarConjunto(
 
   if (pedida === "lead" && doModelo !== "lead") {
     const verba = verbaNoConjunto ? (centavos ?? Number(m.daily_budget)) : null;
-    const c = await chamarMeta<{ id?: string }>(
-      deps, token, "POST", `act_${conta}/adsets`, conjuntoDeLead(m, nome, campanha, agenda, verba), conta,
-    );
+    let c: { id?: string };
+    try {
+      c = await chamarMeta<{ id?: string }>(
+        deps, token, "POST", `act_${conta}/adsets`, conjuntoDeLead(m, nome, campanha, agenda, verba), conta,
+      );
+    } catch (e) {
+      if (e instanceof ErroSubida && e.meta?.error_subcode === OTIMIZACAO_MISTURADA) {
+        throw new ErroSubida(textoOtimizacaoMisturada(), false, e.meta);
+      }
+      throw e;
+    }
     if (!c.id) throw new ErroSubida("A Meta criou o conjunto mas não devolveu o código dele. Confira no Gerenciador antes de tentar de novo.", false);
     return { id: c.id, jeito: "do_zero" };
   }

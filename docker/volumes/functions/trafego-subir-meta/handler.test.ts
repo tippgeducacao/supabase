@@ -556,6 +556,17 @@ describe("subir uma peça", () => {
       expect(b.eventos.find((e) => e.tipo === "conjunto_criado")!.detalhe).toMatchObject({ otimizacao: "lead", jeito: "do_zero" });
     });
 
+    it("formulário: a Meta recusa lead ao lado de lead qualificado na mesma campanha (1885760) e a peça diz o caminho", async () => {
+      const r = rotas(FORM_QUALIFICADO).map((x): Rota => x[1].source === "^act_1187337038878748\\/adsets$"
+        ? ["POST", x[1], () => [{ error: { message: "Invalid parameter", code: 100, error_subcode: 1885760, error_user_title: "A otimização para seleções de veiculação de anúncios deve ser igual" } }, 400]]
+        : x);
+      const { f, chamadas } = metaFalsa(r);
+      const b = bancoFalso(f, [peca({}, { ...PED, otimizacao: "lead" })]);
+      await rodar(b.deps);
+      expect(b.ultima("c1")).toMatchObject({ subida_status: "erro", subida_erro: expect.stringContaining("troque a campanha para Nova") });
+      expect(chamadas.some((c) => c.caminho === "modelo1/copies")).toBe(false);
+    });
+
     it("pedido de lead qualificado com modelo de lead qualificado: copia, e na infinita sem data de fim", async () => {
       const { f, chamadas } = metaFalsa(rotas(SITE_QUALIFICADO));
       const b = bancoFalso(f, [peca({}, { ...PED, otimizacao: "reuniao" })]);
