@@ -68,6 +68,29 @@ describe('a IA perguntou a graduação e o lead não respondeu', () => {
   });
 });
 
+describe('os toques não mudam onde a conversa parou', () => {
+  const MARCADOR = '[INTERNAL_MARKER_FOLLOWUP_AUTO_IGNORE]';
+  const comToques = [...ESCOLHEU,
+    { role: 'user', content: MARCADOR },
+    { role: 'assistant', content: [{ type: 'text', text: 'Ana, pra eu fechar o agendamento da reunião das 10h de hoje, só me confirma: sua graduação em Medicina Veterinária está concluída?' }] },
+    { role: 'user', content: MARCADOR },
+    { role: 'assistant', content: [{ type: 'text', text: 'Ana, você trabalha com pequenos animais ou com grandes animais?' }] },
+  ] as any;
+
+  it('depois do toque de carreira a pendência continua: segue sem horário e sem a pergunta da pós', () => {
+    expect(ultimaFalaSemResposta(comToques)?.nossa).toMatch(/^Pra eu fechar o agendamento/);
+    expect(formacaoPendente({ historico: comToques, agora: MANHA, nome: 'Ana', jaRetomada: true })).toEqual({ situacao: 'aguardando' });
+  });
+
+  it('toque de horário com a consulta de agenda antes da fala também é pulado', () => {
+    const h = [...ESCOLHEU, { role: 'user', content: MARCADOR },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_followup_1', name: 'consulta_disponibilidade', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_followup_1', content: '{}' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Ana, ainda tenho hoje às 14h pra sua conversa com o monitor. Consegue nesse horário?' }] }] as any;
+    expect(ultimaFalaSemResposta(h)?.nossa).toMatch(/^Pra eu fechar o agendamento/);
+  });
+});
+
 describe('fora da pendência, a ordem de sempre', () => {
   it('última fala sem pergunta de graduação', () => {
     expect(formacaoPendente({ historico: oferta(['10:00', '14:00']) as any, agora: NOITE, nome: '', jaRetomada: false })).toBeNull();

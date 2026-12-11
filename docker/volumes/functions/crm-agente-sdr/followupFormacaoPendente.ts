@@ -18,10 +18,13 @@
 //    do cronograma (pedidoDeValor.ts).
 // Enquanto a pergunta segue sem resposta, não sai toque de horário nem a pergunta da pós: sobram as de carreira.
 //
+// Os toques não mudam onde a conversa parou: depois de um toque de carreira, a pendência continua sendo a pergunta
+// da graduação (ensaio de 11/12: sem isso o 3º e o 4º toques voltavam a perguntar da pós e a reoferecer horário).
+//
 // É fato lido pelo código, não leitura do modelo: a última fala é nossa, pergunta a graduação e não oferece
 // horário. O toque de horário que já leva a pergunta junto ("…qual fica melhor pra vc? e só me confirma: …")
 // fica de fora: ali o fluxo de sempre continua.
-import type { Msg } from './historico.ts';
+import { MARCADOR_FOLLOWUP, type Msg } from './historico.ts';
 import { ultimaFalaOfereceuHorario } from './agendaEscolhida.ts';
 import { perguntaDeGraduacaoNaFala } from './avaliacaoPelaFicha.ts';
 import { falaDoHorarioEscolhido, slotEscolhidoNaFala } from './horarioEscolhido.ts';
@@ -39,8 +42,18 @@ const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim
   && !t.startsWith('[RESPOSTA AUTOM') && !t.startsWith('[início') && !t.startsWith('[CONTEXTO DO ATENDIMENTO');
 const isoDeBrasilia = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(ms));
 
+/** O índice do marcador de follow-up que abre a fala `i` (ela é um toque), ou -1 (ela é da conversa). */
+function marcadorDoToque(historico: readonly Msg[], i: number): number {
+  for (let j = i - 1; j >= 0; j--) {
+    const t = textoDe(historico[j]);
+    if (!t.trim()) continue; // a consulta de agenda que o toque registra antes da fala
+    return historico[j]?.role === 'user' && t.includes(MARCADOR_FOLLOWUP) ? j : -1;
+  }
+  return -1;
+}
+
 /**
- * A última fala nossa, quando o lead não disse nada depois dela, com o que ele tinha dito logo antes.
+ * A última fala nossa da conversa (os toques do follow-up não contam), quando o lead não disse nada depois dela, com o que ele tinha dito logo antes.
  * null = o lead falou por último (não há pendência nossa) ou a conversa não tem fala nossa.
  */
 export function ultimaFalaSemResposta(historico: readonly Msg[]): { nossa: string; doLead: string; indice: number } | null {
@@ -49,7 +62,12 @@ export function ultimaFalaSemResposta(historico: readonly Msg[]): { nossa: strin
     const m = historico[i];
     const t = textoDe(m);
     if (ehFalaDoLead(m, t)) return null;
-    if (m?.role === 'assistant' && t.trim()) { indice = i; break; }
+    if (m?.role !== 'assistant' || !t.trim()) continue;
+    // Toque do follow-up (vem depois do marcador): não é onde a conversa parou. Vale a fala de antes dele.
+    const marcador = marcadorDoToque(historico, i);
+    if (marcador >= 0) { i = marcador; continue; }
+    indice = i;
+    break;
   }
   if (indice < 0) return null;
   const falas: string[] = [];
