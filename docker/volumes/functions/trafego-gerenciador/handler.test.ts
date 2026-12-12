@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
-  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, rotuloDaChamada, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
+  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, minutosParaVoltar, rotuloDaChamada, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
   validarPedidoStatus, validarPeriodo,
   type ContaMeta,
 } from "./handler";
@@ -253,6 +253,26 @@ describe("pausar e ativar", () => {
 
   it("limite de chamadas vira pedido de pausa", () => {
     expect(mensagemDaMeta({ code: 17, message: "User request limit reached" }, "1")).toMatch(/limite de chamadas/);
+  });
+
+  it("limite de chamadas diz em quantos minutos a Meta libera (12/12/2026, CA 01 travada depois de uma carga)", async () => {
+    const buc = JSON.stringify({ "111": [
+      { type: "ads_management", call_count: 40, total_time: 100, estimated_time_to_regain_access: 7 },
+      { type: "ads_insights", call_count: 10, total_time: 20, estimated_time_to_regain_access: 0 },
+    ] });
+    expect(minutosParaVoltar(new Headers({ "x-business-use-case-usage": buc }))).toBe(7);
+    expect(minutosParaVoltar(new Headers({ "x-business-use-case-usage": "{\"111\":[{\"estimated_time_to_regain_access\":0}]}" }))).toBeNull();
+    expect(minutosParaVoltar(new Headers({ "x-business-use-case-usage": "quebrado" }))).toBeNull();
+    expect(minutosParaVoltar(new Headers())).toBeNull();
+    expect(mensagemDaMeta({ code: 17 }, "1", 7)).toMatch(/libera de novo em cerca de 7 min/);
+
+    // A conta sozinha travada: 503 com o aviso de limite (a tela não repete) e os minutos na mensagem.
+    const travada = (async () => new Response(
+      JSON.stringify({ error: { code: 17, error_subcode: 2446079, message: "User request limit reached" } }),
+      { status: 400, headers: { "Content-Type": "application/json", "x-business-use-case-usage": buc } },
+    )) as typeof fetch;
+    await expect(lerMetricas({ fetch: travada }, [CONTA], { inicio: "2026-11-27", fim: "2026-12-03" }))
+      .rejects.toMatchObject({ status: 503, limite: true, message: expect.stringMatching(/cerca de 7 min/) });
   });
 
   it("recusa por permissão diz o código da Meta (11/12/2026: veio sem e não deu para saber qual era)", () => {

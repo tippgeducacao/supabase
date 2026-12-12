@@ -85,7 +85,7 @@ Deno.serve(async (req) => {
 
     return json({ error: "Ação desconhecida." }, 400);
   } catch (e) {
-    if (e instanceof ErroGerenciador) return json({ error: e.message }, e.status);
+    if (e instanceof ErroGerenciador) return json({ error: e.message, ...(e.limite ? { limite: true } : {}) }, e.status);
     console.error("trafego-gerenciador", e);
     return json({ error: "Não deu para falar com a Meta agora. Tente de novo." }, 500);
   }

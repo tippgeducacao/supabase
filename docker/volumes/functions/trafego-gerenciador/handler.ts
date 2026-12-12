@@ -26,7 +26,8 @@ export type Nivel = "campanha" | "conjunto" | "anuncio";
 export const FALHA_DA_META = 503;
 
 export class ErroGerenciador extends Error {
-  constructor(public status: number, mensagem: string) {
+  /** `limite` = a Meta segurou as consultas da conta (código 17 e parentes): repetir só gasta mais cota. */
+  constructor(public status: number, mensagem: string, public limite = false) {
     super(mensagem);
   }
 }
@@ -251,16 +252,51 @@ const centavos = (v: unknown): number | null => {
   return x === null || x <= 0 ? null : Math.round(x) / 100;
 };
 
+const CODIGOS_DE_LIMITE = new Set([4, 17, 32, 613, 80004]);
+export const ehLimiteDaMeta = (erro: { code?: number } | undefined) => erro?.code !== undefined && CODIGOS_DE_LIMITE.has(erro.code);
+
+/**
+ * Em quantos minutos a Meta libera a conta de novo, lido do cabeçalho `x-business-use-case-usage`
+ * (`estimated_time_to_regain_access`, em minutos; o maior entre os tipos). null = a Meta não disse.
+ * 12/12/2026: a CA 01 (1.133 anúncios) esgotava a cota da hora numa carga só, e a tela dizia só
+ * "alguns minutos". O app ainda está no nível `development_access` da API de anúncios (cota baixa).
+ */
+export function minutosParaVoltar(cabecalhos: Headers | undefined): number | null {
+  const bruto = cabecalhos?.get("x-business-use-case-usage");
+  if (!bruto) return null;
+  try {
+    const porConta = JSON.parse(bruto) as Record<string, { estimated_time_to_regain_access?: number }[]>;
+    let maior: number | null = null;
+    for (const tipos of Object.values(porConta)) {
+      for (const t of Array.isArray(tipos) ? tipos : []) {
+        const m = Number(t?.estimated_time_to_regain_access);
+        if (Number.isFinite(m) && m > 0 && (maior === null || m > maior)) maior = m;
+      }
+    }
+    return maior;
+  } catch {
+    return null;
+  }
+}
+
+/** O erro da Meta como ErroGerenciador, com os minutos para voltar quando é limite de chamadas. */
+export function erroDaMeta(erro: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string } | undefined, conta: string, r?: Response): ErroGerenciador {
+  const limite = ehLimiteDaMeta(erro);
+  return new ErroGerenciador(FALHA_DA_META, mensagemDaMeta(erro, conta, limite ? minutosParaVoltar(r?.headers) : null), limite);
+}
+
 /** Mensagem da Meta em português, para quem está na tela. */
-export function mensagemDaMeta(erro: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string } | undefined, conta: string): string {
+export function mensagemDaMeta(erro: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string } | undefined, conta: string, minutos: number | null = null): string {
   const codigo = erro?.code;
   if (codigo === 190) return `O acesso da conta ${conta} à Meta venceu. Gere um token novo na conta de anúncios.`;
   if (codigo === 10 || codigo === 200 || codigo === 294 || (codigo !== undefined && codigo >= 200 && codigo < 300)) {
     const sub = erro?.error_subcode ? `/${erro.error_subcode}` : "";
     return `A conta ${conta} não deu permissão para essa ação na Meta (falta "ads_management" no token). Código da Meta: ${codigo}${sub}.`;
   }
-  if (codigo === 17 || codigo === 4 || codigo === 32 || codigo === 613 || codigo === 80004) {
-    return "A Meta pediu uma pausa nas consultas (limite de chamadas). Tente de novo em alguns minutos.";
+  if (ehLimiteDaMeta(erro)) {
+    return minutos
+      ? `A Meta pediu uma pausa nas consultas (limite de chamadas). Ela libera de novo em cerca de ${minutos} min: abrir de novo antes disso não carrega.`
+      : "A Meta pediu uma pausa nas consultas (limite de chamadas). Tente de novo em alguns minutos.";
   }
   return erro?.error_user_msg || erro?.message || "A Meta não respondeu.";
 }
@@ -282,9 +318,10 @@ export function rotuloDaChamada(url: string): string {
 }
 
 /** O erro cru da Meta no log (código, subcódigo, texto, fbtrace), para saber o que a tela resumiu. */
-function logarErroDaMeta(conta: string, onde: string, erro: { message?: string; code?: number; error_subcode?: number; type?: string; fbtrace_id?: string } | undefined, http?: number) {
+function logarErroDaMeta(conta: string, onde: string, erro: { message?: string; code?: number; error_subcode?: number; type?: string; fbtrace_id?: string } | undefined, http?: number, r?: Response) {
   console.log(`[trafego-gerenciador] conta ${conta} ${onde}: Meta ${JSON.stringify({
     http, code: erro?.code, sub: erro?.error_subcode, type: erro?.type, msg: erro?.message, trace: erro?.fbtrace_id,
+    ...(ehLimiteDaMeta(erro) ? { volta_min: minutosParaVoltar(r?.headers) } : {}),
   })}`);
 }
 
@@ -327,8 +364,8 @@ async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string
     // 09/12/2026, com os campos da peça na lista de 496 anúncios ativos.
     const menor: string | null = pagina.error ? paginaMenor(url, pagina.error) : null;
     if (menor) { url = menor; voltas--; maxVoltas *= 2; continue; }
-    if (pagina.error || !r.ok) logarErroDaMeta(conta, rotuloDaChamada(url), pagina.error, r.status);
-    if (pagina.error) throw new ErroGerenciador(FALHA_DA_META, mensagemDaMeta(pagina.error, conta));
+    if (pagina.error || !r.ok) logarErroDaMeta(conta, rotuloDaChamada(url), pagina.error, r.status, r);
+    if (pagina.error) throw erroDaMeta(pagina.error, conta, r);
     if (!r.ok) throw new ErroGerenciador(FALHA_DA_META, `A Meta respondeu ${r.status}.`);
     if (pagina.data) saida.push(...pagina.data);
     url = pagina.paging?.next ?? null;
@@ -438,8 +475,8 @@ async function lerEmLote(deps: Dependencias, ids: string[], camposBrutos: string
       | { error?: { message?: string; code?: number } }
       | null;
     if (!Array.isArray(corpo)) {
-      logarErroDaMeta(conta, "lote", corpo?.error, r.status);
-      throw new ErroGerenciador(FALHA_DA_META, mensagemDaMeta(corpo?.error, conta));
+      logarErroDaMeta(conta, "lote", corpo?.error, r.status, r);
+      throw erroDaMeta(corpo?.error, conta, r);
     }
     const achados: ObjetoMeta[] = [];
     for (const item of corpo) {
@@ -581,7 +618,7 @@ export async function lerMetricas(
     } catch (e) {
       const erro = e instanceof Error ? e.message : String(e);
       console.log(`[trafego-gerenciador] conta ${contaSemPrefixo(conta.id)} ${inicio}..${fim}: erro em ${Date.now() - t0} ms: ${erro}`);
-      return { conta, erro };
+      return { conta, erro, limite: e instanceof ErroGerenciador && e.limite };
     }
   }));
   for (const p of partes) {
@@ -593,7 +630,7 @@ export async function lerMetricas(
     }
   }
   if (escolhidas.length && partes.every((p) => p.erro)) {
-    throw new ErroGerenciador(FALHA_DA_META, partes[0].erro ?? "A Meta não respondeu.");
+    throw new ErroGerenciador(FALHA_DA_META, partes[0].erro ?? "A Meta não respondeu.", partes.every((p) => p.limite));
   }
   return saida;
 }
@@ -629,7 +666,7 @@ export async function mudarStatus(
   const auth = { Authorization: `Bearer ${conta.token}` };
   const r1 = await buscar(deps, `${API}/${pedido.id}?fields=account_id,name,status,effective_status`, { headers: auth }, pedido.conta);
   const obj = (await r1.json().catch(() => ({}))) as { account_id?: string; name?: string; error?: { message?: string; code?: number } };
-  if (obj.error) throw new ErroGerenciador(obj.error.code === 100 ? 404 : FALHA_DA_META, obj.error.code === 100 ? "A Meta não achou esse item nessa conta." : mensagemDaMeta(obj.error, pedido.conta));
+  if (obj.error) throw obj.error.code === 100 ? new ErroGerenciador(404, "A Meta não achou esse item nessa conta.") : erroDaMeta(obj.error, pedido.conta, r1);
   if (contaSemPrefixo(String(obj.account_id ?? "")) !== pedido.conta) {
     throw new ErroGerenciador(403, "Esse item não é da conta informada.");
   }
@@ -639,7 +676,7 @@ export async function mudarStatus(
     body: new URLSearchParams({ status: pedido.ativo ? "ACTIVE" : "PAUSED" }).toString(),
   }, pedido.conta);
   const res = (await r2.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } };
-  if (res.error || res.success === false) throw new ErroGerenciador(FALHA_DA_META, mensagemDaMeta(res.error, pedido.conta));
+  if (res.error || res.success === false) throw erroDaMeta(res.error, pedido.conta, r2);
   const r3 = await buscar(deps, `${API}/${pedido.id}?fields=status,effective_status`, { headers: auth }, pedido.conta);
   const depois = (await r3.json().catch(() => ({}))) as { status?: string; effective_status?: string };
   return { nome: String(obj.name ?? pedido.id), status: depois.status ?? null, status_efetivo: depois.effective_status ?? null };
