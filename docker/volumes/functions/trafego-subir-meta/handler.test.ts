@@ -442,6 +442,41 @@ describe("subir uma peça", () => {
     expect(b.acoes.map((a) => `${a.nivel}:${a.acao}`)).toEqual(["conjunto:criar", "anuncio:criar", "anuncio:criar"]);
   });
 
+  it("pedido dividido (12/12/2026): a peça com conjunto próprio entra nele e copia de um anúncio dele; as outras no conjunto novo; o teto conta por conjunto", async () => {
+    const REF_OUTRO: AnuncioDaMeta = {
+      ...REF_IMAGEM, id: "ad-ref-2",
+      creative: { ...REF_IMAGEM.creative!, id: "cr-ref-2", object_story_spec: { ...REF_IMAGEM.creative!.object_story_spec!, link_data: { ...REF_IMAGEM.creative!.object_story_spec!.link_data!, link: "https://site.ppgvet.com.br/do-outro" } } },
+    };
+    const { f, chamadas } = metaFalsa([
+      ["GET", /^modelo1$/, () => ({ id: "modelo1", campaign_id: "camp1", daily_budget: "5000" })],
+      ["GET", /^camp1\/adsets$/, () => ({ data: [] })],
+      ["POST", /^modelo1\/copies$/, () => ({ copied_adset_id: "adset-novo" })],
+      ["POST", /^adset-novo$/, () => ({ success: true })],
+      ["GET", /^modelo1\/ads$/, () => ({ data: [REF_IMAGEM] })],
+      ["GET", /^adset-novo\/ads$/, () => ({ data: [], summary: { total_count: 0 } })],
+      ["GET", /^adset2\/ads$/, anunciosDoConjunto([REF_OUTRO], 49)],
+      ...ROTAS_BASE.slice(1),
+    ]);
+    const ped = { conjunto_modo: "novo", meta_adset_id: null, meta_adset_modelo_id: "modelo1", conjunto_nome: "01_QUENTE GERAL", link_destino: null };
+    const b = bancoFalso(f, [
+      peca({ conjunto_destino_id: "adset2" }, ped),
+      peca({ criativo_id: "c2", nome_final: "ad05091_NGB_v01_c01_e03_ATMP" }, ped),
+      peca({ criativo_id: "c3", nome_final: "ad05092_NGB_v01_c01_e03_ATMP", conjunto_destino_id: "adset2" }, ped),
+    ]);
+    const r = await rodar(b.deps);
+    expect(r.pecas.criados).toBe(2);
+    const anuncios = chamadas.filter((c) => c.metodo === "POST" && /^act_\d+\/ads$/.test(c.caminho)).map((c) => `${c.corpo.name}>${c.corpo.adset_id}`);
+    expect(anuncios).toEqual(["ad05090_NGB_AV_v01_c01_e03_12-01-27>adset2", "ad05091_NGB_v01_c01_e03_ATMP>adset-novo"]);
+    // o conjunto novo nasce uma vez, para a peça que ficou com o pedido
+    expect(chamadas.filter((c) => c.caminho === "modelo1/copies")).toHaveLength(1);
+    // a peça do outro conjunto copiou a página e o link de um anúncio DELE
+    const criativos = chamadas.filter((c) => c.metodo === "POST" && c.caminho.endsWith("/adcreatives")).map((c) => JSON.parse(c.corpo.object_story_spec).link_data.link);
+    expect(criativos[0]).toBe("https://site.ppgvet.com.br/do-outro");
+    expect(b.ultima("c1")).toMatchObject({ meta_adset_id: "adset2", subida_status: "criado" });
+    // 49 + 1 = 50: a terceira, mandada para o mesmo conjunto, para com o caminho
+    expect(b.ultima("c3")).toMatchObject({ subida_status: "erro", subida_erro: expect.stringContaining("Peças por conjunto") });
+  });
+
   describe("campanha nova", () => {
     const PED_NOVA: Partial<PedidoDaPeca> = {
       campanha_modo: "nova", meta_campaign_id: null, campanha_nome: "LP_LEAD_POS-NUTRICAO-EBOOK",

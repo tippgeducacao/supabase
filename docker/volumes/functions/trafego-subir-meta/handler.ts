@@ -104,6 +104,8 @@ export interface PecaNaFila {
   meta_video_id: string | null;
   meta_creative_id: string | null;
   meta_ad_id: string | null;
+  /** 12/12/2026: outro conjunto da campanha só para esta peça (o pedido dividido); null = o do pedido. */
+  conjunto_destino_id?: string | null;
   pedido: PedidoDaPeca;
 }
 
@@ -652,7 +654,7 @@ export function textoOtimizacaoMisturada(): string {
 
 export function textoConjuntoCheio(ocupados: number): string {
   return `O conjunto já tem ${ocupados} anúncios, o máximo da Meta é ${MAXIMO_POR_CONJUNTO} (pausado também conta, e nenhum anúncio é apagado para abrir vaga). `
-    + "Abra o próximo conjunto da campanha no Gerenciador (00_, 01_, 02_…), troque o conjunto da pasta em Ajustar e suba de novo.";
+    + "Mande esta peça para outro conjunto da campanha na pasta (Ajustar › Peças por conjunto), ou abra o próximo conjunto no Gerenciador (00_, 01_, 02_…), e suba de novo.";
 }
 
 const EM_USO = ["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"];
@@ -699,7 +701,8 @@ async function anunciosDe(deps: Dependencias, r: Rodada, token: string, conta: s
 
 async function referenciaDaPeca(deps: Dependencias, r: Rodada, token: string, conta: string, peca: PecaNaFila, alvo: string): Promise<Referencia> {
   const p = peca.pedido;
-  const conjuntoDeReferencia = p.conjunto_modo === "novo" ? (p.meta_adset_modelo_id ?? alvo) : alvo;
+  // A peça mandada para outro conjunto (que já existe) copia de um anúncio DELE.
+  const conjuntoDeReferencia = limpo(peca.conjunto_destino_id) ? alvo : p.conjunto_modo === "novo" ? (p.meta_adset_modelo_id ?? alvo) : alvo;
   let ref = escolherReferencia(await anunciosDe(deps, r, token, conta, conjuntoDeReferencia), peca.tipo);
   // sem anúncio que sirva no conjunto: um da campanha (na campanha nova, da campanha modelo, que tem os anúncios)
   const campanhaDeReferencia = limpo(p.campanha_modo === "nova" ? p.meta_campanha_modelo_id : p.meta_campaign_id);
@@ -858,8 +861,14 @@ async function criarConjunto(
   return { id, jeito: "copia" };
 }
 
-/** O conjunto onde a peça entra. null = outra rodada está criando o conjunto novo agora: espere. */
+/**
+ * O conjunto onde a peça entra. null = outra rodada está criando o conjunto novo agora: espere.
+ * Peça com conjunto próprio (o pedido dividido entre conjuntos, 12/12/2026) vai direto para ele: o banco
+ * (`trafego_dividir_pecas`) já conferiu que é da campanha do pedido.
+ */
 async function conjuntoAlvo(deps: Dependencias, r: Rodada, token: string, conta: string, peca: PecaNaFila, agora: number): Promise<string | null> {
+  const proprio = limpo(peca.conjunto_destino_id);
+  if (proprio) return proprio;
   const p = peca.pedido;
   if (p.conjunto_modo !== "novo") {
     const id = limpo(p.meta_adset_id);
