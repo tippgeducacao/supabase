@@ -85,7 +85,14 @@ export interface PedidoDaPeca {
   subida_pedida_por?: string | null;
   /** Conjunto novo: 'reuniao' = lead qualificado, 'lead' = lead simples; null = copia o modelo como ele é. */
   otimizacao?: Otimizacao | null;
+  /**
+   * 12/12/2026, "Refazer a subida": ids (campanha, conjunto, anúncio) que subiram no lugar errado e foram
+   * descartados. A busca pelo nome não os reaproveita (o anúncio novo tem o mesmo nome reservado).
+   */
+  meta_descartados?: string[] | null;
 }
+
+const descartadosDe = (p: PedidoDaPeca) => new Set((p.meta_descartados ?? []).map(String));
 
 export interface PecaNaFila {
   criativo_id: string;
@@ -717,13 +724,13 @@ async function referenciaDaPeca(deps: Dependencias, r: Rodada, token: string, co
 }
 
 /** Acha pelo nome exato numa lista da Meta (campanhas da conta, conjuntos da campanha, anúncios do conjunto). */
-async function acharPorNome(deps: Dependencias, token: string, conta: string, caminho: string, nome: string): Promise<string | null> {
+async function acharPorNome(deps: Dependencias, token: string, conta: string, caminho: string, nome: string, ignorar?: Set<string>): Promise<string | null> {
   const j = await chamarMeta<{ data?: { id: string; name?: string }[] }>(
     deps, token, "GET", caminho,
     { fields: "id,name", filtering: [{ field: "name", operator: "EQUAL", value: nome }], limit: 10 },
     conta,
   );
-  return (j.data ?? []).find((o) => o.name === nome)?.id ?? null;
+  return (j.data ?? []).find((o) => o.name === nome && !ignorar?.has(o.id))?.id ?? null;
 }
 
 /** A verba por dia do pedido em centavos (a Meta conta na menor unidade da moeda). null = sem verba. */
@@ -750,7 +757,7 @@ async function criarCampanha(deps: Dependencias, token: string, conta: string, p
     throw new ErroSubida("A campanha modelo usa verba total, e o pedido é de verba por dia. Escolha no pedido uma campanha com verba por dia.", false);
   }
   // Uma rodada anterior criou e caiu antes de gravar? Usa a que já está lá.
-  const ja = await acharPorNome(deps, token, conta, `act_${conta}/campaigns`, nome);
+  const ja = await acharPorNome(deps, token, conta, `act_${conta}/campaigns`, nome, descartadosDe(p));
   if (ja) return ja;
   const copia = await chamarMeta<{ copied_campaign_id?: string }>(
     deps, token, "POST", `${modelo}/copies`, { deep_copy: false, status_option: "ACTIVE" }, conta,
@@ -816,7 +823,7 @@ async function criarConjunto(
   if (!campanha) throw new ErroSubida("Não achei a campanha do conjunto de onde copiar.", false);
   const agenda = agendaDoConjunto(p, agora, ehInfinita(destino ? p.campanha_nome : m.campaign?.name));
   // Uma rodada anterior criou e caiu antes de gravar? Usa o que já está lá.
-  const ja = await acharPorNome(deps, token, conta, `${campanha}/adsets`, nome);
+  const ja = await acharPorNome(deps, token, conta, `${campanha}/adsets`, nome, descartadosDe(p));
   if (ja) return { id: ja, jeito: "copia" };
 
   const centavos = verbaEmCentavos(p);
@@ -1006,7 +1013,7 @@ export async function subirPeca(deps: Dependencias, r: Rodada, peca: PecaNaFila)
 
     // Anúncio (procurado pelo nome antes: nunca dois com o mesmo nome no conjunto). Nasce SEMPRE pausado.
     const statusInicial = await deps.statusInicial(id);
-    let adId = await acharPorNome(deps, token, conta, `${alvo}/ads`, peca.nome_final);
+    let adId = await acharPorNome(deps, token, conta, `${alvo}/ads`, peca.nome_final, descartadosDe(peca.pedido));
     let criouAgora = false;
     if (!adId) {
       const ocupados = await ocupacaoDo(deps, r, token, conta, alvo);

@@ -419,6 +419,18 @@ describe("subir uma peça", () => {
     expect(b.acoes).toEqual([]);
   });
 
+  it("refazer a subida (12/12/2026): o anúncio descartado com o mesmo nome no conjunto não é adotado; cria outro", async () => {
+    const nova = peca({}, { meta_descartados: ["ad-errado"] });
+    const { f, chamadas } = metaFalsa([
+      ["GET", /^adset1\/ads$/, (u) => (u.searchParams.get("filtering") ? { data: [{ id: "ad-errado", name: nova.nome_final }] } : { data: [REF_IMAGEM] })],
+      ...ROTAS_BASE.slice(1),
+    ]);
+    const b = bancoFalso(f, [nova]);
+    await rodar(b.deps);
+    expect(chamadas.some((c) => c.metodo === "POST" && c.caminho === "act_1187337038878748/ads")).toBe(true);
+    expect(b.ultima("c1")).toMatchObject({ meta_ad_id: "ad-novo", subida_status: "criado" });
+  });
+
   it("conjunto novo: copia o modelo UMA vez, com o nome e a verba do pedido em centavos; as duas peças entram nele", async () => {
     const { f, chamadas } = metaFalsa([
       ["GET", /^modelo1$/, () => ({ id: "modelo1", campaign_id: "camp1", daily_budget: "5000" })],
@@ -517,6 +529,17 @@ describe("subir uma peça", () => {
         "campanha:criar:camp-nova", "conjunto:criar:adset-novo", "anuncio:criar:ad-novo", "anuncio:criar:ad-novo",
       ]);
       expect(b.eventos.map((e) => e.tipo)).toEqual(["campanha_criada", "conjunto_criado"]);
+    });
+
+    it("refazer a subida na mesma conta: a campanha descartada com o mesmo nome não é reaproveitada; copia de novo", async () => {
+      const rotas = rotasDaNova({ daily_budget: "8000" }, {});
+      rotas[1] = ["GET", /^act_1187337038878748\/campaigns$/, () => ({ data: [{ id: "camp-errada", name: "LP_LEAD_POS-NUTRICAO-EBOOK" }] })];
+      const { f, chamadas } = metaFalsa(rotas);
+      const b = bancoFalso(f, [peca({}, { ...PED_NOVA, meta_descartados: ["camp-errada", "adset-errado", "ad-errado"] })]);
+      const r = await rodar(b.deps);
+      expect(r.pecas.criados).toBe(1);
+      expect(chamadas.filter((c) => c.caminho === "campmodelo/copies")).toHaveLength(1);
+      expect(b.pedidos.p1[0]).toEqual({ meta_campanha_criada_id: "camp-nova" });
     });
 
     it("campanha já criada numa rodada anterior (o conjunto falhou depois): usa a gravada e a verba vai no conjunto", async () => {
