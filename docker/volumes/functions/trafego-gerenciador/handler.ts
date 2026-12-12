@@ -10,10 +10,23 @@
 //
 // Leads do sistema, reuniões e vendas NÃO passam por aqui: vêm da RPC trafego_funil_meta.
 // Este arquivo não importa nada de URL (os testes rodam no vitest); quem liga ao Supabase é o index.
+//
+// COTA DA META (12/12/2026). Os dois aplicativos do sistema na Meta estão no acesso LIMITADO
+// ("development_access"): poucas chamadas por conta de anúncios, e passou disso a Meta recusa tudo
+// daquela conta por uns minutos (código 17, "User request limit reached"). Em 12/12/2026 o diretor
+// abriu a aba (8 contas lidas, 1.133 anúncios só na CA 01), escolheu a CA 01 no filtro 23 s depois,
+// a tela pediu tudo de novo e a conta ficou bloqueada ("toda vez que entro dá erro"). Por isso:
+//   - a leitura de cada conta e período fica guardada (trafego_meta_leituras) e é reaproveitada por
+//     15 min (60 min se o período já acabou); "Atualizar" lê de novo se a guardada passou de 2 min;
+//   - a resposta da Meta diz quanto da cota foi usado e, bloqueada, até quando (cabeçalhos de uso):
+//     fica em trafego_meta_cota e, enquanto durar, a Meta não é chamada: a tela recebe os números
+//     guardados com a hora deles, ou o aviso de quando a Meta libera;
+//   - uma leitura por conta de cada vez (lendo_desde): quem chega junto espera e usa a mesma;
+//   - quem veiculou e está pausado vem por consulta FILTRADA por id, 100 por chamada. O pedido em
+//     lote contava cada item como uma chamada na cota.
 
 export const API = "https://graph.facebook.com/v26.0";
 export const LIMITE_DIAS = 400;
-const LOTE_IDS = 50;
 
 export type Nivel = "campanha" | "conjunto" | "anuncio";
 
@@ -26,8 +39,11 @@ export type Nivel = "campanha" | "conjunto" | "anuncio";
 export const FALHA_DA_META = 503;
 
 export class ErroGerenciador extends Error {
-  /** `limite` = a Meta segurou as consultas da conta (código 17 e parentes): repetir só gasta mais cota. */
-  constructor(public status: number, mensagem: string, public limite = false) {
+  /**
+   * `limite` = a Meta segurou as consultas da conta (código 17 e parentes): repetir só gasta mais cota.
+   * `extra` vai junto no corpo da resposta de erro (ex.: `bloqueada_ate`).
+   */
+  constructor(public status: number, mensagem: string, public limite = false, public extra?: Record<string, unknown>) {
     super(mensagem);
   }
 }
@@ -83,15 +99,71 @@ export interface ContaMeta {
   token: string;
 }
 
+export interface ContaNaResposta {
+  id: string;
+  nome: string | null;
+  /** Não deu para ler da Meta agora. Com `lido_em`, os números vieram da leitura guardada. */
+  erro?: string;
+  /** De quando são os números desta conta (ISO). Sem ele, a conta veio sem números. */
+  lido_em?: string;
+  /** A Meta parou as consultas desta conta até essa hora (ISO): a tela lê de novo depois. */
+  bloqueada_ate?: string;
+}
+
 export interface RespostaMetricas {
   inicio: string;
   fim: string;
   anterior: { inicio: string; fim: string };
+  /** A leitura mais antiga entre as contas que vieram com números. */
   lido_em: string;
-  contas: { id: string; nome: string | null; erro?: string }[];
+  contas: ContaNaResposta[];
   campanhas: LinhaMeta[];
   conjuntos: LinhaMeta[];
   anuncios: LinhaMeta[];
+}
+
+/** O que sai da Meta para uma conta e um período: é o que fica guardado. */
+export interface DadosDaConta {
+  campanhas: LinhaMeta[];
+  conjuntos: LinhaMeta[];
+  anuncios: LinhaMeta[];
+}
+
+export interface LeituraGuardada {
+  conta: string;
+  inicio: string;
+  fim: string;
+  lido_em: string;
+  dados: DadosDaConta;
+}
+
+export interface CotaGuardada {
+  conta: string;
+  bloqueada_ate: string | null;
+}
+
+/** O que a resposta da Meta diz do uso da cota da conta (cabeçalhos de uso). */
+export interface UsoDaMeta {
+  /** O maior percentual de uso que a Meta mandou (passa de 100 quando estoura). */
+  pct: number | null;
+  /** Bloqueada: em quantos segundos a Meta libera (0 = não está bloqueada). */
+  esperaSeg: number;
+  /** Quanto falta para o uso da conta zerar (segundos), quando a Meta manda. */
+  zeraSeg: number;
+  /** "development_access" (acesso limitado) ou "standard_access" (completo). */
+  nivel: string | null;
+}
+
+/** Onde a leitura e a cota ficam guardadas (o index liga ao banco; os testes, à memória). */
+export interface Guarda {
+  leituras(contas: string[], inicio: string, fim: string): Promise<LeituraGuardada[]>;
+  leiturasDaConta(conta: string): Promise<LeituraGuardada[]>;
+  guardarLeitura(l: LeituraGuardada): Promise<void>;
+  cotas(contas: string[]): Promise<CotaGuardada[]>;
+  /** Grava o uso e o bloqueio e solta a vez de ler a conta. */
+  guardarCota(conta: string, c: { bloqueada_ate: string | null; uso_pct: number | null; nivel_acesso: string | null }): Promise<void>;
+  /** Pega a vez de ler a conta na Meta; `false` = outra leitura dela está em andamento. */
+  pegarVez(conta: string, agora: Date): Promise<boolean>;
 }
 
 export interface Dependencias {
@@ -99,6 +171,12 @@ export interface Dependencias {
   agora?: () => Date;
   /** Hora-limite (ms) da resposta inteira: passou, a leitura para com erro claro (o Safari desiste em 60 s). */
   prazo?: number;
+  /** Sem guarda (testes antigos), toda leitura vai à Meta. */
+  guarda?: Guarda;
+  /** Cada resposta da Meta passa por aqui com o uso da cota que ela informou. */
+  aoUso?: (conta: string, uso: UsoDaMeta) => void;
+  /** Espera entre uma olhada e outra quando outra leitura da conta está em andamento. */
+  dormir?: (ms: number) => Promise<void>;
 }
 
 /** Orçamento da resposta inteira, abaixo dos 60 s em que o Safari desiste de esperar. */
@@ -252,8 +330,13 @@ const centavos = (v: unknown): number | null => {
   return x === null || x <= 0 ? null : Math.round(x) / 100;
 };
 
-const CODIGOS_DE_LIMITE = new Set([4, 17, 32, 613, 80004]);
-export const ehLimiteDaMeta = (erro: { code?: number } | undefined) => erro?.code !== undefined && CODIGOS_DE_LIMITE.has(erro.code);
+/**
+ * Recusa por limite de chamadas: 4 (aplicativo), 17 (usuário/conta, subcódigo 2446079), 32 (página),
+ * 613 (conta de anúncios) e 80000 a 80014 (por caso de uso: anúncios, insights, públicos...).
+ */
+const CODIGOS_DE_LIMITE = new Set([4, 17, 32, 613]);
+export const ehLimiteDaMeta = (erro: { code?: number } | undefined) =>
+  erro?.code !== undefined && (CODIGOS_DE_LIMITE.has(erro.code) || (erro.code >= 80000 && erro.code <= 80014));
 
 /**
  * Em quantos minutos a Meta libera a conta de novo, lido do cabeçalho `x-business-use-case-usage`
@@ -302,6 +385,134 @@ export function mensagemDaMeta(erro: { message?: string; code?: number; error_su
 }
 
 // ---------------------------------------------------------------------------------------------
+// Cota da Meta: guardar a leitura, respeitar o bloqueio
+// ---------------------------------------------------------------------------------------------
+
+/** Quanto tempo a leitura guardada vale sem ir à Meta: com o dia de hoje no período, e sem ele. */
+export const GUARDADA_VALE_MS = 15 * 60_000;
+export const GUARDADA_PASSADO_VALE_MS = 60 * 60_000;
+/** "Atualizar" só vai à Meta se a leitura guardada tiver mais que isso. */
+export const ATUALIZAR_DEPOIS_MS = 2 * 60_000;
+/** Bloqueio sem prazo informado: o do acesso limitado da Meta (300 s). */
+export const BLOQUEIO_PADRAO_SEG = 300;
+const BLOQUEIO_MAXIMO_SEG = 24 * 3600;
+/** Uma olhada a cada 1,5 s enquanto outra leitura da mesma conta termina. */
+const ESPERA_PASSO_MS = 1_500;
+const ESPERA_MAX_VOLTAS = 30;
+
+const comoNumero = (v: unknown): number | null => {
+  const x = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  return Number.isFinite(x) ? x : null;
+};
+
+function lerJson(texto: string | null): unknown {
+  if (!texto) return null;
+  try { return JSON.parse(texto); } catch { return null; }
+}
+
+/**
+ * Os cabeçalhos de uso que a Meta manda em cada resposta (variam com a chamada):
+ *   x-business-use-case-usage {"<conta>":[{call_count,total_cputime,total_time,estimated_time_to_regain_access (min),ads_api_access_tier}]}
+ *   x-ad-account-usage        {acc_id_util_pct, reset_time_duration (s), ads_api_access_tier}
+ *   x-fb-ads-insights-throttle {app_id_util_pct, acc_id_util_pct, ads_api_access_tier}
+ *   x-app-usage               {call_count, total_cputime, total_time}
+ * Os percentuais vão até 100 (e passam quando estoura). Conferido na BM 03 e na CA 01 em 12/12/2026.
+ */
+export function lerUsoDaMeta(cabecalhos: Headers, conta: string): UsoDaMeta | null {
+  let pct: number | null = null;
+  let esperaSeg = 0;
+  let zeraSeg = 0;
+  let nivel: string | null = null;
+  let achou = false;
+  const maior = (...v: unknown[]) => {
+    for (const x of v) {
+      const n = comoNumero(x);
+      if (n !== null) { pct = pct === null ? n : Math.max(pct, n); achou = true; }
+    }
+  };
+
+  const buc = lerJson(cabecalhos.get("x-business-use-case-usage")) as Record<string, unknown> | null;
+  if (buc && typeof buc === "object") {
+    const daConta = buc[conta];
+    const listas = Array.isArray(daConta) ? [daConta] : Object.values(buc).filter(Array.isArray);
+    for (const item of listas.flat() as Record<string, unknown>[]) {
+      if (!item || typeof item !== "object") continue;
+      maior(item.call_count, item.total_cputime, item.total_time);
+      const min = comoNumero(item.estimated_time_to_regain_access);
+      if (min && min > 0) esperaSeg = Math.max(esperaSeg, min * 60);
+      if (typeof item.ads_api_access_tier === "string") nivel = item.ads_api_access_tier;
+    }
+  }
+  const contaUso = lerJson(cabecalhos.get("x-ad-account-usage")) as Record<string, unknown> | null;
+  if (contaUso && typeof contaUso === "object") {
+    maior(contaUso.acc_id_util_pct);
+    const zera = comoNumero(contaUso.reset_time_duration);
+    if (zera && zera > 0) {
+      zeraSeg = Math.max(zeraSeg, zera);
+      // no limite, o "zera em" é o tempo de bloqueio
+      if ((comoNumero(contaUso.acc_id_util_pct) ?? 0) >= 100) esperaSeg = Math.max(esperaSeg, zera);
+    }
+    if (typeof contaUso.ads_api_access_tier === "string") nivel = contaUso.ads_api_access_tier;
+  }
+  const insights = lerJson(cabecalhos.get("x-fb-ads-insights-throttle")) as Record<string, unknown> | null;
+  if (insights && typeof insights === "object") {
+    maior(insights.app_id_util_pct, insights.acc_id_util_pct);
+    if (typeof insights.ads_api_access_tier === "string") nivel = insights.ads_api_access_tier;
+  }
+  const app = lerJson(cabecalhos.get("x-app-usage")) as Record<string, unknown> | null;
+  if (app && typeof app === "object") maior(app.call_count, app.total_cputime, app.total_time);
+
+  if (!achou && !nivel && !esperaSeg && !zeraSeg) return null;
+  return { pct, esperaSeg: Math.min(esperaSeg, BLOQUEIO_MAXIMO_SEG), zeraSeg, nivel };
+}
+
+/** O uso de várias respostas da mesma leitura: o maior de cada. */
+export function juntarUso(a: UsoDaMeta | undefined, b: UsoDaMeta): UsoDaMeta {
+  if (!a) return b;
+  return {
+    pct: a.pct === null ? b.pct : b.pct === null ? a.pct : Math.max(a.pct, b.pct),
+    esperaSeg: Math.max(a.esperaSeg, b.esperaSeg),
+    zeraSeg: Math.max(a.zeraSeg, b.zeraSeg),
+    nivel: b.nivel ?? a.nivel,
+  };
+}
+
+/** "09:05" no horário de Brasília (sem horário de verão desde 2019). */
+export function horaDeBrasilia(iso: string): string {
+  const d = new Date(Date.parse(iso) - 3 * 3_600_000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+export const mensagemDeBloqueio = (ateIso: string) =>
+  `A Meta pausou as consultas desta conta até ${horaDeBrasilia(ateIso)} (limite de chamadas).`;
+
+export type Decisao = "usar" | "ler" | "bloqueada";
+
+/**
+ * Ir à Meta ou usar a leitura guardada:
+ *   - guardada ainda valendo (15 min; 60 min se o período já acabou) e sem "Atualizar" → usar;
+ *   - "Atualizar" com a guardada de menos de 2 min → usar (os números não mudaram);
+ *   - conta bloqueada pela Meta → usar a guardada (qualquer idade) ou avisar até quando;
+ *   - o resto → ler.
+ */
+export function decidirLeitura(p: {
+  agora: Date;
+  guardadaEm: string | null;
+  bloqueadaAte: string | null;
+  forcar: boolean;
+  periodoAcabou: boolean;
+}): Decisao {
+  const agora = p.agora.getTime();
+  const idade = p.guardadaEm ? agora - Date.parse(p.guardadaEm) : Infinity;
+  const vale = p.periodoAcabou ? GUARDADA_PASSADO_VALE_MS : GUARDADA_VALE_MS;
+  if (p.guardadaEm && !p.forcar && idade < vale) return "usar";
+  if (p.guardadaEm && p.forcar && idade < ATUALIZAR_DEPOIS_MS) return "usar";
+  const bloqueada = !!p.bloqueadaAte && Date.parse(p.bloqueadaAte) > agora;
+  if (bloqueada) return p.guardadaEm ? "usar" : "bloqueada";
+  return "ler";
+}
+
+// ---------------------------------------------------------------------------------------------
 // Chamadas à Meta
 // ---------------------------------------------------------------------------------------------
 
@@ -337,7 +548,12 @@ async function buscar(deps: Dependencias, url: string, init: RequestInit, conta:
   const controle = new AbortController();
   const relogio = setTimeout(() => controle.abort(), LIMITE_CHAMADA_MS);
   try {
-    return await deps.fetch(url, { ...init, signal: controle.signal });
+    const r = await deps.fetch(url, { ...init, signal: controle.signal });
+    if (deps.aoUso && r.headers) {
+      const uso = lerUsoDaMeta(r.headers, conta);
+      if (uso) deps.aoUso(conta, uso);
+    }
+    return r;
   } catch (e) {
     if (controle.signal.aborted) {
       throw new ErroGerenciador(FALHA_DA_META, `A Meta demorou mais de ${LIMITE_CHAMADA_MS / 1000} s para responder na conta ${conta}. Tente um período menor ou uma conta por vez.`);
@@ -365,6 +581,13 @@ async function lerPaginas<T>(deps: Dependencias, primeira: string, token: string
     const menor: string | null = pagina.error ? paginaMenor(url, pagina.error) : null;
     if (menor) { url = menor; voltas--; maxVoltas *= 2; continue; }
     if (pagina.error || !r.ok) logarErroDaMeta(conta, rotuloDaChamada(url), pagina.error, r.status, r);
+    if (pagina.error && ehLimiteDaMeta(pagina.error)) {
+      // A Meta bloqueou a conta: o prazo vem nos cabeçalhos desta mesma resposta (sem ele, os 300 s do
+      // acesso limitado) e vai para trafego_meta_cota pelo aoUso; até lá a edge não chama a Meta.
+      const uso = r.headers ? lerUsoDaMeta(r.headers, conta) : null;
+      const espera = uso?.esperaSeg || uso?.zeraSeg || BLOQUEIO_PADRAO_SEG;
+      deps.aoUso?.(conta, { pct: uso?.pct ?? null, esperaSeg: espera, zeraSeg: uso?.zeraSeg ?? 0, nivel: uso?.nivel ?? null });
+    }
     if (pagina.error) throw erroDaMeta(pagina.error, conta, r);
     if (!r.ok) throw new ErroGerenciador(FALHA_DA_META, `A Meta respondeu ${r.status}.`);
     if (pagina.data) saida.push(...pagina.data);
@@ -393,8 +616,12 @@ const CAMPOS_BASE = "spend,impressions,reach,frequency,inline_link_clicks,action
  */
 const CAMPOS_ANUNCIO = "creative.thumbnail_width(160).thumbnail_height(160){id,thumbnail_url,image_url}";
 const CAMPOS_PECA = "object_story_spec{link_data{picture},video_data{image_url}},asset_feed_spec{images{url},videos{thumbnail_url}}";
-/** Teto de criativos completados por conta e leitura (2 lotes). */
+const CAMPOS_PECA_DO_ANUNCIO = `id,creative{id,${CAMPOS_PECA}}`;
+/** Teto de criativos completados por conta e leitura (2 chamadas). */
 const MAX_PECAS_COMPLETAR = 100;
+/** Ids por chamada na consulta filtrada (a URL fica em ~3 KB). Com a peça, 50 (os campos pesam). */
+const IDS_POR_CHAMADA = 100;
+const PECAS_POR_CHAMADA = 50;
 const CAMPOS_OBJETO: Record<Nivel, string> = {
   campanha: "id,name,status,effective_status,daily_budget,lifetime_budget,objective,stop_time",
   conjunto: "id,name,status,effective_status,daily_budget,lifetime_budget,campaign_id,end_time",
@@ -423,21 +650,34 @@ const urlLista = (conta: string, nivel: Nivel) =>
   `${API}/act_${conta}/${EDGE_LISTA[nivel]}?fields=${CAMPOS_OBJETO[nivel]}` +
   `&effective_status=${encodeURIComponent(JSON.stringify(ATIVOS[nivel]))}&limit=500`;
 
+/** A lista da conta só com os ids pedidos (sem filtro de status: vem o pausado também). */
+export const urlPorIds = (conta: string, nivel: Nivel, ids: string[], campos: string, limite: number) =>
+  `${API}/act_${conta}/${EDGE_LISTA[nivel]}?fields=${campos}` +
+  `&filtering=${encodeURIComponent(JSON.stringify([{ field: "id", operator: "IN", value: ids }]))}&limit=${limite}`;
+
 /**
- * Quem veiculou e hoje está pausado, pelos ids, no PEDIDO EM LOTE da Meta (até 50 por lote, lotes
- * em paralelo). O `?ids=` foi desligado na v26.0 ("The ids query parameter is deprecated in v26.0+",
- * 05/12/2026, na CA 01, BM 02 QUALI e BM 02 PETS). Item que a Meta não devolve (apagado, sem acesso)
- * fica de fora: a linha sai com o nome do insight.
+ * Quem veiculou e hoje está pausado: a lista da conta FILTRADA pelos ids, 100 por chamada (12/12/2026).
+ * Antes ia no pedido em lote da Meta, e cada item do lote conta como uma chamada na cota: a CA 01
+ * gastava a cota inteira do acesso limitado numa leitura só. O `?ids=` foi desligado na v26.0
+ * (05/12/2026). Conferido na BM 03 em 12/12/2026: o filtro `id IN` devolve só os pedidos, pausados
+ * inclusive. Item que a Meta não devolve (apagado, sem acesso) fica de fora: a linha sai com o nome do insight.
  */
-async function lerPorIds(deps: Dependencias, ids: string[], nivel: Nivel, token: string, conta: string): Promise<ObjetoMeta[]> {
-  return lerEmLote(deps, ids, CAMPOS_OBJETO[nivel], token, conta);
+async function lerPorIds(
+  deps: Dependencias, ids: string[], nivel: Nivel, token: string, conta: string,
+  campos = CAMPOS_OBJETO[nivel], porChamada = IDS_POR_CHAMADA,
+): Promise<ObjetoMeta[]> {
+  const blocos: string[][] = [];
+  for (let i = 0; i < ids.length; i += porChamada) blocos.push(ids.slice(i, i + porChamada));
+  const partes = await Promise.all(blocos.map((b) => lerPaginas<ObjetoMeta>(deps, urlPorIds(conta, nivel, b, campos, porChamada), token, conta)));
+  return partes.flat();
 }
 
 /**
  * A peça de quem a lista leve deixou sem `image_url` (foto do perfil no lugar da peça, vídeo cuja capa
- * grande só vem no object_story_spec, criativo dinâmico): os campos pesados do criativo, pelo id dele,
- * em lote. Na BM 03 (09/12/2026) foram 82 de 496. Falhar aqui não derruba a conta: o anúncio fica sem a peça.
- * Quem veiculou no período vem primeiro (é o que aparece na tabela sem o "mostrar também").
+ * grande só vem no object_story_spec, criativo dinâmico): os campos pesados do criativo, pela lista de
+ * anúncios filtrada pelos ids, 50 por chamada. Na BM 03 (09/12/2026) foram 82 de 496. Falhar aqui não
+ * derruba a conta: o anúncio fica sem a peça. Quem veiculou no período vem primeiro (é o que aparece na
+ * tabela sem o "mostrar também").
  */
 async function completarPecas(deps: Dependencias, anuncios: ObjetoMeta[], veicularam: Set<string>, token: string, conta: string) {
   const precisam = anuncios.filter((o) => {
@@ -448,47 +688,15 @@ async function completarPecas(deps: Dependencias, anuncios: ObjetoMeta[], veicul
   const alvo = precisam.slice(0, MAX_PECAS_COMPLETAR);
   if (!alvo.length) return;
   try {
-    const achados = await lerEmLote(deps, [...new Set(alvo.map((o) => String(o.creative!.id)))], CAMPOS_PECA, token, conta);
-    const porId = new Map(achados.map((c) => [String(c.id), c as CriativoMeta]));
+    const achados = await lerPorIds(deps, [...new Set(alvo.map((o) => String(o.id)))], "anuncio", token, conta, CAMPOS_PECA_DO_ANUNCIO, PECAS_POR_CHAMADA);
+    const porAnuncio = new Map(achados.map((a) => [String(a.id), a.creative]));
     for (const o of alvo) {
-      const extra = porId.get(String(o.creative!.id));
+      const extra = porAnuncio.get(String(o.id));
       if (extra) o.creative = { ...o.creative, ...extra, thumbnail_url: o.creative!.thumbnail_url, image_url: o.creative!.image_url };
     }
   } catch {
     /* sem a peça desses: a tabela mostra o quadro vazio, os números não dependem disso */
   }
-}
-
-async function lerEmLote(deps: Dependencias, ids: string[], camposBrutos: string, token: string, conta: string): Promise<ObjetoMeta[]> {
-  const lotes: string[][] = [];
-  for (let i = 0; i < ids.length; i += LOTE_IDS) lotes.push(ids.slice(i, i + LOTE_IDS));
-  const campos = encodeURIComponent(camposBrutos);
-  const partes = await Promise.all(lotes.map(async (lote) => {
-    const pedidos = lote.map((id) => ({ method: "GET", relative_url: `${id}?fields=${campos}` }));
-    const r = await buscar(deps, `${API}/`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ batch: JSON.stringify(pedidos), include_headers: "false" }).toString(),
-    }, conta);
-    const corpo = (await r.json().catch(() => null)) as
-      | ({ code?: number; body?: string } | null)[]
-      | { error?: { message?: string; code?: number } }
-      | null;
-    if (!Array.isArray(corpo)) {
-      logarErroDaMeta(conta, "lote", corpo?.error, r.status, r);
-      throw erroDaMeta(corpo?.error, conta, r);
-    }
-    const achados: ObjetoMeta[] = [];
-    for (const item of corpo) {
-      if (!item || item.code !== 200 || !item.body) continue;
-      try {
-        const obj = JSON.parse(item.body) as ObjetoMeta;
-        if (obj?.id) achados.push(obj);
-      } catch { /* resposta quebrada de um item: fica com o nome do insight */ }
-    }
-    return achados;
-  }));
-  return partes.flat();
 }
 
 /** "2026-12-01T23:59:00-0300" (o formato da Meta) em ISO UTC; o Safari não lê o fuso sem os dois-pontos. */
@@ -525,7 +733,7 @@ function linhaDoObjeto(conta: string, nivel: Nivel, o: ObjetoMeta | undefined, i
   };
 }
 
-async function lerConta(deps: Dependencias, conta: ContaMeta, inicio: string, fim: string, ant: { inicio: string; fim: string }) {
+async function lerConta(deps: Dependencias, conta: ContaMeta, inicio: string, fim: string, ant: { inicio: string; fim: string }): Promise<DadosDaConta> {
   const c = contaSemPrefixo(conta.id);
   const [insC, insS, insA, insAnt, listaC, listaS, listaA] = await Promise.all([
     lerPaginas<LinhaInsight>(deps, urlInsights(c, "campanha", inicio, fim, `campaign_id,campaign_name,${CAMPOS_BASE}`), conta.token, c),
@@ -586,53 +794,230 @@ async function lerConta(deps: Dependencias, conta: ContaMeta, inicio: string, fi
   }
   // O anterior de conjunto e campanha é a soma dos anúncios (só o que soma).
   const somaAnt = (filtro: (a: LinhaMeta) => boolean) =>
-    anuncios.filter(filtro).reduce((s, a) => somar(s, a.anterior ?? ZERO), { ...ZERO, alcance: null });
+    anuncios.filter(filtro).reduce<Numeros>((s, a) => somar(s, a.anterior ?? ZERO), { ...ZERO, alcance: null });
   for (const s of conjuntos) s.anterior = somaAnt((a) => a.conjunto_id === s.id);
   for (const k of campanhas) k.anterior = somaAnt((a) => a.campanha_id === k.id);
   return { campanhas, conjuntos, anuncios };
 }
 
+/** O que cada conta trouxe para a resposta. */
+interface ParteDaConta {
+  conta: ContaMeta;
+  dados?: DadosDaConta;
+  lido_em?: string;
+  erro?: string;
+  bloqueada_ate?: string;
+  /** O erro é o limite de chamadas da Meta (a tela não repete). */
+  limite?: boolean;
+}
+
+/** Tempo que uma leitura precisa para caber no prazo (a CA 01 leva ~12 s). */
+const LEITURA_MINIMA_MS = 15_000;
+
+function logarFalhaDaGuarda(onde: string, e: unknown) {
+  console.log(`[trafego-gerenciador] guarda (${onde}): ${e instanceof Error ? e.message : String(e)}`);
+}
+
+/** `forcar` do corpo ("Atualizar"): `true` = todas; lista = só essas contas. */
+function contasForcadas(v: unknown): (conta: string) => boolean {
+  if (v === true) return () => true;
+  if (Array.isArray(v)) {
+    const s = new Set(v.filter((c): c is string => typeof c === "string").map(contaSemPrefixo));
+    return (c) => s.has(c);
+  }
+  return () => false;
+}
+
+/**
+ * Uma leitura por conta de cada vez: quem chega com outra em andamento espera. Se a outra trouxe este
+ * mesmo período, usa a dela (nenhuma chamada a mais na Meta); se era outro período, lê depois dela.
+ */
+async function esperarVez(deps: Dependencias, guarda: Guarda, conta: string, inicio: string, fim: string): Promise<"minha" | "sem tempo" | LeituraGuardada> {
+  const agora = () => deps.agora?.() ?? new Date();
+  const dormir = deps.dormir ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const desde = agora().getTime();
+  for (let volta = 0; volta < ESPERA_MAX_VOLTAS; volta++) {
+    // sem dar para conferir a vez, lê (melhor que travar a tela)
+    const minha = await guarda.pegarVez(conta, agora()).catch((e) => { logarFalhaDaGuarda("pegar a vez", e); return true; });
+    if (minha) return "minha";
+    if (deps.prazo && Date.now() + ESPERA_PASSO_MS + LEITURA_MINIMA_MS > deps.prazo) return "sem tempo";
+    await dormir(ESPERA_PASSO_MS);
+    const nova = (await guarda.leituras([conta], inicio, fim).catch(() => [] as LeituraGuardada[]))[0];
+    if (nova && Date.parse(nova.lido_em) >= desde) return nova;
+  }
+  return "sem tempo";
+}
+
+async function lerUmaConta(deps: Dependencias, conta: ContaMeta, p: {
+  inicio: string;
+  fim: string;
+  ant: { inicio: string; fim: string };
+  forcar: boolean;
+  periodoAcabou: boolean;
+  guardada?: LeituraGuardada;
+  cota?: CotaGuardada;
+}): Promise<ParteDaConta> {
+  const agora = () => deps.agora?.() ?? new Date();
+  const c = contaSemPrefixo(conta.id);
+  const guarda = deps.guarda;
+  const daGuardada = (g: LeituraGuardada, extra: Partial<ParteDaConta> = {}): ParteDaConta => ({ conta, dados: g.dados, lido_em: g.lido_em, ...extra });
+  const bloqueadaAte = p.cota?.bloqueada_ate ?? null;
+  const entrada = { agora: agora(), guardadaEm: p.guardada?.lido_em ?? null, bloqueadaAte, forcar: p.forcar, periodoAcabou: p.periodoAcabou };
+  const decisao = decidirLeitura(entrada);
+  if (decisao === "usar") {
+    // só avisa do bloqueio quando foi ele que segurou uma leitura que ia acontecer
+    const porCausaDoBloqueio = decidirLeitura({ ...entrada, bloqueadaAte: null }) === "ler";
+    return daGuardada(p.guardada!, porCausaDoBloqueio ? { erro: mensagemDeBloqueio(bloqueadaAte!), bloqueada_ate: bloqueadaAte! } : {});
+  }
+  if (decisao === "bloqueada") {
+    console.log(`[trafego-gerenciador] conta ${c} ${p.inicio}..${p.fim}: bloqueada pela Meta até ${bloqueadaAte}, sem leitura guardada`);
+    return { conta, erro: mensagemDeBloqueio(bloqueadaAte!), bloqueada_ate: bloqueadaAte!, limite: true };
+  }
+
+  if (guarda) {
+    const vez = await esperarVez(deps, guarda, c, p.inicio, p.fim);
+    if (vez === "sem tempo") {
+      const msg = "Outra leitura desta conta na Meta ainda não terminou. Tente de novo em alguns segundos.";
+      return p.guardada ? daGuardada(p.guardada, { erro: msg }) : { conta, erro: msg };
+    }
+    if (vez !== "minha") return daGuardada(vez);
+  }
+
+  let uso: UsoDaMeta | undefined;
+  const depsDaConta: Dependencias = {
+    ...deps,
+    aoUso: (cc, u) => {
+      if (cc === c) uso = juntarUso(uso, u);
+      deps.aoUso?.(cc, u);
+    },
+  };
+  const t0 = Date.now();
+  let parte: ParteDaConta;
+  try {
+    const dados = await lerConta(depsDaConta, conta, p.inicio, p.fim, p.ant);
+    const lido_em = agora().toISOString();
+    console.log(`[trafego-gerenciador] conta ${c} ${p.inicio}..${p.fim}: ${Date.now() - t0} ms, ${dados.anuncios.length} anúncios, uso da cota ${uso?.pct ?? "?"}% (${uso?.nivel ?? "?"})`);
+    if (guarda) await guarda.guardarLeitura({ conta: c, inicio: p.inicio, fim: p.fim, lido_em, dados }).catch((e) => logarFalhaDaGuarda("guardar leitura", e));
+    parte = { conta, dados, lido_em };
+  } catch (e) {
+    const erro = e instanceof Error ? e.message : String(e);
+    console.log(`[trafego-gerenciador] conta ${c} ${p.inicio}..${p.fim}: erro em ${Date.now() - t0} ms: ${erro}`);
+    const limite = e instanceof ErroGerenciador && e.limite;
+    parte = p.guardada ? daGuardada(p.guardada, { erro, limite }) : { conta, erro, limite };
+  }
+  // A Meta disse que bloqueou (recusa por limite, ou o prazo nos cabeçalhos): até lá ninguém chama.
+  const bloqueio = uso?.esperaSeg ? new Date(agora().getTime() + uso.esperaSeg * 1000).toISOString() : null;
+  if (bloqueio && parte.erro) {
+    parte = { ...parte, erro: mensagemDeBloqueio(bloqueio), bloqueada_ate: bloqueio, limite: true };
+  }
+  if (guarda) {
+    await guarda.guardarCota(c, { bloqueada_ate: bloqueio, uso_pct: uso?.pct ?? null, nivel_acesso: uso?.nivel ?? null })
+      .catch((e) => logarFalhaDaGuarda("guardar cota", e));
+  }
+  return parte;
+}
+
 export async function lerMetricas(
   deps: Dependencias,
   contas: ContaMeta[],
-  corpo: { inicio?: unknown; fim?: unknown; contas?: unknown },
+  corpo: { inicio?: unknown; fim?: unknown; contas?: unknown; forcar?: unknown },
 ): Promise<RespostaMetricas> {
+  const agora = () => deps.agora?.() ?? new Date();
   const pedido = validarPeriodo(corpo.inicio, corpo.fim);
-  const { inicio, fim } = periodoAteHoje(pedido.inicio, pedido.fim, hojeEmBrasilia(deps.agora?.() ?? new Date()));
+  const hoje = hojeEmBrasilia(agora());
+  const { inicio, fim } = periodoAteHoje(pedido.inicio, pedido.fim, hoje);
   const filtro = Array.isArray(corpo.contas)
     ? new Set(corpo.contas.filter((c): c is string => typeof c === "string").map(contaSemPrefixo))
     : null;
   const escolhidas = contas.filter((c) => !filtro || filtro.has(contaSemPrefixo(c.id)));
+  const forcada = contasForcadas(corpo.forcar);
   const ant = periodoAnterior(inicio, fim);
   deps = { ...deps, prazo: deps.prazo ?? Date.now() + PRAZO_TOTAL_MS };
+
+  const guarda = deps.guarda;
+  const ids = escolhidas.map((c) => contaSemPrefixo(c.id));
+  const [guardadas, cotas] = guarda && ids.length
+    ? await Promise.all([
+      guarda.leituras(ids, inicio, fim).catch((e) => { logarFalhaDaGuarda("ler leituras", e); return [] as LeituraGuardada[]; }),
+      guarda.cotas(ids).catch((e) => { logarFalhaDaGuarda("ler cotas", e); return [] as CotaGuardada[]; }),
+    ])
+    : [[] as LeituraGuardada[], [] as CotaGuardada[]];
+  const guardadaDe = new Map(guardadas.map((g) => [contaSemPrefixo(g.conta), g]));
+  const cotaDe = new Map(cotas.map((q) => [contaSemPrefixo(q.conta), q]));
+
+  const partes = await Promise.all(escolhidas.map((conta) => {
+    const c = contaSemPrefixo(conta.id);
+    return lerUmaConta(deps, conta, {
+      inicio, fim, ant, forcar: forcada(c), periodoAcabou: fim < hoje, guardada: guardadaDe.get(c), cota: cotaDe.get(c),
+    });
+  }));
+
   const saida: RespostaMetricas = {
-    inicio, fim, anterior: ant, lido_em: (deps.agora?.() ?? new Date()).toISOString(),
+    inicio, fim, anterior: ant, lido_em: agora().toISOString(),
     contas: [], campanhas: [], conjuntos: [], anuncios: [],
   };
-  const partes = await Promise.all(escolhidas.map(async (conta) => {
-    const t0 = Date.now();
-    try {
-      const dados = await lerConta(deps, conta, inicio, fim, ant);
-      console.log(`[trafego-gerenciador] conta ${contaSemPrefixo(conta.id)} ${inicio}..${fim}: ${Date.now() - t0} ms, ${dados.anuncios.length} anúncios`);
-      return { conta, dados };
-    } catch (e) {
-      const erro = e instanceof Error ? e.message : String(e);
-      console.log(`[trafego-gerenciador] conta ${contaSemPrefixo(conta.id)} ${inicio}..${fim}: erro em ${Date.now() - t0} ms: ${erro}`);
-      return { conta, erro, limite: e instanceof ErroGerenciador && e.limite };
-    }
-  }));
+  let maisAntiga: string | null = null;
   for (const p of partes) {
-    saida.contas.push({ id: contaSemPrefixo(p.conta.id), nome: p.conta.nome, ...(p.erro ? { erro: p.erro } : {}) });
+    saida.contas.push({
+      id: contaSemPrefixo(p.conta.id),
+      nome: p.conta.nome,
+      ...(p.erro ? { erro: p.erro } : {}),
+      ...(p.lido_em ? { lido_em: p.lido_em } : {}),
+      ...(p.bloqueada_ate ? { bloqueada_ate: p.bloqueada_ate } : {}),
+    });
     if (p.dados) {
       saida.campanhas.push(...p.dados.campanhas);
       saida.conjuntos.push(...p.dados.conjuntos);
       saida.anuncios.push(...p.dados.anuncios);
     }
+    if (p.lido_em && (!maisAntiga || Date.parse(p.lido_em) < Date.parse(maisAntiga))) maisAntiga = p.lido_em;
   }
-  if (escolhidas.length && partes.every((p) => p.erro)) {
-    throw new ErroGerenciador(FALHA_DA_META, partes[0].erro ?? "A Meta não respondeu.", partes.every((p) => p.limite));
+  if (maisAntiga) saida.lido_em = maisAntiga;
+  if (escolhidas.length && partes.every((p) => !p.dados)) {
+    const bloqueio = partes.map((p) => p.bloqueada_ate).filter((b): b is string => !!b).sort()[0];
+    throw new ErroGerenciador(
+      FALHA_DA_META, partes[0].erro ?? "A Meta não respondeu.", partes.every((p) => p.limite),
+      bloqueio ? { bloqueada_ate: bloqueio } : undefined,
+    );
   }
   return saida;
+}
+
+/**
+ * Pausou ou ativou pelo sistema: a mesma troca da tela (useMudarStatusNaMeta) vale para a leitura
+ * guardada, senão a próxima abertura traria o status de antes por até 15 min.
+ */
+export function aplicarStatus(
+  dados: DadosDaConta,
+  pedido: Pick<PedidoStatus, "nivel" | "id" | "ativo">,
+  r: { status: string | null; status_efetivo: string | null },
+): DadosDaConta {
+  const chavePai = pedido.nivel === "campanha" ? "campanha_id" : pedido.nivel === "conjunto" ? "conjunto_id" : null;
+  const herdado = pedido.nivel === "campanha" ? "CAMPAIGN_PAUSED" : "ADSET_PAUSED";
+  const trocar = (l: LinhaMeta): LinhaMeta => {
+    if (l.id === pedido.id) return { ...l, status: r.status, status_efetivo: r.status_efetivo };
+    if (!chavePai || l[chavePai] !== pedido.id || l.status !== "ACTIVE") return l;
+    if (!pedido.ativo && l.status_efetivo === "ACTIVE") return { ...l, status_efetivo: herdado };
+    if (pedido.ativo && l.status_efetivo === herdado) return { ...l, status_efetivo: "ACTIVE" };
+    return l;
+  };
+  return { campanhas: dados.campanhas.map(trocar), conjuntos: dados.conjuntos.map(trocar), anuncios: dados.anuncios.map(trocar) };
+}
+
+/** Aplica a pausa ou a ativação em toda leitura guardada da conta que tem o item. Devolve quantas mudaram. */
+export async function atualizarLeiturasGuardadas(
+  guarda: Guarda,
+  pedido: PedidoStatus,
+  r: { status: string | null; status_efetivo: string | null },
+): Promise<number> {
+  let mudaram = 0;
+  for (const l of await guarda.leiturasDaConta(pedido.conta)) {
+    const tem = [l.dados.campanhas, l.dados.conjuntos, l.dados.anuncios].some((lista) => lista.some((x) => x.id === pedido.id));
+    if (!tem) continue;
+    await guarda.guardarLeitura({ ...l, dados: aplicarStatus(l.dados, pedido, r) });
+    mudaram++;
+  }
+  return mudaram;
 }
 
 // ---------------------------------------------------------------------------------------------

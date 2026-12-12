@@ -5,12 +5,78 @@
 //   { "acao": "status", "conta": "1187337038878748", "nivel": "anuncio", "id": "1202…", "ativo": false }
 // Ver: trafego_pode_ver (Marketing e diretoria). Pausar e ativar: trafego_pode_operar_meta (diretoria e
 // o gestor de tráfego avisado na aprovação). Token: o de meta_accounts, que não sai do servidor.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+// A chave de serviço só LÊ (conferência pelo próprio servidor): pausar e ativar pede a sessão de alguém.
+// "forcar" (botão Atualizar): true ou a lista de contas a ler de novo, se a guardada passou de 2 min.
+// A leitura guardada e a cota de cada conta: trafego_meta_leituras e trafego_meta_cota (só a service_role).
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import {
-  contaSemPrefixo, ErroGerenciador, lerMetricas, mudarStatus, validarPedidoStatus, type ContaMeta,
+  atualizarLeiturasGuardadas, contaSemPrefixo, ErroGerenciador, lerMetricas, mudarStatus, validarPedidoStatus,
+  type ContaMeta, type CotaGuardada, type Guarda, type LeituraGuardada,
 } from "./handler.ts";
+
+/** Quanto tempo a vez de ler uma conta fica presa se a leitura morrer no meio (o prazo é 50 s). */
+const VEZ_EXPIRA_MS = 60_000;
+/** Leitura guardada mais velha que isso é apagada (a tela reaproveita por no máximo 1 h). */
+const LEITURA_APAGA_MS = 3 * 86_400_000;
+
+const iso = (v: string | null | undefined) => (v ? new Date(v).toISOString() : null);
+
+function guardaNoBanco(admin: SupabaseClient): Guarda {
+  const leituraDaLinha = (r: { conta: string; inicio: string; fim: string; lido_em: string; dados: LeituraGuardada["dados"] }): LeituraGuardada =>
+    ({ conta: r.conta, inicio: r.inicio, fim: r.fim, lido_em: iso(r.lido_em)!, dados: r.dados });
+  return {
+    async leituras(contas, inicio, fim) {
+      const { data, error } = await admin.from("trafego_meta_leituras")
+        .select("conta, inicio, fim, lido_em, dados").in("conta", contas).eq("inicio", inicio).eq("fim", fim);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map(leituraDaLinha);
+    },
+    async leiturasDaConta(conta) {
+      const { data, error } = await admin.from("trafego_meta_leituras")
+        .select("conta, inicio, fim, lido_em, dados").eq("conta", conta);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map(leituraDaLinha);
+    },
+    async guardarLeitura(l) {
+      const { error } = await admin.from("trafego_meta_leituras")
+        .upsert({ conta: l.conta, inicio: l.inicio, fim: l.fim, lido_em: l.lido_em, dados: l.dados }, { onConflict: "conta,inicio,fim" });
+      if (error) throw new Error(error.message);
+      await admin.from("trafego_meta_leituras").delete().lt("lido_em", new Date(Date.now() - LEITURA_APAGA_MS).toISOString());
+    },
+    async cotas(contas) {
+      const { data, error } = await admin.from("trafego_meta_cota").select("conta, bloqueada_ate").in("conta", contas);
+      if (error) throw new Error(error.message);
+      return ((data ?? []) as { conta: string; bloqueada_ate: string | null }[])
+        .map((r): CotaGuardada => ({ conta: r.conta, bloqueada_ate: iso(r.bloqueada_ate) }));
+    },
+    async guardarCota(conta, c) {
+      const { error } = await admin.from("trafego_meta_cota").upsert({
+        conta,
+        bloqueada_ate: c.bloqueada_ate,
+        // sem número da Meta nesta leitura, fica o último que ela mandou
+        ...(c.uso_pct !== null ? { uso_pct: c.uso_pct } : {}),
+        ...(c.nivel_acesso ? { nivel_acesso: c.nivel_acesso } : {}),
+        lendo_desde: null,
+        atualizado_em: new Date().toISOString(),
+      }, { onConflict: "conta" });
+      if (error) throw new Error(error.message);
+    },
+    async pegarVez(conta, agora) {
+      // a linha da conta precisa existir para a troca condicional abaixo
+      await admin.from("trafego_meta_cota").upsert({ conta }, { onConflict: "conta", ignoreDuplicates: true });
+      const expirou = new Date(agora.getTime() - VEZ_EXPIRA_MS).toISOString();
+      const { data, error } = await admin.from("trafego_meta_cota")
+        .update({ lendo_desde: agora.toISOString() })
+        .eq("conta", conta)
+        .or(`lendo_desde.is.null,lendo_desde.lt.${expirou}`)
+        .select("conta");
+      if (error) throw new Error(error.message);
+      return (data ?? []).length > 0;
+    },
+  };
+}
 
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -21,13 +87,14 @@ Deno.serve(async (req) => {
 
   let chamador;
   try {
-    chamador = await exigirAcesso(req, { usuario: true, rpcPermissao: "trafego_pode_ver" });
+    chamador = await exigirAcesso(req, { usuario: true, rpcPermissao: "trafego_pode_ver", servico: true });
   } catch (e) {
     return respostaAcessoNegado(e, corsHeaders);
   }
 
   const url = Deno.env.get("SUPABASE_URL")!;
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const guarda = guardaNoBanco(admin);
   const corpo = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
   const lerContas = async (): Promise<ContaMeta[]> => {
@@ -43,12 +110,13 @@ Deno.serve(async (req) => {
 
   try {
     if (corpo.acao === "metricas") {
-      return json(await lerMetricas({ fetch }, await lerContas(), corpo));
+      return json(await lerMetricas({ fetch, guarda }, await lerContas(), corpo));
     }
 
     if (corpo.acao === "status") {
       // Pausar e ativar é de quem opera o tráfego; a conferência roda com a sessão da pessoa.
-      const token = chamador.tipo === "usuario" ? chamador.token : "";
+      if (chamador.tipo !== "usuario") return json({ error: "Pausar e ativar pede a sessão de alguém da diretoria ou do tráfego." }, 403);
+      const token = chamador.token;
       const r = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/trafego_pode_operar_meta`, {
         method: "POST",
         headers: {
@@ -76,6 +144,9 @@ Deno.serve(async (req) => {
       try {
         const feito = await mudarStatus({ fetch }, conta, pedido);
         await registrar({ objeto_nome: feito.nome, status_depois: feito.status_efetivo ?? feito.status });
+        // a leitura guardada muda junto: quem abrir a aba agora já vê pausado (ou ativo)
+        await atualizarLeiturasGuardadas(guarda, pedido, feito)
+          .catch((e) => console.log(`[trafego-gerenciador] guarda (status): ${e instanceof Error ? e.message : String(e)}`));
         return json(feito);
       } catch (e) {
         await registrar({ erro: e instanceof Error ? e.message : String(e) });
@@ -85,7 +156,7 @@ Deno.serve(async (req) => {
 
     return json({ error: "Ação desconhecida." }, 400);
   } catch (e) {
-    if (e instanceof ErroGerenciador) return json({ error: e.message, ...(e.limite ? { limite: true } : {}) }, e.status);
+    if (e instanceof ErroGerenciador) return json({ error: e.message, ...(e.limite ? { limite: true } : {}), ...(e.extra ?? {}) }, e.status);
     console.error("trafego-gerenciador", e);
     return json({ error: "Não deu para falar com a Meta agora. Tente de novo." }, 500);
   }

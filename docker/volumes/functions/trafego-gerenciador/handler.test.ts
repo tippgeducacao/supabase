@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
-  dataDaMeta, ehFotoDoPerfil, ErroGerenciador, minutosParaVoltar, rotuloDaChamada, hojeEmBrasilia, imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, mensagemDaMeta, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
-  validarPedidoStatus, validarPeriodo,
-  type ContaMeta,
+  aplicarStatus, atualizarLeiturasGuardadas, dataDaMeta, decidirLeitura, ehFotoDoPerfil, ehLimiteDaMeta, ErroGerenciador, rotuloDaChamada, hojeEmBrasilia, horaDeBrasilia,
+  imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, lerUsoDaMeta, mensagemDaMeta, minutosParaVoltar, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
+  urlPorIds, validarPedidoStatus, validarPeriodo,
+  type ContaMeta, type CotaGuardada, type DadosDaConta, type Guarda, type LeituraGuardada, type LinhaMeta,
 } from "./handler";
 
-const resp = (corpo: unknown, status = 200) =>
-  new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
+const resp = (corpo: unknown, status = 200, cabecalhos: Record<string, string> = {}) =>
+  new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json", ...cabecalhos } });
 
 /** fetch falso: cada rota responde pelo pedaço da URL; guarda o que foi chamado. */
 function falsoFetch(rotas: [RegExp, (url: string, init?: RequestInit) => unknown][]) {
@@ -111,6 +112,9 @@ describe("lerMetricas", () => {
     [/act_111\/insights\?level=ad.*"since":"2026-11-20"/, () => ({
       data: [{ ad_id: "a1", spend: "100", impressions: "10000", inline_link_clicks: "200", actions: [{ action_type: "lead", value: "10" }] }],
     })],
+    // quem veiculou e não está na lista de ativos: a lista FILTRADA pelos ids (c2 existe pausada; a9 foi apagado)
+    [/act_111\/campaigns\?.*filtering=.*"c2"/, () => ({ data: [{ id: "c2", name: "LP_POS-QUALI antiga", status: "PAUSED", effective_status: "PAUSED", lifetime_budget: "100000" }] })],
+    [/act_111\/(ads|adsets)\?.*filtering=/, () => ({ data: [] })],
     [/act_111\/campaigns\?/, () => ({ data: [{ id: "c1", name: "✅ FORM_LEAD_POS-SA", status: "ACTIVE", effective_status: "ACTIVE", daily_budget: "5000", objective: "OUTCOME_LEADS", stop_time: "2026-12-31T23:59:00-0300" }] })],
     [/act_111\/adsets\?/, () => ({ data: [
       { id: "s1", name: "AVES", status: "ACTIVE", effective_status: "ACTIVE", campaign_id: "c1", daily_budget: "5000", end_time: "2026-12-01T23:59:00-0300" },
@@ -121,13 +125,6 @@ describe("lerMetricas", () => {
       { id: "a2", name: "ad00758_SA", status: "ACTIVE", effective_status: "DISAPPROVED", adset_id: "s1", campaign_id: "c1" },
       { id: "a3", name: "ad00100_SA velho", status: "ACTIVE", effective_status: "DISAPPROVED", adset_id: "s-velho", campaign_id: "c-velha" },
     ] })],
-    // pedido em lote (o ?ids= foi desligado na v26.0): c2 existe pausada; a9 foi apagado
-    [/v26\.0\/$/, (_url, init) => {
-      const pedidos = JSON.parse(new URLSearchParams(String(init?.body)).get("batch") ?? "[]") as { relative_url: string }[];
-      return pedidos.map((p) => p.relative_url.startsWith("c2?")
-        ? { code: 200, body: JSON.stringify({ id: "c2", name: "LP_POS-QUALI antiga", status: "PAUSED", effective_status: "PAUSED", lifetime_budget: "100000" }) }
-        : { code: 400, body: JSON.stringify({ error: { message: "Unsupported get request" } }) });
-    }],
   ];
 
   it("junta ativos e quem veiculou, com status, orçamento, miniatura e o período anterior", async () => {
@@ -135,7 +132,7 @@ describe("lerMetricas", () => {
     const r = await lerMetricas({ fetch: f, agora: () => new Date("2026-12-04T12:00:00Z") }, [CONTA], { inicio: "2026-11-27", fim: "2026-12-03" });
 
     expect(r.anterior).toEqual({ inicio: "2026-11-20", fim: "2026-11-26" });
-    expect(r.contas).toEqual([{ id: "111", nome: "CA 01 I VETERINARIOS" }]);
+    expect(r.contas).toEqual([{ id: "111", nome: "CA 01 I VETERINARIOS", lido_em: "2026-12-04T12:00:00.000Z" }]);
 
     const c1 = r.campanhas.find((c) => c.id === "c1")!;
     expect(c1).toMatchObject({ conta: "111", status_efetivo: "ACTIVE", orcamento_dia: 50, objetivo: "OUTCOME_LEADS" });
@@ -164,8 +161,12 @@ describe("lerMetricas", () => {
     const a9 = r.anuncios.find((a) => a.id === "a9")!;
     expect(a9).toMatchObject({ nome: "ad00701_SA apagado", status_efetivo: null, conjunto_id: "s1" });
 
-    // ninguém usa o ?ids= (desligado na v26.0)
+    // ninguém usa o ?ids= (desligado na v26.0) nem o pedido em lote (cada item contava como uma chamada na cota)
     expect(chamadas.some((c) => c.url.includes("?ids="))).toBe(false)
+    expect(chamadas.some((c) => c.init?.method === "POST")).toBe(false);
+    const filtradas = chamadas.filter((c) => c.url.includes("filtering=")).map((c) => decodeURIComponent(c.url));
+    expect(filtradas.find((u) => u.includes("/campaigns?"))).toContain('{"field":"id","operator":"IN","value":["c2"]}');
+    expect(filtradas.find((u) => u.includes("/ads?"))).toContain('"value":["a9"]');
     // o token vai no cabeçalho, nunca na URL
     expect(chamadas.every((c) => !c.url.includes("tk"))).toBe(true);
     expect(chamadas.every((c) => (c.init?.headers as Record<string, string>)?.Authorization === "Bearer tk")).toBe(true);
@@ -266,13 +267,18 @@ describe("pausar e ativar", () => {
     expect(minutosParaVoltar(new Headers())).toBeNull();
     expect(mensagemDaMeta({ code: 17 }, "1", 7)).toMatch(/libera de novo em cerca de 7 min/);
 
-    // A conta sozinha travada: 503 com o aviso de limite (a tela não repete) e os minutos na mensagem.
+    // A conta sozinha travada: 503 com o aviso de limite (a tela não repete) e a hora em que a Meta libera
+    // (os 7 min do cabeçalho), que também vai em `bloqueada_ate` para a tela reler sozinha nessa hora.
     const travada = (async () => new Response(
       JSON.stringify({ error: { code: 17, error_subcode: 2446079, message: "User request limit reached" } }),
       { status: 400, headers: { "Content-Type": "application/json", "x-business-use-case-usage": buc } },
     )) as typeof fetch;
-    await expect(lerMetricas({ fetch: travada }, [CONTA], { inicio: "2026-11-27", fim: "2026-12-03" }))
-      .rejects.toMatchObject({ status: 503, limite: true, message: expect.stringMatching(/cerca de 7 min/) });
+    const agora = new Date("2026-12-12T11:50:00Z");
+    await expect(lerMetricas({ fetch: travada, agora: () => agora }, [CONTA], { inicio: "2026-11-27", fim: "2026-12-03" }))
+      .rejects.toMatchObject({
+        status: 503, limite: true, message: "A Meta pausou as consultas desta conta até 08:57 (limite de chamadas).",
+        extra: { bloqueada_ate: "2026-12-12T11:57:00.000Z" },
+      });
   });
 
   it("recusa por permissão diz o código da Meta (11/12/2026: veio sem e não deu para saber qual era)", () => {
@@ -325,8 +331,13 @@ describe("a BM 03 recusou a lista (09/12/2026: \"Please reduce the amount of dat
   });
 
   it("lista leve; a peça vem depois só para quem ficou sem image_url; a página que a Meta recusa é lida pela metade", async () => {
-    const lotes: string[][] = [];
+    const pedidosDePeca: string[][] = [];
     const { f, chamadas } = falsoFetch([
+      [/act_111\/ads\?.*filtering=/, (url) => {
+        const filtro = JSON.parse(new URL(url).searchParams.get("filtering") ?? "[]") as { value: string[] }[];
+        pedidosDePeca.push(filtro[0].value);
+        return { data: filtro[0].value.includes("a5") ? [{ id: "a5", creative: { id: "cr5", asset_feed_spec: { images: [{ url: "https://cdn/peca5.jpg" }] } } }] : [] };
+      }],
       [/act_111\/insights\?level=campaign/, () => ({ data: [] })],
       [/act_111\/insights\?level=adset/, () => ({ data: [] })],
       [/act_111\/insights\?level=ad.*"since":"2026-11-27"/, () => ({ data: [{ campaign_id: "c1", adset_id: "s1", ad_id: "a5", ad_name: "ad05090_NGB", spend: "10", impressions: "100", inline_link_clicks: "5", actions: [] }] })],
@@ -338,23 +349,254 @@ describe("a BM 03 recusou a lista (09/12/2026: \"Please reduce the amount of dat
         { id: "a5", name: "ad05090_NGB", status: "ACTIVE", effective_status: "ACTIVE", adset_id: "s1", campaign_id: "c1", creative: { id: "cr5", thumbnail_url: PERFIL } },
         { id: "a6", name: "ad05091_NGB", status: "ACTIVE", effective_status: "ACTIVE", adset_id: "s1", campaign_id: "c1", creative: { id: "cr6", thumbnail_url: PERFIL, image_url: "https://cdn/peca6.png" } },
       ] })],
-      [/v26\.0\/$/, (_url, init) => {
-        const pedidos = JSON.parse(new URLSearchParams(String(init?.body)).get("batch") ?? "[]") as { relative_url: string }[];
-        lotes.push(pedidos.map((p) => p.relative_url.split("?")[0]));
-        return pedidos.map((p) => p.relative_url.startsWith("cr5?")
-          ? { code: 200, body: JSON.stringify({ id: "cr5", asset_feed_spec: { images: [{ url: "https://cdn/peca5.jpg" }] } }) }
-          : { code: 404, body: "{}" });
-      }],
     ]);
     const r = await lerMetricas({ fetch: f, agora: () => new Date("2026-12-04T12:00:00Z") }, [CONTA], { inicio: "2026-11-27", fim: "2026-12-03" });
     expect(r.contas[0].erro).toBeUndefined();
     // a lista não pede mais os campos pesados do criativo
-    const listas = chamadas.filter((c) => c.url.includes("/ads?")).map((c) => decodeURIComponent(c.url));
+    const listas = chamadas.filter((c) => c.url.includes("/ads?") && !c.url.includes("filtering=")).map((c) => decodeURIComponent(c.url));
     expect(listas.every((u) => !u.includes("asset_feed_spec") && !u.includes("object_story_spec"))).toBe(true);
     expect(listas.some((u) => u.includes("limit=250"))).toBe(true);
-    // só o criativo sem image_url foi completado
-    expect(lotes.flat()).toEqual(["cr5"]);
+    // só o anúncio sem image_url foi completado, numa chamada filtrada com os campos da peça
+    expect(pedidosDePeca).toEqual([["a5"]]);
+    const peca = decodeURIComponent(chamadas.find((c) => c.url.includes("filtering="))!.url);
+    expect(peca).toContain("asset_feed_spec");
+    expect(peca).toContain("limit=50");
     expect(r.anuncios.find((a) => a.id === "a5")).toMatchObject({ miniatura: "https://cdn/peca5.jpg", imagem: "https://cdn/peca5.jpg" });
     expect(r.anuncios.find((a) => a.id === "a6")).toMatchObject({ miniatura: "https://cdn/peca6.png", imagem: "https://cdn/peca6.png" });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Cota da Meta (12/12/2026: "toda vez que entro dá erro" na CA 01, código 17 depois de trocar de conta)
+// ---------------------------------------------------------------------------------------------
+
+function guardaNaMemoria(inicial: { leituras?: LeituraGuardada[]; cotas?: CotaGuardada[] } = {}) {
+  const chave = (c: string, i: string, f: string) => `${c}|${i}|${f}`;
+  const leituras = new Map<string, LeituraGuardada>();
+  for (const l of inicial.leituras ?? []) leituras.set(chave(l.conta, l.inicio, l.fim), l);
+  const cotas = new Map<string, CotaGuardada & { uso_pct?: number | null; nivel_acesso?: string | null }>();
+  for (const q of inicial.cotas ?? []) cotas.set(q.conta, q);
+  const lendo = new Set<string>();
+  const guarda: Guarda = {
+    leituras: async (contas, i, f) => contas.map((c) => leituras.get(chave(c, i, f))).filter((l): l is LeituraGuardada => !!l),
+    leiturasDaConta: async (conta) => [...leituras.values()].filter((l) => l.conta === conta),
+    guardarLeitura: async (l) => { leituras.set(chave(l.conta, l.inicio, l.fim), l); },
+    cotas: async (contas) => contas.map((c) => cotas.get(c)).filter((q): q is CotaGuardada => !!q),
+    guardarCota: async (conta, q) => { cotas.set(conta, { conta, ...q }); lendo.delete(conta); },
+    pegarVez: async (conta) => {
+      if (lendo.has(conta)) return false;
+      lendo.add(conta);
+      return true;
+    },
+  };
+  return { guarda, leituras, cotas, lendo };
+}
+
+const linha = (id: string, extra: Partial<LinhaMeta> = {}): LinhaMeta => ({
+  conta: "111", nivel: "anuncio", id, nome: id, campanha_id: "c1", campanha_nome: "C1", conjunto_id: "s1", conjunto_nome: "S1",
+  status: "ACTIVE", status_efetivo: "ACTIVE", termina_em: null, orcamento_dia: null, orcamento_total: null, objetivo: null,
+  miniatura: null, imagem: null,
+  atual: { gasto: 10, impressoes: 100, alcance: 90, frequencia: 1.1, cliques_link: 1, abertura_pagina: 0, leads_meta: 1, conversas: 0, video_3s: 0, thruplays: 0 },
+  anterior: null, ...extra,
+});
+const DADOS: DadosDaConta = {
+  campanhas: [linha("c1", { nivel: "campanha", campanha_id: null, campanha_nome: null, conjunto_id: null, conjunto_nome: null })],
+  conjuntos: [linha("s1", { nivel: "conjunto", conjunto_id: null, conjunto_nome: null })],
+  anuncios: [linha("a1"), linha("a2", { status_efetivo: "PAUSED", status: "PAUSED" })],
+};
+const AGORA = new Date("2026-12-12T11:55:00Z"); // 08:55 em Brasília
+const PERIODO = { inicio: "2026-12-05", fim: "2026-12-11" }; // "Últimos 7 dias": já acabou
+const guardadaHa = (min: number, conta = "111"): LeituraGuardada =>
+  ({ conta, ...PERIODO, lido_em: new Date(AGORA.getTime() - min * 60_000).toISOString(), dados: DADOS });
+/** fetch que conta as chamadas e responde lista vazia a tudo. */
+function metaVazia() {
+  const chamadas: string[] = [];
+  const f = (async (u: RequestInfo | URL) => { chamadas.push(String(u)); return resp({ data: [] }); }) as typeof fetch;
+  return { f, chamadas };
+}
+
+describe("cota da Meta: cabeçalhos de uso", () => {
+  it("lê os três cabeçalhos; o maior percentual vale; bloqueio em segundos", () => {
+    const h = new Headers({
+      "x-business-use-case-usage": JSON.stringify({ "111": [{ type: "ads_management", call_count: 3, total_cputime: 26, total_time: 27, estimated_time_to_regain_access: 0, ads_api_access_tier: "development_access" }] }),
+      "x-ad-account-usage": JSON.stringify({ acc_id_util_pct: 9.5, reset_time_duration: 40, ads_api_access_tier: "development_access" }),
+      "x-app-usage": JSON.stringify({ call_count: 1, total_cputime: 0, total_time: 0 }),
+    });
+    expect(lerUsoDaMeta(h, "111")).toEqual({ pct: 27, esperaSeg: 0, zeraSeg: 40, nivel: "development_access" });
+    // bloqueada: o prazo da Meta vem em minutos
+    const b = new Headers({ "x-business-use-case-usage": JSON.stringify({ "111": [{ call_count: 100, estimated_time_to_regain_access: 7 }] }) });
+    expect(lerUsoDaMeta(b, "111")?.esperaSeg).toBe(420);
+    // na conta de anúncios a 100%, o "zera em" é o bloqueio
+    const c = new Headers({ "x-ad-account-usage": JSON.stringify({ acc_id_util_pct: 100, reset_time_duration: 300 }) });
+    expect(lerUsoDaMeta(c, "111")).toMatchObject({ pct: 100, esperaSeg: 300 });
+    expect(lerUsoDaMeta(new Headers({ "x-ad-account-usage": "lixo" }), "111")).toBeNull();
+    expect(lerUsoDaMeta(new Headers(), "111")).toBeNull();
+  });
+
+  it("os códigos de limite; a hora do aviso em Brasília", () => {
+    for (const c of [4, 17, 32, 613, 80000, 80004, 80014]) expect(ehLimiteDaMeta({ code: c })).toBe(true);
+    for (const c of [1, 10, 100, 190, 200, 80015, undefined]) expect(ehLimiteDaMeta({ code: c })).toBe(false);
+    expect(ehLimiteDaMeta(undefined)).toBe(false);
+    expect(horaDeBrasilia("2026-12-12T12:05:00.000Z")).toBe("09:05");
+    expect(horaDeBrasilia("2026-12-12T02:30:00.000Z")).toBe("23:30");
+  });
+});
+
+describe("cota da Meta: ir à Meta ou usar a leitura guardada", () => {
+  const base = { agora: AGORA, bloqueadaAte: null, forcar: false, periodoAcabou: false };
+  const ha = (min: number) => new Date(AGORA.getTime() - min * 60_000).toISOString();
+  it("guardada valendo é usada; vencida é lida de novo", () => {
+    expect(decidirLeitura({ ...base, guardadaEm: ha(10) })).toBe("usar");
+    expect(decidirLeitura({ ...base, guardadaEm: ha(16) })).toBe("ler");
+    // período que já acabou vale 1 h
+    expect(decidirLeitura({ ...base, periodoAcabou: true, guardadaEm: ha(50) })).toBe("usar");
+    expect(decidirLeitura({ ...base, periodoAcabou: true, guardadaEm: ha(61) })).toBe("ler");
+    expect(decidirLeitura({ ...base, guardadaEm: null })).toBe("ler");
+  });
+  it("Atualizar lê de novo, menos se a guardada tem menos de 2 min", () => {
+    expect(decidirLeitura({ ...base, forcar: true, guardadaEm: ha(1) })).toBe("usar");
+    expect(decidirLeitura({ ...base, forcar: true, guardadaEm: ha(3) })).toBe("ler");
+  });
+  it("bloqueada: usa a guardada de qualquer idade; sem guardada, avisa; o bloqueio que passou não conta", () => {
+    const ate = new Date(AGORA.getTime() + 5 * 60_000).toISOString();
+    expect(decidirLeitura({ ...base, bloqueadaAte: ate, guardadaEm: ha(300) })).toBe("usar");
+    expect(decidirLeitura({ ...base, bloqueadaAte: ate, forcar: true, guardadaEm: ha(30) })).toBe("usar");
+    expect(decidirLeitura({ ...base, bloqueadaAte: ate, guardadaEm: null })).toBe("bloqueada");
+    expect(decidirLeitura({ ...base, bloqueadaAte: ha(1), guardadaEm: null })).toBe("ler");
+  });
+});
+
+describe("cota da Meta: a leitura com a guarda", () => {
+  const corpo = { ...PERIODO };
+
+  it("abrir de novo (ou trocar de conta) dentro do prazo não chama a Meta", async () => {
+    const { guarda } = guardaNaMemoria({ leituras: [guardadaHa(10)] });
+    const { f, chamadas } = metaVazia();
+    const r = await lerMetricas({ fetch: f, agora: () => AGORA, guarda }, [CONTA], corpo);
+    expect(chamadas).toEqual([]);
+    expect(r.anuncios.map((a) => a.id)).toEqual(["a1", "a2"]);
+    expect(r.contas).toEqual([{ id: "111", nome: "CA 01 I VETERINARIOS", lido_em: guardadaHa(10).lido_em }]);
+    expect(r.lido_em).toBe(guardadaHa(10).lido_em);
+  });
+
+  it("Atualizar só lê a conta pedida, e só se a guardada passou de 2 min; a nova fica guardada", async () => {
+    const outra: ContaMeta = { id: "222", nome: "BM 02", token: "tk2" };
+    const { guarda, leituras, cotas } = guardaNaMemoria({ leituras: [guardadaHa(5), guardadaHa(5, "222")] });
+    const { f, chamadas } = metaVazia();
+    const r = await lerMetricas({ fetch: f, agora: () => AGORA, guarda }, [CONTA, outra], { ...corpo, forcar: ["111"] });
+    expect(chamadas.length).toBeGreaterThan(0);
+    expect(chamadas.every((u) => u.includes("act_111/"))).toBe(true);
+    expect(r.contas.find((c) => c.id === "111")?.lido_em).toBe(AGORA.toISOString());
+    expect(r.contas.find((c) => c.id === "222")?.lido_em).toBe(guardadaHa(5).lido_em);
+    expect(leituras.get(`111|${PERIODO.inicio}|${PERIODO.fim}`)?.lido_em).toBe(AGORA.toISOString());
+    // a vez de ler foi solta e o bloqueio limpo
+    expect(cotas.get("111")).toMatchObject({ bloqueada_ate: null });
+
+    const recente = guardaNaMemoria({ leituras: [guardadaHa(1)] });
+    const m2 = metaVazia();
+    await lerMetricas({ fetch: m2.f, agora: () => AGORA, guarda: recente.guarda }, [CONTA], { ...corpo, forcar: true });
+    expect(m2.chamadas).toEqual([]);
+  });
+
+  it("bloqueada pela Meta: não chama; devolve a guardada com a hora da liberação", async () => {
+    const ate = "2026-12-12T12:05:00.000Z";
+    const { guarda } = guardaNaMemoria({ leituras: [guardadaHa(90)], cotas: [{ conta: "111", bloqueada_ate: ate }] });
+    const { f, chamadas } = metaVazia();
+    const r = await lerMetricas({ fetch: f, agora: () => AGORA, guarda }, [CONTA], corpo);
+    expect(chamadas).toEqual([]);
+    expect(r.anuncios).toHaveLength(2);
+    expect(r.contas[0]).toMatchObject({ lido_em: guardadaHa(90).lido_em, bloqueada_ate: ate, erro: expect.stringMatching(/até 09:05/) });
+
+    // guardada ainda valendo: o bloqueio não atrapalhou nada, então não há aviso
+    const fresca = guardaNaMemoria({ leituras: [guardadaHa(5)], cotas: [{ conta: "111", bloqueada_ate: ate }] });
+    const r2 = await lerMetricas({ fetch: f, agora: () => AGORA, guarda: fresca.guarda }, [CONTA], corpo);
+    expect(r2.contas[0].erro).toBeUndefined();
+  });
+
+  it("bloqueada e sem leitura guardada: 503 com bloqueada_ate, sem chamar a Meta", async () => {
+    const ate = "2026-12-12T12:05:00.000Z";
+    const { guarda } = guardaNaMemoria({ cotas: [{ conta: "111", bloqueada_ate: ate }] });
+    const { f, chamadas } = metaVazia();
+    await expect(lerMetricas({ fetch: f, agora: () => AGORA, guarda }, [CONTA], corpo))
+      .rejects.toMatchObject({ status: 503, extra: { bloqueada_ate: ate }, message: expect.stringMatching(/até 09:05/) });
+    expect(chamadas).toEqual([]);
+  });
+
+  it("a Meta recusa por limite (código 17): grava o bloqueio pelo prazo dos cabeçalhos e devolve a guardada", async () => {
+    const { guarda, cotas } = guardaNaMemoria({ leituras: [guardadaHa(70)] });
+    const f = (async (u: RequestInfo | URL) => {
+      if (String(u).includes("/adsets?")) {
+        return resp({ error: { message: "User request limit reached", code: 17, error_subcode: 2446079 } }, 400, {
+          "x-business-use-case-usage": JSON.stringify({ "111": [{ type: "ads_management", call_count: 100, estimated_time_to_regain_access: 7, ads_api_access_tier: "development_access" }] }),
+        });
+      }
+      return resp({ data: [] });
+    }) as typeof fetch;
+    const r = await lerMetricas({ fetch: f, agora: () => AGORA, guarda }, [CONTA], corpo);
+    const ate = new Date(AGORA.getTime() + 7 * 60_000).toISOString();
+    expect(cotas.get("111")).toMatchObject({ bloqueada_ate: ate, uso_pct: 100, nivel_acesso: "development_access" });
+    expect(r.contas[0]).toMatchObject({ bloqueada_ate: ate, lido_em: guardadaHa(70).lido_em, erro: "A Meta pausou as consultas desta conta até 09:02 (limite de chamadas)." });
+    expect(r.anuncios).toHaveLength(2);
+  });
+
+  it("sem prazo nos cabeçalhos, o bloqueio é de 5 min (o do acesso limitado)", async () => {
+    const { guarda, cotas } = guardaNaMemoria();
+    const f = (async () => resp({ error: { message: "User request limit reached", code: 17 } }, 400)) as typeof fetch;
+    await expect(lerMetricas({ fetch: f, agora: () => AGORA, guarda }, [CONTA], corpo)).rejects.toMatchObject({ status: 503 });
+    expect(cotas.get("111")?.bloqueada_ate).toBe(new Date(AGORA.getTime() + 300_000).toISOString());
+  });
+
+  it("outra leitura da mesma conta em andamento: espera e usa a dela, sem chamar a Meta", async () => {
+    const { guarda, leituras, lendo } = guardaNaMemoria({ leituras: [guardadaHa(70)] });
+    lendo.add("111"); // a aba de outra pessoa está lendo a CA 01 agora
+    const { f, chamadas } = metaVazia();
+    let voltas = 0;
+    const dormir = async () => {
+      if (++voltas === 2) leituras.set(`111|${PERIODO.inicio}|${PERIODO.fim}`, { ...guardadaHa(0), lido_em: AGORA.toISOString() });
+    };
+    const r = await lerMetricas({ fetch: f, agora: () => AGORA, guarda, dormir }, [CONTA], corpo);
+    expect(chamadas).toEqual([]);
+    expect(r.contas[0].lido_em).toBe(AGORA.toISOString());
+  });
+
+  it("quem veiculou e está pausado vem em consultas de 100 ids (o lote contava cada item na cota)", async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `9${String(i).padStart(4, "0")}`);
+    const chamadas: string[] = [];
+    const f = (async (u: RequestInfo | URL) => {
+      const url = decodeURIComponent(String(u));
+      chamadas.push(url);
+      if (url.includes("insights?level=ad&") && url.includes(PERIODO.inicio)) return resp({ data: ids.map((id) => ({ ad_id: id, campaign_id: "c1", adset_id: "s1", spend: "1", impressions: "10" })) });
+      return resp({ data: [] });
+    }) as typeof fetch;
+    await lerMetricas({ fetch: f, agora: () => AGORA }, [CONTA], corpo);
+    const porId = chamadas.filter((u) => u.includes("/ads?") && u.includes("filtering="));
+    expect(porId).toHaveLength(2);
+    expect(porId[0]).toContain("limit=100");
+    expect(decodeURIComponent(urlPorIds("111", "anuncio", ["1", "2"], "id", 100))).toContain('filtering=[{"field":"id","operator":"IN","value":["1","2"]}]');
+  });
+});
+
+describe("cota da Meta: pausar pelo sistema muda a leitura guardada", () => {
+  it("o item e os filhos ligados; o resto fica igual", () => {
+    const d = aplicarStatus(DADOS, { nivel: "conjunto", id: "s1", ativo: false }, { status: "PAUSED", status_efetivo: "PAUSED" });
+    expect(d.conjuntos[0]).toMatchObject({ status: "PAUSED", status_efetivo: "PAUSED" });
+    expect(d.anuncios.find((a) => a.id === "a1")?.status_efetivo).toBe("ADSET_PAUSED");
+    expect(d.anuncios.find((a) => a.id === "a2")?.status_efetivo).toBe("PAUSED");
+    expect(d.campanhas[0].status_efetivo).toBe("ACTIVE");
+    const volta = aplicarStatus(d, { nivel: "conjunto", id: "s1", ativo: true }, { status: "ACTIVE", status_efetivo: "ACTIVE" });
+    expect(volta.anuncios.find((a) => a.id === "a1")?.status_efetivo).toBe("ACTIVE");
+  });
+
+  it("muda toda leitura da conta que tem o item, mantendo a hora da leitura", async () => {
+    const outroPeriodo: LeituraGuardada = { ...guardadaHa(3), inicio: "2026-12-01", fim: "2026-12-12" };
+    const semOItem: LeituraGuardada = { ...guardadaHa(3), inicio: "2026-11-01", fim: "2026-11-30", dados: { campanhas: [], conjuntos: [], anuncios: [] } };
+    const { guarda, leituras } = guardaNaMemoria({ leituras: [guardadaHa(3), outroPeriodo, semOItem] });
+    const n = await atualizarLeiturasGuardadas(guarda, { conta: "111", nivel: "anuncio", id: "a1", ativo: false }, { status: "PAUSED", status_efetivo: "PAUSED" });
+    expect(n).toBe(2);
+    for (const l of leituras.values()) {
+      const a1 = l.dados.anuncios.find((a) => a.id === "a1");
+      if (a1) expect(a1.status_efetivo).toBe("PAUSED");
+      expect(l.lido_em).toBe(guardadaHa(3).lido_em);
+    }
   });
 });
