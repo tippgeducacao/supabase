@@ -197,6 +197,17 @@ describe('consulta de agenda avança para o próximo dia com horário', () => {
     expect(r.resultado).not.toContain('Ofereça estes horários AGORA');
   });
 
+  it('"só à noite" manda o período à agenda, que abre para os outros monitores quando o dono não tem (14/12/2026)', async () => {
+    sabado();
+    // A agenda (fn_sdr_api_disponibilidade) decide: sem horário do dono NA JANELA pedida, devolve o dos outros monitores.
+    agenda((p) => p.get('periodo') === 'noite' ? [slot('2026-10-13T21:00:00Z', 'Outro')] : []); // 18h em Brasília
+    const r = await consultar({ data_desejada: '2026-10-13', periodo_desejado: 'noite' });
+    expect(chamadas).toHaveLength(1);
+    expect(chamadas[0].get('telefone')).not.toBeNull();
+    expect(r.dados.avanco).toBeUndefined();
+    expect(r.slots_raw.map((s: any) => s.horario)).toEqual(['18:00']);
+  });
+
   it('pediu de manhã e só tem à tarde: os primeiros da tarde', async () => {
     sabado();
     agenda((p) => p.get('periodo') === 'manhã' ? [] : ['17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '21:00', '22:00'].map((h) => slot(`2026-10-13T${h}:00Z`)));

@@ -339,9 +339,10 @@ function janelaDeDataPeriodo(data: string, periodo: string, horarioInicio: strin
   } else if (p === 'manhã' || p === 'manha') {
     deH = '00:00:00'; ateH = '12:00:00'
   } else if (p === 'tarde') {
-    deH = '12:00:00'; ateH = '19:00:00'
+    // 14/12/2026: a noite começa às 18h (crm-agente-sdr/periodosDaAgenda.ts; um teste confere os dois).
+    deH = '12:00:00'; ateH = '17:59:59'
   } else if (p === 'noite') {
-    deH = '19:00:00'; ateH = '23:59:59'
+    deH = '18:00:00'; ateH = '23:59:59'
   }
   return { de: `${data}T${deH}${BR_TZ}`, ate: `${data}T${ateH}${BR_TZ}` }
 }

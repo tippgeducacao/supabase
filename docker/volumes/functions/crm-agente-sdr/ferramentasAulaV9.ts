@@ -4,6 +4,8 @@
 // `tools` do v9 (rotasV9.ts) aplica isto, e só para agente_aula: a produção (tools-luna.ts e
 // canalResposta.ts) não muda. Troca SÓ textos: nome, tipo, enum, required e campos ficam intactos.
 
+import { PERIODOS_EM_TEXTO } from './periodosDaAgenda.ts';
+
 export type DescricaoAulaV9 = { description: string; campos?: Record<string, string> };
 
 export const DESCRICOES_AULA_V9: Record<string, DescricaoAulaV9> = {
@@ -17,7 +19,7 @@ export const DESCRICOES_AULA_V9: Record<string, DescricaoAulaV9> = {
     campos: {
       data_desejada: 'YYYY-MM-DD, pela tabela de dias do contexto temporal; hoje ou até 2 dias à frente.',
       curso_escolhido: 'Nome da pós. Na aula, é a pós da aula, não o curso do cadastro, salvo se o lead escolheu outra.',
-      periodo_desejado: 'manhã (até 12h), tarde (12h às 19h), noite (após 19h) ou qualquer (sem preferência).',
+      periodo_desejado: `${PERIODOS_EM_TEXTO}; qualquer = sem preferência.`,
       horario_inicio_desejado: 'Opcional. HH:mm da hora que o lead propôs; prevalece sobre o período. Se ela voltar no retorno, está livre.',
     },
   },

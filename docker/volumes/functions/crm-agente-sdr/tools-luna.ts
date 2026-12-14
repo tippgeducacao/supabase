@@ -169,7 +169,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "qualquer"
           ],
           "type": "string",
-          "description": "manha = antes de 12h; tarde = de 12h até antes de 19h; noite = a partir de 19h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
+          "description": "manha = antes de 12h; tarde = de 12h até antes de 18h; noite = a partir de 18h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
         },
         "horario_inicio_desejado": {
           "type": "string",
@@ -565,7 +565,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "qualquer"
           ],
           "type": "string",
-          "description": "manha = antes de 12h; tarde = de 12h até antes de 19h; noite = a partir de 19h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
+          "description": "manha = antes de 12h; tarde = de 12h até antes de 18h; noite = a partir de 18h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
         },
         "horario_inicio_desejado": {
           "type": "string",
@@ -784,7 +784,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "qualquer"
           ],
           "type": "string",
-          "description": "manha = antes de 12h; tarde = de 12h até antes de 19h; noite = a partir de 19h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
+          "description": "manha = antes de 12h; tarde = de 12h até antes de 18h; noite = a partir de 18h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
         },
         "horario_inicio_desejado": {
           "type": "string",
@@ -1239,7 +1239,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "qualquer"
           ],
           "type": "string",
-          "description": "manha = antes de 12h; tarde = de 12h até antes de 19h; noite = a partir de 19h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
+          "description": "manha = antes de 12h; tarde = de 12h até antes de 18h; noite = a partir de 18h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
         },
         "horario_inicio_desejado": {
           "type": "string",
@@ -1635,7 +1635,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "qualquer"
           ],
           "type": "string",
-          "description": "manha = antes de 12h; tarde = de 12h até antes de 19h; noite = a partir de 19h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
+          "description": "manha = antes de 12h; tarde = de 12h até antes de 18h; noite = a partir de 18h; qualquer = sem preferência. A disponibilidade real vem da agenda. Se houver horário exato, horario_inicio_desejado tem prioridade."
         },
         "horario_inicio_desejado": {
           "type": "string",

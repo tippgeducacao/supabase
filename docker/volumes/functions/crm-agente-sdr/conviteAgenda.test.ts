@@ -23,7 +23,9 @@ describe('CONVITE DE AGENDA calculado pelo relógio', () => {
     expect(hoje).toHaveLength(3);
     expect(new Set(hoje).size).toBe(3);
     expect(hoje[1]).toBe('hoje fica melhor de manhã, à tarde ou à noite?');
-    expect(variantesConviteAgenda({ dia: 4, hora: 15, minuto: 0 })[1]).toBe('consegue conversar ainda hoje?');
+    // Quinta o expediente vai até 18h30: o horário das 18h é noite desde 14/12/2026. Sexta para às 17h30: só tarde.
+    expect(variantesConviteAgenda({ dia: 4, hora: 15, minuto: 0 })[1]).toBe('hoje fica melhor à tarde ou à noite?');
+    expect(variantesConviteAgenda({ dia: 5, hora: 15, minuto: 0 })[1]).toBe('consegue conversar ainda hoje?');
     const amanha = variantesConviteAgenda({ dia: 4, hora: 19, minuto: 0 });
     expect(amanha.every((f) => f.includes('amanhã') && !f.includes('hoje'))).toBe(true);
     expect(variantesConviteAgenda({ dia: 6, hora: 14, minuto: 0 }).every((f) => f.includes('segunda-feira'))).toBe(true);

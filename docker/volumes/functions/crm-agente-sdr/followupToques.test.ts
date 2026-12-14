@@ -367,8 +367,10 @@ describe('toque de horário pela agenda', () => {
     expect(cabeNaRestricao('17:00', { aPartirDe: '17:00' })).toBe(true);
     expect(cabeNaRestricao('11:30', { periodo: 'manha' })).toBe(true);
     expect(cabeNaRestricao('12:00', { periodo: 'manha' })).toBe(false);
-    expect(cabeNaRestricao('18:30', { periodo: 'tarde' })).toBe(true);
-    expect(cabeNaRestricao('19:00', { periodo: 'noite' })).toBe(true);
+    // 14/12/2026: a noite começa às 18h (periodosDaAgenda.ts).
+    expect(cabeNaRestricao('17:30', { periodo: 'tarde' })).toBe(true);
+    expect(cabeNaRestricao('18:30', { periodo: 'tarde' })).toBe(false);
+    expect(cabeNaRestricao('18:00', { periodo: 'noite' })).toBe(true);
     expect(cabeNaRestricao('08:00', null)).toBe(true);
   });
 

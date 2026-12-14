@@ -7,6 +7,7 @@
 // retorno; a regra de conversa fica só no prompt (prompts-luna-v2.ts). Uma descrição por ferramenta para
 // todas as personas, com as exceções de persona marcadas.
 import type { ToolLuna } from './tools-luna.ts';
+import { PERIODOS_EM_TEXTO } from './periodosDaAgenda.ts';
 
 type DescricaoV2 = { descricao: string; parametros?: Record<string, string> };
 
@@ -52,7 +53,7 @@ export const DESCRICOES_V2: Record<string, DescricaoV2> = {
     parametros: {
       data_desejada: 'YYYY-MM-DD pelo contexto temporal. Data explícita do lead, se válida; sem preferência, hoje até dois dias com atendimento.',
       curso_escolhido: CURSO_CONFIRMADO,
-      periodo_desejado: 'manha = antes de 12h; tarde = 12h até antes de 19h; noite = a partir de 19h; qualquer = sem preferência.',
+      periodo_desejado: `${PERIODOS_EM_TEXTO}; qualquer = sem preferência.`,
       horario_inicio_desejado: 'Opcional, HH:mm. Vale mais que o período: confere a hora escolhida pelo lead ou busca a partir dela.',
     },
   },

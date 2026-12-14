@@ -8,6 +8,7 @@
 // ainda cursa a graduação (elegibilidadeFormatura.ts) — pelo mesmo motivo do calendário
 // dos próximos dias: o modelo erra conta de calendário, então recebe a data pronta.
 import { cortar } from './textoSeguro.ts';
+import { INICIO_DA_NOITE, INICIO_DA_TARDE } from './periodosDaAgenda.ts';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';
 // Reexportado por conveniência: quem monta contexto quer o lembrete de nome junto.
 export { notaDoNome } from './nomeDoLead.ts';
@@ -409,7 +410,7 @@ function verificarDisponibilidade(diaSemana: number, hora: number, minuto: numbe
   };
 }
 
-// Períodos ofertáveis hoje a partir de agora (noite só seg/ter/qua; a quarta entrou em 02/12/2026; nos três, expediente até 20:30). Dia fechado: nenhum.
+// Períodos ofertáveis hoje a partir de agora, pela grade do dia e pelo corte de periodosDaAgenda.ts (há noite quando o expediente passa do início dela). Dia fechado: nenhum.
 function periodosDisponiveisHoje(diaSemana: number, hora: number, minuto: number, hojeFechado = false) {
   const min = hora * 60 + minuto;
   const blocks = hojeFechado ? [] : HORARIOS[diaSemana] ?? [];
@@ -419,9 +420,9 @@ function periodosDisponiveisHoje(diaSemana: number, hora: number, minuto: number
     const fim = b.fim.h * 60 + b.fim.m;
     if (min >= fim) continue;
     const start = Math.max(min, ini);
-    if (start < 720) set.add('manhã');
-    if (start < 1140 && fim > 720) set.add('tarde');
-    if (fim > 1140 && (diaSemana === 1 || diaSemana === 2 || diaSemana === 3)) set.add('noite');
+    if (start < INICIO_DA_TARDE) set.add('manhã');
+    if (start < INICIO_DA_NOITE && fim > INICIO_DA_TARDE) set.add('tarde');
+    if (fim > INICIO_DA_NOITE) set.add('noite');
   }
   const lista = ['manhã', 'tarde', 'noite'].filter((p) => set.has(p));
   let frase: string;

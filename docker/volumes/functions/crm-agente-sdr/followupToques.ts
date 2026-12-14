@@ -23,6 +23,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { fraseDoFuso, marcaDeBrasilia } from './fusoDoLead.ts';
 import { cortar } from './textoSeguro.ts';
+import { cabeNoPeriodo } from './periodosDaAgenda.ts';
 import type { Msg } from './historico.ts';
 import type { MapaCarreira } from './carreiraPos.ts';
 import { jaPerguntou } from './aberturaMapa.ts';
@@ -298,12 +299,12 @@ export function restricaoDoLead(historico: readonly Msg[]): RestricaoDoLead | nu
 
 const minutosDe = (horario: string) => { const [h, m] = horario.split(':').map(Number); return h * 60 + m; };
 
-/** O horário cabe no que o lead pediu? Os períodos são os da agenda: manhã até 12h, tarde até 19h, noite depois. */
+/** O horário cabe no que o lead pediu? Os períodos são os da agenda (periodosDaAgenda.ts). */
 export function cabeNaRestricao(horario: string, r: RestricaoDoLead | null): boolean {
   if (!r) return true;
   const t = minutosDe(horario);
   if ('aPartirDe' in r) return t >= minutosDe(r.aPartirDe);
-  return r.periodo === 'manha' ? t < 12 * 60 : r.periodo === 'tarde' ? t >= 12 * 60 && t < 19 * 60 : t >= 19 * 60;
+  return cabeNoPeriodo(t, r.periodo);
 }
 
 /**

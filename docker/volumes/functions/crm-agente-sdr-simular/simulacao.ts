@@ -3,6 +3,7 @@
 // Somente texto externo é aceito: tool_use/result e thinking só podem nascer do modelo.
 import { sanitizarHistorico, type Msg } from '../crm-agente-sdr/historico.ts';
 import type { Telemetria } from '../crm-agente-sdr/eventos.ts';
+import { janelaDoPeriodoEmHora, periodoDe } from '../crm-agente-sdr/periodosDaAgenda.ts';
 import type { ProvedorIA } from '../crm-agente-sdr/agente.ts';
 import { type ConfigRouterJev, LIMIAR_PADRAO } from '../crm-agente-sdr/routerJev.ts';
 import type { ConjuntoPrompt } from '../crm-agente-sdr/conjuntoPrompt.ts';
@@ -290,7 +291,7 @@ export function diagnosticoDoProvedor(erro: unknown): Record<string, unknown> | 
 // dono do contato; `mocks.disponibilidade = 'pool'` devolve vários (fallback e webchat).
 // Novo (24/09/2026): com `data_desejada`, a janela é SÓ aquele dia, recortada por
 // `horario_inicio_desejado` (dali até o fim do dia) ou pelo período — manhã 0–12h,
-// tarde 12–19h, noite 19–24h; dia sem horário devolve o mesmo texto de agenda vazia da tool.
+// tarde 12–18h, noite 18–24h (periodosDaAgenda.ts); dia sem horário devolve o mesmo texto de agenda vazia da tool.
 export function disponibilidadeSimulada(entrada: unknown, mocksDoEnsaio: unknown, agora: Date = new Date()): string {
   const input = (entrada ?? {}) as Record<string, unknown>;
   const mocks = (mocksDoEnsaio ?? {}) as Record<string, unknown>;
@@ -345,9 +346,7 @@ export function disponibilidadeSimulada(entrada: unknown, mocksDoEnsaio: unknown
     const inicio = String(input.horario_inicio_desejado ?? '').trim().slice(0, 5);
     const periodo = String(input.periodo_desejado ?? '').trim().toLowerCase();
     const [de, ate] = /^\d{2}:\d{2}$/.test(inicio) ? [inicio, '23:59']
-      : periodo === 'manhã' || periodo === 'manha' ? ['00:00', '12:00']
-      : periodo === 'tarde' ? ['12:00', '19:00']
-      : periodo === 'noite' ? ['19:00', '23:59']
+      : periodoDe(periodo) ? janelaDoPeriodoEmHora(periodoDe(periodo)!)
       : ['00:00', '23:59'];
     janela = agenda.filter((s) => s.data === dataPedida && s.hora >= de && s.hora <= ate);
   }
@@ -396,9 +395,7 @@ export function agendaRealNoDia(real: string, entrada: unknown, agora: Date = ne
   const inicio = String(input.horario_inicio_desejado ?? '').trim().slice(0, 5);
   const periodo = String(input.periodo_desejado ?? '').trim().toLowerCase();
   let [de, ate] = /^\d{2}:\d{2}$/.test(inicio) ? [inicio, '23:59']
-    : periodo === 'manhã' || periodo === 'manha' ? ['00:00', '12:00']
-    : periodo === 'tarde' ? ['12:00', '19:00']
-    : periodo === 'noite' ? ['19:00', '23:59']
+    : periodoDe(periodo) ? janelaDoPeriodoEmHora(periodoDe(periodo)!)
     : ['00:00', '23:59'];
   const jaPassou = data === hoje
     ? new Intl.DateTimeFormat('en-GB', { timeZone: fuso, hour: '2-digit', minute: '2-digit', hour12: false }).format(agora)

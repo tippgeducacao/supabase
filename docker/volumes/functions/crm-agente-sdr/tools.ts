@@ -40,6 +40,7 @@ import {
 } from './pedidoDeValor.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
+import { janelaDoPeriodo, periodoDe } from './periodosDaAgenda.ts';
 import { CHAVE_CATALOGO_PELO_ASSUNTO, CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda, ultimoCursoLivreDeclarado } from './cursosLivresVenda.ts';
@@ -256,11 +257,8 @@ const diaSemanaDoIso = (iso: string) => {
 function janelaPedida(input: any): [number, number] | null {
   const hora = /^(\d{1,2}):(\d{2})/.exec(String(input?.horario_inicio_desejado ?? '').trim());
   if (hora) return [Number(hora[1]) * 60 + Number(hora[2]), 24 * 60];
-  const periodo = String(input?.periodo_desejado ?? '').trim().toLowerCase();
-  if (periodo === 'manhã' || periodo === 'manha') return [0, 12 * 60];
-  if (periodo === 'tarde') return [12 * 60, 19 * 60];
-  if (periodo === 'noite') return [19 * 60, 24 * 60];
-  return null;
+  const periodo = periodoDe(input?.periodo_desejado);
+  return periodo ? janelaDoPeriodo(periodo) : null;
 }
 
 /** Os `n` horários mais próximos do recorte pedido, devolvidos em ordem de hora (a agenda manda os mais cedo). */
