@@ -4,21 +4,21 @@
 //   contexto → vídeos do Drive por espécie, o que já saiu e os títulos recentes
 //   miniaturas → a capa de até 40 vídeos, para escolher sem baixar
 //   baixar   → uma parte de um vídeo do Drive
-//   preparar → endereço assinado para o robô subir o vídeo pronto em ig-media
-//   criar    → card no Planner + tarefa em Aprovação inicial (nada é publicado)
+//   preparar → endereço assinado para o robô subir o vídeo pronto e os dois sem texto em ig-media
+//   criar    → guarda o vídeo e o arquivo de edição em central_ideias_pecas (nada de tarefa nem card)
 // Stories dos podcasts (scripts/central-videos/podcasts.py):
-//   episodios     → episódios completos dos últimos 10 dias no YouTube e os que já viraram card
+//   episodios     → episódios completos dos últimos 10 dias no YouTube e os que já foram feitos
 //   assistir      → o Gemini assiste a um trecho do episódio (a chave fica aqui, no banco)
-//   preparar_arte → endereço assinado para subir uma arte em ig-media
-//   criar_stories → um card por episódio, com as artes e o plano dia a dia, em Aprovação inicial
+//   preparar_arte → endereço assinado para subir uma arte (ou a capa) em ig-media
+//   criar_stories → guarda as artes e o plano dia a dia em central_ideias_pecas
 // Doc: docs/Marketing — Portal e Conteúdo.md › Central de Ideias › Vídeos automáticos.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corrigir, glossario } from "../_shared/dicionarioVet.ts";
 import { miniaturasDoDrive, parteDoVideo, tokenDeAcesso, type Dependencias } from "../trafego-drive-pasta/handler.ts";
 import { listarClipes, type Clipe } from "./clipes.ts";
-import { caminhoDoVideo, descricaoDaTarefa, jaFeitos, PASTAS, validarPedido } from "./regras.ts";
-import { caminhoDaArte, descricaoDosStories, episodiosFeitos, episodiosNovos, validarStories } from "./podcasts.ts";
+import { caminhoDaParte, jaFeitos, PASTAS, validarPedido } from "./regras.ts";
+import { caminhoDaArte, caminhoDaCapa, episodiosFeitos, episodiosNovos, validarStories } from "./podcasts.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -29,11 +29,6 @@ const json = (body: unknown, status = 200) =>
 
 // O SUPABASE_URL daqui é o endereço interno (kong), que não abre de fora.
 const PUBLIC_SUPABASE_URL = Deno.env.get("PUBLIC_SUPABASE_URL") || "https://api.ppgeducacao.site";
-const LISTA_DEMANDAS_MARKETING = "3de5f2b1-17ba-40d7-b026-2bd4cca9b8b8";
-const STATUS_APROVACAO_INICIAL = "c828b838-dea1-4ffa-942a-e2eaec6fd649";
-// É por estas tags que o gatilho do banco cria o card como Reels.
-const TAGS = ["Instagram", "Reels"];
-const TAGS_STORIES = ["Instagram", "Stories"];
 // Até 15 min de episódio por chamada: o Cloudflare na frente da API corta em ~100 s.
 const TRECHO_MAX_S = 900;
 const PRAZO_GEMINI_MS = 85_000;
@@ -95,13 +90,38 @@ Deno.serve(async (req) => {
     return (data ?? []).filter((p) => (p.asset_urls ?? []).some((u: string) => u.includes("/robo-podcasts/")));
   };
 
+  /** Peças dos robôs (180 dias). Descartada também conta: senão o robô faria a mesma de novo no dia seguinte. */
+  const pecas = async (tipo: "video" | "stories") => {
+    const desde = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
+    const { data, error } = await admin.from("central_ideias_pecas").select("chave, titulo, conteudo")
+      .eq("tipo", tipo).gte("dia", desde).order("dia", { ascending: false }).limit(1000);
+    if (error) throw error;
+    return (data ?? []) as { chave: string; titulo: string; conteudo: { clipes?: string[] } }[];
+  };
+  const urlPublica = (c: string) => `${PUBLIC_SUPABASE_URL}/storage/v1/object/public/ig-media/${c}`;
+  const chegou = async (caminhos: string[]) => {
+    for (const c of caminhos) {
+      const { error } = await admin.storage.from("ig-media").createSignedUrl(c, 60);
+      if (error) return c;
+    }
+    return null;
+  };
+  /** Refazer (mesma chave) atualiza a peça: os arquivos no armazenamento já foram trocados. Descarte e tarefa ficam. */
+  const guardarPeca = async (linha: Record<string, unknown>) => {
+    const { data, error } = await admin.from("central_ideias_pecas")
+      .upsert({ ...linha, original: linha.conteudo, updated_at: new Date().toISOString() }, { onConflict: "tipo,chave" })
+      .select("id").single();
+    if (error) throw error;
+    return json({ ok: true, peca: data.id });
+  };
+
   try {
     const corpo = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (corpo.acao === "contexto") {
       const conexao = await deps.lerConexao();
       if (!conexao) return json({ error: "O Google Drive não está conectado ao sistema." }, 412);
-      const [token, cards] = await Promise.all([tokenDeAcesso(deps, conexao.refresh_token), cardsDoRobo()]);
+      const [token, cards, feitas] = await Promise.all([tokenDeAcesso(deps, conexao.refresh_token), cardsDoRobo(), pecas("video")]);
       const clipes: Record<string, (Clipe & { pasta: string })[]> = {};
       const erros: string[] = [];
       // Uma pasta sem acesso não derruba as outras: o robô recebe o erro e segue.
@@ -119,7 +139,12 @@ Deno.serve(async (req) => {
         clipes[especie] = [...new Map(listas.flat().map((c) => [c.id, c])).values()];
       }));
       const feitos = jaFeitos(cards.flatMap((c) => c.asset_urls ?? []));
-      return json({ dicionario: glossario(), clipes, erros, ja_feitos: feitos.chaves, clipes_usados: feitos.clipes, titulos_recentes: cards.map((c) => c.title).slice(0, 40) });
+      return json({
+        dicionario: glossario(), clipes, erros,
+        ja_feitos: [...feitos.chaves, ...feitas.map((p) => p.chave)],
+        clipes_usados: [...feitos.clipes, ...feitas.flatMap((p) => p.conteudo.clipes ?? [])],
+        titulos_recentes: [...feitas.map((p) => p.titulo), ...cards.map((c) => c.title)].slice(0, 40),
+      });
     }
 
     if (corpo.acao === "miniaturas") {
@@ -132,8 +157,8 @@ Deno.serve(async (req) => {
     }
 
     if (corpo.acao === "preparar") {
-      const caminho = caminhoDoVideo(corpo.chave, corpo.clipes);
-      if (!caminho) return json({ error: "chave ou clipes inválidos" }, 400);
+      const caminho = caminhoDaParte(corpo.chave, corpo.clipes, corpo.parte ?? "video");
+      if (!caminho) return json({ error: "chave, clipes ou parte inválidos" }, 400);
       const { data, error } = await admin.storage.from("ig-media").createSignedUploadUrl(caminho, { upsert: true });
       if (error) throw error;
       // Só o token: o endereço interno do Supabase não abre de fora, então o robô monta o dele.
@@ -143,54 +168,30 @@ Deno.serve(async (req) => {
     if (corpo.acao === "criar") {
       const p = validarPedido(corpo);
       if (typeof p === "string") return json({ error: p }, 400);
-      p.titulo = corrigir(p.titulo);
-      p.legenda = corrigir(p.legenda);
-      const feitos = jaFeitos((await cardsDoRobo()).flatMap((c) => c.asset_urls ?? []));
-      if (feitos.chaves.includes(String(corpo.chave))) return json({ ok: true, repetido: true });
-
-      const { error: semArquivo } = await admin.storage.from("ig-media").createSignedUrl(p.caminho, 60);
-      if (semArquivo) return json({ error: "o vídeo não chegou ao armazenamento" }, 409);
-      const url = `${PUBLIC_SUPABASE_URL}/storage/v1/object/public/ig-media/${p.caminho}`;
-
-      const contas = p.collabs.length
-        ? await admin.from("collab_contas").select("id, handle").in("handle", p.collabs).eq("ativo", true)
-        : { data: [], error: null };
-      if (contas.error) throw contas.error;
-
-      const { data: tarefa, error: erroTarefa } = await admin.from("gt_tasks").insert({
-        title: p.titulo, description: descricaoDaTarefa(p, url), list_id: LISTA_DEMANDAS_MARKETING,
-        status_id: STATUS_APROVACAO_INICIAL, due_date: p.dia, tags: TAGS, content_type: "reels",
-      }).select("id").single();
-      if (erroTarefa) throw erroTarefa;
-
-      // O gatilho `sync_post_from_task` acabou de criar o card: falta o que só o robô sabe.
-      const { data: card, error: erroCard } = await admin.from("marketing_posts").update({
-        copy: p.legenda, sugestao: null, asset_urls: [url], asset_pronto: true, profile_key: p.perfil, tags: TAGS,
-        sem_collab: p.collabs.length === 0,
-      }).eq("gt_task_id", tarefa.id).select("id").single();
-      if (erroCard) {
-        // Sem o card completo a tarefa ficaria solta e a próxima rodada criaria outra igual.
-        await admin.from("gt_tasks").delete().eq("id", tarefa.id);
-        throw erroCard;
-      }
-      let aviso: string | null = null;
-      if (contas.data?.length) {
-        const { error } = await admin.from("post_collabs").insert(contas.data.map((c) => ({ post_id: card.id, conta_id: c.id, status: "pendente" })));
-        if (error) aviso = `collabs: ${error.message}`;
-      }
-      return json({ ok: true, tarefa: tarefa.id, card: card.id, aviso });
+      const chave = String(corpo.chave);
+      const clipes = corpo.clipes as string[];
+      const partes = p.edicao.estilo === "emocional" ? ["cheia"] : ["caixa", "cheia"];
+      const caminhos = Object.fromEntries(["video", ...partes].map((x) => [x, caminhoDaParte(chave, clipes, x)!]));
+      const falta = await chegou(Object.values(caminhos));
+      if (falta) return json({ error: `o arquivo ${falta} não chegou ao armazenamento` }, 409);
+      const base = Object.fromEntries(partes.map((x) => [x, urlPublica(caminhos[x])]));
+      return await guardarPeca({
+        tipo: "video", chave, perfil: p.perfil, dia: p.dia, titulo: corrigir(p.titulo), legenda: corrigir(p.legenda),
+        conteudo: { ...p.edicao, video: urlPublica(caminhos.video), base, clipes, collabs: p.collabs, aviso: p.aviso },
+      });
     }
 
     if (corpo.acao === "episodios") {
       const desde = new Date(Date.now() - 10 * 86_400_000).toISOString();
-      const [{ data: videos, error }, cards] = await Promise.all([
+      const [{ data: videos, error }, cards, feitas] = await Promise.all([
         admin.from("pod_youtube_videos").select("video_id, titulo, publicado_em, resultado, ped_podcasts(nome)")
           .gte("publicado_em", desde).neq("resultado", "sem_nome").order("publicado_em").limit(200),
         cardsDeStories(),
+        pecas("stories"),
       ]);
       if (error) throw error;
       const lista = (videos ?? []).map((v: Record<string, any>) => ({ ...v, podcast: v.ped_podcasts?.nome ?? "" }));
-      return json({ dicionario: glossario(), episodios: episodiosNovos(lista as any), ja_feitos: episodiosFeitos(cards.flatMap((c) => c.asset_urls ?? [])) });
+      return json({ dicionario: glossario(), episodios: episodiosNovos(lista as any), ja_feitos: [...episodiosFeitos(cards.flatMap((c) => c.asset_urls ?? [])), ...feitas.map((p) => p.chave)] });
     }
 
     if (corpo.acao === "assistir") {
@@ -230,7 +231,7 @@ Deno.serve(async (req) => {
     }
 
     if (corpo.acao === "preparar_arte") {
-      const caminho = caminhoDaArte(corpo.video_id, corpo.n);
+      const caminho = corpo.capa ? caminhoDaCapa(corpo.video_id) : caminhoDaArte(corpo.video_id, corpo.n);
       if (!caminho) return json({ error: "video_id ou n inválidos" }, 400);
       const { data, error } = await admin.storage.from("ig-media").createSignedUploadUrl(caminho, { upsert: true });
       if (error) throw error;
@@ -240,29 +241,16 @@ Deno.serve(async (req) => {
     if (corpo.acao === "criar_stories") {
       const p = validarStories(corpo);
       if (typeof p === "string") return json({ error: p }, 400);
-      p.titulo = corrigir(p.titulo);
-      p.resumo = corrigir(p.resumo);
-      for (const l of p.plano) { l.instrucao = corrigir(l.instrucao); l.figurinha = corrigir(l.figurinha); }
       if (episodiosFeitos((await cardsDeStories()).flatMap((c) => c.asset_urls ?? [])).includes(p.videoId)) return json({ ok: true, repetido: true });
-      for (const c of p.caminhos) {
-        const { error } = await admin.storage.from("ig-media").createSignedUrl(c, 60);
-        if (error) return json({ error: `a arte ${c} não chegou ao armazenamento` }, 409);
-      }
-      const url = (c: string) => `${PUBLIC_SUPABASE_URL}/storage/v1/object/public/ig-media/${c}`;
-      const { data: tarefa, error: erroTarefa } = await admin.from("gt_tasks").insert({
-        title: p.titulo, description: descricaoDosStories(p, url), list_id: LISTA_DEMANDAS_MARKETING,
-        status_id: STATUS_APROVACAO_INICIAL, due_date: p.dia, tags: TAGS_STORIES, content_type: "story",
-      }).select("id").single();
-      if (erroTarefa) throw erroTarefa;
-      const { data: card, error: erroCard } = await admin.from("marketing_posts").update({
-        copy: p.resumo, sugestao: null, asset_urls: p.caminhos.map(url), asset_pronto: true, profile_key: p.perfil,
-        tags: TAGS_STORIES, sem_collab: true,
-      }).eq("gt_task_id", tarefa.id).select("id").single();
-      if (erroCard) {
-        await admin.from("gt_tasks").delete().eq("id", tarefa.id);
-        throw erroCard;
-      }
-      return json({ ok: true, tarefa: tarefa.id, card: card.id });
+      const capa = caminhoDaCapa(p.videoId)!;
+      const falta = await chegou([capa, ...p.caminhos]);
+      if (falta) return json({ error: `o arquivo ${falta} não chegou ao armazenamento` }, 409);
+      // o texto da arte fica como está desenhado no PNG; só o que vai para a tarefa passa pelo dicionário
+      const artes = p.plano.map((l, i) => ({ ...l, instrucao: corrigir(l.instrucao), figurinha: corrigir(l.figurinha), url: urlPublica(p.caminhos[i]) }));
+      return await guardarPeca({
+        tipo: "stories", chave: p.videoId, perfil: p.perfil, dia: p.dia, titulo: corrigir(p.titulo), legenda: corrigir(p.resumo),
+        conteudo: { videoId: p.videoId, capa: urlPublica(capa), artes },
+      });
     }
 
     return json({ error: "acao inválida (contexto, miniaturas, baixar, preparar, criar, episodios, assistir, preparar_arte, criar_stories)." }, 400);

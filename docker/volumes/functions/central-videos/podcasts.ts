@@ -64,6 +64,18 @@ export interface DiaDoPlano {
   tipo: string;
   figurinha: string;
   instrucao: string;
+  /** O texto desenhado na arte, para o time corrigir sem chamar a IA. */
+  estilo: string;
+  kicker: string;
+  titulo: string;
+  sub: string;
+  palavra: string;
+}
+
+const ESTILOS = ["claro", "magenta", "foto"];
+
+export function caminhoDaCapa(videoId: unknown): string | null {
+  return typeof videoId === "string" && ID_YOUTUBE.test(videoId) ? `robo-podcasts/${videoId}/capa.jpg` : null;
 }
 
 export interface PedidoDeStories {
@@ -102,28 +114,15 @@ export function validarStories(corpo: Record<string, unknown>): PedidoDeStories 
     const tipo = texto(l?.tipo, 40);
     const instrucao = texto(l?.instrucao, 600);
     if (!caminhoDaArte(videoId, arte) || !ehDia(d) || !tipo || !instrucao) return "linha do plano inválida";
-    linhas.push({ arte, dia: d, tipo, figurinha: texto(l?.figurinha, 300) ?? "", instrucao });
+    const estilo = String(l?.estilo ?? "");
+    const titulo = texto(l?.titulo, 90);
+    if (!ESTILOS.includes(estilo) || !titulo) return "texto da arte inválido";
+    linhas.push({
+      arte, dia: d, tipo, figurinha: texto(l?.figurinha, 300) ?? "", instrucao, estilo, titulo,
+      kicker: texto(l?.kicker, 28) ?? "", sub: texto(l?.sub, 110) ?? "", palavra: texto(l?.palavra, 8) ?? "",
+    });
   }
   if (new Set(linhas.map((l) => l.arte)).size !== linhas.length) return "arte repetida no plano";
   linhas.sort((a, b) => a.dia.localeCompare(b.dia) || a.arte - b.arte);
   return { videoId, perfil, dia, titulo, resumo, plano: linhas, caminhos: linhas.map((l) => caminhoDaArte(videoId, l.arte)!) };
-}
-
-const escapar = (t: string) =>
-  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
-const diaBR = (iso: string) => `${DIAS[new Date(`${iso}T12:00:00Z`).getUTCDay()]}, ${iso.slice(8)}/${iso.slice(5, 7)}`;
-
-/** Descrição da tarefa (HTML): o resumo, o episódio e, dia a dia, cada arte com a figurinha e o que fazer. */
-export function descricaoDosStories(p: PedidoDeStories, urlDaArte: (caminho: string) => string): string {
-  const resumo = p.resumo.split(/\n+/).map((l) => `<p>${escapar(l)}</p>`).join("");
-  const episodio = `<p><a href="https://www.youtube.com/watch?v=${p.videoId}" target="_blank" rel="noopener">▶️ Episódio no YouTube</a></p>`;
-  const linhas = p.plano.map((l) => {
-    const url = urlDaArte(caminhoDaArte(p.videoId, l.arte)!);
-    const fig = l.figurinha ? `<br>Figurinha: ${escapar(l.figurinha)}` : "";
-    return `<li><strong>${escapar(diaBR(l.dia))} · ${escapar(l.tipo)}</strong> (<a href="${escapar(url)}" target="_blank" rel="noopener" data-attachment-kind="image" data-attachment-name="Arte ${l.arte}">arte ${l.arte}</a>)${fig}<br>${escapar(l.instrucao)}</li>`;
-  }).join("");
-  return `${resumo}${episodio}<p><strong>Plano dos stories</strong></p><ol>${linhas}</ol>`
-    + "<p><em>Artes do robô a partir do episódio: confira nome, número e dado antes de aprovar. As figurinhas (quiz, enquete, caixinha, link) são coladas no Instagram.</em></p>";
 }

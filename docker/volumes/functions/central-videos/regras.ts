@@ -56,6 +56,15 @@ export function jaFeitos(urls: string[]): { chaves: string[]; clipes: string[] }
   return { chaves: [...chaves], clipes: [...clipes] };
 }
 
+/** Arquivos de uma peça: o vídeo pronto e os dois vídeos sem texto (o quadro do estilo branco e a tela cheia). */
+export const PARTES = ["video", "caixa", "cheia"] as const;
+
+export function caminhoDaParte(chave: unknown, clipes: unknown, parte: unknown = "video"): string | null {
+  const video = caminhoDoVideo(chave, clipes);
+  if (!video || !PARTES.includes(parte as typeof PARTES[number])) return null;
+  return parte === "video" ? video : `robo-videos/${chave}/base-${parte}.mp4`;
+}
+
 export interface PedidoDeVideo {
   caminho: string;
   perfil: string;
@@ -64,6 +73,29 @@ export interface PedidoDeVideo {
   legenda: string;
   aviso: string;
   collabs: string[];
+  edicao: Edicao;
+}
+
+/** O que é preciso para redesenhar o texto do vídeo sem chamar a IA. */
+export interface Edicao {
+  modelo: "branco" | "emocional";
+  estilo: "branco" | "cheio" | "cartao" | "emocional";
+  frases: string[];
+  /** Segundo em que cada frase começa; o último é onde o texto acaba. */
+  trechos: number[];
+  conta: { nome: string; arroba: string; foto: string | null };
+}
+
+export function validarEdicao(v: unknown): Edicao | null {
+  const e = v as Partial<Edicao> | undefined;
+  if (!e || !["branco", "emocional"].includes(e.modelo as string)) return null;
+  if (!["branco", "cheio", "cartao", "emocional"].includes(e.estilo as string)) return null;
+  const { frases, trechos, conta } = e;
+  if (!Array.isArray(frases) || frases.length < 1 || frases.length > 4 || !frases.every((f) => texto(f, 140))) return null;
+  if (!Array.isArray(trechos) || trechos.length !== frases.length + 1 || !trechos.every((t) => Number.isFinite(t) && t >= 0 && t <= 60)) return null;
+  if (!conta || !texto(conta.nome, 60) || !texto(conta.arroba, 40)) return null;
+  const foto = conta.foto == null ? null : texto(conta.foto, 30);
+  return { modelo: e.modelo!, estilo: e.estilo!, frases, trechos, conta: { nome: conta.nome, arroba: conta.arroba, foto } };
 }
 
 const texto = (v: unknown, max: number): string | null => {
@@ -85,15 +117,7 @@ export function validarPedido(corpo: Record<string, unknown>): PedidoDeVideo | s
   if (!legenda) return "legenda vazia ou longa demais";
   const collabs = Array.isArray(corpo.collabs) ? corpo.collabs : [];
   if (collabs.length > MAX_COLLABS || !collabs.every((c) => typeof c === "string" && /^[a-z0-9._]{1,30}$/.test(c))) return "collabs inválidos";
-  return { caminho, perfil, dia, titulo, legenda, aviso: texto(corpo.aviso, 500) ?? "", collabs };
-}
-
-const escapar = (t: string) =>
-  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-/** Descrição da tarefa no Gestor (HTML): legenda, o vídeo para assistir e o aviso para quem aprova. */
-export function descricaoDaTarefa(p: Pick<PedidoDeVideo, "legenda" | "aviso">, url: string): string {
-  const paragrafos = p.legenda.split(/\n+/).map((l) => `<p>${escapar(l)}</p>`).join("");
-  const video = `<p><a href="${escapar(url)}" target="_blank" rel="noopener" data-attachment-kind="video" data-attachment-name="Assistir ao vídeo">🎬 Assistir ao vídeo</a></p>`;
-  return paragrafos + video + (p.aviso ? `<p><em>${escapar(p.aviso)}</em></p>` : "");
+  const edicao = validarEdicao(corpo.edicao);
+  if (!edicao) return "arquivo de edição inválido";
+  return { caminho, perfil, dia, titulo, legenda, aviso: texto(corpo.aviso, 500) ?? "", collabs, edicao };
 }

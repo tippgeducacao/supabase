@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caminhoDaArte, descricaoDosStories, episodiosFeitos, episodiosNovos, validarStories } from "./podcasts";
+import { caminhoDaArte, caminhoDaCapa, episodiosFeitos, episodiosNovos, validarStories } from "./podcasts";
 
 const ID = "dQw4w9WgXcQ";
 const video = (o: Record<string, unknown>) => ({
@@ -37,8 +37,8 @@ describe("validarStories", () => {
   const ok = {
     video_id: ID, perfil: "maisrumen", dia: "2026-12-14", titulo: "Stories: coccidiose", resumo: "Episódio sobre coccidiose.",
     plano: [
-      { arte: 2, dia: "2026-12-15", tipo: "Quiz", figurinha: "Quiz: A ou B", instrucao: "Cole o quiz." },
-      { arte: 1, dia: "2026-12-14", tipo: "Lançamento", figurinha: "", instrucao: "Cole o link." },
+      { arte: 2, dia: "2026-12-15", tipo: "Quiz", figurinha: "Quiz: A ou B", instrucao: "Cole o quiz.", estilo: "claro", titulo: "Quanto?" },
+      { arte: 1, dia: "2026-12-14", tipo: "Lançamento", figurinha: "", instrucao: "Cole o link.", estilo: "foto", titulo: "Episódio novo" },
     ],
   };
   it("aceita o pedido e ordena o plano por dia", () => {
@@ -53,12 +53,13 @@ describe("validarStories", () => {
     expect(validarStories({ ...ok, plano: [ok.plano[0], ok.plano[0]] })).toBe("arte repetida no plano");
     expect(validarStories({ ...ok, plano: [{ ...ok.plano[0], instrucao: "" }] })).toBe("linha do plano inválida");
   });
-  it("a descrição escapa HTML e traz o episódio", () => {
-    const p = validarStories({ ...ok, resumo: "<script>x</script>" });
+  it("guarda o texto de cada arte e recusa arte sem título ou de estilo inventado", () => {
+    const p = validarStories(ok);
     if (typeof p === "string") throw new Error(p);
-    const d = descricaoDosStories(p, (c) => `https://x/${c}`);
-    expect(d).not.toContain("<script>");
-    expect(d).toContain(`watch?v=${ID}`);
-    expect(d).toContain("segunda, 14/12");
+    expect(p.plano[0]).toMatchObject({ estilo: "foto", titulo: "Episódio novo", kicker: "", sub: "", palavra: "" });
+    expect(validarStories({ ...ok, plano: [{ ...ok.plano[0], titulo: " " }] })).toBe("texto da arte inválido");
+    expect(validarStories({ ...ok, plano: [{ ...ok.plano[0], estilo: "neon" }] })).toBe("texto da arte inválido");
+    expect(caminhoDaCapa(ID)).toBe(`robo-podcasts/${ID}/capa.jpg`);
+    expect(caminhoDaCapa("../x")).toBeNull();
   });
 });

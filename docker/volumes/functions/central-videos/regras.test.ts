@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { caminhoDoVideo, descricaoDaTarefa, jaFeitos, validarPedido } from "./regras";
+import { caminhoDaParte, caminhoDoVideo, jaFeitos, validarPedido } from "./regras";
 
 const CLIPE = "1AbCdEfGhIjKlMnOp-_1";
 const pedido = {
   chave: "2026-12-14-maisrumen", clipes: [CLIPE], perfil: "maisrumen", dia: "2026-12-15",
   titulo: "Vaca no carrossel", legenda: "Legenda", collabs: ["ppgvet_oficial"],
+  edicao: { modelo: "branco", estilo: "cheio", frases: ["Oi"], trechos: [0, 8], conta: { nome: "Mais Rúmen", arroba: "maisrumenpc", foto: "rumen" } },
 };
 
 describe("central-videos: regras", () => {
@@ -28,10 +29,14 @@ describe("central-videos: regras", () => {
     expect(validarPedido({ ...pedido, collabs: ["a", "b", "c", "d"] })).toBe("collabs inválidos");
   });
 
-  it("a descrição da tarefa não deixa passar HTML da legenda", () => {
-    const html = descricaoDaTarefa({ legenda: "<img src=x>\nDois", aviso: "Confira" }, "https://x/v.mp4");
-    expect(html).toContain("&lt;img src=x&gt;");
-    expect(html).not.toContain("<img");
-    expect(html).toContain('href="https://x/v.mp4"');
+  it("recusa arquivo de edição que não dá para redesenhar", () => {
+    for (const ruim of [undefined, { ...pedido.edicao, estilo: "neon" }, { ...pedido.edicao, trechos: [0] }, { ...pedido.edicao, frases: [] }]) {
+      expect(validarPedido({ ...pedido, edicao: ruim })).toBe("arquivo de edição inválido");
+    }
+  });
+
+  it("os vídeos sem texto ficam na pasta da peça, só com os nomes previstos", () => {
+    expect(caminhoDaParte("2026-12-14-maisrumen", [CLIPE], "caixa")).toBe("robo-videos/2026-12-14-maisrumen/base-caixa.mp4");
+    expect(caminhoDaParte("2026-12-14-maisrumen", [CLIPE], "../x")).toBeNull();
   });
 });
