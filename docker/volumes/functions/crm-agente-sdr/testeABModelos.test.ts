@@ -41,9 +41,13 @@ describe('teste A/B dos modelos', () => {
     expect(await selecionarProvedorDoLead(banco(config, 'A1'), naOpenai)).toMatchObject({ formato: 'openai', origem: 'ab', conversa: { modelo: 'gpt-6.1-terra' } });
   });
 
-  it('recontato fica fora do teste: sempre Sonnet', async () => {
+  it('recontato entra no teste (decisão de 14/12): o lado sorteado vale; com o teste desligado, volta ao Sonnet', async () => {
     const naOpenai = telefones.find((t) => ladoDoTesteAB(t, 50) === 'openai')!;
-    expect(await selecionarProvedorDoLead(banco({ ...BASE, ab_modelos_percentual_sonnet: 50 }, null, true), naOpenai)).toMatchObject({ formato: 'anthropic', origem: 'recontato' });
+    const noSonnet = telefones.find((t) => ladoDoTesteAB(t, 50) === 'sonnet')!;
+    const config = { ...BASE, ab_modelos_percentual_sonnet: 50 };
+    expect(await selecionarProvedorDoLead(banco(config, null, true), naOpenai)).toMatchObject({ formato: 'openai', origem: 'ab' });
+    expect(await selecionarProvedorDoLead(banco(config, null, true), noSonnet)).toMatchObject({ formato: 'anthropic', origem: 'ab' });
+    expect(await selecionarProvedorDoLead(banco(BASE, null, true), naOpenai)).toMatchObject({ formato: 'anthropic', origem: 'recontato' });
   });
 
   it('teste desligado: vale a nota, como antes', async () => {

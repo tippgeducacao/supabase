@@ -129,15 +129,16 @@ export async function selecionarProvedorDoLead(supabase: any, telefone: string):
     // teste. Exige estar também em `luna_telefones`: lead de verdade nunca entra aqui.
     const lunaForcada = naLista && casa(data.luna_forcada_telefones);
     if (!lunaForcada) {
-      // Recontato (não compareceu): sempre Sonnet 5.5, antes da nota e da Luna. Fica fora do teste A/B.
-      const doRecontato = await provedorDoRecontato(supabase, telefone);
-      if (doRecontato) return comApoio(doRecontato);
       // Teste A/B dos modelos (14/12/2026, `ab_modelos_percentual_sonnet`): o sorteio é pelo telefone, então cada
       // lead fica no mesmo lado do começo ao fim e as notas se dividem igual entre os dois. Enquanto o teste roda,
-      // a nota não escolhe o modelo. 0 = teste desligado. O telefone de teste (luna_telefones) fica fora.
+      // nem a nota nem o recontato escolhem o modelo (decisão do usuário: "até o recontato", para comparar tudo).
+      // 0 = teste desligado. O telefone de teste (luna_telefones) fica fora.
       const lado = !naLista ? ladoDoTesteAB(telefone, data.ab_modelos_percentual_sonnet) : null;
       if (lado === 'sonnet') return comApoio({ ...provedorAnthropicModelo('claude-sonnet-5-5'), origem: 'ab' } as ProvedorIA);
       if (lado === 'openai') return openaiDaConfig('ab');
+      // Recontato (não compareceu): com o teste desligado, sempre Sonnet 5.5, antes da nota e da Luna.
+      const doRecontato = await provedorDoRecontato(supabase, telefone);
+      if (doRecontato) return comApoio(doRecontato);
       // Modelo por nota do lead: vem depois do piloto por telefone e antes da Luna.
       const pelaNota = await provedorPelaNota(supabase, telefone, data);
       if (pelaNota) return comApoio(pelaNota);
