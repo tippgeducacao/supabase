@@ -13,6 +13,23 @@ describe("siglaDoCheckout — de qual pós a pessoa veio", () => {
       .toEqual({ sigla: "ngb", fonte: "pagina" });
   });
 
+  it("contrato de 14/12/2026: a sigla que a academy manda (pos_de_origem) ou o ?pos= da URL do checkout", () => {
+    // O que a academy manda hoje (docs/checkout.md, seção 39 de lá): o corpo com a sigla pronta
+    // e o endereço com que o checkout foi aberto. O `pos` do corpo é a etiqueta do roteador, não a pós.
+    expect(siglaDoCheckout({
+      pos: "matricula-pos-graduacao-ppgvet", pos_de_origem: "pc", pos_titulo: "Pós-Graduação em Postura Comercial",
+      curso_interesse: "MBA | POSTURA COMERCIAL", url: `${CHECKOUT}?pos=pc&titulo=P%C3%B3s-Gradua%C3%A7%C3%A3o%20em%20Postura%20Comercial`,
+      utm_content: "ad60013_MI_v01_c01_e04_ATMP",
+    })).toEqual({ sigla: "pc", fonte: "pagina" });
+    expect(siglaDoCheckout({ url: `${CHECKOUT}?pos=sa&titulo=Sanidade&_gl=1*abc` })).toEqual({ sigla: "sa", fonte: "pagina" });
+    // Versão B da página é a mesma pós.
+    expect(siglaDoCheckout({ pos_de_origem: "ps-b" })).toEqual({ sigla: "ps", fonte: "pagina" });
+    expect(siglaDoCheckout({ url: `${CHECKOUT}?pos=gcc-b` })).toEqual({ sigla: "gcc", fonte: "pagina" });
+    // Só o título, sem sigla: não serve de sigla (o banco tenta pelo card).
+    expect(siglaDoCheckout({ pos_titulo: "Postura Comercial", url: `${CHECKOUT}?titulo=Postura` })).toBeNull();
+    expect(siglaDoCheckout({ pos_de_origem: "pc/../x" })).toBeNull();
+  });
+
   it("utm_content pos-<sigla> (link do site) e nome do anúncio (padrão do Tráfego Pago)", () => {
     expect(siglaDoCheckout({ utm_content: "pos-mifv" })).toEqual({ sigla: "mifv", fonte: "utm" });
     // As siglas de anúncio que chegaram de verdade no checkout em 09–10/12/2026:
@@ -33,6 +50,8 @@ describe("siglaDoCheckout — de qual pós a pessoa veio", () => {
     expect(normalizarSigla(" QSAOA ")).toBe("qsaoa");
     expect(normalizarSigla("a")).toBe("");
     expect(normalizarSigla(42)).toBe("");
+    expect(normalizarSigla("pos-ps-b")).toBe("ps");
+    expect(normalizarSigla("pc-b-c")).toBe("");
   });
 });
 
@@ -41,6 +60,19 @@ describe("paginaDoCheckout — a página de origem", () => {
     expect(paginaDoCheckout({ url: `${CHECKOUT}?pagina=%2Fpos-mifv%2Finvestimento` }))
       .toBe("https://site.ppgvet.com.br/pos-mifv/investimento");
     expect(paginaDoCheckout({ pagina_origem: "https://site.ppgvet.com.br/pos-sa/" })).toBe("https://site.ppgvet.com.br/pos-sa/");
+  });
+
+  it("sem a página explícita, a página da sigla que o site mandou (com a versão)", () => {
+    expect(paginaDoCheckout({ pos_de_origem: "ps-b" })).toBe("https://site.ppgvet.com.br/pos-ps-b");
+    expect(paginaDoCheckout({ url: `${CHECKOUT}?pos=pc&titulo=x` })).toBe("https://site.ppgvet.com.br/pos-pc");
+    expect(paginaDoCheckout({ url: `${CHECKOUT}?pos=pc&pagina=%2Fpos-pc-b` })).toBe("https://site.ppgvet.com.br/pos-pc-b");
+    expect(paginaDoCheckout({ pos_de_origem: "pc" }, false)).toBeNull();
+  });
+
+  it("a página da PPG (cooperativismo, mesmo checkout) vale quando vem inteira", () => {
+    const daPpg = encodeURIComponent("https://site.ppgeducacao.com.br/pos-gcc");
+    expect(paginaDoCheckout({ url: `${CHECKOUT}?pos=gcc&pagina=${daPpg}` })).toBe("https://site.ppgeducacao.com.br/pos-gcc");
+    expect(paginaDoCheckout({ pagina_origem: "https://ppgeducacao.com.br.golpe.io/pos-gcc" })).toBeNull();
   });
 
   it("endereço de fora da PPGVET ou protocolo estranho fica de fora", () => {
@@ -94,6 +126,33 @@ describe("prepararPosDoCheckout", () => {
     expect(req.headers.get("x-webhook-secret")).toBe("segredo-sintetico");
     expect(r).toMatchObject({ curso: "Medicina Integrativa", segmentoIds: [SEG], cardDaPos: "card-novo", fonte: "pagina", fichaChamada: true });
     expect(dados).toMatchObject({ pos_sigla: "mifv", pos_curso: "Medicina Integrativa" });
+  });
+
+  it("o que a academy manda hoje (pos_de_origem): ficha chamada com a página da sigla", async () => {
+    const admin = banco([{ ...base, fonte: "sigla", card_da_pos: null }, { ...base, fonte: "sigla", card_da_pos: "card-novo" }]);
+    const receber = vi.fn(async (_r: Request) => new Response("{}", { status: 200 }));
+    const dados: Record<string, unknown> = { pos_de_origem: "mifv", url: `${CHECKOUT}?pos=mifv&titulo=Medicina%20Integrativa` };
+    const r = await prepararPosDoCheckout({
+      admin, dados, payload: { nome: "X", email: "x@example.invalid", whatsapp: "5511900000000", id_envio: "e2" },
+      leadId: "lead-1", funilId: "funil-1", criarCard: true, reqUrl: "https://edge.invalid/crm-lead-webhook?int=checkout",
+      ipOrigem: null, receber,
+    });
+    expect(admin.rpc).toHaveBeenCalledWith("crm_checkout_pos", { p_sigla: "mifv", p_lead: "lead-1", p_funil: "funil-1" });
+    const corpo = JSON.parse(await (receber.mock.calls[0][0] as Request).text());
+    expect(corpo.URL).toBe("https://site.ppgvet.com.br/pos-mifv");
+    expect(r).toMatchObject({ fonte: "pagina", paginaUrl: "https://site.ppgvet.com.br/pos-mifv", cardDaPos: "card-novo" });
+    expect(dados).toMatchObject({ pos_sigla: "mifv", pagina_url: "https://site.ppgvet.com.br/pos-mifv" });
+  });
+
+  it("sigla da página que o banco não conhece: sem pós e sem link inventado", async () => {
+    const admin = banco([{ sigla: null, curso: null, ficha_id: null, ficha_slug: null, segmento_ids: null, fonte: null, card_da_pos: null }]);
+    const receber = vi.fn();
+    const r = await prepararPosDoCheckout({
+      admin, dados: { pos_de_origem: "xyz" }, payload: {}, leadId: "l", funilId: "f", criarCard: true,
+      reqUrl: "https://edge.invalid/x", ipOrigem: null, receber,
+    });
+    expect(receber).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ curso: null, paginaUrl: null, fonte: null });
   });
 
   it("já tem card da pós: não chama a ficha (nada de T1 repetido)", async () => {

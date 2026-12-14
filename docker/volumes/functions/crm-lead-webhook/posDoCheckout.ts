@@ -6,7 +6,11 @@
 // checkout, seguir a cadência DAQUELA pós (escolhida por `crm_oportunidades.segmento_ids`).
 //
 // De onde vem a pós, na ordem de confiança:
-//   1. `pos_interesse` que o site manda (no corpo ou na URL do checkout, antes do `#dados=`)
+//   1. a sigla da página que o site manda. Contrato do site (14/12/2026, o mesmo da academy,
+//      docs/checkout.md seção 39 de lá): o botão abre o checkout com
+//      `?pos=<sigla>&titulo=<título>&pagina=<caminho>`; a academy guarda esse endereço, devolve
+//      em `url` e já manda a sigla pronta em `pos_de_origem`. `pos_interesse` (corpo ou URL) é o
+//      nome do 1º desenho (10/12) e segue aceito.
 //   2. `utm_content = pos-<sigla>` (link do próprio site)
 //   3. o nome do anúncio em `utm_content` (`ad12045_PC_v01_…`, padrão do Tráfego Pago)
 //   4. sem nada disso, o banco usa o card aberto do contato no funil (fonte "card")
@@ -42,7 +46,8 @@ export const SIGLA_DO_ANUNCIO: Record<string, string> = {
 export type FontePos = "pagina" | "utm" | "anuncio";
 type Dados = Record<string, unknown>;
 
-const SIGLA = /^[a-z0-9]{2,12}$/;
+// A sigla e, opcional, o sufixo da versão da página (`ps-b`, `gcc-b`): a versão é a mesma pós.
+const SIGLA = /^([a-z0-9]{2,12})(?:-[a-z0-9]{1,10})?$/;
 
 function texto(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
@@ -58,15 +63,26 @@ function paramDaUrl(url: unknown, nome: string): string {
   }
 }
 
-/** "pos-mifv", "MIFV", "/pos-mifv/" → "mifv"; lixo → "". */
-export function normalizarSigla(v: unknown): string {
+/** O que veio no lugar da sigla, sem `/`, sem `pos-` e em minúsculas; lixo → "". */
+function siglaCrua(v: unknown): string {
   const s = texto(v).toLowerCase().replace(/^\/+|\/+$/g, "").replace(/^pos-/, "");
   return SIGLA.test(s) ? s : "";
 }
 
+/** "pos-mifv", "MIFV", "/pos-mifv/", "ps-b" (versão B da página) → a sigla da pós; lixo → "". */
+export function normalizarSigla(v: unknown): string {
+  return SIGLA.exec(siglaCrua(v))?.[1] ?? "";
+}
+
+/** A sigla como a página mandou (com a versão, `ps-b`), na ordem: corpo, depois a URL do checkout. */
+function siglaDaPagina(dados: Dados): string {
+  return siglaCrua(dados.pos_interesse) || siglaCrua(dados.pos_de_origem)
+    || siglaCrua(paramDaUrl(dados.url, "pos_interesse")) || siglaCrua(paramDaUrl(dados.url, "pos"));
+}
+
 /** A sigla candidata da pós e de onde ela saiu; `null` sem pista nenhuma. */
 export function siglaDoCheckout(dados: Dados): { sigla: string; fonte: FontePos } | null {
-  const daPagina = normalizarSigla(dados.pos_interesse) || normalizarSigla(paramDaUrl(dados.url, "pos_interesse"));
+  const daPagina = normalizarSigla(siglaDaPagina(dados));
   if (daPagina) return { sigla: daPagina, fonte: "pagina" };
 
   const conteudo = texto(dados.utm_content);
@@ -82,17 +98,22 @@ export function siglaDoCheckout(dados: Dados): { sigla: string; fonte: FontePos 
 }
 
 /**
- * A página do site de onde a pessoa foi ao checkout (`pagina_origem` no corpo ou `pagina` na URL).
- * Caminho solto ganha o domínio do site. Só fica endereço da PPGVET (o resto é lixo ou ataque).
+ * A página do site de onde a pessoa foi ao checkout (`pagina_origem` no corpo ou `pagina` na URL;
+ * sem elas, a página da sigla que o site mandou: `/pos-<sigla>`, com a versão, `/pos-ps-b`).
+ * Caminho solto ganha o domínio do site. Só fica endereço da PPGVET ou da PPG (o site da PPG,
+ * `site.ppgeducacao.com.br`, tem as pós de cooperativismo com o mesmo checkout); o resto é lixo
+ * ou ataque. A PPG manda o endereço inteiro: só o caminho viraria página da PPGVET.
  */
-export function paginaDoCheckout(dados: Dados): string | null {
-  const bruto = texto(dados.pagina_origem) || paramDaUrl(dados.url, "pagina");
+export function paginaDoCheckout(dados: Dados, deduzirDaSigla = true): string | null {
+  const sigla = deduzirDaSigla ? siglaDaPagina(dados) : "";
+  const bruto = texto(dados.pagina_origem) || paramDaUrl(dados.url, "pagina") || (sigla ? `/pos-${sigla}` : "");
   if (!bruto) return null;
   const completo = bruto.startsWith("/") ? SITE_PPGVET + bruto : bruto;
   try {
     const u = new URL(completo);
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    if (u.hostname !== "ppgvet.com.br" && !u.hostname.endsWith(".ppgvet.com.br")) return null;
+    const daCasa = ["ppgvet.com.br", "ppgeducacao.com.br"].some((d) => u.hostname === d || u.hostname.endsWith(`.${d}`));
+    if (!daCasa) return null;
     return u.href.slice(0, 500);
   } catch {
     return null;
@@ -179,10 +200,13 @@ export async function prepararPosDoCheckout(args: {
 }): Promise<PosDoCheckout> {
   const { admin, dados, payload, leadId, funilId, criarCard, reqUrl, ipOrigem, receber } = args;
   const candidata = siglaDoCheckout(dados);
-  const paginaUrl = paginaDoCheckout(dados);
+  let paginaUrl = paginaDoCheckout(dados, false);
   let fichaChamada = false;
 
   let pos = await perguntarAoBanco(admin, candidata?.sigla ?? null, leadId, funilId);
+  // Sem a página explícita, a da sigla (`/pos-<sigla>`) só quando o banco confirmou a sigla da
+  // página: sigla inventada num link feito à mão não vira link quebrado no card.
+  if (!paginaUrl && candidata?.fonte === "pagina" && pos?.fonte === "sigla") paginaUrl = paginaDoCheckout(dados);
 
   if (criarCard && candidata && pos?.fonte === "sigla" && pos.ficha_id && pos.ficha_slug && !pos.card_da_pos) {
     try {
