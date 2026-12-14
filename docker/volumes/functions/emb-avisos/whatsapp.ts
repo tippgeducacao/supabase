@@ -1,9 +1,12 @@
 // WhatsApp da reunião para o embaixador (10/12/2026): convite (marcada/remarcada) e os mesmos
-// lembretes que o indicado recebe. Lê emb_whatsapp_config, garante os dois modelos na Meta
-// (cria se faltam; só envia com os dois APROVADOS) e manda pelo crm-whatsapp-send.
+// lembretes que o indicado recebe. Lê emb_whatsapp_config, garante os modelos na Meta
+// (cria se faltam; a reunião só sai com os dois dela APROVADOS) e manda pelo crm-whatsapp-send.
+// Desde 14/12/2026 também garante o modelo do aviso de cadastro (emb_novo_indicado), que é enviado
+// por cadastro.ts; a aprovação dele não segura os avisos de reunião, e vice-versa.
 // Ver docs/Embaixadores.md.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { type AvisoWhatsapp, mensagemDoAviso, modelosDoEmbaixador, modelosProntos } from "./avisoWhatsapp.ts";
+import { modeloDoCadastro } from "./avisoCadastro.ts";
 
 interface Config {
   ligado: boolean;
@@ -11,6 +14,8 @@ interface Config {
   idioma: string;
   modelo_marcada: string;
   modelo_lembrete: string;
+  /** Ausente enquanto a migration 20261214182121 não estiver aplicada: aí o modelo do cadastro fica de fora. */
+  modelo_cadastro?: string | null;
   status_modelos: Record<string, string> | null;
   verificado_em: string | null;
 }
@@ -22,7 +27,8 @@ const CABECALHOS = () => ({
 });
 const MIN = 60_000;
 
-async function chamar(funcao: string, corpo: unknown): Promise<{ ok: boolean; status: number; dados: any }> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- resposta livre das outras edges (crm-whatsapp-*, email-send)
+export async function chamar(funcao: string, corpo: unknown): Promise<{ ok: boolean; status: number; dados: any }> {
   try {
     const r = await fetch(`${URL_BASE()}/functions/v1/${funcao}`, {
       method: "POST",
@@ -37,20 +43,30 @@ async function chamar(funcao: string, corpo: unknown): Promise<{ ok: boolean; st
   }
 }
 
-/** Confere os modelos na Meta (a cada 10 min até aprovar; depois de 6 em 6 h) e cria o que falta. */
-async function garantirModelos(admin: SupabaseClient, cfg: Config): Promise<boolean> {
-  const nomes = { marcada: cfg.modelo_marcada, lembrete: cfg.modelo_lembrete };
-  const prontos = modelosProntos(cfg.status_modelos, nomes);
+/** Todos os modelos do programa (reunião e, com a coluna no banco, o do cadastro). */
+function modelosDaConfig(cfg: Config) {
+  const reuniao = modelosDoEmbaixador({ marcada: cfg.modelo_marcada, lembrete: cfg.modelo_lembrete }, cfg.idioma);
+  return cfg.modelo_cadastro ? [...reuniao, modeloDoCadastro(cfg.modelo_cadastro, cfg.idioma)] : reuniao;
+}
+
+/**
+ * Confere os modelos na Meta (a cada 10 min até todos aprovarem; depois de 6 em 6 h) e cria o que
+ * falta. Devolve o status de cada modelo: quem envia decide pelo(s) modelo(s) que usa.
+ */
+async function garantirModelos(admin: SupabaseClient, cfg: Config): Promise<Record<string, string>> {
+  const atual = cfg.status_modelos ?? {};
+  const modelos = modelosDaConfig(cfg);
+  const todos = modelos.every((m) => atual[m.name] === "APPROVED");
   const idade = cfg.verificado_em ? Date.now() - new Date(cfg.verificado_em).getTime() : Infinity;
-  if (idade < (prontos ? 360 * MIN : 10 * MIN)) return prontos;
+  if (idade < (todos ? 360 * MIN : 10 * MIN)) return atual;
 
   const lista = await chamar("crm-whatsapp-templates", { wa_account_id: cfg.wa_account_id, action: "list" });
   if (!lista.ok || !Array.isArray(lista.dados?.templates)) {
     console.error("[emb-avisos] modelos: lista falhou", lista.status, JSON.stringify(lista.dados).slice(0, 300));
-    return prontos;
+    return atual;
   }
   const status: Record<string, string> = {};
-  for (const m of modelosDoEmbaixador(nomes, cfg.idioma)) {
+  for (const m of modelos) {
     const achado = (lista.dados.templates as Array<{ name: string; language: string; status: string }>)
       .find((t) => t.name === m.name && t.language === m.language);
     if (achado) {
@@ -66,20 +82,21 @@ async function garantirModelos(admin: SupabaseClient, cfg: Config): Promise<bool
     .update({ status_modelos: status, verificado_em: new Date().toISOString(), atualizado_em: new Date().toISOString() })
     .eq("id", 1);
   if (error) console.error("[emb-avisos] modelos: config não gravada", error.message);
-  return modelosProntos(status, nomes);
+  return status;
 }
 
 export async function avisosPorWhatsapp(admin: SupabaseClient, urlDaAgenda: string) {
-  const { data: cfgRow, error: erroCfg } = await admin.from("emb_whatsapp_config")
-    .select("ligado, wa_account_id, idioma, modelo_marcada, modelo_lembrete, status_modelos, verificado_em")
-    .eq("id", 1).maybeSingle();
+  // "*": a tabela só tem configuração (nenhum segredo) e assim a edge segue funcionando se subir
+  // antes da migration que criou modelo_cadastro.
+  const { data: cfgRow, error: erroCfg } = await admin.from("emb_whatsapp_config").select("*").eq("id", 1).maybeSingle();
   if (erroCfg) {
     console.error("[emb-avisos] whatsapp: config", erroCfg.message);
     return { whatsapp: "sem_config" };
   }
   const cfg = cfgRow as Config | null;
   if (!cfg?.ligado) return { whatsapp: "desligado" };
-  if (!(await garantirModelos(admin, cfg))) return { whatsapp: "modelos_em_analise" };
+  const nomes = { marcada: cfg.modelo_marcada, lembrete: cfg.modelo_lembrete };
+  if (!modelosProntos(await garantirModelos(admin, cfg), nomes)) return { whatsapp: "modelos_em_analise" };
 
   const { data, error } = await admin.rpc("emb_avisos_whatsapp_pendentes");
   if (error) {
@@ -87,7 +104,6 @@ export async function avisosPorWhatsapp(admin: SupabaseClient, urlDaAgenda: stri
     return { whatsapp: "erro_pendentes" };
   }
   const pendentes = (data ?? []) as AvisoWhatsapp[];
-  const nomes = { marcada: cfg.modelo_marcada, lembrete: cfg.modelo_lembrete };
   let enviados = 0;
   for (const a of pendentes) {
     const chave = { agendamento_id: a.agendamento_id, data_agendamento: a.data_agendamento, momento: a.momento };

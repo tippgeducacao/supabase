@@ -3,16 +3,19 @@
 // remarcada ou cancelada, e os lembretes de 2 h, 30 min e na hora (03/12/2026), ao embaixador dono do
 // indicado e marca o que saiu em emb_avisos_reuniao.
 // Desde 10/12/2026 também o WhatsApp (whatsapp.ts): convite da reunião e os mesmos lembretes do indicado.
+// Desde 14/12/2026 também o aviso de cadastro novo (cadastro.ts): e-mail na hora e WhatsApp das 8h às 21h.
 // Porta: segredo próprio no cabeçalho (app_secrets EMB_AVISOS_SECRET) ou a chave de serviço.
 // Ver docs/Embaixadores.md.
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { remetenteDoPrograma } from "../_shared/embaixadores.ts";
 import { emailDeReuniao, type AvisoPendente } from "./aviso.ts";
+import { avisosDeCadastro } from "./cadastro.ts";
 import { avisosPorWhatsapp } from "./whatsapp.ts";
 
 const APP = (Deno.env.get("APP_URL") || "https://sistemappgvet.ppgeducacao.site").replace(/\/$/, "");
 const AGENDA = `${APP}/embaixador/painel/agenda`;
+const INDICADOS = `${APP}/embaixador/painel/indicados`;
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
 
@@ -78,10 +81,15 @@ Deno.serve(async (req) => {
   }
 
   // Um canal não segura o outro: e-mail sem remetente não impede o WhatsApp, e vice-versa.
+  // O WhatsApp roda antes do cadastro porque é ele que confere/cria os modelos na Meta.
   const email = await avisosPorEmail(admin);
   const whatsapp = await avisosPorWhatsapp(admin, AGENDA).catch((e) => {
     console.error("[emb-avisos] whatsapp", e);
     return { whatsapp: "erro" };
   });
-  return json({ ok: true, ...email, ...whatsapp });
+  const cadastro = await avisosDeCadastro(admin, INDICADOS).catch((e) => {
+    console.error("[emb-avisos] cadastro", e);
+    return { cadastro: "erro" };
+  });
+  return json({ ok: true, ...email, ...whatsapp, ...cadastro });
 });
