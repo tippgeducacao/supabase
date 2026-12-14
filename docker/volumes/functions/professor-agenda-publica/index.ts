@@ -1,3 +1,4 @@
+// acesso: publico — páginas /agendar-professor, /confirmar-professor e /seja-professor do professor, sem login; a credencial é o token do link (96 bits) ou do convite, toda regra mora em RPCs só de service_role e marcar/confirmar/cadastrar têm freio por IP
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
 import { ocupadosNoGoogle, vagaOcupada, type Intervalo } from '../_shared/googleOcupados.ts';
@@ -37,6 +38,12 @@ import { ocupadosNoGoogle, vagaOcupada, type Intervalo } from '../_shared/google
  *
  * VENCIMENTO (10/10/2026): o convite vale 24 h (ou até o horário combinado). Quem decide é
  * o banco (`reuniao_professor_convite_carregar/_confirmar` → `expirada`); aqui só se repassa.
+ *
+ * FORMULÁRIO DO PROFESSOR (14/12/2026) — `acao: 'formulario' | 'cadastrar'`: a página
+ * `/seja-professor/<token>` (o MESMO token do link pessoal) só cadastra, sem horário. O
+ * Comercial manda o link; o professor responde as perguntas da config e o banco cria o
+ * contato e o card em "Novos professores" do funil 🎓, para o Pedagógico
+ * (`reuniao_professor_formulario_*`). Nada de Google aqui: não há reunião.
  */
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -206,6 +213,30 @@ Deno.serve(async (req) => {
 
     if (acao === 'carregar') {
       return json(await carregarConferido());
+    }
+
+    // ── Formulário do professor: só cadastro, sem horário ─────────────────────
+    if (acao === 'formulario') {
+      const { data, error } = await admin.rpc('reuniao_professor_formulario_carregar', { p_token: token });
+      if (error) throw error;
+      return json(data);
+    }
+
+    if (acao === 'cadastrar') {
+      if (!podeMarcar(ipDe(req))) return json({ ok: false, motivo: 'muitas_tentativas' });
+      const { data: r, error } = await admin.rpc('reuniao_professor_formulario_cadastrar', {
+        p_token: token,
+        p_nome: texto(body?.nome, 120),
+        p_telefone: texto(body?.telefone, 25),
+        p_email: texto(body?.email, 160),
+        p_respostas: respostasLimpas(body?.respostas),
+      });
+      if (error) throw error;
+      if (!r?.ok) return json({ ok: false, motivo: r?.motivo ?? 'falhou' });
+      console.log('[professor-agenda-publica] formulário de professor recebido');
+      // Só `ok`: devolver `ja_cadastrado` diria a quem tem o link se um telefone qualquer já
+      // está no funil 🎓. O Pedagógico vê isso no aviso do sino; a página não precisa.
+      return json({ ok: true });
     }
 
     // ── Convite do SDR: o professor só confirma o horário combinado ───────────
