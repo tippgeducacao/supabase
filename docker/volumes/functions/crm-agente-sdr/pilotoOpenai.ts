@@ -62,6 +62,19 @@ export function baldeDoLead(telefone: string): number {
   return h % 100;
 }
 
+/**
+ * O lado do lead no teste A/B dos modelos. Balde próprio (com sal), independente do `luna_percentual`.
+ * `percentualSonnet` fora de 1 a 99 = teste desligado (null).
+ */
+export function ladoDoTesteAB(telefone: string, percentualSonnet: unknown): 'sonnet' | 'openai' | null {
+  const pct = Number(percentualSonnet);
+  const d = String(telefone ?? '').replace(/\D/g, '').slice(-8);
+  if (!Number.isInteger(pct) || pct < 1 || pct > 99 || d.length < 8) return null;
+  let h = 0x811c9dc5;
+  for (const c of `ab-modelos:${d}`) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h % 100 < pct ? 'sonnet' : 'openai';
+}
+
 // Uma seleção por chamada, compartilhada por atendimento e follow-up. Nunca comparar
 // só o final do telefone na LISTA: outro DDD não pode herdar o piloto do Gustavo.
 // Percentual: 0 (padrão) = ninguém além da lista; 10 = ~10% dos leads, sempre os mesmos.
@@ -82,38 +95,57 @@ export async function selecionarProvedorDoLead(supabase: any, telefone: string):
       return { ...provedorAnthropicModelo(modelo, esforco), origem: 'lista' } as ProvedorIA;
     }
     const naLista = casa(data.luna_telefones);
+    // O provedor da OpenAI como a configuração manda (Luna de base, Terra na conversa). null = sem chave.
+    const openaiDaConfig = (origem: 'lista' | 'percentual' | 'ab'): ProvedorIA | null => {
+      let provedor = provedorOpenai();
+      if (provedor?.formato !== 'openai') return provedor;
+      provedor = { ...provedor, origem };
+      if (modeloOpenaiPermitido(data.openai_modelo_piloto)) provedor = { ...provedor, modelo: data.openai_modelo_piloto };
+      // Ensaio de modelo (03/11/2026): exige estar também na lista da Luna, nunca só na fatia.
+      if (naLista && casa(data.openai_ensaio_telefones) && modeloOpenaiEnsaioPermitido(data.openai_ensaio_modelo)) {
+        provedor = { ...provedor, modelo: data.openai_ensaio_modelo };
+      } else if ((MODELOS_OPENAI_CONVERSA as readonly string[]).includes(data.openai_modelo_conversa)) {
+        // Só o executor principal aplica esta configuração. A base permanece Luna para
+        // router, follow-up e checagens; NULL permite voltar sem deploy nem reinício.
+        const esforco = (ESFORCOS_OPENAI_CONVERSA as readonly string[]).includes(data.openai_esforco_conversa)
+          ? data.openai_esforco_conversa : 'medium';
+        provedor = { ...provedor, conversa: { modelo: data.openai_modelo_conversa, esforco } };
+      }
+      return data.openai_raciocinio_encadeado === true
+        ? { ...provedor, raciocinio: true, memoriaRaciocinio: new Map() }
+        : provedor;
+    };
+    // Apoio na Luna (14/12/2026, chave `apoio_na_luna`): quando quem conversa é o Claude, o roteador, a leitura de
+    // etapa e o leitor de horário saem pela Luna. Medido de 08 a 14/12: essas chamadas custaram US$ 132,55 no
+    // Sonnet contra US$ 2,37 na Luna, para a mesma tarefa de classificação. O follow-up fica de fora.
+    const apoioLigado = data.apoio_na_luna === true || casa(data.apoio_na_luna_telefones);
+    const comApoio = (p: ProvedorIA): ProvedorIA => {
+      if (!apoioLigado || p.formato !== 'anthropic') return p;
+      const apoio = openaiDaConfig('lista');
+      return apoio?.formato === 'openai' ? { ...p, apoio } : p;
+    };
     // Teste nos dois modelos (11/12/2026): telefone de teste em `luna_forcada_telefones` sai pela Luna mesmo com
     // nota do Claude ou recontato. A nota do lead é recalculada a cada mensagem, então trocar a nota não segura o
     // teste. Exige estar também em `luna_telefones`: lead de verdade nunca entra aqui.
     const lunaForcada = naLista && casa(data.luna_forcada_telefones);
     if (!lunaForcada) {
-      // Recontato (não compareceu): sempre Sonnet 5.5, antes da nota e da Luna.
+      // Recontato (não compareceu): sempre Sonnet 5.5, antes da nota e da Luna. Fica fora do teste A/B.
       const doRecontato = await provedorDoRecontato(supabase, telefone);
-      if (doRecontato) return doRecontato;
+      if (doRecontato) return comApoio(doRecontato);
+      // Teste A/B dos modelos (14/12/2026, `ab_modelos_percentual_sonnet`): o sorteio é pelo telefone, então cada
+      // lead fica no mesmo lado do começo ao fim e as notas se dividem igual entre os dois. Enquanto o teste roda,
+      // a nota não escolhe o modelo. 0 = teste desligado. O telefone de teste (luna_telefones) fica fora.
+      const lado = !naLista ? ladoDoTesteAB(telefone, data.ab_modelos_percentual_sonnet) : null;
+      if (lado === 'sonnet') return comApoio({ ...provedorAnthropicModelo('claude-sonnet-5-5'), origem: 'ab' } as ProvedorIA);
+      if (lado === 'openai') return openaiDaConfig('ab');
       // Modelo por nota do lead: vem depois do piloto por telefone e antes da Luna.
       const pelaNota = await provedorPelaNota(supabase, telefone, data);
-      if (pelaNota) return pelaNota;
+      if (pelaNota) return comApoio(pelaNota);
     }
     const percentual = Number(data.luna_percentual);
     const noPercentual = !naLista && Number.isInteger(percentual) && percentual > 0 && percentual <= 100
       && String(telefone ?? '').replace(/\D/g, '').length >= 8 && baldeDoLead(telefone) < percentual;
     if (!naLista && !noPercentual) return null;
-    let provedor = provedorOpenai();
-    if (provedor?.formato !== 'openai') return provedor;
-    provedor = { ...provedor, origem: naLista ? 'lista' : 'percentual' };
-    if (modeloOpenaiPermitido(data.openai_modelo_piloto)) provedor = { ...provedor, modelo: data.openai_modelo_piloto };
-    // Ensaio de modelo (03/11/2026): exige estar também na lista da Luna, nunca só na fatia.
-    if (naLista && casa(data.openai_ensaio_telefones) && modeloOpenaiEnsaioPermitido(data.openai_ensaio_modelo)) {
-      provedor = { ...provedor, modelo: data.openai_ensaio_modelo };
-    } else if ((MODELOS_OPENAI_CONVERSA as readonly string[]).includes(data.openai_modelo_conversa)) {
-      // Só o executor principal aplica esta configuração. A base permanece Luna para
-      // router, follow-up e checagens; NULL permite voltar sem deploy nem reinício.
-      const esforco = (ESFORCOS_OPENAI_CONVERSA as readonly string[]).includes(data.openai_esforco_conversa)
-        ? data.openai_esforco_conversa : 'medium';
-      provedor = { ...provedor, conversa: { modelo: data.openai_modelo_conversa, esforco } };
-    }
-    return data.openai_raciocinio_encadeado === true
-      ? { ...provedor, raciocinio: true, memoriaRaciocinio: new Map() }
-      : provedor;
+    return openaiDaConfig(naLista ? 'lista' : 'percentual');
   } catch { return null; }
 }

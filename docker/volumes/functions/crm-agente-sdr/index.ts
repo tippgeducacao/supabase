@@ -84,6 +84,7 @@ import { carregarQuemIndicou, CHAVE_QUEM_INDICOU, falaComQuemIndicou, notaQuemIn
 import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { enviarPortfolio } from './portfolio.ts';
 import { carregarFusoDoLead, notaDoFuso } from './fusoDoLead.ts';
+import { apoioDe } from './provedorDeApoio.ts';
 import { chamarHorariosOferecidos, CHAVE_TRAVA_HORARIO_LIDA, ofertaNoLugarDoSilencio } from './horarioOferecido.ts';
 import { atendenteFalouHaPouco, chaveDeEnsaioLigada, FALA_PARA_ROBO, jaAguardandoRobo, loteSoDeRespostaAutomatica } from './respostaAutomatica.ts';
 import { ehComandoLimpar, ehTelefoneDeTeste, limparConversaDeTeste, limpoEm } from './limparTeste.ts';
@@ -402,8 +403,9 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     tel.registrar('provedor_ia', {
       provedor: provedor.nome, modelo: provedor.modelo ?? null,
       ...(provedor.formato !== 'openai' && provedor.nota ? { nota: provedor.nota } : {}),
-      motivo: provedor.formato !== 'openai' ? (provedor.origem === 'nota' ? 'claude_por_nota' : provedor.origem === 'recontato' ? 'claude_no_recontato' : 'piloto_claude_telefones')
-        : provedor.origem === 'percentual' ? 'canario_luna_percentual' : 'canario_luna_telefones',
+      motivo: provedor.formato !== 'openai' ? (provedor.origem === 'ab' ? 'ab_sonnet' : provedor.origem === 'nota' ? 'claude_por_nota' : provedor.origem === 'recontato' ? 'claude_no_recontato' : 'piloto_claude_telefones')
+        : provedor.origem === 'ab' ? 'ab_openai' : provedor.origem === 'percentual' ? 'canario_luna_percentual' : 'canario_luna_telefones',
+      ...(provedor.formato === 'anthropic' && provedor.apoio ? { apoio: apoioDe(provedor)?.modelo ?? null } : {}),
     });
   }
   // ▸ ctx = a "maleta" da conversa: telefone, conta do WhatsApp, lead, oportunidade.
@@ -707,7 +709,7 @@ async function rotearNoSistema(pre: PreRouter, provedor: ProvedorIA | null, regi
   const jev: { leitura?: LeituraJev } = {};
   try {
     const historicoRouter = limparParaRouter(comNotaParaRouter(await carregarHistorico(supabase, pre.remotejid), pre.notaTroca));
-    const agente = await rotearComJev(historicoRouter, pre.configJev, () => chamarRouter(historicoRouter, registrarUsoRouter, provedor, observarModelo),
+    const agente = await rotearComJev(historicoRouter, pre.configJev, () => chamarRouter(historicoRouter, registrarUsoRouter, apoioDe(provedor), observarModelo),
       { nota: pre.notaTroca, aoLerJev: (l) => { jev.leitura = l; } });
     return { agente, ms: Date.now() - inicio, ...(jev.leitura ? { jev: jev.leitura } : {}) };
   } catch (e) {
@@ -987,7 +989,7 @@ async function prepararRodada(remotejid: string, itensDoLote: any[], tel: Teleme
   const registrarUsoRouter = (m: MetadadosRespostaRouter) => tel.registrar('llm_chamada', {
     volta: 0,
     agente: 'router',
-    provedor: provedor?.nome ?? 'anthropic',
+    provedor: apoioDe(provedor)?.nome ?? 'anthropic',
     modelo: m.model ?? null,
     raciocinio_encadeado: m.raciocinio_encadeado === true,
     raciocinios_reenviados: m.raciocinios_reenviados ?? 0,
@@ -1029,7 +1031,7 @@ async function prepararRodada(remotejid: string, itensDoLote: any[], tel: Teleme
   // tempo que o roteador, que fica intocado. Medido em 135 rodadas conferidas: etapa certa em 95,45%, contra 68,18%
   // da leitura por texto. Falhou a chamada = sem fatos, e a etapa segue pela leitura por texto, como hoje.
   const fatosPromessa: Promise<FatosDaEtapa | null> = pre.precisaRouter && await comRoteadorDeEtapa(pre)
-    ? lerFatosDaEtapa(pre, provedor, tel) : Promise.resolve(null);
+    ? lerFatosDaEtapa(pre, apoioDe(provedor), tel) : Promise.resolve(null);
   if (!decisao && pre.precisaRouter) decisao = await rotearNoSistema(pre, provedor, registrarUsoRouter, observarRouter);
   const fatosDaEtapa = await fatosPromessa;
   const depois = await definirAgente(pre, provedor, tel, decisao, true);
@@ -1747,9 +1749,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           const inicioDaLeitura = Date.now();
           try {
             const oferecidos = await chamarHorariosOferecidos(fala, suspeitos, (m) => tel.registrar('llm_chamada', {
-              volta: rodada + 1, agente: 'horarios_oferecidos', provedor: provedor?.nome ?? 'anthropic', modelo: m.model ?? null,
+              volta: rodada + 1, agente: 'horarios_oferecidos', provedor: apoioDe(provedor)?.nome ?? 'anthropic', modelo: m.model ?? null,
               tokens_entrada: m.usage?.input_tokens ?? null, tokens_saida: m.usage?.output_tokens ?? null,
-            }, Date.now() - inicioDaLeitura), provedor);
+            }, Date.now() - inicioDaLeitura), apoioDe(provedor));
             tel.registrar('trava_horario_leitura', { suspeitos, oferecidos, liberou: oferecidos.length === 0, texto: resumir(fala, 600) });
             return oferecidos;
           } catch (e) {

@@ -54,7 +54,9 @@ export type ProvedorIA =
     /** Outro modelo da Anthropic (simulador e piloto `claude_telefones`): troca o `model` e põe `output_config.effort`. */
     modelo?: string; esforco?: string;
     /** Piloto do Claude por telefone, modelo por nota do lead ou recontato (pilotoOpenai.ts): só para a telemetria. */
-    origem?: 'lista' | 'nota' | 'recontato'; nota?: string }
+    origem?: 'lista' | 'nota' | 'recontato' | 'ab'; nota?: string;
+    /** Chamadas de apoio (roteador, leitura de etapa, leitor de horário) saem por este provedor (pilotoOpenai.ts, `apoio_na_luna`). */
+    apoio?: ProvedorIA }
   | { nome: string; formato: 'openai'; base: string; chave: string; modelo: string; esforco: string;
     /** Modelo exclusivo do loop principal; router, follow-up e elegibilidade conservam o modelo de apoio. */
     conversa?: { modelo: string; esforco: string };
@@ -65,7 +67,7 @@ export type ProvedorIA =
     /** Privada da rodada: nunca vai para histórico, telemetria ou outro provedor. */
     memoriaRaciocinio?: MemoriaRaciocinio;
     /** Por que o lead caiu no canário (pilotoOpenai.ts): só para a telemetria. */
-    origem?: 'lista' | 'percentual';
+    origem?: 'lista' | 'percentual' | 'ab';
     /** Cabeçalhos extras da chamada: o agente no n8n (rotasN8n.ts) manda o segredo do desvio. */
     cabecalhos?: Record<string, string> };
 export function provedorDeepseek(): ProvedorIA | null {
