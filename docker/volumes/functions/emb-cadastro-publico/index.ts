@@ -1,4 +1,4 @@
-// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto, trocar_foto, ligar_pagina, pedir_troca_senha, enviar_nf e ver_comprovante exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na própria conta; pedir_troca_senha só manda o link ao e-mail dela; enviar_nf guarda a nota no bucket privado emb-docs e o banco (emb_pagamento_nf_recebida, só service_role) confere mês encerrado, valor > 0 e mês não pago; ver_comprovante só devolve link assinado de 10 min do comprovante do próprio mês pago.
+// acesso: publico — cadastro pelo LINK ÚNICO (/embaixador/cadastro, sem código) só com o interruptor ligado na gestão, Turnstile fail-closed e freio por IP; convite pessoal, nova senha e confirmar e-mail são por token de uso único (32 bytes, só o hash SHA-256 no banco); o "esqueci" só manda e-mail a embaixador com conta e no máximo 1 a cada 10 min. As ações minha_foto, trocar_foto, ligar_pagina, pedir_troca_senha, enviar_nf e ver_comprovante exigem o token de uma conta 'embaixador' (conferido no Auth) e só mexem na própria conta; pedir_troca_senha só manda o link ao e-mail dela; enviar_nf guarda a nota no bucket privado emb-docs e o banco (emb_pagamento_nf_recebida, só service_role) confere mês encerrado, valor > 0 e mês não pago; ver_comprovante só devolve link assinado de 10 min do comprovante do próprio mês pago; conferir_whatsapp só diz se UM número tem WhatsApp (nada é enviado), com freio de 10 consultas a cada 10 min por conta; o cadastrar confere o WhatsApp do próprio cadastro só depois do Turnstile/convite e não diz nada além de "este número não tem WhatsApp".
 //
 // Edge Function: emb-cadastro-publico — Programa de Embaixadores (23/11/2026).
 // 24/11/2026: o cadastro aberto é um LINK ÚNICO, /embaixador/cadastro (sem código), que a gestão pausa e
@@ -21,6 +21,8 @@ import {
 import {
   arquivoDoDataUrl, caminhoDaNota, mesDoPedido, statusDoErroDoBanco, TIPOS_NF,
 } from "../_shared/embNotaFiscal.ts";
+import { carregarLinhaWeb, conferirNoWhatsapp } from "../emb-avisos/linhaWeb.ts";
+import { conferirWhatsapp, SEM_WHATSAPP_CADASTRO } from "./conferirWhatsapp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -29,7 +31,7 @@ const corsHeaders = {
 
 interface Corpo {
   acao?: "conferir" | "cadastrar" | "confirmar_email" | "criar_senha" | "esqueci" | "minha_foto" | "trocar_foto" | "ligar_pagina" | "pedir_troca_senha"
-    | "enviar_nf" | "ver_comprovante";
+    | "enviar_nf" | "ver_comprovante" | "conferir_whatsapp";
   token?: string;
   dados?: CadastroEmbaixador;
   senha?: string;
@@ -42,6 +44,8 @@ interface Corpo {
   mes?: string;
   /** enviar_nf: a nota em data URL (PDF, XML, JPG ou PNG, até 10 MB). */
   arquivo?: string;
+  /** conferir_whatsapp: o número que o embaixador quer salvar em "Meus dados". */
+  whatsapp?: string;
 }
 
 interface Convite {
@@ -125,6 +129,15 @@ Deno.serve(async (req) => {
     const registrar = (embaixadorId: string | null, quem: string, acao: string, detalhe?: Record<string, unknown>) =>
       admin.from("emb_registros").insert({ embaixador_id: embaixadorId, quem, acao, detalhe: detalhe ?? {} });
 
+    /** O número tem WhatsApp? Pela linha dos avisos (a do TI). null = não deu para conferir (sem linha, linha fora). */
+    const temWhatsappPelaLinha = async (numero: string): Promise<boolean | null> => {
+      const { data: cfg } = await admin.from("emb_whatsapp_config").select("wa_conexao_id").eq("id", 1).maybeSingle();
+      const conexao = (cfg as { wa_conexao_id: string | null } | null)?.wa_conexao_id;
+      if (!conexao) return null;
+      const linha = await carregarLinhaWeb(admin, conexao);
+      return linha ? conferirNoWhatsapp(linha, numero) : null;
+    };
+
     /** Convite que vale AGORA pelo token. */
     const conviteDoToken = async (token: string | undefined): Promise<Convite | null> => {
       const t = (token ?? "").trim();
@@ -157,7 +170,7 @@ Deno.serve(async (req) => {
     // Ações do embaixador logado: foto (26/11/2026) e pedido de nova senha (04/12/2026). O Storage é privado
     // e o papel 'embaixador' não o alcança: a conta é conferida aqui pelo token e só mexe na própria linha.
     if (corpo.acao === "minha_foto" || corpo.acao === "trocar_foto" || corpo.acao === "ligar_pagina" || corpo.acao === "pedir_troca_senha"
-      || corpo.acao === "enviar_nf" || corpo.acao === "ver_comprovante") {
+      || corpo.acao === "enviar_nf" || corpo.acao === "ver_comprovante" || corpo.acao === "conferir_whatsapp") {
       const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
       const { data: quem } = token ? await admin.auth.getUser(token) : { data: { user: null } };
       const conta = quem?.user as { id: string; role?: string } | null | undefined;
@@ -234,6 +247,16 @@ Deno.serve(async (req) => {
         const { data: assinado } = await admin.storage.from("emb-docs").createSignedUrl(caminhoComp, 600);
         if (!assinado?.signedUrl) return json({ error: "Não foi possível abrir o comprovante. Tente de novo." }, 500);
         return json({ ok: true, url: linkPublico(assinado.signedUrl) });
+      }
+
+      // Troca de número em "Meus dados" (15/12/2026): o número novo tem WhatsApp? Pergunta à linha dos avisos
+      // (a do TI). Sem linha ou linha fora do ar = "não conferido", e o painel deixa salvar.
+      if (corpo.acao === "conferir_whatsapp") {
+        const r = await conferirWhatsapp(emb, corpo.whatsapp, { temWhatsapp: temWhatsappPelaLinha });
+        if (r.status === 200 && "conferido" in r.corpo && r.corpo.conferido && !r.corpo.tem_whatsapp) {
+          await registrar(emb.id, "sistema", "whatsapp_sem_conta", { final: String(corpo.whatsapp ?? "").replace(/\D/g, "").slice(-4) });
+        }
+        return json(r.corpo, r.status);
       }
 
       // O link vai só para o e-mail do cadastro; o corpo do pedido não escolhe destinatário.
@@ -334,6 +357,12 @@ Deno.serve(async (req) => {
       const outros = (await checar("emb_embaixadores", "id")).filter((r) => r.id !== embConvidado?.id);
       if (outros.length) {
         return json({ error: "Este e-mail já tem cadastro no programa. Entre pelo painel ou peça ajuda à equipe.", erros: { email: "E-mail já cadastrado." } }, 409);
+      }
+
+      // O número tem WhatsApp? (15/12/2026) Só depois do Turnstile e das conferências baratas. Recusa só quando a
+      // linha responde que NÃO tem; sem linha ou linha fora, segue (falha nossa não trava o cadastro).
+      if (n.whatsapp && (await temWhatsappPelaLinha(n.whatsapp)) === false) {
+        return json({ error: "Confira os campos destacados.", erros: { whatsapp: SEM_WHATSAPP_CADASTRO } }, 400);
       }
 
       const termo = await termoVigente();
