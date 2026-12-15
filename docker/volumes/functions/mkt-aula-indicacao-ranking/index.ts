@@ -1,5 +1,5 @@
 // mkt-aula-indicacao-ranking — ranking da indicação das aulas gratuitas (Landing Pages › Indicação,
-// 01/12/2026). Os dados moram no site da aula (aula.ppgvet.com.br, banco do blog); esta edge só
+// 01/12/2026). Os dados moram no site da aula (aulas.ppgvet.com.br, banco do blog); esta edge só
 // repassa o `GET /api/indicacoes` de lá com a chave da equipe (`app_secrets`
 // AULA_INDICACOES_CHAVE, a mesma do INDICACOES_ADMIN_CHAVE da Vercel). Quem chama: a tela, Marketing
 // logado. Junta a cada pessoa o que o CRM tem dela (lead, empresa, card), pelo e-mail.
@@ -10,7 +10,7 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { getSegredo } from "../_shared/segredos.ts";
 import { cruzarComCrm, type CardCrm, type LeadCrm, type NoCrm } from "./regras.ts";
 
-const SITE_DA_AULA = "https://aula.ppgvet.com.br";
+const SITE_DA_AULA = "https://aulas.ppgvet.com.br";
 const LOTE = 100; // e-mails por consulta (o filtro vai na URL)
 
 interface Linha { email: string; indicados: { email: string }[] }

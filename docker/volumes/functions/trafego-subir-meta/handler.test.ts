@@ -79,7 +79,7 @@ function pedido(extra: Partial<PedidoDaPeca> = {}): PedidoDaPeca {
     titulo: null,
     descricao: null,
     chamada: null,
-    link_destino: "https://aula.ppgvet.com.br/12-01-27",
+    link_destino: "https://aulas.ppgvet.com.br/12-01-27",
     subida_pedida_por: "jean",
     ...extra,
   };
@@ -200,10 +200,10 @@ describe("o criativo novo a partir do anúncio de referência", () => {
         page_id: "pg1",
         instagram_user_id: "ig1",
         link_data: {
-          link: "https://aula.ppgvet.com.br/12-01-27",
+          link: "https://aulas.ppgvet.com.br/12-01-27",
           message: "Texto da referência",
           image_hash: "hash-novo",
-          call_to_action: { type: "SEE_DETAILS", value: { link: "https://aula.ppgvet.com.br/12-01-27" } },
+          call_to_action: { type: "SEE_DETAILS", value: { link: "https://aulas.ppgvet.com.br/12-01-27" } },
         },
       },
       url_tags: "utm_source=meta&utm_content={{ad.name}}",
@@ -231,7 +231,7 @@ describe("o criativo novo a partir do anúncio de referência", () => {
       image_url: "https://thumb",
       message: "Texto da referência",
       title: "T",
-      call_to_action: { type: "SEE_DETAILS", value: { link: "https://aula.ppgvet.com.br/12-01-27" } },
+      call_to_action: { type: "SEE_DETAILS", value: { link: "https://aulas.ppgvet.com.br/12-01-27" } },
     });
   });
 
@@ -287,16 +287,16 @@ describe("o criativo novo a partir do anúncio de referência", () => {
     expect(semUtm("https://site.ppgvet.com.br/pos-ngb?utm_source=x&utm_campaign=y&ref=1")).toBe("https://site.ppgvet.com.br/pos-ngb?ref=1");
     expect(semUtm("http://fb.me/")).toBe("http://fb.me/");
     const ref = escolherReferencia([{ ...REF_IMAGEM, creative: { ...REF_IMAGEM.creative, url_tags: undefined } }], "imagem")!;
-    const c = montarCriativo(ref, peca({}, { link_destino: "https://aula.ppgvet.com.br/12-01-27?utm_source=ig" }), { image_hash: "h" });
+    const c = montarCriativo(ref, peca({}, { link_destino: "https://aulas.ppgvet.com.br/12-01-27?utm_source=ig" }), { image_hash: "h" });
     expect(c.url_tags).toBe(UTM_PADRAO);
-    expect((c.object_story_spec as { link_data: { link: string } }).link_data.link).toBe("https://aula.ppgvet.com.br/12-01-27");
+    expect((c.object_story_spec as { link_data: { link: string } }).link_data.link).toBe("https://aulas.ppgvet.com.br/12-01-27");
   });
 
   it("conferência: nome, imagem, texto vazio, botão e UTMs que não batem", () => {
     const enviado = montarCriativo(escolherReferencia([REF_IMAGEM], "imagem")!, peca(), { image_hash: "hash-novo" });
     const lido = { name: "ad05090_NGB_AV_v01_c01_e03_12-01-27", creative: { object_story_spec: enviado.object_story_spec as never, url_tags: enviado.url_tags as string } };
     expect(problemasDoAnuncio(lido, "ad05090_NGB_AV_v01_c01_e03_12-01-27", enviado)).toEqual([]);
-    const ruim = { name: "outro", creative: { object_story_spec: { page_id: "pg1", link_data: { link: "https://aula.ppgvet.com.br/12-01-27", image_hash: "x", call_to_action: { type: "LEARN_MORE" } } }, url_tags: "" } };
+    const ruim = { name: "outro", creative: { object_story_spec: { page_id: "pg1", link_data: { link: "https://aulas.ppgvet.com.br/12-01-27", image_hash: "x", call_to_action: { type: "LEARN_MORE" } } }, url_tags: "" } };
     expect(problemasDoAnuncio(ruim, "ad05090_NGB_AV_v01_c01_e03_12-01-27", enviado)).toEqual([
       "o nome (outro)", "a imagem", "o texto principal (veio vazio)", "o botão", "os UTMs",
     ]);

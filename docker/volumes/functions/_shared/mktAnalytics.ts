@@ -141,7 +141,9 @@ const SITES_ATUAIS: OpcaoSite[] = [
   { host: 'site.ppgeducacao.com.br', rotulo: 'PPG' },
   { host: ESCOLA, rotulo: 'Escola (dentro da Academy)' },
   { host: 'academy.ppgvet.com.br', rotulo: 'Academy (inteira, com a Escola)' },
-  { host: 'aula.ppgvet.com.br', rotulo: 'Aula gratuita' },
+  { host: 'aulas.ppgvet.com.br', rotulo: 'Aula gratuita' },
+  // Endereço até 15/12/2026 (hoje faz 301 para aulas.): fica para ver o histórico no GA4.
+  { host: 'aula.ppgvet.com.br', rotulo: 'Aula gratuita (até 15/12/2026)' },
   { host: 'trilhas.ppgvet.com.br', rotulo: 'Trilhas' },
   { host: 'blog.ppgvet.com.br', rotulo: 'Blog' },
   { host: 'links.ppgvet.com.br', rotulo: 'Links (linktree)' },
