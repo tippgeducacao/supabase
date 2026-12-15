@@ -44,9 +44,9 @@ export function falaDaChamada(nome: string): string {
   return n ? `${n}?` : '';
 }
 
-/** O silêncio deste toque pode virar a chamada? Toque segurado pelo portão e formação reprovada seguem em silêncio. */
+/** O silêncio deste toque pode virar a chamada? Toque segurado pelo portão, formação reprovada e quem não tem graduação seguem em silêncio. */
 export function silencioViraChamada(finalAnswer: string): boolean {
-  return !/retido|reprovada|robo/i.test(String(finalAnswer ?? ''));
+  return !/retido|reprovada|robo|sem_graduacao/i.test(String(finalAnswer ?? ''));
 }
 
 /** O horário escolhido só entra na fala se ainda faltar mais que isto para ele (o lead pode ler o toque depois). */

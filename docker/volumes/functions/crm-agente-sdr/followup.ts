@@ -51,6 +51,7 @@ import {
 } from './followupToques.ts';
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
 import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, notaDoNomeDoAgente, PERSONA_PADRAO } from './nomeDoAgente.ts';
+import { CHAVE_FORMACAO_DONO_UNICO, estudanteSemData, situacaoDaFormacao } from './situacaoDaFormacao.ts';
 import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -408,6 +409,15 @@ async function portaoDoToque(
   return decisao;
 }
 
+/**
+ * Situação da formação (situacaoDaFormacao.ts, 15/12/2026): quem a ficha diz que não tem graduação não recebe toque
+ * nenhum (figurinha, horário, pergunta). Só segura o toque: encerrar o atendimento é do agente principal.
+ */
+async function semGraduacaoSeguraOToque(supabase: any, lead: any, history: readonly Msg[]): Promise<boolean> {
+  return situacaoDaFormacao({ historico: history, coleta: lead.jornada?.coleta }) === 'sem_graduacao'
+    && await chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DONO_UNICO, lead.numero_formatado ?? lead.remotejid);
+}
+
 // ── geração pelo provedor selecionado: OpenAI no piloto, Anthropic nos demais ──
 type FollowupGerado = { message: string; final_answer: string; provedorResposta: 'openai' | 'anthropic'; perguntaCarreira?: { escopo: string; pergunta_id: string }; consultaAgenda?: Msg[] };
 
@@ -442,6 +452,10 @@ async function gerarFollowupDaVez(
 ): Promise<{ message: string; final_answer: string; provedorResposta: 'openai' | 'anthropic'; perguntaCarreira?: { escopo: string; pergunta_id: string }; consultaAgenda?: Msg[] }> {
   const remotejid = lead.remotejid;
   const tentativaAtual = (opcoes ? contarTentativasDoCiclo(history) : contarTentativas(history)) + 1;
+  if (await semGraduacaoSeguraOToque(supabase, lead, history)) {
+    tel.registrar('followup_toque', { tipo: 'silencio', motivo: 'sem_graduacao', tentativa: tentativaAtual });
+    return { message: '', final_answer: 'sem_graduacao', provedorResposta: opcoes?.provedor?.nome === 'openai' ? 'openai' : 'anthropic' };
+  }
 
   const nomeDoCadastro = extrairPrimeiroNome(lead.nome);
   // O nome vai de vez em quando, não em todo toque (followupToques.ts, nomeDaVez).
@@ -525,8 +539,15 @@ async function gerarFollowupDaVez(
       return { message: pendente.fala, final_answer: 'toque_formacao', provedorResposta,
         perguntaCarreira: { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_FORMACAO } };
     }
+    // Estudante que ainda não disse quando se forma (situacaoDaFormacao.ts): o toque não oferece horário.
+    const semHorario = estudanteSemData(situacaoDaFormacao({ historico: history, coleta: lead.jornada?.coleta }), lead.jornada?.coleta)
+      && await chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DONO_UNICO, lead.numero_formatado ?? remotejid);
     for (const tipo of candidatosDoToque(tentativaAtual, ultimoTipoDoCiclo(lead.jornada, ciclo))) {
       if (pendente?.situacao === 'aguardando' && tipo !== 'mapa') continue;
+      if (semHorario && tipo === 'horario') {
+        tel.registrar('followup_toque', { tipo, tentativa: tentativaAtual, enviar: false, motivo: 'estudante_sem_data' });
+        continue;
+      }
       if (tipo === 'mapa') {
         if (!mapaDaPos) continue;
         const passo = passoDoMapaNoCiclo(lead.jornada, ciclo, mapaDaPos.mapa.grupo);
@@ -853,6 +874,7 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     // todos em 11/12 às 15h11 sem o portão, ela saiu para um lead que tinha pedido para parar e para outro com
     // 23 horas de silêncio em que todos os toques tinham sido segurados; foi desligada às 15h15.
     if (provedor && contaLead && cabeFigurinhaNoToque({ stage, tentativasNoCiclo: contarTentativasDoCiclo(history), jornada: lead.jornada })
+      && !(await semGraduacaoSeguraOToque(supabase, lead, history))
       && !history.some(ehRegistroDeFigurinha) && lead.contexto_campanha?.persona !== 'aula' && !soRoboRespondeu(history)
       && await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FIGURINHA, lead.numero_formatado ?? remotejid)) {
       const figurinha = await carregarFigurinha(supabase);
