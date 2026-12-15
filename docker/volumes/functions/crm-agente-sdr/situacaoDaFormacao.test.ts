@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Msg } from './historico';
-import { estudanteSemData, situacaoDaFormacao } from './situacaoDaFormacao';
+import { situacaoDaFormacao } from './situacaoDaFormacao';
 import { silencioViraChamada } from './followupFormacaoPendente';
 
 const conferencia = (saida: Record<string, unknown>): Msg[] => [
@@ -33,12 +33,10 @@ describe('situacaoDaFormacao', () => {
     expect(situacaoDaFormacao({ historico: conferencia({ output: 'APROVADO', compativel: true }), coleta: { graduacao_concluida: 'cursando' } })).toBe('aprovada');
   });
 
-  it('estudante sem conferência é estudante; sem data de formatura não cabe horário', () => {
-    const s = situacaoDaFormacao({ historico: [], coleta: { graduacao_concluida: 'cursando' } });
-    expect(s).toBe('estudante');
-    expect(estudanteSemData(s, { graduacao_concluida: 'cursando' })).toBe(true);
-    expect(estudanteSemData(s, { graduacao_concluida: 'cursando', tempo_formacao: 'julho de 2027' })).toBe(false);
-    expect(estudanteSemData('aprovada', {})).toBe(false);
+  it('estudante sem conferência é estudante, com ou sem texto no campo da formatura', () => {
+    expect(situacaoDaFormacao({ historico: [], coleta: { graduacao_concluida: 'cursando' } })).toBe('estudante');
+    // Ensaio de 15/12: o campo da formatura veio com "tranquei a faculdade no 9 termo".
+    expect(situacaoDaFormacao({ historico: [], coleta: { graduacao_concluida: 'cursando', tempo_formacao: 'Tranquei a faculdade no 9 termo' } as any })).toBe('estudante');
   });
 
   it('sem nada registrado: não conferida; quem compareceu à reunião desta pós: aprovada', () => {
@@ -65,8 +63,9 @@ describe('o follow-up lê a situação da formação', () => {
     expect(silencioViraChamada('sem_graduacao')).toBe(false);
   });
 
-  it('estudante sem data de formatura não recebe toque de horário', () => {
+  it('estudante sem aprovação da conferência não recebe toque de horário', () => {
+    expect(fonte).toMatch(/const semHorario = situacaoDaFormacao\(\{ historico: history, coleta: lead\.jornada\?\.coleta \}\) === 'estudante'/);
     expect(fonte).toMatch(/if \(semHorario && tipo === 'horario'\) \{/);
-    expect(fonte).toContain("motivo: 'estudante_sem_data'");
+    expect(fonte).toContain("motivo: 'estudante_sem_aprovacao'");
   });
 });

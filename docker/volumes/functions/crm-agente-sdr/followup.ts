@@ -51,7 +51,7 @@ import {
 } from './followupToques.ts';
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
 import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, notaDoNomeDoAgente, PERSONA_PADRAO } from './nomeDoAgente.ts';
-import { CHAVE_FORMACAO_DONO_UNICO, estudanteSemData, situacaoDaFormacao } from './situacaoDaFormacao.ts';
+import { CHAVE_FORMACAO_DONO_UNICO, situacaoDaFormacao } from './situacaoDaFormacao.ts';
 import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -539,13 +539,15 @@ async function gerarFollowupDaVez(
       return { message: pendente.fala, final_answer: 'toque_formacao', provedorResposta,
         perguntaCarreira: { escopo: ESCOPO_TOQUE, pergunta_id: ID_TOQUE_FORMACAO } };
     }
-    // Estudante que ainda não disse quando se forma (situacaoDaFormacao.ts): o toque não oferece horário.
-    const semHorario = estudanteSemData(situacaoDaFormacao({ historico: history, coleta: lead.jornada?.coleta }), lead.jornada?.coleta)
+    // Estudante sem aprovação da conferência (situacaoDaFormacao.ts): o toque não oferece horário. Com a data de
+    // formatura a conferência decide (aprovada ou não aceita) e ele deixa de ser "estudante" aqui. No ensaio de 15/12
+    // a "data" anotada era "tranquei a faculdade no 9 termo": olhar só se o campo estava preenchido deixava passar.
+    const semHorario = situacaoDaFormacao({ historico: history, coleta: lead.jornada?.coleta }) === 'estudante'
       && await chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DONO_UNICO, lead.numero_formatado ?? remotejid);
     for (const tipo of candidatosDoToque(tentativaAtual, ultimoTipoDoCiclo(lead.jornada, ciclo))) {
       if (pendente?.situacao === 'aguardando' && tipo !== 'mapa') continue;
       if (semHorario && tipo === 'horario') {
-        tel.registrar('followup_toque', { tipo, tentativa: tentativaAtual, enviar: false, motivo: 'estudante_sem_data' });
+        tel.registrar('followup_toque', { tipo, tentativa: tentativaAtual, enviar: false, motivo: 'estudante_sem_aprovacao' });
         continue;
       }
       if (tipo === 'mapa') {

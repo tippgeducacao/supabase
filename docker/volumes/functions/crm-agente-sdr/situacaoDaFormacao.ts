@@ -27,7 +27,7 @@ export type SituacaoDaFormacao =
   | 'estudante'
   | 'nao_conferida';
 
-type Coleta = { graduacao_concluida?: unknown; tempo_formacao?: unknown } | null | undefined;
+type Coleta = { graduacao_concluida?: unknown } | null | undefined;
 
 export function situacaoDaFormacao(o: {
   historico: readonly Msg[];
@@ -44,11 +44,6 @@ export function situacaoDaFormacao(o: {
   if (conferencia === 'aprovada') return 'aprovada';
   if (disse === 'cursando') return 'estudante';
   return o.conferidaPorComparecimento === true ? 'aprovada' : 'nao_conferida';
-}
-
-/** Estudante que ainda não disse quando se forma: não cabe oferta de horário antes dessa resposta. */
-export function estudanteSemData(situacao: SituacaoDaFormacao, coleta?: Coleta): boolean {
-  return situacao === 'estudante' && !String(coleta?.tempo_formacao ?? '').trim();
 }
 
 // ── "Não tem graduação" só vale como resposta a uma pergunta nossa de graduação (15/12/2026, 3ª entrega) ──────────
