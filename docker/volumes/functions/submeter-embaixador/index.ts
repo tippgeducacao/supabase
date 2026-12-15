@@ -192,6 +192,18 @@ Deno.serve(async (req) => {
       .insert(ASSIGNEES.map((user_id) => ({ task_id: task.id, user_id })));
     if (assignErr) console.error("[submeter-embaixador] erro atribuindo responsáveis:", assignErr.message);
 
+    // Card em CRM › 0.1 Marketing › Novos embaixadores. Falha aqui não derruba a inscrição (a tarefa já existe).
+    const { data: card, error: cardErr } = await supabase.rpc("emb_card_novo_embaixador", {
+      p_nome: i.nome,
+      p_whatsapp: i.telefone,
+      p_email: i.email,
+      p_origem: "Inscrição pela página",
+      p_instagram: i.instagram,
+    });
+    if (cardErr || !(card as { ok?: boolean } | null)?.ok) {
+      console.error("[submeter-embaixador] card do funil não criado:", cardErr?.message ?? JSON.stringify(card));
+    }
+
     if (videoUrl) {
       const { error: attErr } = await supabase.from("gt_task_attachments").insert({
         task_id: task.id,
