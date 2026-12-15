@@ -79,6 +79,38 @@ function listaDeOpcoes(opcoes: OpcaoAgenda[]): string {
   return opcoes.slice(-9).map((o) => `- ${o.data} ${o.horario} · vendedor_id ${o.vendedor_id}${o.vendedor_nome ? ` (${o.vendedor_nome})` : ''}`).join('\n');
 }
 
+/** O que o lead escreveu depois da nossa última fala, sem a citação do WhatsApp nem turno interno. */
+function ultimasFalasDoLead(historico: readonly Msg[]): string {
+  const textos = (m: Msg): string[] => typeof m.content === 'string' ? [m.content]
+    : Array.isArray(m.content) ? (m.content as Record<string, unknown>[]).filter((b) => b?.type === 'text').map((b) => String(b.text ?? '')) : [];
+  const falas: string[] = [];
+  for (let i = historico.length - 1; i >= 0; i--) {
+    const m = historico[i];
+    const t = textos(m).filter((x) => x.trim());
+    if (m.role === 'assistant') { if (t.length) break; continue; }
+    falas.unshift(...t.filter((x) => !/AUTO_IGNORE\]/.test(x)).map((x) => x.replace(/^\s*\[Em resposta à mensagem:\s*"[\s\S]*?"\]\s*/i, '')));
+  }
+  return falas.join('\n');
+}
+
+/**
+ * A fala do lead já desfaz a dúvida dos dois fusos (15/12/2026)? A IA manda `hora` (de Brasília) e ela também é a
+ * hora de lá de outro horário oferecido. Não há dúvida quando o lead disse UMA hora e:
+ *  · é a hora de lá deste horário e ela não foi oferecida em Brasília ("09:00 aqui", com 10h e 11h oferecidos:
+ *    9h só existe como o horário de lá das 10h); ou
+ *  · é a própria hora e ele disse "de Brasília".
+ * Caso de 14/12: o lead disse "é melhor às 09:00 aqui", a IA pediu 10h de Brasília, a trava segurou e a IA
+ * respondeu "não consegui concluir o agendamento". A reunião foi perdida.
+ */
+function leadDisseOFuso(historico: readonly Msg[], hora: string, fuso: FusoDoLead, doDia: readonly OpcaoAgenda[]): boolean {
+  const fala = ultimasFalasDoLead(historico);
+  const ditas = [...horariosDoLead(fala)];
+  if (ditas.length !== 1) return false;
+  const dita = ditas[0];
+  if (dita === hora) return /bras[ií]lia/i.test(fala);
+  return dita === horaNoFuso(hora, fuso) && !doDia.some((o) => o.horario === dita);
+}
+
 /**
  * Ao agendar/remarcar: o horário precisa ser um slot que a agenda devolveu (data + horário + vendedor)
  * e ainda estar no futuro. `vendedorObrigatorio` = false no remarcar sem vendedor (mantém o atual).
@@ -109,7 +141,8 @@ export function conferirHorarioDaFerramenta(
   if (!mesmoHorario.length) return recusa('horario_fora_da_consulta', `${data} ${hora} não veio de nenhuma consulta de agenda.`);
   // A hora serve a dois horários oferecidos (um contado em Brasília, outro contado de lá): volta UMA vez para a IA
   // confirmar com o lead. Na segunda tentativa a recusa já está no histórico e a criação segue.
-  if (vistoDeLa.length && !resultadosDeFerramenta(historico).some((r) => r.trava === 'horario_em_dois_fusos')) {
+  if (vistoDeLa.length && !leadDisseOFuso(historico, hora, opts.fuso!, opcoes.filter((o) => o.data === data))
+    && !resultadosDeFerramenta(historico).some((r) => r.trava === 'horario_em_dois_fusos')) {
     return { ok: false, motivo: 'horario_em_dois_fusos',
       mensagem: `NÃO FEITO: ${hora} pode ser dois horários oferecidos. Contado em Brasília é ${data} ${hora}; contado ${opts.fuso!.onde} é ${data} ${vistoDeLa[0].horario} de Brasília. `
         + 'Nada foi agendado. Se o lead já disse com clareza em qual fuso está falando, crie a reunião com o horário de Brasília correspondente. '

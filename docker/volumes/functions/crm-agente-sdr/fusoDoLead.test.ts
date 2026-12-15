@@ -135,6 +135,29 @@ describe('a criação da reunião', () => {
     expect(agendar('14:30', depois).ok).toBe(true);
   });
 
+  // 15/12/2026: a trava lê a fala do lead antes de segurar (caso de 14/12, reunião perdida).
+  const comFala = (historico: Msg[], fala: string): Msg[] => [...historico, { role: 'assistant', content: 'qual fica melhor pra vc?' }, { role: 'user', content: fala }];
+
+  it('o lead disse a hora de lá, que não existe em Brasília: cria direto', () => {
+    // 15h e 16h de Brasília = 14h e 15h no MT. "14:00 aqui" só pode ser o das 15h.
+    expect(agendar('15:00', comFala(consulta('15:00', '16:00'), 'É melhor pela manhã as 14:00 aqui e uma hora a menos.')).ok).toBe(true);
+    expect(agendar('15:00', comFala(consulta('15:00', '16:00'), '[Em resposta à mensagem: "tenho 15h ou 16h"] 14h')).ok).toBe(true);
+  });
+
+  it('o lead disse a hora e "de Brasília": cria direto', () => {
+    expect(agendar('15:00', comFala(consulta('15:00', '16:00'), 'pode ser 15h de Brasília')).ok).toBe(true);
+  });
+
+  it('o lead disse só a hora que serve aos dois: continua voltando para confirmar', () => {
+    const r = agendar('15:00', comFala(consulta('15:00', '16:00'), '15 h'));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.motivo).toBe('horario_em_dois_fusos');
+    // A hora de lá também foi oferecida em Brasília: 13h30 pode ser o das 13h30 ou o das 14h30.
+    const r2 = agendar('14:30', comFala(consulta('13:30', '14:30', '15:30'), '13:30'));
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) expect(r2.motivo).toBe('horario_em_dois_fusos');
+  });
+
   it('Acre: 14h30 e 16h30 de Brasília são 12h30 e 14h30 de lá', () => {
     const r = agendar('14:30', consulta('14:30', '16:30'), AC);
     expect(r.ok).toBe(false);
