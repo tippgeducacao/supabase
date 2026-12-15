@@ -18,7 +18,12 @@ Deno.serve(async (req) => {
     ? segredosDe(valores.get("SAC_CT_DA_CENTRAL")) : [];
   return receber(req, segredos, async (p) => {
     const { data, error } = await db.rpc("sac_ct_receber",{p});
-    if (error) throw new Error("recebimento");
+    // A Central registra só a categoria da falha para permitir diagnóstico
+    // sem expor dados do atendimento, conteúdo ou detalhes do Postgres.
+    if (error) {
+      const codigo = /^(?:PGRST\d{3}|[A-Z0-9]{5})$/.test(error.code) ? error.code : "rede";
+      return {http:503,ok:false,codigo:"indisponivel",falha:codigo};
+    }
     return data;
   });
 });
