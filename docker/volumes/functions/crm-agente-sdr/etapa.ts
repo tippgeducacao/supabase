@@ -39,11 +39,11 @@ export function etapaDosFatos(f: Fatos): Etapa {
   return 'abordagem';
 }
 
-const textoDe = (m: Msg): string => typeof m?.content === 'string' ? m.content
+export const textoDe = (m: Msg): string => typeof m?.content === 'string' ? m.content
   : Array.isArray(m?.content) ? m.content.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('\n') : '';
 
 /** Fala de gente do lead: não é resultado de ferramenta, turno interno, resposta automática nem cabeçalho. */
-const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim()) && !t.includes('AUTO_IGNORE')
+export const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim()) && !t.includes('AUTO_IGNORE')
   && !t.startsWith('[RESPOSTA AUTOM') && !t.startsWith('[início') && !t.startsWith('[CONTEXTO DO ATENDIMENTO');
 
 // As frases do CONVITE DE AGENDA (contexto.ts, variantesConviteAgenda) são entregues pelo sistema à IA e não

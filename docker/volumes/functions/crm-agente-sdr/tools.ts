@@ -20,6 +20,8 @@ import { assuntoDoCadastroLigado, notaDoAssunto } from './assuntoDaPos.ts';
 import { VINCULOS_TRABALHO } from './carreiraPos.ts';
 import type { Msg } from './historico.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao, respostaCurtaLigada } from './evidenciaFormacao.ts';
+import { CHAVE_FORMACAO_DONO_UNICO, faltaPerguntarAGraduacao, respondeAPerguntaDeGraduacao } from './situacaoDaFormacao.ts';
+import { PERGUNTA_TER_GRADUACAO } from './avaliacaoPelaFicha.ts';
 import { moverCardParaSemInteresse } from './semInteresseNoSac.ts';
 import { bloquearPausaSemVinculoPpg } from './evidenciaAlunoPpg.ts';
 import { chamarModeloDaMatriz, verificarCompatibilidade } from './compatibilidadeCurso.ts';
@@ -1266,8 +1268,17 @@ async function enviaInformacoes(supabase: any, input: any, ctx: CtxConversa, too
 // sendo ignorado aqui desde sempre: o modelo mandava 'nao_perturbe' em 99,7% das
 // pausas por desinteresse e o lead seguia recebendo template (1.244 pessoas
 // cutucadas depois de pedir pra parar, em 90 dias).
+const donoUnicoDaFormacao = (supabase: any, ctx: CtxConversa) => chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DONO_UNICO, ctx.telefone);
+
 /** O histórico real traz a declaração do próprio lead de que não tem graduação (evidenciaFormacao.ts)? */
 async function semGraduacaoComprovada(supabase: any, ctx: CtxConversa): Promise<boolean> {
+  // Com a chave formacao_dono_unico (situacaoDaFormacao.ts, 15/12/2026) a lista de frases sai: vale a resposta dele
+  // a uma pergunta nossa de graduação. Quem já tinha dito na conversa que é formado ou que cursa só muda para
+  // "sem graduação" respondendo à pergunta direta ("vc chegou a cursar alguma graduação?").
+  if (await donoUnicoDaFormacao(supabase, ctx)) {
+    const jaDisse = ctx.ficha && !ctx.modoTeste ? (await carregarFicha(supabase, ctx))?.entrada.jornada.coleta?.graduacao_concluida : undefined;
+    return respondeAPerguntaDeGraduacao(ctx.historicoConversa ?? [], { soTerGraduacao: jaDisse === 'sim' || jaDisse === 'cursando' });
+  }
   if (avaliarEvidenciaSemGraduacao(ctx.historicoConversa).autorizada) return true;
   // 14/10/2026: a resposta curta à pergunta de graduação também vale, com a chave ligada
   // (evidenciaFormacao.ts). A chave só é lida quando essa leitura mudaria a decisão.
@@ -1306,7 +1317,15 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
   if (semVinculoPpg) return semVinculoPpg;
   // Antes de QUALQUER escrita: o enum escolhido pelo modelo não comprova o fato.
   // Contextos legados sem histórico também ficam fechados para sem_graduacao.
-  if (input.tipo === 'sem_graduacao' && !(await semGraduacaoComprovada(supabase, ctx))) return bloqueioSemEvidenciaGraduacao(toolUseId);
+  if (input.tipo === 'sem_graduacao' && !(await semGraduacaoComprovada(supabase, ctx))) {
+    return await donoUnicoDaFormacao(supabase, ctx) ? faltaPerguntarAGraduacao(toolUseId) : bloqueioSemEvidenciaGraduacao(toolUseId);
+  }
+  // O encerramento anota "sem graduação" na ficha (situacaoDaFormacao.ts): quem lê a situação da formação não
+  // depende de o modelo ter anotado antes. Falha ao anotar não desfaz o encerramento.
+  if (input.tipo === 'sem_graduacao' && ctx.ficha && !ctx.modoTeste && await donoUnicoDaFormacao(supabase, ctx)) {
+    try { await registrarNaJornada(supabase, ctx.telefone, (j) => aplicarColetaNaJornada(j, { graduacao_concluida: 'nao' })); }
+    catch (e) { console.error(`[crm-agente-sdr] jornada (sem graduação): ${(e as Error)?.message ?? e}`); }
+  }
   const naArea = input.tipo === 'sem_graduacao' && await semGraduacaoAtuaNaArea(supabase, ctx);
   const motivo = naArea ? MOTIVO_SEM_GRADUACAO_NA_AREA : input.motivo ?? null;
   // A saída que a ferramenta executou vai declarada no retorno: o motor a lê para a despedida fixa, também
@@ -1527,6 +1546,13 @@ async function atualizarDadosLead(supabase: any, input: any, ctx: CtxConversa, t
     return sair('Nada a atualizar: chame esta função só quando o lead informar o nome, a graduação, quando conclui a graduação, a área em que atua ou o vínculo de trabalho.');
   }
   let registroFicha = '';
+  // "Não tem graduação" só entra na ficha como resposta a uma pergunta nossa de graduação (situacaoDaFormacao.ts).
+  // Fora disso o dado não é anotado e a IA recebe a pergunta a fazer; o resto do registro segue.
+  if (String(input?.graduacao_concluida ?? '').trim().toLowerCase() === 'nao' && ctx.ficha
+    && await donoUnicoDaFormacao(supabase, ctx) && !(await semGraduacaoComprovada(supabase, ctx))) {
+    input = { ...input, graduacao_concluida: undefined };
+    registroFicha = ` "Sem graduação" NÃO foi anotado: ele ainda não respondeu a uma pergunta nossa sobre a graduação. Pergunte agora: "${PERGUNTA_TER_GRADUACAO}" e, com a resposta, registre de novo.`;
+  }
   if (vinculo) {
     try {
       if (!ctx.modoTeste) await atualizarLead(supabase, ctx.remotejid, { vinculo_trabalho: vinculo });

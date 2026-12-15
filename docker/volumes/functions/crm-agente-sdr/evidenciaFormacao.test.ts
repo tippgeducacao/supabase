@@ -164,7 +164,9 @@ describe('pausa_ia no executor real, com banco e rede isolados', () => {
     expect(resultado).toMatchObject({ id: 'pausa-sintetica', status: 'bloqueado', codigo: 'SEM_EVIDENCIA_SEM_GRADUACAO' });
     expect(resultado.resultado).toContain('não o desqualifique nem encerre');
     expect(banco.rpc).not.toHaveBeenCalled();
-    expect(banco.from).not.toHaveBeenCalled();
+    // 15/12/2026: a guarda lê a chave formacao_dono_unico (situacaoDaFormacao.ts) antes de decidir. É leitura da
+    // configuração; nenhuma outra tabela é tocada e nada é escrito.
+    expect(banco.from.mock.calls.every(([tabela]: [string]) => tabela === 'crm_agente_sdr_config')).toBe(true);
     expect(banco.atualizar).not.toHaveBeenCalled();
     expect(banco.escrita).not.toHaveBeenCalled();
     expect(fronteiras.fetch).not.toHaveBeenCalled();

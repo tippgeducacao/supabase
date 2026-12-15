@@ -10,8 +10,9 @@
 //
 // O que passa a ser: esta função junta o que o sistema já sabe (a ficha e a conferência feita na conversa) numa
 // situação só, e quem precisa saber da formação pergunta aqui. Não lê a fala do lead: só fatos já registrados.
-import type { Msg } from './historico.ts';
-import { formacaoNaConversa } from './etapa.ts';
+import { MARCADOR_ATENDIMENTO_HUMANO, type Msg } from './historico.ts';
+import { ehFalaDoLead, formacaoNaConversa, textoDe } from './etapa.ts';
+import { PERGUNTA_TER_GRADUACAO, perguntaSobreAGraduacao } from './avaliacaoPelaFicha.ts';
 
 export const CHAVE_FORMACAO_DONO_UNICO = 'formacao_dono_unico';
 
@@ -48,4 +49,63 @@ export function situacaoDaFormacao(o: {
 /** Estudante que ainda não disse quando se forma: não cabe oferta de horário antes dessa resposta. */
 export function estudanteSemData(situacao: SituacaoDaFormacao, coleta?: Coleta): boolean {
   return situacao === 'estudante' && !String(coleta?.tempo_formacao ?? '').trim();
+}
+
+// ── "Não tem graduação" só vale como resposta a uma pergunta nossa de graduação (15/12/2026, 3ª entrega) ──────────
+// O que havia (evidenciaFormacao.ts): a guarda do encerramento relia a fala do lead por uma lista de frases. "Nunca
+// comecei faculdade" passava; "nunca nem comecei a faculdade" e "não fiz faculdade" não. De 07/12 a 15/12 ela barrou
+// 28 de 32 pedidos de encerramento. Pior: uma frase fora da lista com a palavra "faculdade" contava como "outra
+// informação acadêmica" e barrava todas as respostas seguintes. No ensaio de 15/12 o lead disse três vezes que não
+// tinha graduação e a IA perguntou três vezes.
+//
+// O que passa a ser: quem lê a resposta é o modelo (é ele que pede o encerramento ou anota "nao"); o código confere
+// um fato de estrutura: a fala do lead responde a uma pergunta nossa sobre a graduação. A lista de frases nasceu de
+// um erro real (12/09, "nenhuma" sobre a ÁREA DE ATUAÇÃO virou arquivamento): esse caso continua barrado, porque
+// ali ninguém tinha perguntado da graduação. Sem a pergunta, a IA faz a pergunta uma vez e a resposta vale.
+const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const RE_CITACAO = /\[Em resposta [^\n]*?: "([^"]*)"\]/gi;
+
+/**
+ * A última fala do lead responde a uma pergunta nossa sobre a graduação? Vale a leva de mensagens da IA logo antes
+ * dele (a pergunta pode não ser a última da leva) e a mensagem que ele citou ao responder. Fala de vendedor não conta.
+ * `soTerGraduacao`: só vale a pergunta "vc chegou a cursar alguma graduação?" (para quem já tinha dito outra coisa).
+ */
+export function respondeAPerguntaDeGraduacao(historico: readonly Msg[], o: { soTerGraduacao?: boolean } = {}): boolean {
+  const ehPergunta = (t: string) => o.soTerGraduacao === true
+    ? semAcento(t).includes(semAcento(PERGUNTA_TER_GRADUACAO))
+    : perguntaSobreAGraduacao(t);
+  let i = historico.length - 1;
+  while (i >= 0 && !ehFalaDoLead(historico[i], textoDe(historico[i]))) i--;
+  if (i < 0) return false;
+  // As falas dele em sequência (resultado de ferramenta e marcador interno no meio não interrompem).
+  for (; i >= 0; i--) {
+    const m = historico[i];
+    const t = textoDe(m);
+    if (ehFalaDoLead(m, t)) {
+      if ([...t.matchAll(RE_CITACAO)].some((c) => ehPergunta(c[1]))) return true;
+      continue;
+    }
+    if (m?.role === 'assistant' && t.trim()) break;
+  }
+  // A leva nossa antes dele, até a fala anterior do lead.
+  for (; i >= 0; i--) {
+    const m = historico[i];
+    const t = textoDe(m);
+    if (ehFalaDoLead(m, t)) return false;
+    if (m?.role !== 'assistant' || !t.trim()) continue;
+    if (t.trimStart().startsWith(MARCADOR_ATENDIMENTO_HUMANO)) continue;
+    if (ehPergunta(t)) return true;
+  }
+  return false;
+}
+
+/** O retorno de quando o lead ainda não respondeu a uma pergunta nossa de graduação: nada foi encerrado e a IA recebe a pergunta. */
+export function faltaPerguntarAGraduacao(id: string): Record<string, unknown> {
+  return {
+    id, status: 'bloqueado', codigo: 'SEM_EVIDENCIA_SEM_GRADUACAO', pergunta: PERGUNTA_TER_GRADUACAO,
+    resultado: 'Nada foi pausado nem arquivado: o lead ainda não respondeu a uma pergunta nossa sobre a graduação.',
+    instrucao: `Responda agora perguntando diretamente: "${PERGUNTA_TER_GRADUACAO}". A pergunta vai sozinha. `
+      + 'Quando ele responder que não tem graduação nem está cursando, chame esta função de novo: aí o encerramento vale. '
+      + 'Se ele disser que cursa ou que é formado, siga a verificação de compatibilidade com o que ele respondeu.',
+  };
 }
