@@ -162,20 +162,21 @@ describe('pausa_ia no executor real, com banco e rede isolados', () => {
     const banco = bancoIsolado();
     const resultado = await executarTool(banco, pedido(), contexto(historico));
     expect(resultado).toMatchObject({ id: 'pausa-sintetica', status: 'bloqueado', codigo: 'SEM_EVIDENCIA_SEM_GRADUACAO' });
-    expect(resultado.resultado).toContain('não o desqualifique nem encerre');
+    expect(resultado.resultado).toContain('ainda não respondeu a uma pergunta nossa sobre a graduação');
     expect(banco.rpc).not.toHaveBeenCalled();
-    // 15/12/2026: a guarda lê a chave formacao_dono_unico (situacaoDaFormacao.ts) antes de decidir. É leitura da
-    // configuração; nenhuma outra tabela é tocada e nada é escrito.
-    expect(banco.from.mock.calls.every(([tabela]: [string]) => tabela === 'crm_agente_sdr_config')).toBe(true);
+    expect(banco.from).not.toHaveBeenCalled();
     expect(banco.atualizar).not.toHaveBeenCalled();
     expect(banco.escrita).not.toHaveBeenCalled();
     expect(fronteiras.fetch).not.toHaveBeenCalled();
     expect(fronteiras.modelo).not.toHaveBeenCalled();
   });
 
-  it('declaração explícita permite o caminho existente de pausa e arquivo', async () => {
+  // 15/12/2026: a lista de frases saiu do agente do WhatsApp. Vale a resposta a uma pergunta nossa de graduação.
+  it('resposta à pergunta de graduação permite o caminho existente de pausa e arquivo', async () => {
     const banco = bancoIsolado();
-    const resultado = await executarTool(banco, pedido(), contexto([lead('Nunca cursei faculdade.')]));
+    const resultado = await executarTool(banco, pedido(), contexto([
+      { role: 'assistant', content: 'vc chegou a cursar alguma graduação?' }, lead('Não, nunca'),
+    ]));
     expect(resultado).toMatchObject({ status: 'pausado', motivo_saida: 'sem_graduacao', arquivado: true });
     expect(banco.rpc.mock.calls.map(([nome]) => nome)).toEqual(['crm_set_pausa_ia', 'crm_agente_arquivar_desinteresse']);
     expect(banco.atualizar).toHaveBeenCalledWith({ followup_ativado: false, followup_desligado_motivo: 'pausa_ia' });

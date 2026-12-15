@@ -43,7 +43,7 @@ export const DESCRICOES_V2: Record<string, DescricaoV2> = {
       curso_interesse: 'Pós de interesse atual, validada no catálogo. A decisão fica ligada a ela; alternativa aceita pede nova checagem.',
       formacao_academica: "Nome específico da graduação (ex.: 'Medicina Veterinária', 'Zootecnia'). Vago ('estudante', 'formado', 'graduação'): não chame; pergunte o curso.",
       conclusao_graduacao: 'Opcional. MM/AAAA só quando o lead deu mês/ano ou prazo que permita normalizar sem adivinhar. Posição no curso: deixe vazio.',
-      graduacao_concluida: 'O que o lead respondeu, não o cadastro. sim = concluiu: declaração, "sim" à pergunta de conclusão, pós/mestrado/doutorado, título profissional próprio ou graduação própria + exercício que a exige (ELEGIBILIDADE). cursando = ainda cursa. nao = declarou não ter graduação nenhuma. Vazio se ele ainda não disse: a função devolve a pergunta que falta.',
+      graduacao_concluida: 'O que o lead respondeu, não o cadastro. sim = concluiu: declaração, "sim" à pergunta de conclusão, pós/mestrado/doutorado, título profissional próprio ou graduação própria + exercício que a exige (ELEGIBILIDADE). cursando = ainda cursa. nao = declarou não ter graduação nenhuma. Faculdade trancada sem previsão de voltar = nao. Vazio se ele ainda não disse: a função devolve a pergunta que falta.',
       objetivos_profissionais: 'Opcional. Objetivo de carreira que o lead citou.',
       conclusao_graduacao_bruta: 'Quem ainda cursa: a resposta literal sobre conclusão ("finalizo em 2027.1", "5º período"). Vazio se não respondeu.',
     },
@@ -92,7 +92,7 @@ export const DESCRICOES_V2: Record<string, DescricaoV2> = {
       area_atuacao: 'Área em que atua hoje, com as palavras dele.',
       atua_na_area: "'sim' se ficou claro que trabalha na área da pós; 'nao' se disse que não atua ou atua em outra.",
       tempo_formacao: 'O que disse sobre a conclusão (ex.: "formado há 2 anos", "cursando, conclui em dez/2026").',
-      graduacao_concluida: "'sim' = formado; 'cursando' = ainda na faculdade (mande também tempo_formacao); 'nao' = sem graduação nenhuma.",
+      graduacao_concluida: "'sim' = formado; 'cursando' = ainda na faculdade (mande também tempo_formacao); 'nao' = sem graduação nenhuma. Faculdade trancada sem previsão de voltar = nao.",
     },
   },
   confirmar_agendamento: {

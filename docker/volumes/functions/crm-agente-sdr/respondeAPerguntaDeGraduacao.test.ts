@@ -65,10 +65,11 @@ describe('respondeAPerguntaDeGraduacao', () => {
 describe('o agente do WhatsApp usa a regra nova com a chave', () => {
   const fonte = readFileSync(join(__dirname, 'tools.ts'), 'utf8');
 
-  it('a guarda do encerramento e da verificação decide pela resposta à pergunta, antes da lista de frases', () => {
+  it('a guarda do encerramento e da verificação decide pela resposta à pergunta; a lista de frases saiu', () => {
     const guarda = fonte.slice(fonte.indexOf('async function semGraduacaoComprovada('));
     expect(guarda.indexOf('respondeAPerguntaDeGraduacao(')).toBeGreaterThan(0);
-    expect(guarda.indexOf('respondeAPerguntaDeGraduacao(')).toBeLessThan(guarda.indexOf('avaliarEvidenciaSemGraduacao('));
+    expect(fonte).not.toContain('avaliarEvidenciaSemGraduacao');
+    expect(fonte).not.toContain('bloqueioSemEvidenciaGraduacao');
   });
 
   it('o encerramento anota "sem graduação" na ficha, sem depender de o modelo ter anotado', () => {

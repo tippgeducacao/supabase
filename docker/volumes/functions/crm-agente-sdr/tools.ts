@@ -19,7 +19,6 @@ import { atualizarLead, buscarLead } from './historico.ts';
 import { assuntoDoCadastroLigado, notaDoAssunto } from './assuntoDaPos.ts';
 import { VINCULOS_TRABALHO } from './carreiraPos.ts';
 import type { Msg } from './historico.ts';
-import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao, respostaCurtaLigada } from './evidenciaFormacao.ts';
 import { CHAVE_FORMACAO_DONO_UNICO, faltaPerguntarAGraduacao, objecaoSemArgumento, respondeAPerguntaDeGraduacao, situacaoDaFormacao } from './situacaoDaFormacao.ts';
 import { PERGUNTA_TER_GRADUACAO } from './avaliacaoPelaFicha.ts';
 import { moverCardParaSemInteresse } from './semInteresseNoSac.ts';
@@ -1279,20 +1278,13 @@ async function enviaInformacoes(supabase: any, input: any, ctx: CtxConversa, too
 // cutucadas depois de pedir pra parar, em 90 dias).
 const donoUnicoDaFormacao = (supabase: any, ctx: CtxConversa) => chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DONO_UNICO, ctx.telefone);
 
-/** O histórico real traz a declaração do próprio lead de que não tem graduação (evidenciaFormacao.ts)? */
+/** O lead disse que não tem graduação respondendo a uma pergunta nossa de graduação (situacaoDaFormacao.ts)? */
 async function semGraduacaoComprovada(supabase: any, ctx: CtxConversa): Promise<boolean> {
-  // Com a chave formacao_dono_unico (situacaoDaFormacao.ts, 15/12/2026) a lista de frases sai: vale a resposta dele
-  // a uma pergunta nossa de graduação. Quem já tinha dito na conversa que é formado ou que cursa só muda para
-  // "sem graduação" respondendo à pergunta direta ("vc chegou a cursar alguma graduação?").
-  if (await donoUnicoDaFormacao(supabase, ctx)) {
-    const jaDisse = ctx.ficha && !ctx.modoTeste ? (await carregarFicha(supabase, ctx))?.entrada.jornada.coleta?.graduacao_concluida : undefined;
-    return respondeAPerguntaDeGraduacao(ctx.historicoConversa ?? [], { soTerGraduacao: jaDisse === 'sim' || jaDisse === 'cursando' });
-  }
-  if (avaliarEvidenciaSemGraduacao(ctx.historicoConversa).autorizada) return true;
-  // 14/10/2026: a resposta curta à pergunta de graduação também vale, com a chave ligada
-  // (evidenciaFormacao.ts). A chave só é lida quando essa leitura mudaria a decisão.
-  const curta = avaliarEvidenciaSemGraduacao(ctx.historicoConversa, { respostaCurta: true }).autorizada;
-  return curta && await respostaCurtaLigada(supabase, ctx.telefone);
+  // 15/12/2026 (ligado para todos): a lista de frases saiu daqui. Vale a resposta dele a uma pergunta nossa de
+  // graduação. Quem já tinha dito na conversa que é formado ou que cursa só muda para "sem graduação"
+  // respondendo à pergunta direta ("vc chegou a cursar alguma graduação?").
+  const jaDisse = ctx.ficha && !ctx.modoTeste ? (await carregarFicha(supabase, ctx))?.entrada.jornada.coleta?.graduacao_concluida : undefined;
+  return respondeAPerguntaDeGraduacao(ctx.historicoConversa ?? [], { soTerGraduacao: jaDisse === 'sim' || jaDisse === 'cursando' });
 }
 
 // Sem graduação e trabalha na área da pós (decisão de 07/12/2026): não é arquivado. A IA para e o lead
@@ -1327,7 +1319,7 @@ async function pausaIa(supabase: any, input: any, ctx: CtxConversa, toolUseId: s
   // Antes de QUALQUER escrita: o enum escolhido pelo modelo não comprova o fato.
   // Contextos legados sem histórico também ficam fechados para sem_graduacao.
   if (input.tipo === 'sem_graduacao' && !(await semGraduacaoComprovada(supabase, ctx))) {
-    return await donoUnicoDaFormacao(supabase, ctx) ? faltaPerguntarAGraduacao(toolUseId) : bloqueioSemEvidenciaGraduacao(toolUseId);
+    return faltaPerguntarAGraduacao(toolUseId);
   }
   // O encerramento anota "sem graduação" na ficha (situacaoDaFormacao.ts): quem lê a situação da formação não
   // depende de o modelo ter anotado antes. Falha ao anotar não desfaz o encerramento.
