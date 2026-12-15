@@ -102,6 +102,22 @@ export function mensagemDoAviso(
   return { modelo: nomes.lembrete, parametros: [nome, indicado, quandoRelativo(a.data_agendamento, agora), onde] };
 }
 
+/** Troca {{1}}, {{2}}… pelos parâmetros: é como o texto sai pela linha Web, que não usa modelo. */
+export function preencher(texto: string, parametros: string[]): string {
+  return texto.replace(/\{\{(\d+)\}\}/g, (todo, n) => parametros[Number(n) - 1] ?? todo);
+}
+
+/** O aviso de reunião como texto comum (linha do WhatsApp Web): o mesmo do modelo, já preenchido. */
+export function textoDoAviso(
+  a: AvisoWhatsapp,
+  nomes: { marcada: string; lembrete: string },
+  urlDaAgenda: string,
+  agora: Date = new Date(),
+): string {
+  const { modelo, parametros } = mensagemDoAviso(a, nomes, urlDaAgenda, agora);
+  return preencher(modelo === nomes.marcada ? TEXTO_MARCADA : TEXTO_LEMBRETE, parametros);
+}
+
 /** Os dois modelos aprovados na Meta? Só então a edge envia. */
 export function modelosProntos(status: Record<string, string> | null | undefined, nomes: { marcada: string; lembrete: string }) {
   return status?.[nomes.marcada] === "APPROVED" && status?.[nomes.lembrete] === "APPROVED";

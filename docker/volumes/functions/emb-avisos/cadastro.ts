@@ -1,15 +1,19 @@
 // Aviso de cadastro novo para o embaixador (14/12/2026): e-mail na hora e WhatsApp das 8h às 21h.
 // Quem decide o que está pendente (embaixador ativo e ainda dono, horário, modelo aprovado) é
 // emb_avisos_cadastro_pendentes; aqui só envia e marca em emb_avisos_cadastro (até 3 tentativas).
+// Desde 15/12/2026, com wa_conexao_id na config, o WhatsApp sai pela linha Web (a do TI) como texto
+// comum, sem modelo aprovado (linhaWeb.ts).
 // Ver docs/Embaixadores.md.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { remetenteDoPrograma } from "../_shared/embaixadores.ts";
-import { type AvisoCadastro, emailDeCadastro, parametrosDoCadastro } from "./avisoCadastro.ts";
+import { type AvisoCadastro, emailDeCadastro, parametrosDoCadastro, textoDoCadastro } from "./avisoCadastro.ts";
+import { carregarLinhaWeb, enviarPelaLinha, type LinhaWeb } from "./linhaWeb.ts";
 import { chamar } from "./whatsapp.ts";
 
 interface ConfigWhatsapp {
   ligado: boolean;
   wa_account_id: string;
+  wa_conexao_id?: string | null;
   idioma: string;
   modelo_cadastro?: string | null;
   status_modelos: Record<string, string> | null;
@@ -31,7 +35,12 @@ export async function avisosDeCadastro(admin: SupabaseClient, urlDosIndicados: s
     cfg = linha as ConfigWhatsapp | null;
   }
   const modelo = cfg?.modelo_cadastro ?? "";
-  const whatsappPronto = !!cfg?.ligado && !!modelo && cfg?.status_modelos?.[modelo] === "APPROVED";
+  // Pela linha Web basta a linha estar de pé; pelo número oficial, o modelo aprovado.
+  const linha: LinhaWeb | null = cfg?.ligado && cfg.wa_conexao_id ? await carregarLinhaWeb(admin, cfg.wa_conexao_id) : null;
+  if (cfg?.ligado && cfg.wa_conexao_id && !linha) console.error("[emb-avisos] cadastro: linha web indisponível", cfg.wa_conexao_id);
+  const whatsappPronto = !!cfg?.ligado && (cfg.wa_conexao_id
+    ? !!linha
+    : !!modelo && cfg?.status_modelos?.[modelo] === "APPROVED");
 
   let enviados = 0;
   for (const a of pendentes) {
@@ -61,6 +70,8 @@ export async function avisosDeCadastro(admin: SupabaseClient, urlDosIndicados: s
         idempotencia_key: `emb_cadastro:${a.captacao_id}`,
       });
       if (!r.ok) erro = `${r.status} ${JSON.stringify(r.dados).slice(0, 300)}`;
+    } else if (linha) {
+      erro = await enviarPelaLinha(linha, a.destino, textoDoCadastro(a, urlDosIndicados));
     } else {
       const r = await chamar("crm-whatsapp-send", {
         telefone: a.destino,

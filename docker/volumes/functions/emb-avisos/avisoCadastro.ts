@@ -2,7 +2,7 @@
 // dele ⇒ e-mail na hora e WhatsApp das 8h às 21h (o banco decide o horário). Puro (sem Deno) para
 // rodar no vitest. Só o primeiro nome com a inicial do sobrenome e a pós: nunca telefone nem e-mail
 // da pessoa. Mudou o texto do WhatsApp? Mude o nome do modelo também (emb_whatsapp_config).
-import { primeiroNome } from "./avisoWhatsapp.ts";
+import { preencher, primeiroNome } from "./avisoWhatsapp.ts";
 
 export interface AvisoCadastro {
   captacao_id: string;
@@ -49,6 +49,11 @@ export function parametrosDoCadastro(a: AvisoCadastro, urlDosIndicados: string):
     umaLinha(a.pos) || SEM_POS,
     urlDosIndicados,
   ];
+}
+
+/** O aviso de cadastro como texto comum (linha do WhatsApp Web): o mesmo do modelo, já preenchido. */
+export function textoDoCadastro(a: AvisoCadastro, urlDosIndicados: string): string {
+  return preencher(TEXTO_CADASTRO, parametrosDoCadastro(a, urlDosIndicados));
 }
 
 const FUSO = "America/Sao_Paulo";

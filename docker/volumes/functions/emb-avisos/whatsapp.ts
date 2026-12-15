@@ -3,14 +3,20 @@
 // (cria se faltam; a reunião só sai com os dois dela APROVADOS) e manda pelo crm-whatsapp-send.
 // Desde 14/12/2026 também garante o modelo do aviso de cadastro (emb_novo_indicado), que é enviado
 // por cadastro.ts; a aprovação dele não segura os avisos de reunião, e vice-versa.
+// Desde 15/12/2026, com wa_conexao_id na config, o aviso sai pela linha do WhatsApp Web (a do TI) como
+// texto comum (linhaWeb.ts) e não espera modelo aprovado; os modelos continuam conferidos na Meta para
+// a volta ao número oficial (wa_conexao_id = null).
 // Ver docs/Embaixadores.md.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { type AvisoWhatsapp, mensagemDoAviso, modelosDoEmbaixador, modelosProntos } from "./avisoWhatsapp.ts";
+import { type AvisoWhatsapp, mensagemDoAviso, modelosDoEmbaixador, modelosProntos, textoDoAviso } from "./avisoWhatsapp.ts";
 import { modeloDoCadastro } from "./avisoCadastro.ts";
+import { carregarLinhaWeb, enviarPelaLinha, type LinhaWeb } from "./linhaWeb.ts";
 
 interface Config {
   ligado: boolean;
   wa_account_id: string;
+  /** Linha do WhatsApp Web que envia (texto comum). Vazia/ausente = número oficial com modelo. */
+  wa_conexao_id?: string | null;
   idioma: string;
   modelo_marcada: string;
   modelo_lembrete: string;
@@ -96,7 +102,9 @@ export async function avisosPorWhatsapp(admin: SupabaseClient, urlDaAgenda: stri
   const cfg = cfgRow as Config | null;
   if (!cfg?.ligado) return { whatsapp: "desligado" };
   const nomes = { marcada: cfg.modelo_marcada, lembrete: cfg.modelo_lembrete };
-  if (!modelosProntos(await garantirModelos(admin, cfg), nomes)) return { whatsapp: "modelos_em_analise" };
+  const status = await garantirModelos(admin, cfg);
+  const porLinha = !!cfg.wa_conexao_id;
+  if (!porLinha && !modelosProntos(status, nomes)) return { whatsapp: "modelos_em_analise" };
 
   const { data, error } = await admin.rpc("emb_avisos_whatsapp_pendentes");
   if (error) {
@@ -104,6 +112,16 @@ export async function avisosPorWhatsapp(admin: SupabaseClient, urlDaAgenda: stri
     return { whatsapp: "erro_pendentes" };
   }
   const pendentes = (data ?? []) as AvisoWhatsapp[];
+  if (!pendentes.length) return { whatsapp_pendentes: 0 };
+  let linha: LinhaWeb | null = null;
+  if (porLinha) {
+    linha = await carregarLinhaWeb(admin, cfg.wa_conexao_id!);
+    // Linha desligada ou sem token: ninguém gasta tentativa, fica para a próxima rodada.
+    if (!linha) {
+      console.error("[emb-avisos] whatsapp: linha web indisponível", cfg.wa_conexao_id);
+      return { whatsapp: "linha_indisponivel", whatsapp_pendentes: pendentes.length };
+    }
+  }
   let enviados = 0;
   for (const a of pendentes) {
     const chave = { agendamento_id: a.agendamento_id, data_agendamento: a.data_agendamento, momento: a.momento };
@@ -113,6 +131,18 @@ export async function avisosPorWhatsapp(admin: SupabaseClient, urlDaAgenda: stri
     const { error: erroMarca } = await admin.from("emb_avisos_whatsapp")
       .upsert({ ...chave, embaixador_id: a.embaixador_id, tentativas }, { onConflict: "agendamento_id,data_agendamento,momento" });
     if (erroMarca) { console.error("[emb-avisos] whatsapp: marcar", erroMarca.message); continue; }
+
+    if (linha) {
+      const erro = await enviarPelaLinha(linha, a.whatsapp, textoDoAviso(a, nomes, urlDaAgenda));
+      if (erro) {
+        console.error("[emb-avisos] whatsapp: envio", a.agendamento_id, a.momento, erro);
+        await admin.from("emb_avisos_whatsapp").update({ erro }).match(chave);
+        continue;
+      }
+      await admin.from("emb_avisos_whatsapp").update({ enviado_em: new Date().toISOString(), erro: null }).match(chave);
+      enviados += 1;
+      continue;
+    }
 
     const { modelo, parametros } = mensagemDoAviso(a, nomes, urlDaAgenda);
     const envio = await chamar("crm-whatsapp-send", {
