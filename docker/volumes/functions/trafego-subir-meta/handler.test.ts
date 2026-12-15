@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  agendaDoConjunto, ajustesCitados, ajustesDoCriativo, conjuntoDeLead, cumprirAgenda, escolherReferencia, meiaNoiteEmBrasilia,
+  agendaDoConjunto, ajustesCitados, ajustesDoCriativo, conjuntoDeLead, cumprirAgenda, temEscolhaDoAdvantage, escolherReferencia, meiaNoiteEmBrasilia,
   montarCriativo, otimizacaoDoConjunto, problemasDoAnuncio, rodar, semUtm, UTM_PADRAO,
   type AcaoDaAgenda, type AnuncioDaMeta, type Dependencias, type PecaNaFila, type PedidoDaPeca, type RegistroDeAcao,
 } from "./handler";
@@ -351,6 +351,14 @@ describe("a otimização do conjunto novo", () => {
     expect((SITE_QUALIFICADO.targeting as Record<string, unknown>).targeting_automation).toBeUndefined();
   });
 
+  it("sabe se o conjunto já diz a escolha do público Advantage (conjunto antigo não diz)", () => {
+    expect(temEscolhaDoAdvantage({ targeting: { targeting_automation: { advantage_audience: 0 } } })).toBe(true);
+    expect(temEscolhaDoAdvantage({ targeting: { targeting_automation: { advantage_audience: 1 } } })).toBe(true);
+    expect(temEscolhaDoAdvantage({ targeting: { targeting_automation: {} } })).toBe(false);
+    expect(temEscolhaDoAdvantage({ targeting: { geo_locations: { countries: ["BR"] } } })).toBe(false);
+    expect(temEscolhaDoAdvantage({})).toBe(false);
+  });
+
   it("tira o Explorar do Instagram, que a Meta recusa em conjunto novo (2490589), e mantém o resto", () => {
     const modelo = { id: "m", ...SITE_QUALIFICADO, targeting: { ...SITE_QUALIFICADO.targeting, instagram_positions: ["stream", "explore", "explore_home", "reels"] } };
     const c = conjuntoDeLead(modelo, "00_X", "c", { start_time: 1 }, null);
@@ -632,6 +640,34 @@ describe("subir uma peça", () => {
       const copia = chamadas.find((c) => c.caminho === "modelo1/copies")!.corpo;
       expect(copia.start_time).toBe(String(Date.UTC(2026, 11, 23, 3) / 1000));
       expect(copia.end_time).toBeUndefined();
+      expect(chamadas.some((c) => c.caminho === "act_1187337038878748/adsets")).toBe(false);
+    });
+
+    // Pasta Genéricos da Escola (12/12/2026): o modelo era um conjunto de lead antigo, sem a escolha do público
+    // Advantage, e a Meta recusou a cópia nas 14 peças ("A sinalização de público Advantage é obrigatória").
+    const LEAD_ANTIGO = {
+      optimization_goal: "OFFSITE_CONVERSIONS", destination_type: "UNDEFINED",
+      promoted_object: { pixel_id: "328582603655865", custom_event_type: "LEAD", smart_pse_enabled: false },
+      targeting: { publisher_platforms: ["instagram"], instagram_positions: ["stream", "reels"], geo_locations: { countries: ["BR"] } },
+    };
+
+    it("modelo de lead antigo, sem a escolha do público Advantage: cria do zero com ela desligada, sem tentar a cópia", async () => {
+      const { f, chamadas } = metaFalsa(rotas(LEAD_ANTIGO));
+      const b = bancoFalso(f, [peca({}, { ...PED, otimizacao: "lead" })]);
+      expect((await rodar(b.deps)).pecas.criados).toBe(1);
+      expect(chamadas.some((c) => c.caminho === "modelo1/copies")).toBe(false);
+      const criado = chamadas.find((c) => c.caminho === "act_1187337038878748/adsets")!.corpo;
+      expect(criado).toMatchObject({ name: "01_QUENTE GERAL", campaign_id: "camp1", optimization_goal: "OFFSITE_CONVERSIONS", destination_type: "WEBSITE" });
+      expect(JSON.parse(criado.targeting)).toMatchObject({ ...LEAD_ANTIGO.targeting, targeting_automation: { advantage_audience: 0 } });
+      expect(b.eventos.find((e) => e.tipo === "conjunto_criado")!.detalhe).toMatchObject({ jeito: "do_zero" });
+    });
+
+    it("modelo de lead que já diz a escolha do público Advantage: copia, como antes", async () => {
+      const comEscolha = { ...LEAD_ANTIGO, targeting: { ...LEAD_ANTIGO.targeting, targeting_automation: { advantage_audience: 1 } } };
+      const { f, chamadas } = metaFalsa(rotas(comEscolha));
+      const b = bancoFalso(f, [peca({}, { ...PED, otimizacao: "lead" })]);
+      expect((await rodar(b.deps)).pecas.criados).toBe(1);
+      expect(chamadas.some((c) => c.caminho === "modelo1/copies")).toBe(true);
       expect(chamadas.some((c) => c.caminho === "act_1187337038878748/adsets")).toBe(false);
     });
 

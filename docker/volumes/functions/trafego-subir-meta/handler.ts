@@ -334,6 +334,13 @@ export function otimizacaoDoConjunto(c: Pick<ConjuntoDaMeta, "optimization_goal"
  */
 const POSICOES_OBSOLETAS: Record<string, string[]> = { instagram_positions: ["explore"] };
 
+/** O conjunto já diz se o público Advantage está ligado ou desligado (0 ou 1). Conjunto antigo não diz. */
+export function temEscolhaDoAdvantage(m: Pick<ConjuntoDaMeta, "targeting">): boolean {
+  const auto = (m.targeting ?? {}).targeting_automation as { advantage_audience?: unknown } | undefined;
+  const v = auto?.advantage_audience;
+  return v !== undefined && v !== null && v !== "" && (Number(v) === 0 || Number(v) === 1);
+}
+
 export function conjuntoDeLead(
   m: ConjuntoDaMeta,
   nome: string,
@@ -797,7 +804,9 @@ export type JeitoDoConjunto = "copia" | "do_zero";
  *   - pedido de LEAD com modelo de lead qualificado: conjunto criado DO ZERO com o público e os
  *     posicionamentos do modelo e a otimização de lead (`conjuntoDeLead`);
  *   - pedido de LEAD QUALIFICADO com modelo de lead: para, com a explicação (a Meta não deixa o sistema
- *     escrever o evento do CRM no conjunto, erro 2490291; o caminho é copiar um que já tem).
+ *     escrever o evento do CRM no conjunto, erro 2490291; o caminho é copiar um que já tem);
+ *   - modelo de LEAD sem a escolha do público Advantage (conjunto antigo): DO ZERO também, porque a cópia
+ *     é recusada ("A sinalização de público Advantage é obrigatória", pasta Genéricos da Escola, 12/12/2026).
  * Campanha infinita: o conjunto nasce sem data de fim.
  */
 async function criarConjunto(
@@ -832,7 +841,10 @@ async function criarConjunto(
   const doModelo = otimizacaoDoConjunto(m);
   const pedida = p.otimizacao ?? null;
 
-  if (pedida === "lead" && doModelo !== "lead") {
+  // Conjunto antigo sem a escolha do público Advantage: a Meta passou a exigir essa escolha em todo conjunto
+  // novo e a cópia não deixa informar, então o de lead nasce do zero (com ela desligada, régua do MD).
+  const leadAntigo = pedida !== "reuniao" && doModelo === "lead" && !temEscolhaDoAdvantage(m);
+  if ((pedida === "lead" && doModelo !== "lead") || leadAntigo) {
     const verba = verbaNoConjunto ? (centavos ?? Number(m.daily_budget)) : null;
     let c: { id?: string };
     try {
