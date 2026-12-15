@@ -109,3 +109,33 @@ export function faltaPerguntarAGraduacao(id: string): Record<string, unknown> {
       + 'Se ele disser que cursa ou que é formado, siga a verificação de compatibilidade com o que ele respondeu.',
   };
 }
+
+// ── Objeção de quem não pode fazer a pós não recebe argumento de oferta (15/12/2026, 2ª entrega) ──────────────────
+// Caso de 15/12: o lead disse que trancou a faculdade e "quando concluir eu entro em contato"; a IA leu como
+// adiamento e a ferramenta de objeções devolveu "não garanto que essa condição dure muito tempo". A ferramenta
+// respondia pela frase, sem saber da formação. Agora ela pergunta a situação antes: sem graduação, estudante ou
+// graduação não aceita nesta pós não recebem argumento de venda; o retorno diz qual é o caminho.
+// Perguntas de fato (modalidade, conteúdo, duração) seguem respondidas para qualquer situação.
+const RE_OBJECAO_DE_VENDA = /^(?:objecao_|adiamento_|outra_pos_)/;
+
+export function objecaoSemArgumento(situacao: SituacaoDaFormacao, tipoDaObjecao: string): Record<string, unknown> | null {
+  if (!RE_OBJECAO_DE_VENDA.test(String(tipoDaObjecao ?? ''))) return null;
+  const base = { resposta_objecao: 'SEM_ARGUMENTO_PELA_FORMACAO', situacao_da_formacao: situacao };
+  if (situacao === 'sem_graduacao') {
+    return { ...base,
+      resultado: 'Nenhum argumento: este lead disse que não tem graduação, e a pós exige graduação concluída.',
+      instrucao: 'Não use argumento de oferta, prazo ou condição e não ofereça horário. Siga o encerramento de quem não tem graduação (pausa_ia tipo=sem_graduacao).' };
+  }
+  if (situacao === 'estudante') {
+    return { ...base,
+      resultado: 'Nenhum argumento: este lead ainda cursa a graduação e a formação dele não foi aprovada para esta pós.',
+      instrucao: 'Não use argumento de oferta, prazo ou condição e não ofereça horário. Se ele ainda não disse quando se forma, pergunte só isso. '
+        + 'Com a previsão, chame verificar_compatibilidade_curso: é ela que decide entre seguir e combinar o retorno perto da formatura.' };
+  }
+  if (situacao === 'nao_aceita') {
+    return { ...base,
+      resultado: 'Nenhum argumento: a graduação deste lead não é aceita nesta pós.',
+      instrucao: 'Não use argumento de oferta, prazo ou condição e não ofereça horário para esta pós. Siga o que a verificação de compatibilidade orientou (outra pós aceita, ou o encerramento).' };
+  }
+  return null;
+}

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Msg } from './historico';
 import { MARCADOR_ATENDIMENTO_HUMANO, MARCADOR_FOLLOWUP } from './historico';
-import { faltaPerguntarAGraduacao, respondeAPerguntaDeGraduacao } from './situacaoDaFormacao';
+import { faltaPerguntarAGraduacao, objecaoSemArgumento, respondeAPerguntaDeGraduacao } from './situacaoDaFormacao';
 import { PERGUNTA_TER_GRADUACAO } from './avaliacaoPelaFicha';
 
 const ia = (t: string): Msg => ({ role: 'assistant', content: [{ type: 'text', text: t }] } as any);
@@ -81,5 +81,33 @@ describe('o agente do WhatsApp usa a regra nova com a chave', () => {
     const registro = fonte.slice(fonte.indexOf('async function atualizarDadosLead('));
     expect(registro).toMatch(/=== 'nao' && ctx\.ficha\s*\n\s*&& await donoUnicoDaFormacao\(supabase, ctx\) && !\(await semGraduacaoComprovada\(supabase, ctx\)\)/);
     expect(registro).toContain('input = { ...input, graduacao_concluida: undefined };');
+  });
+});
+
+describe('objeção de quem não pode fazer a pós não recebe argumento de oferta', () => {
+  it('caso de 15/12: adiamento de quem não tem graduação ou ainda estuda volta sem argumento', () => {
+    for (const situacao of ['sem_graduacao', 'estudante', 'nao_aceita'] as const) {
+      const r = objecaoSemArgumento(situacao, 'objecao_adiamento');
+      expect(r, situacao).toMatchObject({ resposta_objecao: 'SEM_ARGUMENTO_PELA_FORMACAO', situacao_da_formacao: situacao });
+      expect(String(r?.instrucao)).toContain('Não use argumento de oferta, prazo ou condição');
+    }
+    expect(String(objecaoSemArgumento('sem_graduacao', 'objecao_financeira')?.instrucao)).toContain('pausa_ia tipo=sem_graduacao');
+    expect(objecaoSemArgumento('estudante', 'adiamento_com_prazo')).not.toBeNull();
+    expect(objecaoSemArgumento('sem_graduacao', 'outra_pos_cursando')).not.toBeNull();
+  });
+
+  it('formação aprovada ou ainda não conferida segue com o argumento; pergunta de fato segue para todos', () => {
+    expect(objecaoSemArgumento('aprovada', 'objecao_adiamento')).toBeNull();
+    expect(objecaoSemArgumento('nao_conferida', 'objecao_tempo')).toBeNull();
+    expect(objecaoSemArgumento('sem_graduacao', 'pergunta_modalidade')).toBeNull();
+    expect(objecaoSemArgumento('estudante', 'pergunta_duracao')).toBeNull();
+  });
+
+  it('a ferramenta de objeções pergunta a situação antes de qualquer argumento', () => {
+    const fonte = readFileSync(join(__dirname, 'tools.ts'), 'utf8');
+    const consulta = fonte.slice(fonte.indexOf('async function consultaObjecoes('));
+    const guarda = consulta.indexOf('objecaoSemArgumento(situacaoDaFormacao(');
+    expect(guarda).toBeGreaterThan(0);
+    expect(guarda).toBeLessThan(consulta.indexOf('if (ehOutraPos(tipoLido))'));
   });
 });

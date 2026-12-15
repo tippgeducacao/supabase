@@ -20,7 +20,7 @@ import { assuntoDoCadastroLigado, notaDoAssunto } from './assuntoDaPos.ts';
 import { VINCULOS_TRABALHO } from './carreiraPos.ts';
 import type { Msg } from './historico.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao, respostaCurtaLigada } from './evidenciaFormacao.ts';
-import { CHAVE_FORMACAO_DONO_UNICO, faltaPerguntarAGraduacao, respondeAPerguntaDeGraduacao } from './situacaoDaFormacao.ts';
+import { CHAVE_FORMACAO_DONO_UNICO, faltaPerguntarAGraduacao, objecaoSemArgumento, respondeAPerguntaDeGraduacao, situacaoDaFormacao } from './situacaoDaFormacao.ts';
 import { PERGUNTA_TER_GRADUACAO } from './avaliacaoPelaFicha.ts';
 import { moverCardParaSemInteresse } from './semInteresseNoSac.ts';
 import { bloquearPausaSemVinculoPpg } from './evidenciaAlunoPpg.ts';
@@ -1033,6 +1033,15 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     // "Outra pós" (09/12/2026, objecoesPorTipo.ts): a situação vem lida pela IA e escolhe a linha. Quem cursa outra
     // pós ouve o argumento da rotina uma vez; na segunda, a despedida. A contagem fica na jornada do lead.
     const tipoLido = String(input?.tipo_objecao ?? '');
+    // Situação da formação (situacaoDaFormacao.ts, 15/12/2026): quem não tem graduação, ainda estuda ou tem graduação
+    // não aceita nesta pós não recebe argumento de oferta. Falha ao ler a ficha não derruba a consulta.
+    if (ctx?.ficha && !ctx.soInformar && !ctx.modoTeste && await donoUnicoDaFormacao(supabase, ctx)) {
+      let coleta: Record<string, unknown> | null | undefined;
+      try { coleta = (await carregarFicha(supabase, ctx))?.entrada.jornada.coleta as Record<string, unknown> | undefined; }
+      catch (e) { console.error('[crm-agente-sdr] ficha (objeção):', (e as Error)?.message ?? e); }
+      const semArgumento = objecaoSemArgumento(situacaoDaFormacao({ historico: ctx.historicoConversa ?? [], coleta }), tipoLido);
+      if (semArgumento) return { ...semArgumento, id: toolUseId };
+    }
     if (ehOutraPos(tipoLido)) {
       if (ctx && !ctx.soInformar && ctx.regrasV2 && await chaveDeEnsaioLigada(supabase, CHAVE_OBJECOES_POR_TIPO, ctx.telefone)
         && await chaveDeEnsaioLigada(supabase, CHAVE_OBJECAO_OUTRA_POS, ctx.telefone)) {
