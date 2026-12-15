@@ -111,7 +111,7 @@ export function emailDoPagamento(p: {
     : `Precisamos de outra nota fiscal de ${rotulo} — Programa de Embaixadores PPGVET`;
   const corpo = p.situacao === "pago"
     ? `O pagamento de <strong>${esc(rotulo)}</strong> (${esc(valor)}) foi feito${dataPago ? ` em ${esc(dataPago)}` : ""}. O comprovante está no seu painel, na aba Financeiro.`
-    : `A nota fiscal de <strong>${esc(rotulo)}</strong> (${esc(valor)}) não pôde seguir para pagamento.${p.motivo ? ` Motivo: <em>${esc(p.motivo)}</em>.` : ""} Mande uma nova nota pelo seu painel, na aba Financeiro.`;
+    : `A nota fiscal de <strong>${esc(rotulo)}</strong> (${esc(valor)}) não pôde seguir para pagamento.${p.motivo?.trim() ? ` Motivo: <em>${esc(p.motivo.trim())}</em>${/[.!?…]$/.test(p.motivo.trim()) ? "" : "."}` : ""} Mande uma nova nota pelo seu painel, na aba Financeiro.`;
   const botao = p.situacao === "pago" ? "Ver o comprovante" : "Enviar nova nota";
   const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;color:#1f2937;line-height:1.55;max-width:520px">
   <p style="margin:0 0 12px">Olá, ${esc(p.nome)}.</p>
