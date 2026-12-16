@@ -48,16 +48,6 @@ export function caminhoDaArte(videoId: unknown, n: unknown): string | null {
   return `robo-podcasts/${videoId}/${String(n).padStart(2, "0")}.png`;
 }
 
-/** Episódios que já viraram card (pelo endereço das artes gravado no card). */
-export function episodiosFeitos(urls: string[]): string[] {
-  const ids = new Set<string>();
-  for (const u of urls) {
-    const m = u.match(/\/robo-podcasts\/([A-Za-z0-9_-]{11})\//);
-    if (m) ids.add(m[1]);
-  }
-  return [...ids];
-}
-
 export interface DiaDoPlano {
   arte: number;
   dia: string;

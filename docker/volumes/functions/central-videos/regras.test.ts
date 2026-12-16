@@ -15,8 +15,12 @@ describe("central-videos: regras", () => {
       .toEqual({ chaves: ["2026-12-14-sexta"], clipes: [CLIPE, `${CLIPE}x`] });
   });
 
+  it("aceita o nº do vídeo na chave (2 por conta)", () => {
+    expect(caminhoDoVideo("2026-12-14-maisrumen-2", [CLIPE])).toBe(`robo-videos/2026-12-14-maisrumen-2/${CLIPE}.mp4`);
+  });
+
   it("não deixa sair da pasta nem inventar chave", () => {
-    for (const [chave, clipes] of [["../x", [CLIPE]], ["2026-12-14-maisrumen", ["../../x"]], ["2026-12-14-maisrumen", []], ["2026-12-14-maisrumen", ["a/b/c/d/e/f/g"]]] as const) {
+    for (const [chave, clipes] of [["../x", [CLIPE]], ["2026-12-14-maisrumen-10", [CLIPE]], ["2026-12-14-maisrumen", ["../../x"]], ["2026-12-14-maisrumen", []], ["2026-12-14-maisrumen", ["a/b/c/d/e/f/g"]]] as const) {
       expect(caminhoDoVideo(chave, clipes)).toBeNull();
     }
   });

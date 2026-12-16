@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caminhoDaArte, caminhoDaCapa, episodiosFeitos, episodiosNovos, validarStories } from "./podcasts";
+import { caminhoDaArte, caminhoDaCapa, episodiosNovos, validarStories } from "./podcasts";
 
 const ID = "dQw4w9WgXcQ";
 const video = (o: Record<string, unknown>) => ({
@@ -19,11 +19,10 @@ describe("episodiosNovos", () => {
   });
 });
 
-describe("caminhoDaArte e episodiosFeitos", () => {
-  it("monta e lê de volta o caminho", () => {
+describe("caminhoDaArte", () => {
+  it("monta o caminho", () => {
     const c = caminhoDaArte(ID, 3);
     expect(c).toBe(`robo-podcasts/${ID}/03.png`);
-    expect(episodiosFeitos([`https://x/storage/v1/object/public/ig-media/${c}`, "https://x/robo-videos/a/b.mp4"])).toEqual([ID]);
   });
   it("recusa id ou número fora do padrão", () => {
     expect(caminhoDaArte("../../etc", 1)).toBeNull();

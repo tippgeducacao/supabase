@@ -1,13 +1,13 @@
 // central-videos — a porta do robô de vídeos da Central de Ideias (scripts/central-videos, GitHub Actions).
 //
 // Mesma senha do robô da Central (app_secrets('central_ideias_senha')) no cabeçalho `x-central-ideias-senha`:
-//   contexto → vídeos do Drive por espécie, o que já saiu e os títulos recentes
+//   contexto → vídeos do Drive por espécie, o que já saiu, os títulos recentes e a pesquisa mais nova da Central
 //   miniaturas → a capa de até 40 vídeos, para escolher sem baixar
 //   baixar   → uma parte de um vídeo do Drive
 //   preparar → endereço assinado para o robô subir o vídeo pronto e os dois sem texto em ig-media
 //   criar    → guarda o vídeo e o arquivo de edição em central_ideias_pecas (nada de tarefa nem card)
 // Stories dos podcasts (scripts/central-videos/podcasts.py):
-//   episodios     → episódios completos dos últimos 10 dias no YouTube e os que já foram feitos
+//   episodios     → episódios completos dos últimos 10 dias no YouTube (ou só o `video` pedido) e os já feitos
 //   assistir      → o Gemini assiste a um trecho do episódio (a chave fica aqui, no banco)
 //   preparar_arte → endereço assinado para subir uma arte (ou a capa) em ig-media
 //   criar_stories → guarda as artes e o plano dia a dia em central_ideias_pecas
@@ -18,7 +18,7 @@ import { corrigir, glossario } from "../_shared/dicionarioVet.ts";
 import { miniaturasDoDrive, parteDoVideo, tokenDeAcesso, type Dependencias } from "../trafego-drive-pasta/handler.ts";
 import { listarClipes, type Clipe } from "./clipes.ts";
 import { caminhoDaParte, jaFeitos, PASTAS, validarPedido } from "./regras.ts";
-import { caminhoDaArte, caminhoDaCapa, episodiosFeitos, episodiosNovos, validarStories } from "./podcasts.ts";
+import { caminhoDaArte, caminhoDaCapa, episodiosNovos, validarStories } from "./podcasts.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -81,15 +81,6 @@ Deno.serve(async (req) => {
     return (data ?? []).filter((p) => (p.asset_urls ?? []).some((u: string) => u.includes("/robo-videos/")));
   };
 
-  /** Cards de stories do robô de podcast nos últimos 60 dias: evita repetir episódio. */
-  const cardsDeStories = async () => {
-    const desde = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
-    const { data, error } = await admin.from("marketing_posts").select("asset_urls")
-      .gte("day_date", desde).not("asset_urls", "is", null).limit(1000);
-    if (error) throw error;
-    return (data ?? []).filter((p) => (p.asset_urls ?? []).some((u: string) => u.includes("/robo-podcasts/")));
-  };
-
   /** Peças dos robôs (180 dias). Descartada também conta: senão o robô faria a mesma de novo no dia seguinte. */
   const pecas = async (tipo: "video" | "stories") => {
     const desde = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
@@ -121,7 +112,17 @@ Deno.serve(async (req) => {
     if (corpo.acao === "contexto") {
       const conexao = await deps.lerConexao();
       if (!conexao) return json({ error: "O Google Drive não está conectado ao sistema." }, 412);
-      const [token, cards, feitas] = await Promise.all([tokenDeAcesso(deps, conexao.refresh_token), cardsDoRobo(), pecas("video")]);
+      const [token, cards, feitas, pesquisa] = await Promise.all([
+        tokenDeAcesso(deps, conexao.refresh_token), cardsDoRobo(), pecas("video"),
+        admin.from("central_ideias_dias").select("conteudo->tendencias, conteudo->ideias").order("dia", { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      // Referência, não ordem (pedido do usuário, 16/12/2026): ganchos de Instagram/TikTok e tendências do dia.
+      const ultimo = (pesquisa.data ?? {}) as { tendencias?: Record<string, unknown>[]; ideias?: Record<string, unknown>[] };
+      const referencias = {
+        tendencias: (ultimo.tendencias ?? []).slice(0, 8).map((t) => ({ titulo: t.titulo, acao: t.acao })),
+        ideias: (ultimo.ideias ?? []).filter((i) => i.canal === "instagram" || i.canal === "tiktok").slice(0, 12)
+          .map((i) => ({ titulo: i.titulo, gancho: i.gancho, formato: i.formato, por_que: i.por_que })),
+      };
       const clipes: Record<string, (Clipe & { pasta: string })[]> = {};
       const erros: string[] = [];
       // Uma pasta sem acesso não derruba as outras: o robô recebe o erro e segue.
@@ -144,6 +145,7 @@ Deno.serve(async (req) => {
         ja_feitos: [...feitos.chaves, ...feitas.map((p) => p.chave)],
         clipes_usados: [...feitos.clipes, ...feitas.flatMap((p) => p.conteudo.clipes ?? [])],
         titulos_recentes: [...feitas.map((p) => p.titulo), ...cards.map((c) => c.title)].slice(0, 40),
+        referencias,
       });
     }
 
@@ -182,16 +184,17 @@ Deno.serve(async (req) => {
     }
 
     if (corpo.acao === "episodios") {
-      const desde = new Date(Date.now() - 10 * 86_400_000).toISOString();
-      const [{ data: videos, error }, cards, feitas] = await Promise.all([
-        admin.from("pod_youtube_videos").select("video_id, titulo, publicado_em, resultado, ped_podcasts(nome)")
-          .gte("publicado_em", desde).neq("resultado", "sem_nome").order("publicado_em").limit(200),
-        cardsDeStories(),
-        pecas("stories"),
-      ]);
+      // Um episódio pedido pelo id (refazer um antigo) vem mesmo fora dos 10 dias.
+      const pedido = corpo.video === undefined ? null : String(corpo.video);
+      if (pedido !== null && !caminhoDaArte(pedido, 1)) return json({ error: "video inválido" }, 400);
+      let consulta = admin.from("pod_youtube_videos").select("video_id, titulo, publicado_em, resultado, ped_podcasts(nome)")
+        .neq("resultado", "sem_nome").order("publicado_em").limit(200);
+      consulta = pedido ? consulta.eq("video_id", pedido) : consulta.gte("publicado_em", new Date(Date.now() - 10 * 86_400_000).toISOString());
+      // Só a aba Stories conta como feito: os cards antigos (antes de 14/12/2026) são refeitos lá.
+      const [{ data: videos, error }, feitas] = await Promise.all([consulta, pecas("stories")]);
       if (error) throw error;
       const lista = (videos ?? []).map((v: Record<string, any>) => ({ ...v, podcast: v.ped_podcasts?.nome ?? "" }));
-      return json({ dicionario: glossario(), episodios: episodiosNovos(lista as any), ja_feitos: [...episodiosFeitos(cards.flatMap((c) => c.asset_urls ?? [])), ...feitas.map((p) => p.chave)] });
+      return json({ dicionario: glossario(), episodios: episodiosNovos(lista as any), ja_feitos: feitas.map((p) => p.chave) });
     }
 
     if (corpo.acao === "assistir") {
@@ -241,7 +244,6 @@ Deno.serve(async (req) => {
     if (corpo.acao === "criar_stories") {
       const p = validarStories(corpo);
       if (typeof p === "string") return json({ error: p }, 400);
-      if (episodiosFeitos((await cardsDeStories()).flatMap((c) => c.asset_urls ?? [])).includes(p.videoId)) return json({ ok: true, repetido: true });
       const capa = caminhoDaCapa(p.videoId)!;
       const falta = await chegou([capa, ...p.caminhos]);
       if (falta) return json({ error: `o arquivo ${falta} não chegou ao armazenamento` }, 409);

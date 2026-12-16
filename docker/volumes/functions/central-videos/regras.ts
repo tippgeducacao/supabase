@@ -32,9 +32,9 @@ export const PERFIS = ["ppgvet", "maisrumen", "bovinos", "suinocast", "academias
 /** Três, o limite de colaboradores da Meta (LIMITE_DE_COLABORADORES no front). */
 const MAX_COLLABS = 3;
 const ID_DRIVE = "[A-Za-z0-9_-]{10,60}";
-const CHAVE = /^\d{4}-\d{2}-\d{2}-[a-z]{3,20}$/;
+const CHAVE = /^\d{4}-\d{2}-\d{2}-[a-z]{3,20}(-[1-9])?$/;
 
-/** `chave` = semana + conta (ex.: 2026-12-14-maisrumen): é o que impede a mesma semana de sair duas vezes. */
+/** `chave` = semana + conta + nº do vídeo (ex.: 2026-12-14-maisrumen-2; sem nº nas de antes de 16/12/2026): impede repetir a peça. */
 export function caminhoDoVideo(chave: unknown, clipes: unknown): string | null {
   if (typeof chave !== "string" || !CHAVE.test(chave)) return null;
   if (!Array.isArray(clipes) || clipes.length < 1 || clipes.length > 6) return null;
