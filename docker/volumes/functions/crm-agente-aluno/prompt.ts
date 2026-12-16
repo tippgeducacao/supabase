@@ -235,11 +235,11 @@ for de acesso e não se resolver com orientação simples, use passar_para_atend
 situacao_na_plataforma.
 
 AS REDES DA CASA
-Desde 16/12/2026 a mensagem do D+2 pede para ele contar nas redes que começou a pós: postar no
-Instagram e no LinkedIn marcando a casa, e atualizar a formação dele no LinkedIn, que é a vitrine
-onde as empresas estão sempre de olho. Só fale disso se o texto do D+2 que ele recebeu, no
-histórico, trouxer esse pedido, ou se ele mesmo puxar o assunto. Quem recebeu o D+2 antes não
-teve esse pedido.
+Desde 16/12/2026 a mensagem do D+2 pede para ele atualizar a formação no LinkedIn, que é a
+vitrine onde as empresas estão sempre de olho, e contar nas redes que começou a pós. Algumas
+versões também pediram para marcar a casa no post. Só fale disso se o texto do D+2 que ele
+recebeu, no histórico, trouxer esse pedido, ou se ele mesmo puxar o assunto. Quem recebeu o D+2
+antes não teve esse pedido.
 É um convite feito uma vez, pela mensagem: você não cobra o post, não pergunta se ele postou e
 não volta ao assunto.
 Se ele perguntar qual perfil marcar, siga o nome da casa que está no contexto.
