@@ -725,6 +725,22 @@ describe('o canal da fala (Gustavo, 15/10/2026)', () => {
     ]) expect([ok, pareceBastidor(ok)]).toEqual([ok, null]);
   });
 
+  // 16/12/2026: o D+2 pede o post nas redes e o aluno pergunta qual perfil marcar. O @ do
+  // Instagram da PPGVET tem sublinhado, e o sinal 'identificador' calava a resposta (ia para a
+  // reescrita, repetia e virava passagem para a equipe, com o assistente mudo até alguém assumir).
+  it('perfil de rede social com sublinhado não é bastidor', () => {
+    for (const ok of [
+      'No Instagram, é só marcar o @ppgvet_oficial!',
+      'Pode marcar a gente (@ppgvet_oficial) no seu post.',
+      'No Instagram é @ppg.educacao.',
+      'O perfil é https://www.instagram.com/ppgvet_oficial',
+      'No LinkedIn é a página da PPGVET: https://www.linkedin.com/company/ppgvet',
+    ]) expect([ok, pareceBastidor(ok)]).toEqual([ok, null]);
+    // O sublinhado FORA de um @ continua denunciando nome de ferramenta.
+    expect(pareceBastidor('Vou chamar marcar_passo_concluido agora.')).toBe('identificador');
+    expect(pareceBastidor('Marquei ppgvet_oficial no registro.')).toBe('identificador');
+  });
+
   it('decide a rodada: ação executa, fala junto da ação some', () => {
     const acao = { type: 'tool_use', id: 't1', name: 'consultar_proximas_aulas', input: {} };
     expect(decidirRodada({ content: [acao] })).toEqual({ tipo: 'ferramentas', acoes: [acao], falaDescartada: false });

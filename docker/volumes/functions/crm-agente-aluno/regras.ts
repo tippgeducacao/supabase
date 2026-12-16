@@ -443,7 +443,10 @@ export function decidirCorrecao(r: { content?: unknown; stop_reason?: unknown } 
  * silêncio). Cada padrão é coisa que nenhuma fala ao aluno precisa dizer.
  */
 // Para no `<`/`>`: tag colada no fim de um link não pode sair junto com ele.
-const LINKS_E_EMAILS = /\bhttps?:\/\/[^\s<>]+|\bwww\.[^\s<>]+|[^\s<>]+@[^\s<>]+\.[^\s<>]+/gi;
+// O último ramo é o @ de rede social (16/12/2026): "@ppgvet_oficial" tem sublinhado e caía no
+// sinal 'identificador'. Só conta com o @ solto, nunca colado numa palavra (isso é e-mail).
+const LINKS_E_EMAILS =
+  /\bhttps?:\/\/[^\s<>]+|\bwww\.[^\s<>]+|[^\s<>]+@[^\s<>]+\.[^\s<>]+|(?<![\w@])@[a-z0-9._]{2,30}/gi;
 /** Palavra inteira com acento: o `\b` do JavaScript não vê fronteira antes de "é" nem depois de "á". */
 const inteira = (src: string) => new RegExp(`(?<![\\p{L}\\d])(?:${src})(?![\\p{L}\\d])`, 'iu');
 const SINAIS_DE_BASTIDOR: [string, RegExp][] = [
@@ -690,7 +693,9 @@ export function momentoBr(iso: unknown): string {
 /** Qual mensagem da régua é, pelo nome do modelo na Meta (`int_aluno_NN_...`). */
 const REGUA: Record<string, string> = {
   '01': 'D+1, as boas-vindas com o cronograma em PDF e a pergunta do grupo da turma',
-  '02': 'D+2, o vídeo da plataforma e a pergunta do grupo da turma',
+  // A pergunta do grupo saiu do D+2 em 11/09/2026 (só o D+1 a faz). Desde 16/12/2026 o
+  // int_aluno_02_plataforma_v3 também pede o post nas redes; o texto exato vem do histórico.
+  '02': 'D+2, o vídeo de como entrar na plataforma',
   '03': 'D+3, o vídeo do acesso às aulas ao vivo e do material de cada aula',
   '04': 'D+4, o material didático do curso',
   '05': 'D+5, o pedido de ligação',
