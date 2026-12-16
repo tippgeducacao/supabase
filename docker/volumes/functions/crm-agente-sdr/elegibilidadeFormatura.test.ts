@@ -184,6 +184,22 @@ describe('lerConclusao', () => {
     expect(lerConclusao('2 semestres', AGO).tipo).toBe('posicao_no_curso');
   });
 
+  // 16/12/2026: à pergunta "em que mês e ano vc termina a graduação?" o lead respondeu "2 anos". O leitor leu "2º ano",
+  // a conferência devolveu PRECISA_DATA_CONCLUSAO e a formação ficou pendente: o follow-up perguntou "vc já tem alguma pós?".
+  it('a resposta inteira "2 anos" ou "6 meses" é duração; no singular ou no meio de outra frase segue posição', () => {
+    const doisAnos = lerConclusao('2 anos', AGO);
+    expect(doisAnos.tipo === 'data' && doisAnos.data.toISOString().slice(0, 10)).toBe('2028-08-31');
+    for (const resposta of ['2 anos', 'uns 2 anos', 'Dois anos.', 'ainda 3 anos', '2 anos e meio', '18 meses']) {
+      expect(decidirPrazoEstudante({ contexto_qualificacao: 'estudante', conclusao_graduacao_bruta: resposta }, AGO).acao, resposta).toBe('reprova');
+    }
+    expect(decidirPrazoEstudante({ contexto_qualificacao: 'estudante', conclusao_graduacao_bruta: '3 meses' }, AGO).acao).toBe('segue');
+    for (const resposta of ['2 ano', '1 ano', 'tenho 22 anos, estou no 8 período', '2 semestres', 'estou no 4 ano']) {
+      expect(lerConclusao(resposta, AGO).tipo, resposta).toBe('posicao_no_curso');
+    }
+    // o normalizado do modelo não muda o que o lead disse: "2 ano" com "12/2026" segue perguntando a data
+    expect(decidirPrazoEstudante({ contexto_qualificacao: 'estudante', conclusao_graduacao_bruta: '2 ano', conclusao_graduacao: '12/2026' }, AGO).acao).toBe('pergunta_data');
+  });
+
   it('mês sem ano é este ano, ou o próximo se o mês já passou', () => {
     const dez = lerConclusao('dezembro', AGO);
     expect(dez.tipo === 'data' && dez.data.toISOString().slice(0, 10)).toBe('2026-12-31');

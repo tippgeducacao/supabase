@@ -277,6 +277,25 @@ function lerConclusaoDoTexto(bruto: unknown, agora: Date): LeituraConclusao {
     }
   }
 
+  // 2d. A resposta INTEIRA é uma duração em anos ou meses no plural: "2 anos", "uns 6 meses" (16/12/2026). Caso do
+  //     dia: à pergunta "em que mês e ano vc termina a graduação?" o lead respondeu "2 anos". Sem o "em/faltam" da
+  //     regra 2, a regra de posição lia "2º ano", a conferência devolvia PRECISA_DATA_CONCLUSAO mesmo com 12/2028
+  //     normalizado, a IA disse "não consegui confirmar agora" e, com a formação pendente, o follow-up perguntou
+  //     "vc já tem alguma pós?". Posição no curso é sempre singular ("2 ano", "2º ano") e "meses" nunca é posição.
+  //     Só vale a resposta sozinha: "tenho 22 anos, estou no 8 período" segue na regra de posição. "2 semestres"
+  //     continua posição (trava de 13/08, caso Edinara).
+  const soDuracao = t.match(new RegExp(
+    `^(?:(?:uns|umas|mais|ainda|so|cerca de|aproximadamente|acho que)\\s+)*`
+    + `(\\d{1,2}|${Object.keys(NUMERO_PT).join('|')})\\s*(meses|anos)`
+    + `(?:\\s+(?:ainda|e meio|mais ou menos|por ai|no maximo|no minimo))*[\\s.!]*$`,
+  ));
+  if (soDuracao) {
+    const n = /^\d/.test(soDuracao[1]) ? Number(soDuracao[1]) : NUMERO_PT[soDuracao[1]];
+    const d = new Date(br.getTime());
+    d.setUTCMonth(d.getUTCMonth() + (soDuracao[2] === 'anos' ? n * 12 : n));
+    return { tipo: 'data', data: fimDoMes(d.getUTCFullYear(), d.getUTCMonth() + 1), via: 'duracao' };
+  }
+
   // 3. Posição no curso — o caso Edinara.
   if (new RegExp(`\\b(?:\\d{1,2}|${ORDINAL_PT})[a-z]*\\s*[ºoª°]?\\s*(?:semestre|periodo|ano|fase|etapa)s?\\b`).test(t)) {
     return { tipo: 'posicao_no_curso', via: 'numero de semestre/periodo' };
