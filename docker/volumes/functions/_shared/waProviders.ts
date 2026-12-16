@@ -121,12 +121,15 @@ export interface WaProvider {
   listGroups(serverUrl: string, token: string): Promise<{ jid: string; nome: string }[]>;
   /** Telefones (só dígitos, com DDI) dos participantes de um grupo de que a linha faz parte. */
   listGroupParticipantPhones(serverUrl: string, token: string, groupJid: string): Promise<string[]>;
-  /** Envia mídia por URL pública. */
+  /**
+   * Envia mídia por URL pública. `timeoutMs` (padrão 20 s): a Uazapi só responde depois de baixar, cifrar e
+   * subir o arquivo ao WhatsApp — PDF de 25 MB levou 63 s (15/12/2026, ver crm-whatsapp-send/midiaComJanela.ts).
+   */
   sendMedia(
     serverUrl: string,
     token: string,
     numberDigits: string,
-    opts: { tipo: string; url: string; caption?: string; filename?: string; mime?: string },
+    opts: { tipo: string; url: string; caption?: string; filename?: string; mime?: string; timeoutMs?: number },
   ): Promise<WaSendResult>;
   /** Edita o texto de uma mensagem já enviada (prazo do WhatsApp ~15 min). */
   editMessage(serverUrl: string, token: string, externalId: string, text: string): Promise<WaSendResult>;
@@ -487,7 +490,7 @@ const uazapi: WaProvider = {
       file: opts.url,
       ...(opts.caption ? { text: opts.caption } : {}),
       ...(opts.filename ? { docName: opts.filename } : {}),
-    }, { timeoutMs: 20000, retries: 1, retryOnAbort: false });
+    }, { timeoutMs: opts.timeoutMs ?? 20000, retries: 1, retryOnAbort: false });
     return {
       externalId: pick<string>(r.json, ["messageid", "id", "key.id", "message.key.id", "message.id"]) ?? null,
       ok: r.ok,

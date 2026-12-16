@@ -10,6 +10,7 @@ import { autorDaMensagemAgendada, confirmarAutoriaAposEco } from "./autoria.ts";
 import { textoVozIaParaPersistir } from "./textoVozIa.ts";
 import { linhaDaMensagemReagida } from "./linhaDaReacao.ts";
 import { conferirLinhaAoVivo } from "./linhaAoVivo.ts";
+import { JANELA_MIDIA_MS, JANELA_MIDIA_TELA_MS, midiaComJanela, PRAZO_MIDIA_UAZAPI_MS } from "./midiaComJanela.ts";
 import { atualizarStatusWaConexao } from "../_shared/waConexaoStatus.ts";
 // `whatsapp-anexos` passa a privado (30/10/2026): todo link do nosso storage que a edge BAIXA
 // (media_id) ou REPASSA (link de reserva, cabeçalho de template, linha Web) é assinado antes
@@ -306,6 +307,10 @@ async function formaDoTemplateNaConta(
   }
 }
 
+/** Linha Web sem resposta no prazo: a fila de saída e o painel da cobrança mostram este texto. */
+const RESPOSTA_SEM_CONFIRMACAO =
+  "sem resposta do WhatsApp Web (tempo esgotado): a mensagem pode ter saído, confira a conversa antes de reenviar";
+
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -324,6 +329,8 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
   enviadoPorId?: string | null; enviadoPorNome?: string | null;
   fluxoId?: string | null; sacV2AutomacaoId?: string | null;
   textoVozIa?: string; emLote?: boolean;
+  /** A tela de anexo aceita «em andamento» (202) quando a mídia passa da janela — ver midiaComJanela.ts. */
+  aceitaEmAndamento?: boolean;
 }): Promise<Response> {
   const { data: conex } = await admin
     .from("wa_conexoes")
@@ -357,9 +364,11 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
       const urlMidia = String(p.anexo_url ?? "").trim();
       if (!urlMidia) return json({ error: `anexo_url obrigatório para tipo ${p.tipo}` }, 400);
       const caption = p.tipo === "audio" || p.tipo === "sticker" ? "" : conteudoPersist.trim();
-      result = await provider.sendMedia(conex.server_url, sec.token, numberDigits, {
+      const envio = provider.sendMedia(conex.server_url, sec.token, numberDigits, {
         tipo: p.tipo, url: await midia.paraTerceiros(urlMidia), caption, filename: p.filename, mime: p.mime_type,
+        timeoutMs: PRAZO_MIDIA_UAZAPI_MS,
       });
+      // O que se grava não depende da resposta: fica pronto ANTES, para a gravação em segundo plano.
       anexosPersist = [{
         tipo: p.tipo,
         mime_type: String(p.mime_type ?? (p.tipo === "audio" ? "audio/mp4" : p.tipo === "image" ? "image/jpeg" : p.tipo === "sticker" ? "image/webp" : "application/octet-stream")),
@@ -368,6 +377,20 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
       }];
       if (p.tipo === "audio") conteudoPersist = p.textoVozIa ?? "";
       else if (p.tipo === "sticker") conteudoPersist = "";
+      // Arquivo grande demora na Uazapi (63 s para 25 MB): quem chamou espera só a janela e a mensagem é
+      // gravada quando o envio terminar (15/12/2026, midiaComJanela.ts).
+      const corrida = await midiaComJanela({
+        envio,
+        janelaMs: p.aceitaEmAndamento ? JANELA_MIDIA_TELA_MS : JANELA_MIDIA_MS,
+        gravar: (r) => gravar(r),
+        rotulo: `mídia ${p.tipo} pela linha ${p.conexaoId}`,
+      });
+      if (!corrida.pronto) {
+        return p.aceitaEmAndamento
+          ? json({ success: true, em_andamento: true, wa_conexao_id: p.conexaoId }, 202)
+          : json({ error: RESPOSTA_SEM_CONFIRMACAO, incerto: true }, 422);
+      }
+      result = corrida.valor;
     } else if (p.tipo === "reaction") {
       const emoji = conteudoPersist.trim();
       if (!emoji || !p.reaction_message_id) return json({ error: "reaction_message_id e conteudo (emoji) obrigatórios" }, 400);
@@ -381,59 +404,62 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
     // depois do limite). Não repetimos sozinhos — repetir mandou 77 cobranças em dobro em 29/10/2026 — e o erro
     // diz a verdade a quem chamou (a fila de saída e o painel da cobrança mostram este texto).
     if ((e as { name?: string } | null)?.name === "AbortError") {
-      return json({
-        error: "sem resposta do WhatsApp Web (tempo esgotado): a mensagem pode ter saído, confira a conversa antes de reenviar",
-        incerto: true,
-      }, 422);
+      return json({ error: RESPOSTA_SEM_CONFIRMACAO, incerto: true }, 422);
     }
     throw e;
   }
 
-  const nowIso = new Date().toISOString();
-  const metadataSaida = {
-    provider: conex.provider,
-    origem: p.origemFinal,
-    ...(p.emLote ? { em_lote: true } : {}),
-    ...(p.fluxoId ? { fluxo_id: p.fluxoId } : {}),
-    ...(p.sacV2AutomacaoId ? { sac_v2_automacao_id: p.sacV2AutomacaoId } : {}),
-    enviado_por_id: p.enviadoPorId ?? null,
-    enviado_por_nome: p.enviadoPorNome ?? null,
-  };
-  const { error: msgErr } = await admin.from("crm_whatsapp_messages").insert({
-    provider: conex.provider,
-    wa_conexao_id: p.conexaoId,
-    wa_account_id: null,
-    lead_id: p.lead_id ?? null,
-    oportunidade_id: p.oportunidade_id ?? null,
-    telefone: p.to,
-    direcao: "outbound",
-    tipo: p.tipo,
-    conteudo: conteudoPersist,
-    anexos: anexosPersist,
-    wa_message_id: result.externalId,
-    status_entrega: result.ok ? "sent" : "failed",
-    erro: result.ok ? null : { provider_response: result.raw },
-    metadata: metadataSaida,
-  });
-  if (msgErr) {
-    console.error("[crm-whatsapp-send] insert (conexao) erro:", msgErr.message);
-    // A mensagem já saiu: falha de contexto não pode responder erro de envio e
-    // induzir o atendente/dispatcher a repetir a mensagem para o lead.
-    try {
-      await confirmarAutoriaAposEco(admin, {
-        erro: msgErr, aceito: result.ok, waMessageId: result.externalId,
-        conexaoId: p.conexaoId, metadata: metadataSaida,
-      });
-    } catch { console.error("[crm-whatsapp-send] autoria do eco não sincronizada"); }
-  }
+  return await gravar(result);
 
-  if (!result.ok) {
-    // 422 (NUNCA 502/504): o Cloudflare na frente da api. substitui 502/504 da
-    // origem pela página de erro dele SEM headers CORS → o navegador bloqueia e
-    // o front só vê "Failed to send a request to the Edge Function".
-    return json({ error: "provider recusou o envio", provider_response: result.raw }, 422);
+  // Grava a mensagem e monta a resposta. A mídia que passou da janela chega aqui em segundo plano, quando a
+  // Uazapi enfim responde: a Response então é descartada, mas a mensagem entra no chat (e no SAC, pelo gatilho).
+  async function gravar(result: { externalId: string | null; ok: boolean; raw: unknown }): Promise<Response> {
+    const nowIso = new Date().toISOString();
+    const metadataSaida = {
+      provider: conex.provider,
+      origem: p.origemFinal,
+      ...(p.emLote ? { em_lote: true } : {}),
+      ...(p.fluxoId ? { fluxo_id: p.fluxoId } : {}),
+      ...(p.sacV2AutomacaoId ? { sac_v2_automacao_id: p.sacV2AutomacaoId } : {}),
+      enviado_por_id: p.enviadoPorId ?? null,
+      enviado_por_nome: p.enviadoPorNome ?? null,
+    };
+    const { error: msgErr } = await admin.from("crm_whatsapp_messages").insert({
+      provider: conex.provider,
+      wa_conexao_id: p.conexaoId,
+      wa_account_id: null,
+      lead_id: p.lead_id ?? null,
+      oportunidade_id: p.oportunidade_id ?? null,
+      telefone: p.to,
+      direcao: "outbound",
+      tipo: p.tipo,
+      conteudo: conteudoPersist,
+      anexos: anexosPersist,
+      wa_message_id: result.externalId,
+      status_entrega: result.ok ? "sent" : "failed",
+      erro: result.ok ? null : { provider_response: result.raw },
+      metadata: metadataSaida,
+    });
+    if (msgErr) {
+      console.error("[crm-whatsapp-send] insert (conexao) erro:", msgErr.message);
+      // A mensagem já saiu: falha de contexto não pode responder erro de envio e
+      // induzir o atendente/dispatcher a repetir a mensagem para o lead.
+      try {
+        await confirmarAutoriaAposEco(admin, {
+          erro: msgErr, aceito: result.ok, waMessageId: result.externalId,
+          conexaoId: p.conexaoId, metadata: metadataSaida,
+        });
+      } catch { console.error("[crm-whatsapp-send] autoria do eco não sincronizada"); }
+    }
+
+    if (!result.ok) {
+      // 422 (NUNCA 502/504): o Cloudflare na frente da api. substitui 502/504 da
+      // origem pela página de erro dele SEM headers CORS → o navegador bloqueia e
+      // o front só vê "Failed to send a request to the Edge Function".
+      return json({ error: "provider recusou o envio", provider_response: result.raw }, 422);
+    }
+    return json({ success: true, wa_message_id: result.externalId, sent_at: nowIso, wa_conexao_id: p.conexaoId });
   }
-  return json({ success: true, wa_message_id: result.externalId, sent_at: nowIso, wa_conexao_id: p.conexaoId });
 }
 
 Deno.serve(async (req) => {
@@ -730,6 +756,7 @@ Deno.serve(async (req) => {
         conexaoId: conexaoIdRota, to, tipo, conteudo, anexo_url, filename, mime_type,
         lead_id, oportunidade_id, origemFinal, reaction_message_id, enviadoPorId, enviadoPorNome,
         textoVozIa, emLote: em_lote === true,
+        aceitaEmAndamento: body?.aceita_em_andamento === true,
         fluxoId: fluxo_id ? String(fluxo_id) : null,
         sacV2AutomacaoId: sac_v2_automacao_id ? String(sac_v2_automacao_id) : null,
       });
