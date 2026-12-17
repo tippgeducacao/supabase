@@ -57,6 +57,17 @@ export function textoConfirmacaoAgendamento(c: ConfirmacaoAgendamento): string {
   ].join('\n');
 }
 
+/**
+ * A mensagem que vai logo abaixo da confirmação (17/12/2026, texto do Gustavo): o horário está travado para o lead.
+ * Nome só quando o cadastro tem uma palavra de letras; nome estranho (número, emoji, sigla de uma letra) sai sem vocativo.
+ */
+export function textoHorarioTravado(primeiroNome: string | null | undefined): string {
+  const nome = String(primeiroNome ?? '').trim();
+  return /^\p{L}{2,}$/u.test(nome)
+    ? `${nome}, esse horário está travado na minha agenda para você.`
+    : 'Esse horário está travado na minha agenda para você.';
+}
+
 /** Só uma reunião de fato criada ou remarcada (id + data) tem confirmação. */
 export function confirmacaoDoResultado(output: unknown): ConfirmacaoAgendamento | null {
   if (!output || typeof output !== 'object') return null;

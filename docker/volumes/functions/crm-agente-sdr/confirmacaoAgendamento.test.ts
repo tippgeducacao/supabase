@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, confirmacaoDoResultado, repeteConfirmacao, resultadoConfirmacao,
-  textoConfirmacaoAgendamento,
+  textoConfirmacaoAgendamento, textoHorarioTravado,
 } from './confirmacaoAgendamento';
 import { blocoConfirmacao } from '../crm-webchat/guardas';
 
@@ -19,6 +19,14 @@ describe('confirmação da reunião: o texto e o que conta como reunião na agen
     ].join('\n'));
     // Trava (17/12/2026): só os dados da reunião, sem pedido de aviso de falta e sem frase de fecho.
     expect(textoConfirmacaoAgendamento(confirmacao)).not.toMatch(/anteced|remanejar|d[uú]vida/i);
+  });
+
+  it('mensagem do horário travado: com o primeiro nome do cadastro; nome estranho ou vazio sai sem vocativo', () => {
+    expect(textoHorarioTravado('Marina')).toBe('Marina, esse horário está travado na minha agenda para você.');
+    expect(textoHorarioTravado(' José ')).toBe('José, esse horário está travado na minha agenda para você.');
+    for (const ruim of ['', null, undefined, 'M', '5546999', '🐶', 'Dr.', 'lead_123']) {
+      expect(textoHorarioTravado(ruim)).toBe('Esse horário está travado na minha agenda para você.');
+    }
   });
 
   it('sem link devolvido pela agenda, a linha do link sai (nunca inventar); sem nome do monitor, a linha dele sai', () => {

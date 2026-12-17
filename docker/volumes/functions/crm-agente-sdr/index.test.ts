@@ -425,6 +425,8 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
     const confirmacoesEnviadas = () => fronteiras.enviar.mock.calls.map((c) => String(c[1])).filter((t) => t.startsWith('Horário reservado pra você:'));
     const gravadas = () => fronteiras.gravar.mock.calls.map((c) => c[2]);
     const AVISO = 'O sistema já enviou ao lead a mensagem de confirmação com esta data, este monitor e este link.';
+    // 17/12/2026: logo abaixo da confirmação sai, em mensagem separada, o aviso do horário travado.
+    const TRAVADO = /sse horário está travado na minha agenda para você\.$/;
     const nadaPendente = () => fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'end_turn', content: [] });
 
     it('reunião criada e nada pendente: sai só a confirmação, e o silêncio do modelo depois dela fecha a rodada', async () => {
@@ -432,8 +434,10 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       nadaPendente();
       await rodar();
       expect(fronteiras.chamarPrincipal).toHaveBeenCalledTimes(2);
-      expect(fronteiras.enviar).toHaveBeenCalledOnce();
+      expect(fronteiras.enviar).toHaveBeenCalledTimes(2);
       const enviada = fronteiras.enviar.mock.calls[0][1];
+      const travado = String(fronteiras.enviar.mock.calls[1][1]);
+      expect(travado).toMatch(TRAVADO);
       expect(enviada).toMatch(/^Horário reservado pra você:/);
       expect(enviada).toContain('🔗 Link do meet: https://meet.google.com/abc-defg-hij');
       expect(eventos()).toContainEqual({ tipo: 'confirmacao_agendamento_em_codigo', dados: { motivo: 'reuniao_criada', com_link: true, entregue: true } });
@@ -445,7 +449,7 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       // Histórico: retorno da ferramenta e, depois, a confirmação como fala da IA. Ela só entra depois da
       // chamada seguinte ao modelo: o pedido tem de terminar no retorno da ferramenta, nunca numa fala da IA.
       expect(gravadas().at(-2)).toMatchObject({ role: 'user', content: [expect.objectContaining({ type: 'tool_result' })] });
-      expect(gravadas().at(-1)).toEqual({ role: 'assistant', content: enviada });
+      expect(gravadas().at(-1)).toEqual({ role: 'assistant', content: `${enviada}\n\n${travado}` });
       expect(fronteiras.gravar.mock.invocationCallOrder.at(-1)).toBeGreaterThan(fronteiras.chamarPrincipal.mock.invocationCallOrder[1]);
     });
 
@@ -456,9 +460,10 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       await rodar();
       expect(fronteiras.chamarPrincipal).toHaveBeenCalledTimes(2);
       const enviadas = fronteiras.enviar.mock.calls.map((c) => String(c[1]));
-      expect(enviadas).toHaveLength(2);
+      expect(enviadas).toHaveLength(3);
       expect(enviadas[0]).toMatch(/^Horário reservado pra você:/);
-      expect(enviadas[1]).toContain('o cronograma já está aqui em cima também');
+      expect(enviadas[1]).toMatch(TRAVADO);
+      expect(enviadas[2]).toContain('o cronograma já está aqui em cima também');
       expect(eventos().some((e) => ['confirmacao_repetida_pelo_modelo', 'so_a_confirmacao_da_reuniao'].includes(e.tipo))).toBe(false);
       // Histórico na ordem em que o lead recebeu: confirmação antes da fala do modelo.
       const textos = gravadas().filter((m) => m.role === 'assistant').map((m) => JSON.stringify(m.content));
@@ -474,7 +479,7 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       fronteiras.chamarPrincipal.mockRejectedValueOnce(new Error('OpenAI: HTTP 429'));
       await rodar();
       expect(confirmacoesEnviadas()).toHaveLength(1);
-      expect(gravadas().at(-1)).toEqual({ role: 'assistant', content: fronteiras.enviar.mock.calls[0][1] });
+      expect(gravadas().at(-1)).toEqual({ role: 'assistant', content: `${fronteiras.enviar.mock.calls[0][1]}\n\n${fronteiras.enviar.mock.calls[1][1]}` });
     });
 
     it('o modelo repetiu a confirmação por conta própria: fica medido', async () => {
@@ -490,14 +495,15 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       await rodar();
       expect(fronteiras.chamarPrincipal).toHaveBeenCalledTimes(2);
       expect(confirmacoesEnviadas()).toHaveLength(1);
-      expect(fronteiras.enviar).toHaveBeenCalledOnce();
+      expect(fronteiras.enviar).toHaveBeenCalledTimes(2);
+      expect(String(fronteiras.enviar.mock.calls[1][1])).toMatch(TRAVADO);
       expect(eventos()).toContainEqual({ tipo: 'confirmacao_agendamento_em_codigo', dados: { motivo: 'reuniao_remarcada', com_link: true, entregue: true } });
     });
 
     // TRAVA (07/12/2026): reunião na agenda ⇒ confirmação enviada. Antes, estes dois casos deixavam o lead
     // com reunião marcada e sem data, monitor nem link. No cenário de pausa sai SÓ a confirmação: o modelo
     // não é chamado de novo.
-    it('trava: atendente pausou a IA enquanto a reunião era criada, e sai só a confirmação', async () => {
+    it('trava: atendente pausou a IA enquanto a reunião era criada, e sai só a confirmação com o horário travado', async () => {
       agendar();
       fronteiras.executar.mockImplementation(async () => {
         fronteiras.pausaNoDebounce = true; // a pausa entra durante a ferramenta
@@ -505,16 +511,17 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       });
       await rodar();
       expect(confirmacoesEnviadas()).toHaveLength(1);
-      expect(fronteiras.enviar).toHaveBeenCalledOnce();
+      expect(fronteiras.enviar).toHaveBeenCalledTimes(2);
+      expect(String(fronteiras.enviar.mock.calls[1][1])).toMatch(TRAVADO);
       expect(fronteiras.enviar.mock.calls[0][4]).toBeUndefined(); // sem conferência de pausa entre os balões
       expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
       expect(eventos().some((e) => e.tipo === 'envio_abortado_pausa')).toBe(false);
       expect(eventos()).toContainEqual({ tipo: 'so_a_confirmacao_da_reuniao', dados: { por: 'ia_pausada' } });
-      expect(gravadas().at(-1)).toEqual({ role: 'assistant', content: fronteiras.enviar.mock.calls[0][1] });
+      expect(gravadas().at(-1)).toEqual({ role: 'assistant', content: `${fronteiras.enviar.mock.calls[0][1]}\n\n${fronteiras.enviar.mock.calls[1][1]}` });
       expect(fronteiras.registrar).toHaveBeenCalledWith('rodada_fim', expect.objectContaining({ respondeu: true }), expect.any(Number));
     });
 
-    it('trava: a equipe falou com o lead enquanto a IA agendava, e sai só a confirmação', async () => {
+    it('trava: a equipe falou com o lead enquanto a IA agendava, e sai só a confirmação com o horário travado', async () => {
       agendar();
       let equipeFalou = false;
       fronteiras.executar.mockImplementation(async () => {
@@ -532,7 +539,8 @@ describe('SDR: texto de ferramenta nunca vira despedida', () => {
       });
       await rodar();
       expect(confirmacoesEnviadas()).toHaveLength(1);
-      expect(fronteiras.enviar).toHaveBeenCalledOnce();
+      expect(fronteiras.enviar).toHaveBeenCalledTimes(2);
+      expect(String(fronteiras.enviar.mock.calls[1][1])).toMatch(TRAVADO);
       expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
       expect(eventos().some((e) => e.tipo === 'vendedor_respondeu_o_lead')).toBe(false);
       expect(eventos()).toContainEqual({ tipo: 'so_a_confirmacao_da_reuniao', dados: { por: 'equipe_falou' } });

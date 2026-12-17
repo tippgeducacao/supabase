@@ -54,7 +54,7 @@ import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente
 import { CHAVE_DESPEDIDA_COM_PLATAFORMAS, comPlataformasNaDespedida } from './despedidaComPlataformas.ts';
 import { encerramentoDeclarado, incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
-  AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, type ConfirmacaoAgendamento,
+  AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, textoHorarioTravado, type ConfirmacaoAgendamento,
 } from './confirmacaoAgendamento.ts';
 import { blocoPerguntasRecentes, falasDoLead } from './perguntasRecentes.ts';
 import { AVISO_CONSULTA_REPETIDA, MemoriaDeConsultas } from './consultaRepetida.ts';
@@ -1184,7 +1184,19 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         (fala) => enviarResposta(ctx, fala, renovar, tel, undefined));
       const entregue = enviada.envio.aceitos > 0;
       tel.registrar('confirmacao_agendamento_em_codigo', { motivo, com_link: Boolean(confirmacao.link), entregue });
-      if (entregue) return aberturaControlada ? enviada.texto : textoConfirmacao;
+      if (entregue) {
+        const confirmacaoEntregue = aberturaControlada ? enviada.texto : textoConfirmacao;
+        // Mensagem seguinte, separada (17/12/2026): o horário está travado para o lead. Falha aqui não desfaz a confirmação.
+        const travado = textoHorarioTravado(extrairPrimeiroNome(lead?.nome));
+        try {
+          const segunda = await enviarFala(humanizarTexto(travado), (fala) => enviarResposta(ctx, fala, renovar, tel, undefined));
+          if (segunda.envio.aceitos > 0) return `${confirmacaoEntregue}\n\n${aberturaControlada ? segunda.texto : travado}`;
+          tel.registrar('erro', { onde: 'horario_travado', motivo, estado: segunda.envio.estado }, undefined, 'mensagem do horário travado não foi aceita no envio');
+        } catch (e) {
+          tel.registrar('erro', { onde: 'horario_travado', motivo }, undefined, (e as Error)?.message ?? String(e));
+        }
+        return confirmacaoEntregue;
+      }
       tel.registrar('erro', { onde: 'confirmacao_da_reuniao', motivo, estado: enviada.envio.estado }, undefined,
         'reunião na agenda e a confirmação não foi aceita no envio');
     } catch (e) {
