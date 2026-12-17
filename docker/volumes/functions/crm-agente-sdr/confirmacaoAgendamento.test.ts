@@ -16,11 +16,9 @@ describe('confirmação da reunião: o texto e o que conta como reunião na agen
       '📅 sexta-feira, 25/09/2026 às 16:30 de Brasília',
       '👨‍💼 Monitor Ana',
       '🔗 Link do meet: https://meet.google.com/abc-defg-hij',
-      '',
-      'Qualquer dúvida é só me chamar por aqui.',
     ].join('\n'));
-    // Trava (17/12/2026): a confirmação não pede aviso de falta com antecedência.
-    expect(textoConfirmacaoAgendamento(confirmacao)).not.toMatch(/anteced|remanejar/i);
+    // Trava (17/12/2026): só os dados da reunião, sem pedido de aviso de falta e sem frase de fecho.
+    expect(textoConfirmacaoAgendamento(confirmacao)).not.toMatch(/anteced|remanejar|d[uú]vida/i);
   });
 
   it('sem link devolvido pela agenda, a linha do link sai (nunca inventar); sem nome do monitor, a linha dele sai', () => {
