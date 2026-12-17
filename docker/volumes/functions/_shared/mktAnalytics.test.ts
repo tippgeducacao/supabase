@@ -22,6 +22,7 @@ describe('sitesDoSeletor', () => {
     expect(r.map((s) => s.host)).toContain('academy.ppgvet.com.br/escola');
     expect(r.map((s) => s.host)).not.toContain('escoladeespecializacao.ppgvet.com.br');
     expect(r[0]).toEqual({ host: 'site.ppgvet.com.br', rotulo: 'PPGVET' });
+    expect(r.map((s) => s.host)).not.toContain('aula.ppgvet.com.br');
     expect(sitesDoSeletor('escoladeespecializacao.ppgvet.com.br').at(-1)?.host).toBe('escoladeespecializacao.ppgvet.com.br');
     expect(sitesDoSeletor('site.ppgvet.com.br')).toHaveLength(r.length);
   });

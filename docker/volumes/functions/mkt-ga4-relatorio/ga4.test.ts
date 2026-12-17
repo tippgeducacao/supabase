@@ -58,6 +58,10 @@ describe('mkt-ga4-relatorio', () => {
     expect(f).toContain('escoladeespecializacao.ppgvet.com.br');
     expect(f).toContain('/escola([/?#].*)?');
     expect(filtroDoSite('site.ppgvet.com.br')).toEqual({ filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: 'site.ppgvet.com.br' } } });
+    // A aula gratuita soma o endereço de antes de 15/12/2026.
+    const aula = JSON.stringify(filtroDoSite('aulas.ppgvet.com.br'));
+    expect(aula).toContain('"value":"aulas.ppgvet.com.br"');
+    expect(aula).toContain('"value":"aula.ppgvet.com.br"');
   });
 
   it('página escolhida: filtra a página de entrada nos relatórios do site, com os endereços do mesmo slug', () => {

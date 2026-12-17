@@ -123,6 +123,9 @@ export const ESCOLA = 'academy.ppgvet.com.br/escola';
  * 20261203190000) e `filtroDaPagina` (mkt-ga4-relatorio/ga4.ts). Mudou a regra na Vercel, mude os três.
  */
 export const ESCOLA_ANTIGA = 'escoladeespecializacao.ppgvet.com.br';
+/** A aula gratuita; até 15/12/2026 morava em AULA_ANTIGA (hoje faz 301). O menu soma os dois (pedido do usuário, 17/12/2026). */
+export const AULAS = 'aulas.ppgvet.com.br';
+export const AULA_ANTIGA = 'aula.ppgvet.com.br';
 export const SIGLAS_DA_ESCOLA_ANTIGA = ['sa', 'ngb', 'rngb', 'cmcb', 'ps', 'cbea', 'cmmv', 'qsaoa', 'suz', 'gpera', 'crcv', 'coop', 'gcc'];
 const POS_DA_ESCOLA_ANTIGA = new RegExp(`^/(?:form|ee)-(${SIGLAS_DA_ESCOLA_ANTIGA.join('|')})/?(?:[?#]|$)`, 'i');
 
@@ -141,9 +144,7 @@ const SITES_ATUAIS: OpcaoSite[] = [
   { host: 'site.ppgeducacao.com.br', rotulo: 'PPG' },
   { host: ESCOLA, rotulo: 'Escola (dentro da Academy)' },
   { host: 'academy.ppgvet.com.br', rotulo: 'Academy (inteira, com a Escola)' },
-  { host: 'aulas.ppgvet.com.br', rotulo: 'Aula gratuita' },
-  // Endereço até 15/12/2026 (hoje faz 301 para aulas.): fica para ver o histórico no GA4.
-  { host: 'aula.ppgvet.com.br', rotulo: 'Aula gratuita (até 15/12/2026)' },
+  { host: AULAS, rotulo: 'Aula gratuita' },
   { host: 'trilhas.ppgvet.com.br', rotulo: 'Trilhas' },
   { host: 'blog.ppgvet.com.br', rotulo: 'Blog' },
   { host: 'links.ppgvet.com.br', rotulo: 'Links (linktree)' },

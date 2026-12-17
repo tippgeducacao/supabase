@@ -3,7 +3,7 @@
 // (batchRunReports aceita até 5 relatórios; o de experimento vai à parte porque a dimensão
 // exp_variant_string pode não existir, e um erro derrubaria o lote inteiro).
 // Sem Deno.* de propósito: roda no vitest e na prévia local (Node).
-import { BLOG, caminhoNaEscolaDeHoje, ESCOLA, ESCOLA_ANTIGA, SIGLAS_DA_ESCOLA_ANTIGA } from "../_shared/mktAnalytics.ts";
+import { AULA_ANTIGA, AULAS, BLOG, caminhoNaEscolaDeHoje, ESCOLA, ESCOLA_ANTIGA, SIGLAS_DA_ESCOLA_ANTIGA } from "../_shared/mktAnalytics.ts";
 
 export const PROPRIEDADE_GA4 = "559939938";
 export const ESCOPO_GA4 = "https://www.googleapis.com/auth/analytics.readonly";
@@ -99,8 +99,9 @@ export function regexDaPagina(site: string, slug: string): string {
 const filtroCampo = (campo: string, valor: string): Filtro => ({
   filter: { fieldName: campo, stringFilter: { matchType: "EXACT", value: valor } },
 });
-/** O site do menu. A Escola = Academy /escola + o endereço antigo (ver `ESCOLA`, _shared/mktAnalytics.ts). */
+/** O site do menu. A Escola e a aula gratuita somam o endereço antigo (ver `ESCOLA` e `AULAS`, _shared/mktAnalytics.ts). */
 export function filtroDoSite(site: string): Filtro {
+  if (site === AULAS) return { orGroup: { expressions: [filtroCampo("hostName", AULAS), filtroCampo("hostName", AULA_ANTIGA)] } };
   if (site !== ESCOLA) return filtroCampo("hostName", site);
   const naAcademy = { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value: "/escola([/?#].*)?", caseSensitive: false } };
   return {
