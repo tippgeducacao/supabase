@@ -17,8 +17,10 @@ describe('confirmação da reunião: o texto e o que conta como reunião na agen
       '👨‍💼 Monitor Ana',
       '🔗 Link do meet: https://meet.google.com/abc-defg-hij',
       '',
-      'Se você não conseguir comparecer me avisa com 2h de antecedência para eu remanejar esse horário e qualquer dúvida é só me chamar por aqui.',
+      'Qualquer dúvida é só me chamar por aqui.',
     ].join('\n'));
+    // Trava (17/12/2026): a confirmação não pede aviso de falta com antecedência.
+    expect(textoConfirmacaoAgendamento(confirmacao)).not.toMatch(/anteced|remanejar/i);
   });
 
   it('sem link devolvido pela agenda, a linha do link sai (nunca inventar); sem nome do monitor, a linha dele sai', () => {

@@ -54,8 +54,8 @@ export function textoConfirmacaoAgendamento(c: ConfirmacaoAgendamento): string {
     // Sem link devolvido pela agenda, a linha sai: link inventado manda o lead pra sala errada.
     ...(c.link ? [`🔗 Link do meet: ${c.link}`] : []),
     '',
-    'Se você não conseguir comparecer me avisa com 2h de antecedência para eu remanejar esse horário '
-      + 'e qualquer dúvida é só me chamar por aqui.',
+    // Sem o pedido de aviso com 2h (17/12/2026, pedido do Gustavo): quem avisa que não vai segue com a reunião e os lembretes.
+    'Qualquer dúvida é só me chamar por aqui.',
   ].join('\n');
 }
 
