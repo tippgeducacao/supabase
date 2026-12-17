@@ -4,7 +4,7 @@
 // Pedido: { pos_id, bloco } — bloco é um de BLOCOS (_shared/apresentacaoVenda.ts).
 //
 // 1. confere a sessão e o Pedagógico (user_can_access_pedagogico, o mesmo gate do resto do módulo);
-// 2. junta o que o sistema já sabe da pós: cadastro (com o perfil de público escolhido entre os Perfis
+// 2. junta o que o sistema já sabe da pós (_shared/materialDaPos.ts): cadastro (com o perfil de público escolhido entre os Perfis
 //    de Marca e o lead qualificado, 01/12/2026), grade (ped_curso_aulas_blueprint), aulas ao vivo extras, professores e a ficha de venda
 //    (comercial_programa_data), se existir;
 // 3. pede à IA SÓ este bloco, com saída em JSON (schema por bloco); o que o material não traz vai
@@ -15,13 +15,11 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { corsHeaders } from "../_shared/cors.ts";
-import { bioUtil } from "../_shared/landingPages.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
-import { fichaSemVisual } from "../_shared/comercialQuizGeracao.ts";
 import {
-  MIN_MATERIAL_CHARS, SISTEMA, ehBloco, montarMaterial, normalizarBloco, pedidoDoBloco, schemaDoBloco,
-  type AulaExtra, type LinhaGrade, type PosMaterial, type ProfessorMaterial,
+  MIN_MATERIAL_CHARS, SISTEMA, ehBloco, normalizarBloco, pedidoDoBloco, schemaDoBloco,
 } from "../_shared/apresentacaoVenda.ts";
+import { juntarMaterialDaPos } from "../_shared/materialDaPos.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -91,94 +89,6 @@ async function chamarIA(apiKey: string, pedido: string, schema: Record<string, u
   return JSON.parse(texto);
 }
 
-/** `doCurso` = tamanho do material sem o perfil do Marketing, que sozinho não basta para gerar. */
-async function juntarMaterial(db: Db, posId: string): Promise<{ texto: string; nome: string; doCurso: number } | null> {
-  const { data: pos, error: ePos } = await db
-    .from("ped_pos_graduacoes")
-    .select("id, nome, nome_comercial, marca, instituicao, formato, carga_horaria, periodo_total_meses, tcc, produto_tipo, curso_comercial_id, coordenador_professor_id, perfil_publico_id, lead_qualificado")
-    .eq("id", posId)
-    .maybeSingle();
-  if (ePos) throw ePos;
-  if (!pos) return null;
-
-  let perfilPublico: PosMaterial["perfil_publico"] = null;
-  if (pos.perfil_publico_id) {
-    const { data: perfil, error: ePerfil } = await db
-      .from("brand_profiles")
-      .select("publico_alvo, persona_perfil_demografico, persona_dores, persona_desejos, persona_objecoes")
-      .eq("id", pos.perfil_publico_id)
-      .maybeSingle();
-    if (ePerfil) throw ePerfil;
-    perfilPublico = perfil;
-  }
-
-  const { data: grade, error: eGrade } = await db
-    .from("ped_curso_aulas_blueprint")
-    .select("modulo_numero, modulo_nome, tipo_modulo, aula_titulo, titulo, ementa, aula_numero, parte_numero, ordem_no_modulo")
-    .eq("pos_graduacao_id", posId)
-    .or("ativo.is.null,ativo.eq.true")
-    .order("modulo_numero", { ascending: true, nullsFirst: false })
-    .order("aula_numero", { ascending: true, nullsFirst: false })
-    .order("parte_numero", { ascending: true, nullsFirst: false })
-    .limit(600);
-  if (eGrade) throw eGrade;
-
-  const { data: extras } = await db
-    .from("ped_curso_aula_ao_vivo_extra")
-    .select("titulo, ementa, ativo")
-    .eq("pos_graduacao_id", posId);
-
-  const { data: vinc } = await db.from("ped_professor_cursos").select("professor_id").eq("pos_graduacao_id", posId);
-  const profIds = [...new Set((vinc ?? []).map((v: { professor_id: string }) => v.professor_id))];
-  let professores: ProfessorMaterial[] = [];
-  if (profIds.length) {
-    const { data: profs } = await db
-      .from("ped_professores")
-      .select("id, nome, titulacao, area_expertise, especialidades, descricao_ia, bio_gerada_ia, bio_curta, mini_curriculo, ativo")
-      .in("id", profIds);
-    // deno-lint-ignore no-explicit-any
-    professores = ((profs ?? []) as any[])
-      .filter((p) => p.ativo !== false && p.nome)
-      .map((p) => ({
-        nome: p.nome,
-        titulacao: p.titulacao,
-        area_expertise: p.area_expertise,
-        especialidades: Array.isArray(p.especialidades) ? p.especialidades : null,
-        // 1ª bio que serve (pula a recusa da IA), igual ao site e à ementa (mkt_bio_do_site).
-        mini_bio: [p.descricao_ia, p.bio_gerada_ia, p.bio_curta, p.mini_curriculo].find(bioUtil)?.trim()
-          ?? (p.descricao_ia || p.bio_gerada_ia || p.bio_curta || p.mini_curriculo || null),
-        coordenador: p.id === pos.coordenador_professor_id,
-      }));
-  }
-
-  let ficha: Record<string, unknown> | null = null;
-  if (pos.curso_comercial_id) {
-    const { data: f } = await db
-      .from("comercial_programa_data")
-      .select("program")
-      .eq("curso_id", pos.curso_comercial_id)
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (f?.program) ficha = fichaSemVisual(f.program);
-  }
-
-  const montar = (perfil: PosMaterial["perfil_publico"]) =>
-    montarMaterial(
-      { ...(pos as PosMaterial), perfil_publico: perfil },
-      (grade ?? []) as LinhaGrade[],
-      // deno-lint-ignore no-explicit-any
-      ((extras ?? []) as any[]).filter((e) => e.ativo !== false) as AulaExtra[],
-      professores,
-      ficha,
-    );
-  return {
-    texto: montar(perfilPublico),
-    doCurso: montar(null).length,
-    nome: String(pos.nome_comercial || pos.nome).replace(/^\s*(?:p[óo]s|mba|curso)\s*\|\s*/i, ""),
-  };
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -202,7 +112,7 @@ Deno.serve(async (req) => {
   if (!ehBloco(bloco)) return json({ ok: false, error: "bloco inválido." }, 400);
 
   try {
-    const material = await juntarMaterial(db, posId);
+    const material = await juntarMaterialDaPos(db, posId);
     if (!material) return json({ ok: false, error: "Pós não encontrada." }, 404);
     if (material.doCurso < MIN_MATERIAL_CHARS) {
       return json({
