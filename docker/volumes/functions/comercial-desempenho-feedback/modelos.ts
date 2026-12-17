@@ -124,7 +124,7 @@ function acao(i: IndicadorEntrada, u: Unidades, e: Entrada): { texto: string; im
       impacto: "Menos reuniões para o time de vendas.",
     };
     case "C04": return {
-      texto: `${fmt(i.valor, "pts")} pontos${i.falta != null ? `; faltaram ${n2(i.falta)}. Isso equivale a ${n0(i.agendamentos_equivalentes)} agendamentos ou ${n0(i.leads_equivalentes)} leads captados` : ""}.`,
+      texto: `${fmt(i.valor, "pts")} pontos${i.falta != null ? `; faltaram ${n2(i.falta)}. Isso equivale a ${n0(i.reunioes_equivalentes)} reuniões que aconteceram` : ""}.`,
       impacto: "Pontuação abaixo da meta da semana.",
     };
     default:

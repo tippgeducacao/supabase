@@ -68,8 +68,13 @@ export interface IndicadorEntrada {
   falta_por_dia?: number;
   perdidas?: number;
   mediana_equipe?: number;
-  agendamentos_equivalentes?: number;
-  leads_equivalentes?: number;
+  /** C04 (17/12/2026): a conta dos pontos oficiais do SDR e quantas reuniões que aconteceram (2 pontos cada) cobrem o que falta. */
+  reunioes_que_aconteceram?: number;
+  pontos_reunioes?: number;
+  conversoes?: number;
+  pontos_extras?: number;
+  pontos_venda_rapida?: number;
+  reunioes_equivalentes?: number;
 }
 
 export interface CaminhoMeta {
@@ -231,6 +236,15 @@ function indicadorDaEntrada(i: IndicadorBase, v: ValorBase, anterior: number | n
   const mediana = num(v.detalhe?.mediana_equipe);
   if (mediana != null) out.mediana_equipe = r2(mediana);
   if (COMPARECIMENTO.has(i.codigo) && n != null && d != null) out.perdidas = Math.max(0, Math.round(d - n));
+  // C04 = pontos oficiais do SDR (os mesmos da comissão): a conta vai pronta para a IA mostrar.
+  if (i.codigo === "C04" && num(v.detalhe?.reunioes) != null) {
+    out.reunioes_que_aconteceram = Math.round(num(v.detalhe?.reunioes) ?? 0);
+    out.pontos_reunioes = r2(num(v.detalhe?.pts_reunioes) ?? 0);
+    out.conversoes = Math.round(num(v.detalhe?.conversoes) ?? 0);
+    out.pontos_extras = r2(num(v.detalhe?.extras) ?? 0);
+    const vr = num(v.detalhe?.venda_rapida) ?? 0;
+    if (vr > 0) out.pontos_venda_rapida = r2(vr);
+  }
 
   // Quanto falta para o verde (só quem não está verde e tem piso).
   const piso = num(v.faixa?.verde_min);
@@ -244,10 +258,8 @@ function indicadorDaEntrada(i: IndicadorBase, v: ValorBase, anterior: number | n
     if (falta != null && falta > 0) {
       out.falta = i.unidade === "num" || (i.unidade === "pct" && i.codigo !== "I06") ? Math.round(falta) : r2(falta);
       if (i.codigo === "I01" && base.semana.dias_uteis > 0) out.falta_por_dia = r2(falta / base.semana.dias_uteis);
-      if (i.codigo === "C04") {
-        out.agendamentos_equivalentes = teto(falta / 2);
-        out.leads_equivalentes = teto(falta / 0.4);
-      }
+      // Cada reunião que acontece vale 2 pontos oficiais (reunião B2B vale o peso do critério).
+      if (i.codigo === "C04") out.reunioes_equivalentes = teto(falta / 2);
     }
   }
   return out;

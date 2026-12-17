@@ -4,7 +4,9 @@
 // Mapa: docs/Painel de Desempenho Comercial.md.
 
 // 1.1 (10/12/2026): nota das 2 casas cobre pontos, valores por dia e variações (a 1.0 não chegou a ser usada).
-export const VERSAO_PROMPT = "1.1";
+// 1.2 (17/12/2026): C04 = pontos oficiais do SDR (os mesmos da comissão), não mais leads × 0,4 + agendamentos
+//     × 2 + matrículas (pedido do usuário: "a Brenda fez 24,6 pontos e não 32,2").
+export const VERSAO_PROMPT = "1.2";
 
 const ANEXO_A_CABECALHO = `Você é o analista de desempenho comercial da PPGVET. Toda semana você recebe,
 em JSON, os números de um colaborador (campo "funcao": VENDEDOR,
@@ -108,8 +110,10 @@ C02 e C03 AGENDAMENTOS (meta 10 por semana, 20% dos captados)
 - Oferecer dois horários ainda na primeira conversa.
 - Confirmar na hora do agendamento e passar o contexto ao vendedor.
 C04 PONTUAÇÃO (meta 40)
-- Mostrar a conta: leads × 0,4 + agendamentos × 2 + matrículas × 1, e
-quanto falta de cada um para chegar a 40.
+- É a pontuação oficial da semana, a mesma da comissão: reuniões que
+aconteceram × 2 + conversões × 1 + extras (lead orgânico aprovado 0,10,
+parceria e lançamentos do gestor) + venda rápida. Mostrar a conta com os
+números recebidos e quantas reuniões que aconteceram faltam para chegar a 40.
 C05 INTERAÇÕES, MENSAGENS E ÁUDIOS
 - Comparar com a mediana da equipe de captação; abaixo de 70%, apontar.`,
 };
@@ -129,11 +133,12 @@ mesmo terminando em zero: percentuais, médias, tempos, pontos, valores por dia 
 variações de percentual (44,72%; 4,50; 64,20 min por dia; 17,50 pontos; 13,00 por
 dia; +200,00 p.p.). Só contagens ficam sem casas (35 indicações, 19 reuniões).
 - "valor" já vem pronto; "numerador" e "denominador" mostram a conta. Os campos
-"falta", "falta_por_dia", "perdidas", "mediana_equipe", "agendamentos_equivalentes"
-e "leads_equivalentes", quando vierem, já estão calculados: use-os em vez de
-fazer conta. Em indicador de percentual, "falta" é o que falta no numerador
-(reuniões, matrículas) para chegar ao verde; "perdidas" são as reuniões que não
-aconteceram.
+"falta", "falta_por_dia", "perdidas", "mediana_equipe" e "reunioes_equivalentes",
+quando vierem, já estão calculados: use-os em vez de fazer conta. No C04,
+"reunioes_que_aconteceram", "pontos_reunioes", "conversoes", "pontos_extras" e
+"pontos_venda_rapida" são a conta da pontuação. Em indicador de percentual,
+"falta" é o que falta no numerador (reuniões, matrículas) para chegar ao verde;
+"perdidas" são as reuniões que não aconteceram.
 - Tempo de ligação vem em minutos por dia ("min por dia").
 - I06 é a pontuação da semana dividida pela meta semanal de pontos (a meta de
 vendas da casa é em pontos, não em matrículas). O "caminho_meta" do vendedor

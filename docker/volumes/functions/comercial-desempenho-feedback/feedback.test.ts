@@ -122,17 +122,30 @@ describe("entrada da IA", () => {
     expect(e.indicadores.find((i) => i.codigo === "R08")?.mediana_equipe).toBe(1.1);
     expect(e.caminho_meta).toBeNull();
   });
-  it("C04: falta em pontos e o equivalente em agendamentos ou leads", () => {
+  it("C04 (pontos oficiais, 17/12/2026): a conta pronta e o que falta em reuniões que aconteceram", () => {
+    // Brenda, semana 49: 10 reuniões × 2 + 1 conversão + 3,60 de extras = 24,60.
     const b: Base = {
       ...sdrReativacaoB(),
       funcao: "SDR_CAPTACAO",
       indicadores: [ind("C04", "pts", null, "faixa", true)],
-      valores: { C04: val(30, "vermelho", faixa(40, null, 32, 39.99)) },
+      valores: {
+        C04: {
+          ...val(24.6, "vermelho", faixa(40, null, 32, 39.99)),
+          detalhe: { reunioes: 10, pts_reunioes: 20, conversoes: 1, extras: 3.6, venda_rapida: 0, meta_oficial: 40 },
+        },
+      },
     };
     const c04 = montarEntrada(b).indicadores[0];
-    expect(c04.falta).toBe(10);
-    expect(c04.agendamentos_equivalentes).toBe(5);
-    expect(c04.leads_equivalentes).toBe(25);
+    expect(c04.falta).toBe(15.4);
+    expect(c04.reunioes_equivalentes).toBe(8);
+    expect(c04.reunioes_que_aconteceram).toBe(10);
+    expect(c04.pontos_reunioes).toBe(20);
+    expect(c04.conversoes).toBe(1);
+    expect(c04.pontos_extras).toBe(3.6);
+    expect(c04.pontos_venda_rapida).toBeUndefined();
+    const m = textosModelo(montarEntrada(b), { C04: "pts" }, "C04");
+    expect(m.pontos_acao.find((p) => p.codigo === "C04")?.texto)
+      .toBe("24,60 pontos; faltaram 15,40. Isso equivale a 8 reuniões que aconteceram.");
   });
 });
 
