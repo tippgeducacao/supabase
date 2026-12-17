@@ -34,8 +34,9 @@ describe("interpretação dos eventos SES", () => {
 
     expect(e.tipo).toBe("Bounce");
     expect(e.suprimir).toHaveLength(0);
-    // Nem marca como bounce: o próprio SES ainda pode reentregar.
-    expect(e.status).toBe("enviado");
+    // Marca bounce (17/12/2026) com o subtipo no detalhe: é o que a regra dos 5 seguidos conta.
+    expect(e.status).toBe("bounce");
+    expect(e.detalhe).toMatch(/^Transient\//);
   });
 
   it("reclamação suprime com motivo spam", () => {

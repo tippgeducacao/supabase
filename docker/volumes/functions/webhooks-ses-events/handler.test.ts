@@ -124,7 +124,19 @@ describe("critério 5 — hard bounce suprime", () => {
 
     expect(await res.json()).toMatchObject({ suprimidos: 0 });
     expect(db.linhas("email_supressoes")).toHaveLength(0);
-    expect(db.linhas("emails_enviados")[0].status).not.toBe("bounce");
+    // Desde 17/12/2026 marca bounce e pergunta ao banco pela regra dos 5 seguidos.
+    expect(db.linhas("emails_enviados")[0].status).toBe("bounce");
+    expect(db.rpcs).toContainEqual({
+      nome: "email_suprimir_bounce_repetido",
+      args: expect.objectContaining({ p_origem: "ses" }),
+    });
+    expect(db.rpcs).not.toContainEqual(expect.objectContaining({ nome: "email_campanha_incrementa", args: expect.objectContaining({ p_bounces: 1 }) }));
+  });
+
+  it("hard bounce não passa pela regra dos 5 (já suprimiu)", async () => {
+    const db = bancoComEnvio();
+    await tratarEventoSns(requisicao(fixture("notification-bounce-permanent")), { supabase: db, ...aceitaTudo });
+    expect(db.rpcs.map((r) => r.nome)).not.toContain("email_suprimir_bounce_repetido");
   });
 
   it("reclamação suprime com motivo spam", async () => {

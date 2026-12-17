@@ -71,9 +71,10 @@ export function interpretarEventoSes(mensagemSes: unknown): EventoSesInterpretad
     const duro = ehBounceDuro(String(bounce.bounceType ?? ""));
     const detalhe = `${bounce.bounceType ?? "?"}/${bounce.bounceSubType ?? "?"}`;
     base.detalhe = detalhe;
-    // Bounce transitório não muda o status para 'bounce': o e-mail pode ainda ser
-    // entregue numa retentativa do próprio SES.
-    if (!duro) base.status = "enviado";
+    // Desde 17/12/2026 o transitório também marca 'bounce' (igual ao Resend desde 06/11), com
+    // `Transient/<subtipo>` no detalhe: é isso que a regra dos 5 seguidos conta no banco
+    // (`email_suprimir_bounce_repetido`). Não suprime aqui; se a retentativa entregar, o
+    // `entregue_em` é gravado e a sequência zera.
     if (duro) {
       base.suprimir = (bounce.bouncedRecipients ?? [])
         .map((r: { emailAddress?: string; diagnosticCode?: string }) => r.emailAddress)

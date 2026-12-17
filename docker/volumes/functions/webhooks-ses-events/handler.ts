@@ -185,5 +185,20 @@ export async function tratarEventoSns(req: Request, deps: DepsWebhookSes): Promi
     }, { onConflict: "email", ignoreDuplicates: true });
   }
 
-  return json({ ok: true, tipo: evento.tipo, suprimidos: evento.suprimir.length });
+  // Bounce temporário repetido (5 seguidos sem entrega no meio) também suprime. A regra mora no
+  // banco, a mesma do webhook do Resend; só vale com o envio achado (o status dele já virou bounce).
+  let suprimidos = evento.suprimir.length;
+  if (evento.tipo === "Bounce" && !evento.suprimir.length && log) {
+    const subtipo = evento.detalhe?.split("/")[1] ?? null;
+    for (const email of evento.destinatarios) {
+      const { data, error } = await supabase.rpc("email_suprimir_bounce_repetido", {
+        p_email: email, p_subtipo: subtipo, p_origem: "ses",
+      });
+      // O evento já está registrado (dedupe): reprocessar não refaria isto, então só registra.
+      if (error) console.error("webhooks-ses-events: falha na regra de bounce repetido", error.message);
+      else suprimidos += Number(data ?? 0);
+    }
+  }
+
+  return json({ ok: true, tipo: evento.tipo, suprimidos });
 }
