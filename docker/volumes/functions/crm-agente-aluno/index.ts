@@ -619,6 +619,40 @@ type Aluno = {
   total_em_integracao: number | null;
 };
 
+/**
+ * As mensagens desta linha com esta pessoa, da mais nova para a mais velha.
+ *
+ * ⚠️ ERRO DE LEITURA NÃO É CONVERSA VAZIA (17/12/2026). Isto era um
+ * `ilike('telefone', '%<8 dígitos>')` filtrado pela conta: sem índice, varria as ~60 mil mensagens
+ * da 3250 (média 1,2 s, pico 7,99 s, e o teto do banco é 8 s). O que passava do teto voltava com
+ * `error`, ninguém olhava, a lista vinha vazia e o turno concluía "a janela de 24 h fechou". Em
+ * 15/12 à noite, a Herika tocou "Não estou", a retomada das 8h caiu nisso e o link do grupo só
+ * chegou quando uma pessoa o mandou. A RPC `onb_agente_mensagens` usa os índices pelos 8 dígitos
+ * (1 a 3 ms), tenta duas vezes e devolve o erro para quem chama decidir: nunca uma lista vazia
+ * fingindo que não há conversa.
+ */
+async function mensagensDaLinha(
+  conta: string,
+  telefone: string,
+  opcoes: { direcao?: 'inbound' | 'outbound'; depois?: string; limite: number },
+): Promise<{ msgs: any[]; erro: string | null }> {
+  const args = {
+    p_conta: conta,
+    p_fone8: ultimos8(telefone),
+    p_direcao: opcoes.direcao ?? null,
+    p_depois: opcoes.depois ?? null,
+    p_limite: opcoes.limite,
+  };
+  let erro: string | null = null;
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const { data, error } = await supabase.rpc('onb_agente_mensagens', args);
+    if (!error) return { msgs: Array.isArray(data) ? data : [], erro: null };
+    erro = error.message ?? String(error);
+    if (tentativa === 0) await dormir(1500);
+  }
+  return { msgs: [], erro };
+}
+
 /** Abre a passagem para a equipe e devolve o id. Uma por ASSUNTO em cada turno (ver `passar`). */
 async function abrirTransferencia(
   aluno: Aluno, telefone: string, conta: string, assunto: string, motivo: string | null, msgId: string,
@@ -1005,18 +1039,43 @@ async function processar(payload: any, conta: string, profundidade = 0): Promise
     }
 
     // ── Histórico da conversa NESTA linha, com ESTA pessoa ────────────────────
-    // O `ilike` pelos últimos 8 dígitos acha a linha com e sem o 9 e com e sem o 55; o
+    // A busca pelos últimos 8 dígitos acha a linha com e sem o 9 e com e sem o 55; o
     // refiltro pelo canon (DDD + 8) tira o número igual de outro DDD. A 3250 fala com o
     // Brasil inteiro, e contexto de outra pessoa é o pior erro possível aqui.
-    const { data: msgs } = await supabase
-      .from('crm_whatsapp_messages')
-      // `wa_message_id` entra por causa do botão: é ele que marca o toque como já contado.
-      .select('direcao, tipo, conteudo, created_at, telefone, status_entrega, metadata, wa_message_id')
-      .eq('wa_account_id', conta)
-      .ilike('telefone', `%${ultimos8(telefone)}`)
-      .order('created_at', { ascending: false })
-      .limit(120);
-    const daPessoa = (msgs ?? []).filter((m: any) => mesmoTelefone(m.telefone, telefone));
+    // (`wa_message_id` vem junto por causa do botão: é ele que marca o toque como já contado.)
+    const { msgs, erro: erroHistorico } = await mensagensDaLinha(conta, telefone, { limite: 120 });
+    if (erroHistorico) {
+      // ⚠️ Sem a conversa não dá para saber a janela, e responder às cegas é pior do que chamar a
+      // equipe. Mas calado ele não pode ficar: na retomada das 8h a marca `manha:disparada` já
+      // foi gravada e ninguém volta a buscá-lo. Antes de chamar, a porta do humano pela leitura
+      // curta das saídas (a regra de "erro antes das portas não abre passagem": se uma pessoa
+      // está com ele, a passagem só faz barulho). Se nem ela der, chama: silêncio é pior.
+      // No turno da OFERTA ele não perguntou nada: só fica o rastro (o `finally` solta a vaga).
+      const { msgs: saidasNaFalha, erro: erroSaidasNaFalha } =
+        await mensagensDaLinha(conta, telefone, { direcao: 'outbound', limite: 5 });
+      const humanoNaFalha = !erroSaidasNaFalha &&
+        saidasNaFalha.find((m: any) => mesmoTelefone(m.telefone, telefone))?.metadata?.origem === 'humano';
+      let paraAEquipe = false;
+      if (!ehOferta && !humanoNaFalha) {
+        const { data: jaAberta } = await supabase
+          .from('onb_agente_transferencias')
+          .select('id')
+          .eq('oportunidade_id', aluno.oportunidade_id)
+          .is('resolvida_em', null)
+          .limit(1)
+          .maybeSingle();
+        if (!jaAberta?.id) {
+          await passar('outro', `o assistente não conseguiu ler a conversa (falha técnica: ${erroHistorico.slice(0, 160)}), ` +
+            'e ninguém respondeu o aluno ainda');
+          paraAEquipe = true;
+        }
+      }
+      await evento('erro:historico', {
+        ...rastro, erro: erroHistorico, manha: ehManha, humano_no_comando: humanoNaFalha, passou_para_equipe: paraAEquipe,
+      });
+      return;
+    }
+    const daPessoa = msgs.filter((m: any) => mesmoTelefone(m.telefone, telefone));
     const ultimaLida = daPessoa.reduce(
       (max: string, m: any) => (m.created_at && m.created_at > max ? m.created_at : max), '',
     );
@@ -1111,15 +1170,12 @@ async function processar(payload: any, conta: string, profundidade = 0): Promise
     // Se a última mensagem nossa nesta linha foi escrita por gente, ele não fala. A régua é
     // o estado, não um tempo: volta sozinho quando sai algo nosso que não é humano (a
     // automação da próxima etapa). Assim o suporte assume sem desligar nada.
-    const { data: saidas } = await supabase
-      .from('crm_whatsapp_messages')
-      .select('metadata, created_at, telefone')
-      .eq('wa_account_id', conta)
-      .eq('direcao', 'outbound')
-      .ilike('telefone', `%${ultimos8(telefone)}`)
-      .order('created_at', { ascending: false })
-      .limit(5);
-    const ultimaSaida = (saidas ?? []).find((m: any) => mesmoTelefone(m.telefone, telefone));
+    // Se esta leitura falhar, vale a última saída do histórico que acabou de ser lido: lista vazia
+    // aqui era o assistente falando por cima de uma pessoa sem saber.
+    const { msgs: saidas, erro: erroSaidas } = await mensagensDaLinha(conta, telefone, { direcao: 'outbound', limite: 5 });
+    const ultimaSaida = erroSaidas
+      ? daPessoa.find((m: any) => m.direcao === 'outbound')
+      : saidas.find((m: any) => mesmoTelefone(m.telefone, telefone));
     if (ultimaSaida?.metadata?.origem === 'humano') {
       await evento('pulado:humano_no_comando', { ...rastro, quem: ultimaSaida.metadata?.enviado_por_nome ?? null });
       return;
@@ -1943,19 +1999,17 @@ async function retomarOQueChegouNoMeio(
 ): Promise<void> {
   if (profundidade >= 2) return;
 
-  const { data: novas } = await supabase
-    .from('crm_whatsapp_messages')
-    .select('wa_message_id, telefone, created_at')
-    .eq('wa_account_id', conta)
-    .eq('direcao', 'inbound')
-    .ilike('telefone', `%${ultimos8(telefone)}`)
-    .gt('created_at', lidaAte)
-    .order('created_at', { ascending: true })
-    .limit(10);
+  // A RPC devolve da mais nova para a mais velha; aqui a ordem é a de chegada.
+  const { msgs: novas, erro } = await mensagensDaLinha(conta, telefone, { direcao: 'inbound', depois: lidaAte, limite: 50 });
+  if (erro) {
+    await evento('erro:retomada', { telefone, erro });
+    return;
+  }
 
-  const candidatas = (novas ?? []).filter(
-    (m: any) => m.wa_message_id && mesmoTelefone(m.telefone, telefone),
-  );
+  const candidatas = novas
+    .filter((m: any) => m.wa_message_id && mesmoTelefone(m.telefone, telefone))
+    .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
+    .slice(0, 10);
   if (!candidatas.length) return;
 
   // Só reprocessa o que NÃO está marcado como feito, olhando TODAS as que chegaram: figurinha

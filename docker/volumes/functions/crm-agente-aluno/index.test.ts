@@ -57,6 +57,10 @@ const estado = vi.hoisted(() => ({
   perfilErro: null as string | null,
   /** A RPC do perfil devolvendo NULO sem erro (oportunidade que o banco não acha). */
   perfilNulo: false,
+  /** Quantas chamadas de `onb_agente_mensagens` ainda voltam com erro (o timeout de 8 s do banco). */
+  mensagensFalham: 0,
+  /** Só falha a leitura desta direção ('todas' = o histórico, sem direção; 'qualquer' = toda leitura). */
+  mensagensFalhamEm: 'todas' as 'todas' | 'inbound' | 'outbound' | 'qualquer',
 }));
 
 function responder(c: Consulta): { data: unknown; error: unknown } {
@@ -167,6 +171,17 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.50.3', () => ({
         }
         case 'onb_acelerada_agendar': return { data: estado.aceleradaAgendar, error: null };
         case 'onb_agente_desmarcar_pergunta': return { data: true, error: null };
+        case 'onb_agente_mensagens': {
+          const direcao = (args.p_direcao ?? null) as string | null;
+          const falhaAqui = estado.mensagensFalhamEm === 'qualquer' || (direcao ?? 'todas') === estado.mensagensFalhamEm;
+          if (estado.mensagensFalham > 0 && falhaAqui) {
+            estado.mensagensFalham -= 1;
+            return { data: null, error: { message: 'canceling statement due to statement timeout' } };
+          }
+          if (direcao === 'outbound') return { data: estado.saidas, error: null };
+          if (direcao === 'inbound') return { data: estado.novas, error: null }; // retomada
+          return { data: estado.historico, error: null };
+        }
         default: return { data: true, error: null };
       }
     },
@@ -264,6 +279,8 @@ beforeEach(() => {
   };
   estado.configSemSemana = false;
   estado.novas = [];
+  estado.mensagensFalham = 0;
+  estado.mensagensFalhamEm = 'todas';
   estado.feitas = [];
   estado.marcaManha = null;
   estado.transferenciaAberta = null;
@@ -465,6 +482,96 @@ describe('crm-agente-aluno: a retomada que chega depois das 24 h', () => {
     await chamar({ ...C, id: 'manha-dentro-da-janela', motivo: 'manha', telefone: FONE });
     expect(eventos()).not.toContain('pulado:janela');
     expect(eventos()).toContain('respondido');
+  });
+});
+
+/**
+ * 17/12/2026: a leitura do histórico estourava os 8 s do banco, o erro era ignorado e a lista
+ * vazia virava "a janela de 24 h fechou". A Herika tocou "Não estou" às 21h, a retomada das 8h
+ * caiu nisso e o link do grupo só chegou pela mão de uma pessoa. Falha de leitura agora é falha.
+ */
+describe('crm-agente-aluno: a leitura da conversa que falha', () => {
+  it('erro nas duas tentativas: chama a equipe dizendo que foi falha técnica, nunca "janela fechada"', async () => {
+    estado.mensagensFalham = 2;
+    await chamar({ ...C, id: 'wamid.HIST_FALHOU' });
+    const transf = estado.rpcs.find((r) => r.nome === 'onb_agente_registrar_transferencia');
+    expect(transf?.args).toMatchObject({ p_assunto: 'outro' });
+    expect(String(transf?.args.p_motivo)).toContain('não conseguiu ler a conversa');
+    expect(String(transf?.args.p_motivo)).not.toContain('24 horas');
+    expect(eventos()).toContain('erro:historico');
+    expect(eventos()).not.toContain('pulado:janela');
+    expect(estado.anthropic).toHaveLength(0);
+    expect(fila()).toHaveLength(0);
+  });
+
+  it('na retomada das 8h também: a marca já foi gravada, calar seria perder o aluno', async () => {
+    vi.setSystemTime(new Date('2026-09-10T11:05:00Z')); // quinta 8h05, ele escreveu às 21h de quarta
+    estado.historico = [mensagem({ created_at: '2026-09-10T00:03:00Z' })];
+    estado.marcaManha = { telefone: FONE };
+    estado.mensagensFalham = 2;
+    await chamar({ ...C, id: 'manha-hist-falhou', motivo: 'manha', telefone: FONE });
+    expect(estado.rpcs.map((r) => r.nome)).toContain('onb_agente_registrar_transferencia');
+    expect(eventos()).toContain('erro:historico');
+    expect(eventos()).not.toContain('pulado:janela');
+  });
+
+  it('não abre outra passagem se a equipe já foi chamada', async () => {
+    estado.mensagensFalham = 2;
+    estado.transferenciaAberta = { id: 'transf-velha' };
+    await chamar({ ...C, id: 'wamid.HIST_FALHOU_ABERTA' });
+    expect(estado.rpcs.map((r) => r.nome)).not.toContain('onb_agente_registrar_transferencia');
+    expect(eventos()).toContain('erro:historico');
+    expect(estado.anthropic).toHaveLength(0);
+  });
+
+  it('com uma pessoa conduzindo a conversa, não chama a equipe (erro antes das portas não faz barulho)', async () => {
+    estado.mensagensFalham = 2;
+    estado.saidas = [{ telefone: FONE, created_at: ultimaVez(15), metadata: { origem: 'humano', enviado_por_nome: 'Suporte' } }];
+    await chamar({ ...C, id: 'wamid.HIST_FALHOU_HUMANO' });
+    expect(estado.rpcs.map((r) => r.nome)).not.toContain('onb_agente_registrar_transferencia');
+    expect(eventos()).toContain('erro:historico');
+    expect(estado.anthropic).toHaveLength(0);
+  });
+
+  it('se nem a leitura curta das saídas funcionar, chama a equipe mesmo assim', async () => {
+    // Duas tentativas do histórico + duas da leitura curta. O banco "diria" que há uma pessoa, mas
+    // o turno não consegue saber: sem saber, silêncio é pior que uma passagem a mais.
+    estado.saidas = [{ telefone: FONE, created_at: ultimaVez(15), metadata: { origem: 'humano' } }];
+    estado.mensagensFalham = 4;
+    estado.mensagensFalhamEm = 'qualquer';
+    await chamar({ ...C, id: 'wamid.HIST_E_SAIDAS_FALHARAM' });
+    // (a retomada do `finally` lê só as de entrada: não entra na conta)
+    expect(estado.rpcs.filter((r) => r.nome === 'onb_agente_mensagens' && r.args.p_direcao !== 'inbound')).toHaveLength(4);
+    expect(estado.rpcs.map((r) => r.nome)).toContain('onb_agente_registrar_transferencia');
+    expect(estado.anthropic).toHaveLength(0);
+  });
+
+  it('erro só na primeira tentativa: a segunda lê e o aluno é respondido', async () => {
+    estado.mensagensFalham = 1;
+    await chamar({ ...C, id: 'wamid.HIST_UMA_FALHA' });
+    expect(estado.rpcs.filter((r) => r.nome === 'onb_agente_mensagens' && !r.args.p_direcao)).toHaveLength(2);
+    expect(eventos()).not.toContain('erro:historico');
+    expect(eventos()).toContain('respondido');
+  });
+
+  it('a busca vai pelos 8 dígitos e pela conta, não por ilike', async () => {
+    await chamar({ ...C, id: 'wamid.HIST_ARGS' });
+    const h = estado.rpcs.find((r) => r.nome === 'onb_agente_mensagens' && !r.args.p_direcao);
+    expect(h?.args).toMatchObject({ p_conta: CONTA, p_fone8: FONE.slice(-8), p_limite: 120 });
+    expect(estado.consultas.some((c) => c.tabela === 'crm_whatsapp_messages' && c.filtros.some(([, op]) => op === 'ilike')))
+      .toBe(false);
+  });
+
+  it('se só a leitura das saídas falhar, a porta do humano usa o histórico e não fala por cima', async () => {
+    estado.historico = [
+      { direcao: 'outbound', tipo: 'text', conteudo: 'Oi, eu respondo', telefone: FONE, created_at: ultimaVez(15), metadata: { origem: 'humano', enviado_por_nome: 'Suporte' } },
+      mensagem({ created_at: new Date(Date.parse(ultimaVez(15)) - 60_000).toISOString() }),
+    ];
+    estado.mensagensFalham = 2;
+    estado.mensagensFalhamEm = 'outbound';
+    await chamar({ ...C, id: 'wamid.SAIDAS_FALHARAM' });
+    expect(eventos()).toContain('pulado:humano_no_comando');
+    expect(estado.anthropic).toHaveLength(0);
   });
 });
 
