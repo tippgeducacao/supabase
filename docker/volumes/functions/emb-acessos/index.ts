@@ -12,7 +12,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import {
   emailValido, enviarEmailDoEmbaixador, enviarEmailDoPagamento, hashToken, linkDoToken, novoToken, origemDoPortal,
-  VALIDADE_CONVITE_MS, VALIDADE_NOVA_SENHA_MS,
+  VALIDADE_CONFIRMAR_EMAIL_MS, VALIDADE_CONVITE_MS, VALIDADE_NOVA_SENHA_MS,
 } from "../_shared/embaixadores.ts";
 import {
   arquivoDoDataUrl, caminhoDoComprovante, statusDoErroDoBanco, TIPOS_COMPROVANTE,
@@ -25,7 +25,7 @@ const corsHeaders = {
 };
 
 interface Corpo {
-  acao?: "criar_link" | "convidar" | "reenviar" | "anexar_contrato"
+  acao?: "criar_link" | "convidar" | "reenviar" | "reenviar_confirmacao" | "anexar_contrato"
     | "pagamento_enviar_financeiro" | "pagamento_recusar" | "pagamento_pagar";
   rotulo?: string;
   usos_max?: number | null;
@@ -134,6 +134,32 @@ Deno.serve(async (req) => {
       const link = linkDoToken(origem, "nova_senha", token);
       const enviado = await enviarEmailDoEmbaixador(admin, { para: emb.email, nome: emb.nome, link, motivo: "nova_senha", chave: conv.id });
       await registrar(emb.id, "reenviou_senha", emb.nome, { email_enviado: enviado });
+      return json({ ok: true, link, email_enviado: enviado });
+    }
+
+    // --- Reenviar a confirmação do e-mail (17/12/2026) ---------------------------------------------
+    // Quem se cadastrou pelo link e não abriu o e-mail fica parado em onboarding (Ativar exige o e-mail
+    // confirmado). O link antigo que não foi usado é desligado: vale só o mais novo, por 7 dias.
+    if (corpo.acao === "reenviar_confirmacao") {
+      if (!corpo.embaixador_id || !UUID.test(corpo.embaixador_id)) return json({ error: "Embaixador inválido." }, 400);
+      const { data: emb } = await admin.from("emb_embaixadores").select("id, nome, email, status, user_id, email_confirmado_em")
+        .eq("id", corpo.embaixador_id).maybeSingle();
+      if (!emb) return json({ error: "Embaixador não encontrado." }, 404);
+      if (emb.email_confirmado_em) return json({ error: "Este e-mail já foi confirmado. Recarregue a página." }, 409);
+      if (!["onboarding", "ativo"].includes(emb.status) || !emb.user_id) {
+        return json({ error: "Só para quem já respondeu o formulário e ainda não confirmou o e-mail." }, 409);
+      }
+      await admin.from("emb_convites").update({ ativo: false })
+        .eq("embaixador_id", emb.id).eq("motivo", "confirmar_email").eq("usos", 0);
+      const token = novoToken();
+      const { data: conv, error } = await admin.from("emb_convites").insert({
+        token_hash: await hashToken(token), motivo: "confirmar_email", embaixador_id: emb.id, usos_max: 1, criado_por: usuarioId,
+        expira_em: new Date(Date.now() + VALIDADE_CONFIRMAR_EMAIL_MS).toISOString(),
+      }).select("id").single();
+      if (error) return json({ error: error.message }, 500);
+      const link = linkDoToken(origem, "confirmar_email", token);
+      const enviado = await enviarEmailDoEmbaixador(admin, { para: emb.email, nome: emb.nome, link, motivo: "confirmar_email", chave: conv.id });
+      await registrar(emb.id, "reenviou_confirmacao_email", emb.nome, { email_enviado: enviado });
       return json({ ok: true, link, email_enviado: enviado });
     }
 
