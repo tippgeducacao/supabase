@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   agendaDoConjunto, ajustesCitados, ajustesDoCriativo, conjuntoDeLead, cumprirAgenda, temEscolhaDoAdvantage, escolherReferencia, meiaNoiteEmBrasilia,
-  montarCriativo, otimizacaoDoConjunto, problemasDoAnuncio, rodar, semUtm, UTM_PADRAO,
-  type AcaoDaAgenda, type AnuncioDaMeta, type Dependencias, type PecaNaFila, type PedidoDaPeca, type RegistroDeAcao,
+  montarCriativo, otimizacaoDoConjunto, problemasDoAnuncio, rodar, semUtm, UTM_PADRAO, verbaEmCentavos,
+  type AcaoDaAgenda, type AnuncioDaMeta, type Dependencias, type PecaNaFila, type PedidoDaPeca, type RegistroDeAcao, type VerbaDevida,
 } from "./handler";
 
 const resp = (corpo: unknown, status = 200) =>
@@ -134,6 +134,7 @@ function bancoFalso(f: typeof fetch, fila: PecaNaFila[], extra: Partial<Dependen
     gravarPedido: async (id, campos) => { (pedidos[id] ??= []).push(campos); },
     statusInicial: async () => "PAUSED",
     agendaDevida: async () => [],
+    verbaDevida: async () => [],
     registrarAcao: async (a) => { acoes.push(a); },
     registrarEvento: async (_p, _t, tipo, detalhe) => { eventos.push({ tipo, detalhe }); },
     midiaDaPeca: async (p) => ({ bytes: new Uint8Array([1, 2, 3]), nome: `${p.nome_final}.png`, mime: "image/png" }),
@@ -805,7 +806,7 @@ describe("a agenda", () => {
   it("liga e pausa na Meta, grava o passo e registra no histórico como sistema", async () => {
     const { f, chamadas } = metaFalsa([["POST", /^ad-c\d$/, () => ({ success: true })]]);
     const b = bancoFalso(f, []);
-    const resumo = { agenda: { ligados: 0, pausados: 0, erros: 0 }, pecas: { criados: 0, processando: 0, esperando: 0, tentar_de_novo: 0, erros: 0 }, erros: [], parouPorLimite: false };
+    const resumo = { agenda: { ligados: 0, pausados: 0, erros: 0 }, verba: { trocadas: 0, erros: 0 }, pecas: { criados: 0, processando: 0, esperando: 0, tentar_de_novo: 0, erros: 0 }, erros: [], parouPorLimite: false };
     b.deps.agendaDevida = async () => [devida("ligar", "c1"), devida("pausar", "c2")];
     await cumprirAgenda(b.deps, { tokens: new Map(), conjuntos: new Map(), anunciosDoConjunto: new Map() } as never, resumo);
     expect(chamadas.map((c) => `${c.caminho}=${c.corpo.status}`)).toEqual(["ad-c1=ACTIVE", "ad-c2=PAUSED"]);
@@ -830,5 +831,135 @@ describe("a agenda", () => {
     b.deps.agendaDevida = async () => [devida("ligar")];
     await rodar(b.deps);
     expect(b.gravadas.c1).toBeUndefined();
+  });
+});
+
+describe("verba da aula (17/12/2026)", () => {
+  // agora do banco falso: 10/12/2026 12h em Brasília
+  const AULA: Partial<PedidoDaPeca> = { orcamento_diario: "66.67", verba_ultima_semana_dia: "285.71", data_inicio: "2026-12-23", data_parada: "2027-01-13" };
+
+  it("a verba com que nasce: a da 1ª parte até a véspera; a da última semana a partir da 0h do 1º dos 7 dias", () => {
+    const p = pedido(AULA);
+    // a virada da aula de 13/01 é 07/01 à 0h de Brasília (03h UTC)
+    expect(verbaEmCentavos(p, Date.UTC(2027, 0, 7, 2, 59, 59))).toBe(6667);
+    expect(verbaEmCentavos(p, Date.UTC(2027, 0, 7, 3, 0, 0))).toBe(28571);
+    expect(verbaEmCentavos(p, Date.UTC(2027, 0, 13, 20, 0, 0))).toBe(28571);
+    // sem a programação, a verba por dia de sempre
+    expect(verbaEmCentavos(pedido({ orcamento_diario: "50.00", data_parada: "2027-01-13" }), Date.UTC(2027, 0, 10))).toBe(5000);
+    expect(verbaEmCentavos(pedido({ orcamento_diario: null }), Date.UTC(2027, 0, 10))).toBeNull();
+  });
+
+  describe("subindo a campanha nova", () => {
+    const PED: Partial<PedidoDaPeca> = {
+      ...AULA,
+      campanha_modo: "nova", meta_campaign_id: null, campanha_nome: "LP_LEAD_POS-BOVINOS31-AULA-13JANEIRO",
+      meta_campanha_modelo_id: "campmodelo", conjunto_modo: "novo", meta_adset_id: null,
+      meta_adset_modelo_id: "modelo1", conjunto_nome: "12.26_QUENTE GERAL",
+    };
+    const rotas: Rota[] = [
+      ["GET", /^campmodelo$/, () => ({ id: "campmodelo", daily_budget: "8000" })],
+      ["GET", /^act_1187337038878748\/campaigns$/, () => ({ data: [] })],
+      ["POST", /^campmodelo\/copies$/, () => ({ copied_campaign_id: "camp-nova" })],
+      ["POST", /^camp-nova$/, () => ({ success: true })],
+      ["GET", /^modelo1$/, () => ({ id: "modelo1", campaign_id: "campmodelo" })],
+      ["GET", /^camp-nova\/adsets$/, () => ({ data: [] })],
+      ["POST", /^modelo1\/copies$/, () => ({ copied_adset_id: "adset-novo" })],
+      ["POST", /^adset-novo$/, () => ({ success: true })],
+      ["GET", /^modelo1\/ads$/, () => ({ data: [REF_IMAGEM] })],
+      ["GET", /^adset-novo\/ads$/, () => ({ data: [], summary: { total_count: 0 } })],
+      ...ROTAS_BASE.slice(1),
+    ];
+
+    it("antes da última semana: a campanha nasce com a verba por dia da 1ª parte", async () => {
+      const { f, chamadas } = metaFalsa(rotas);
+      const b = bancoFalso(f, [peca({}, PED)]);
+      expect((await rodar(b.deps)).pecas.criados).toBe(1);
+      expect(chamadas.find((c) => c.metodo === "POST" && c.caminho === "camp-nova")!.corpo)
+        .toEqual({ name: "LP_LEAD_POS-BOVINOS31-AULA-13JANEIRO", daily_budget: "6667" });
+    });
+
+    it("subindo já na última semana: nasce com a verba dela", async () => {
+      const { f, chamadas } = metaFalsa(rotas);
+      const b = bancoFalso(f, [peca({}, PED)], { agora: () => Date.UTC(2027, 0, 9, 15, 0, 0) });
+      expect((await rodar(b.deps)).pecas.criados).toBe(1);
+      expect(chamadas.find((c) => c.metodo === "POST" && c.caminho === "camp-nova")!.corpo)
+        .toEqual({ name: "LP_LEAD_POS-BOVINOS31-AULA-13JANEIRO", daily_budget: "28571" });
+    });
+  });
+
+  describe("a troca na última semana (cumprida na rodada)", () => {
+    const devida = (extra: Partial<VerbaDevida> = {}): VerbaDevida => ({
+      pedido_id: "p1", task_id: "t1", ad_account_id: "1187337038878748", campanha_id: "camp-nova", conjunto_id: "adset-novo",
+      verba: 285.71, virada: "2027-01-07", ...extra,
+    });
+
+    it("verba na campanha: troca a verba por dia da campanha, grava e registra no pedido", async () => {
+      const { f, chamadas } = metaFalsa([
+        ["GET", /^camp-nova$/, () => ({ id: "camp-nova", daily_budget: "6667" })],
+        ["POST", /^camp-nova$/, () => ({ success: true })],
+      ]);
+      const b = bancoFalso(f, [], { verbaDevida: async () => [devida()] });
+      const r = await rodar(b.deps);
+      expect(r.verba).toEqual({ trocadas: 1, erros: 0 });
+      expect(chamadas.filter((c) => c.metodo === "POST").map((c) => [c.caminho, c.corpo])).toEqual([["camp-nova", { daily_budget: "28571" }]]);
+      expect(b.pedidos.p1).toEqual([{ verba_final_em: expect.any(String), verba_final_objeto: "camp-nova", verba_final_erro: null }]);
+      expect(b.eventos).toEqual([{ tipo: "verba_ultima_semana", detalhe: { nivel: "campanha", objeto_id: "camp-nova", antes: 66.67, depois: 285.71, virada: "2027-01-07" } }]);
+    });
+
+    it("verba no conjunto: a campanha sem verba fica como está e o conjunto troca", async () => {
+      const { f, chamadas } = metaFalsa([
+        ["GET", /^camp-nova$/, () => ({ id: "camp-nova" })],
+        ["GET", /^adset-novo$/, () => ({ id: "adset-novo", daily_budget: "6667" })],
+        ["POST", /^adset-novo$/, () => ({ success: true })],
+      ]);
+      const b = bancoFalso(f, [], { verbaDevida: async () => [devida()] });
+      await rodar(b.deps);
+      expect(chamadas.filter((c) => c.metodo === "POST").map((c) => c.caminho)).toEqual(["adset-novo"]);
+      expect(b.pedidos.p1[0]).toMatchObject({ verba_final_objeto: "adset-novo", verba_final_erro: null });
+    });
+
+    it("conjunto novo em campanha que já existia, com a verba no conjunto: troca o conjunto", async () => {
+      const { f, chamadas } = metaFalsa([
+        ["GET", /^adset-novo$/, () => ({ id: "adset-novo", daily_budget: "6667" })],
+        ["POST", /^adset-novo$/, () => ({ success: true })],
+      ]);
+      const b = bancoFalso(f, [], { verbaDevida: async () => [devida({ campanha_id: null })] });
+      await rodar(b.deps);
+      expect(chamadas.map((c) => `${c.metodo} ${c.caminho}`)).toEqual(["GET adset-novo", "POST adset-novo"]);
+    });
+
+    it("já está com a verba da última semana: só marca, sem mexer na Meta", async () => {
+      const { f, chamadas } = metaFalsa([["GET", /^camp-nova$/, () => ({ id: "camp-nova", daily_budget: "28571" })]]);
+      const b = bancoFalso(f, [], { verbaDevida: async () => [devida()] });
+      const r = await rodar(b.deps);
+      expect(r.verba.trocadas).toBe(1);
+      expect(chamadas.some((c) => c.metodo === "POST")).toBe(false);
+      expect(b.pedidos.p1[0]).toMatchObject({ verba_final_objeto: "camp-nova" });
+    });
+
+    it("a verba é da campanha que já existia: não mexe, encerra com o motivo", async () => {
+      const { f, chamadas } = metaFalsa([["GET", /^adset-novo$/, () => ({ id: "adset-novo" })]]);
+      const b = bancoFalso(f, [], { verbaDevida: async () => [devida({ campanha_id: null })] });
+      const r = await rodar(b.deps);
+      expect(r.verba).toEqual({ trocadas: 0, erros: 1 });
+      expect(chamadas.some((c) => c.metodo === "POST")).toBe(false);
+      expect(b.pedidos.p1[0]).toMatchObject({ verba_final_objeto: "adset-novo", verba_final_erro: expect.stringContaining("campanha que já existia") });
+    });
+
+    it("Meta fora do ar: não marca nada, a próxima rodada tenta de novo", async () => {
+      const { f } = metaFalsa([["GET", /^camp-nova$/, () => [{ error: { message: "Service unavailable", code: 2 } }, 500]]]);
+      const b = bancoFalso(f, [], { verbaDevida: async () => [devida()] });
+      const r = await rodar(b.deps);
+      expect(r.verba.erros).toBe(1);
+      expect(b.pedidos.p1).toBeUndefined();
+    });
+
+    it("campanha apagada na Meta: encerra com o motivo da Meta (sem tentar a cada 2 min para sempre)", async () => {
+      const { f } = metaFalsa([["GET", /^camp-nova$/, () => [{ error: { message: "Object does not exist", code: 100, error_subcode: 33 } }, 400]]]);
+      const b = bancoFalso(f, [], { verbaDevida: async () => [devida()] });
+      await rodar(b.deps);
+      expect(b.pedidos.p1[0]).toMatchObject({ verba_final_objeto: "camp-nova", verba_final_erro: expect.any(String) });
+      expect(b.eventos[0]).toMatchObject({ tipo: "verba_ultima_semana", detalhe: { erro: expect.any(String) } });
+    });
   });
 });

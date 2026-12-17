@@ -25,6 +25,11 @@
 // Cada id da Meta é gravado na peça na hora em que nasce: a tentativa seguinte continua de onde
 // parou, e o anúncio é procurado pelo nome antes de ser criado (nunca dois com o mesmo nome).
 //
+// 17/12/2026 (verba da aula, pedido do diretor): com as duas partes da verba no pedido, a campanha (ou o
+// conjunto, quando a verba é dele) nasce com a verba por dia da 1ª parte (`orcamento_diario`, derivado no
+// banco) ou, subindo já na última semana, com a dela; e a agenda (`cumprirVerba`) troca para a da última
+// semana à 0h de Brasília do 1º dos últimos 7 dias (`trafego_verba_devida`).
+//
 // Erro passageiro (limite de chamadas, Meta fora do ar, tempo esgotado) volta para a fila e tenta de
 // novo na próxima rodada do cron (a trava de 4 min é o intervalo); erro de verdade (link recusado,
 // imagem fora do padrão, sem permissão) para a peça com a mensagem da Meta para quem clicou ver.
@@ -86,6 +91,11 @@ export interface PedidoDaPeca {
   /** Conjunto novo: 'reuniao' = lead qualificado, 'lead' = lead simples; null = copia o modelo como ele é. */
   otimizacao?: Otimizacao | null;
   /**
+   * 17/12/2026, verba da aula: a verba por dia da última semana (R$ ÷ 7, do banco). Subindo nela (a partir da 0h
+   * do 6º dia antes da parada), a campanha/conjunto já nasce com esta. null = pedido sem a programação.
+   */
+  verba_ultima_semana_dia?: number | string | null;
+  /**
    * 12/12/2026, "Refazer a subida": ids (campanha, conjunto, anúncio) que subiram no lugar errado e foram
    * descartados. A busca pelo nome não os reaproveita (o anúncio novo tem o mesmo nome reservado).
    */
@@ -126,6 +136,20 @@ export interface AcaoDaAgenda {
   acao: "ligar" | "pausar";
 }
 
+/** A troca da verba da última semana (verba da aula, 17/12/2026), de `trafego_verba_devida`. */
+export interface VerbaDevida {
+  pedido_id: string;
+  task_id: string | null;
+  ad_account_id: string | null;
+  /** O que o "Subir na Meta" criou: a verba mora na campanha (verba na campanha) ou no conjunto. */
+  campanha_id: string | null;
+  conjunto_id: string | null;
+  /** A verba por dia da última semana, em reais. */
+  verba: number | string;
+  /** O 1º dos últimos 7 dias (`aaaa-mm-dd`). */
+  virada: string;
+}
+
 export interface Midia {
   bytes: Uint8Array;
   nome: string;
@@ -154,6 +178,8 @@ export interface Dependencias {
   gravarPedido: (pedidoId: string, campos: Record<string, unknown>) => Promise<void>;
   statusInicial: (criativoId: string) => Promise<StatusInicial>;
   agendaDevida: () => Promise<AcaoDaAgenda[]>;
+  /** As trocas de verba da última semana que já venceram (verba da aula). */
+  verbaDevida: () => Promise<VerbaDevida[]>;
   registrarAcao: (a: RegistroDeAcao) => Promise<void>;
   registrarEvento: (pedidoId: string, taskId: string | null, tipo: string, detalhe: Record<string, unknown>) => Promise<void>;
   /** Os bytes da imagem (Storage, anexo ou Drive). */
@@ -740,8 +766,16 @@ async function acharPorNome(deps: Dependencias, token: string, conta: string, ca
   return (j.data ?? []).find((o) => o.name === nome && !ignorar?.has(o.id))?.id ?? null;
 }
 
-/** A verba por dia do pedido em centavos (a Meta conta na menor unidade da moeda). null = sem verba. */
-function verbaEmCentavos(p: PedidoDaPeca): number | null {
+/**
+ * A verba por dia do pedido em centavos (a Meta conta na menor unidade da moeda). null = sem verba.
+ * Verba da aula (17/12/2026): a partir da 0h (Brasília) do 1º dos últimos 7 dias, a da última semana.
+ */
+export function verbaEmCentavos(p: PedidoDaPeca, agora: number): number | null {
+  const final = Number(p.verba_ultima_semana_dia);
+  const virada = p.data_parada ? meiaNoiteEmBrasilia(p.data_parada, -6) : null;
+  if (p.verba_ultima_semana_dia != null && Number.isFinite(final) && final > 0 && virada !== null && agora >= virada) {
+    return Math.round(final * 100);
+  }
   const verba = Number(p.orcamento_diario);
   return Number.isFinite(verba) && verba > 0 ? Math.round(verba * 100) : null;
 }
@@ -751,7 +785,7 @@ function verbaEmCentavos(p: PedidoDaPeca): number | null {
  * especial, lance e o jeito da verba vêm do modelo), com o nome do pedido e, se a verba é da campanha,
  * a verba por dia do pedido.
  */
-async function criarCampanha(deps: Dependencias, token: string, conta: string, p: PedidoDaPeca): Promise<string> {
+async function criarCampanha(deps: Dependencias, token: string, conta: string, p: PedidoDaPeca, agora: number): Promise<string> {
   const modelo = limpo(p.meta_campanha_modelo_id);
   const nome = limpo(p.campanha_nome);
   if (!modelo) throw new ErroSubida("Escolha no pedido de qual campanha copiar a campanha nova.", false);
@@ -773,18 +807,18 @@ async function criarCampanha(deps: Dependencias, token: string, conta: string, p
   if (!id) throw new ErroSubida("A Meta copiou a campanha mas não devolveu o código dela. Confira no Gerenciador antes de tentar de novo.", false);
   const ajuste: Params = { name: nome };
   // Verba na campanha só quando o modelo tem verba na campanha (sem ela, a verba vai no conjunto).
-  const centavos = verbaEmCentavos(p);
+  const centavos = verbaEmCentavos(p, agora);
   if (Number(m.daily_budget) > 0 && centavos) ajuste.daily_budget = centavos;
   await chamarMeta(deps, token, "POST", id, ajuste, conta);
   return id;
 }
 
 /** A campanha nova do pedido: a já criada (nesta rodada ou gravada) ou uma cópia nova do modelo. */
-async function campanhaNova(deps: Dependencias, r: Rodada, token: string, conta: string, peca: PecaNaFila): Promise<string> {
+async function campanhaNova(deps: Dependencias, r: Rodada, token: string, conta: string, peca: PecaNaFila, agora: number): Promise<string> {
   const p = peca.pedido;
   const conhecida = r.campanhas.get(peca.pedido_id) ?? limpo(p.meta_campanha_criada_id);
   if (conhecida) return conhecida;
-  const id = await criarCampanha(deps, token, conta, p);
+  const id = await criarCampanha(deps, token, conta, p, agora);
   await deps.gravarPedido(peca.pedido_id, { meta_campanha_criada_id: id });
   r.campanhas.set(peca.pedido_id, id);
   await deps.registrarAcao({
@@ -835,7 +869,7 @@ async function criarConjunto(
   const ja = await acharPorNome(deps, token, conta, `${campanha}/adsets`, nome, descartadosDe(p));
   if (ja) return { id: ja, jeito: "copia" };
 
-  const centavos = verbaEmCentavos(p);
+  const centavos = verbaEmCentavos(p, agora);
   // Verba no conjunto só quando o modelo tem verba no conjunto (com verba na campanha, quem manda é ela).
   const verbaNoConjunto = Number(m.daily_budget) > 0;
   const doModelo = otimizacaoDoConjunto(m);
@@ -899,7 +933,7 @@ async function conjuntoAlvo(deps: Dependencias, r: Rodada, token: string, conta:
   if (!(await deps.pegarConjunto(peca.pedido_id))) return null;
   try {
     // Campanha nova: criada debaixo da mesma trava do conjunto, antes dele.
-    const destino = p.campanha_modo === "nova" ? await campanhaNova(deps, r, token, conta, peca) : undefined;
+    const destino = p.campanha_modo === "nova" ? await campanhaNova(deps, r, token, conta, peca, agora) : undefined;
     const { id, jeito } = await criarConjunto(deps, token, conta, p, agora, destino);
     await deps.gravarPedido(peca.pedido_id, { meta_adset_criado_id: id, conjunto_criando_em: null });
     r.conjuntos.set(peca.pedido_id, id);
@@ -1116,6 +1150,8 @@ export async function subirPeca(deps: Dependencias, r: Rodada, peca: PecaNaFila)
 
 export interface ResumoDaRodada {
   agenda: { ligados: number; pausados: number; erros: number };
+  /** Verba da aula: trocas da verba da última semana feitas nesta rodada. */
+  verba: { trocadas: number; erros: number };
   pecas: { criados: number; processando: number; esperando: number; tentar_de_novo: number; erros: number };
   erros: string[];
   parouPorLimite: boolean;
@@ -1155,6 +1191,65 @@ export async function cumprirAgenda(deps: Dependencias, r: Rodada, resumo: Resum
 }
 
 // ---------------------------------------------------------------------------------------------
+// Verba da aula (17/12/2026): a troca da verba na última semana
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * À 0h (Brasília) do 1º dos últimos 7 dias, a verba por dia da campanha que o sistema criou (verba na
+ * campanha) ou do conjunto que ele criou (verba no conjunto) passa a ser a da última semana. Uma vez por
+ * campanha/conjunto (`verba_final_objeto`): quem mexer na verba depois, no Gerenciador, não é desfeito.
+ * Sem verba nem na campanha nem no conjunto criados (conjunto novo numa campanha que já existia, com a verba
+ * nela), o sistema não mexe e diz por quê. Erro de verdade encerra a troca com o motivo; passageiro tenta na
+ * próxima rodada.
+ */
+export async function cumprirVerba(deps: Dependencias, r: Rodada, resumo: ResumoDaRodada): Promise<void> {
+  const devidas = await deps.verbaDevida();
+  for (const v of devidas) {
+    const conta = contaSemPrefixo(v.ad_account_id ?? "");
+    const centavos = Math.round(Number(v.verba) * 100);
+    const agoraIso = () => new Date(deps.agora?.() ?? Date.now()).toISOString();
+    let alvo: { nivel: "campanha" | "conjunto"; id: string } | null = null;
+    try {
+      if (!conta) throw new ErroSubida("O pedido está sem conta de anúncio.", false);
+      if (!(centavos > 0)) throw new ErroSubida("O pedido está sem a verba da última semana.", false);
+      const token = await tokenDa(deps, r, conta);
+      if (!token) throw new ErroSubida(`A conta ${conta} não está ligada ao sistema (sem token ativo).`, false);
+      let antes = 0;
+      for (const [nivel, id] of [["campanha", limpo(v.campanha_id)], ["conjunto", limpo(v.conjunto_id)]] as const) {
+        if (!id) continue;
+        const o = await chamarMeta<{ daily_budget?: string; lifetime_budget?: string }>(
+          deps, token, "GET", id, { fields: "daily_budget,lifetime_budget" }, conta,
+        );
+        if (Number(o.daily_budget) > 0) { alvo = { nivel, id }; antes = Number(o.daily_budget); break; }
+        if (Number(o.lifetime_budget) > 0) {
+          alvo = { nivel, id };
+          throw new ErroSubida(`${nivel === "campanha" ? "A campanha" : "O conjunto"} usa verba total, e a verba da aula é por dia. Mude a verba direto no Gerenciador.`, false);
+        }
+      }
+      if (!alvo) {
+        throw new ErroSubida("A verba não está na campanha nem no conjunto que o sistema criou (é a da campanha que já existia): mude direto no Gerenciador.", false);
+      }
+      if (antes !== centavos) await chamarMeta(deps, token, "POST", alvo.id, { daily_budget: centavos }, conta);
+      await deps.gravarPedido(v.pedido_id, { verba_final_em: agoraIso(), verba_final_objeto: alvo.id, verba_final_erro: null });
+      await deps.registrarEvento(v.pedido_id, v.task_id, "verba_ultima_semana", {
+        nivel: alvo.nivel, objeto_id: alvo.id, antes: antes / 100, depois: centavos / 100, virada: v.virada,
+      });
+      resumo.verba.trocadas++;
+    } catch (e) {
+      const erro = e instanceof ErroSubida ? e : new ErroSubida(e instanceof Error ? e.message : String(e), true);
+      resumo.verba.erros++;
+      resumo.erros.push(`verba da última semana (${v.pedido_id}): ${erro.message}`);
+      if (erro.pausaDaMeta) { resumo.parouPorLimite = true; return; }
+      if (!erro.transitorio) {
+        const objeto = alvo?.id ?? limpo(v.campanha_id) ?? limpo(v.conjunto_id);
+        await deps.gravarPedido(v.pedido_id, { verba_final_em: agoraIso(), verba_final_objeto: objeto, verba_final_erro: erro.message });
+        await deps.registrarEvento(v.pedido_id, v.task_id, "verba_ultima_semana", { erro: erro.message, objeto_id: objeto, virada: v.virada }).catch(() => {});
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // A rodada
 // ---------------------------------------------------------------------------------------------
 
@@ -1164,12 +1259,14 @@ export async function rodar(deps: Dependencias, opcoes: { pedidoId?: string | nu
   const r = novaRodada();
   const resumo: ResumoDaRodada = {
     agenda: { ligados: 0, pausados: 0, erros: 0 },
+    verba: { trocadas: 0, erros: 0 },
     pecas: { criados: 0, processando: 0, esperando: 0, tentar_de_novo: 0, erros: 0 },
     erros: [],
     parouPorLimite: false,
   };
 
   await cumprirAgenda(deps, r, resumo);
+  if (!resumo.parouPorLimite) await cumprirVerba(deps, r, resumo);
 
   while (!resumo.parouPorLimite && relogio() < prazo - FOLGA_MS) {
     const lote = await deps.pegarFila(opcoes.pedidoId ?? null, 2);

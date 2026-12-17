@@ -5,7 +5,8 @@
 //     quem clicou (diretoria ou gestor de tráfego: `trafego_pode_operar_meta`):
 //       { "acao": "rodar", "pedido_id": "…" }
 //   - o cron `trafego-subir-meta` (a cada 2 min, só quando há trabalho), pelo cabeçalho X-Cron-Token
-//     (segredo em app_secrets): continua a fila, confere vídeo processando e cumpre a agenda.
+//     (segredo em app_secrets): continua a fila, confere vídeo processando e cumpre a agenda (e, desde
+//     17/12/2026, a troca da verba da aula na última semana).
 // O token da Meta é o de meta_accounts e não sai do servidor.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
@@ -137,6 +138,11 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.rpc("trafego_agenda_devida");
       if (error) throw new Error(`agenda: ${error.message}`);
       return (data ?? []) as Awaited<ReturnType<Dependencias["agendaDevida"]>>;
+    },
+    verbaDevida: async () => {
+      const { data, error } = await admin.rpc("trafego_verba_devida");
+      if (error) throw new Error(`verba: ${error.message}`);
+      return (data ?? []) as Awaited<ReturnType<Dependencias["verbaDevida"]>>;
     },
     registrarAcao: async (a) => {
       await admin.from("trafego_meta_acoes").insert({ ...a, feito_por: a.feito_por ?? null });
