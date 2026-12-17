@@ -112,3 +112,11 @@ export function variavelSemValorSaiEmBranco(contexto: string | undefined): boole
 export function emailEhMarketing(contexto: string | undefined, usoModelo: string | null) {
   return contexto === "campanha" || (contextoDeAutomacao(contexto) && usoModelo === "marketing");
 }
+
+/**
+ * Contextos que obedecem à trava da nutrição (17/12/2026). O webhook de captação (a pessoa acabou de
+ * se cadastrar) e o SAC (aluno) ficam fora, de propósito.
+ */
+export function contextoNaNutricao(contexto: string | undefined): boolean {
+  return contexto === "campanha" || contexto === "fluxo" || contexto === "automacao_crm";
+}

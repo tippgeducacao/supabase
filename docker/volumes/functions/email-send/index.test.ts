@@ -18,6 +18,7 @@ let cargoUsuario: string;
 // Reserva da conta Resend (14/10/2026): resposta de `email_resend_cota_liberar` e chamadas feitas.
 let cota: { data: unknown; error: { message: string } | null };
 let rpcs: Array<[string, unknown]>;
+let trava: { data: string | null; error: { message: string } | null };
 
 beforeAll(async () => {
   vi.stubGlobal("Deno", { env: { get: (k: string) => env?.[k] }, serve: (handler: typeof atender) => { atender = handler; } });
@@ -32,6 +33,7 @@ beforeEach(() => {
   usuarioAtivo = true; usuarioValido = true; cargoUsuario = "admin";
   cota = { data: { liberado: true, uso: 64634, teto: 195000, limite_plano: 200000, reserva_externa: 5000 }, error: null };
   rpcs = [];
+  trava = { data: null, error: null };
   fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ id: "resend-1" })));
   vi.stubGlobal("fetch", fetcher);
   ambiente.criarCliente.mockReturnValue({
@@ -41,6 +43,7 @@ beforeEach(() => {
       rpcs.push([nome, args]);
       if (nome === "email_resend_cota_liberar") return cota;
       if (nome === "email_resend_cota_registrar") return { data: null, error: null };
+      if (nome === "crm_nutricao_trava") return trava;
       return nome === "email_marketing_pode_gerir"
         ? { data: usuarioAtivo && args.p_usuario === "usuario-1" && ["admin", "diretor"].includes(cargoUsuario), error: null }
         : { data: args.role_name === cargoUsuario, error: null };
@@ -140,6 +143,20 @@ describe("email-send integrado ao Resend", () => {
   it("sem a marca variaveis_html a variável continua escapada — o padrão não mudou", async () => {
     expect((await atender(pedidoTcc())).status).toBe(200);
     expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).html).toContain("&lt;ul&gt;&lt;li&gt;Termo");
+  });
+
+  it("trava da nutrição ligada impede o envio de campanha (17/12/2026)", async () => {
+    trava = { data: "parado", error: null };
+    expect(await (await atender(requisicao())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "nutricao_parado" });
+    expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_canal: "email", p_email: "aluno@exemplo.com" })]);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(insercoes).toBe(0);
+  });
+
+  it("erro na trava da nutrição deixa o envio seguir (economia, não consentimento)", async () => {
+    trava = { data: null, error: { message: "fora do ar" } };
+    expect((await atender(requisicao())).status).toBe(200);
+    expect(fetcher).toHaveBeenCalled();
   });
 
   it("supressão impede envio e criação de log", async () => {

@@ -18,7 +18,7 @@ import { urlPublicaEmail } from "../_shared/urlPublicaEmail.ts";
 import { ErroEnvio, obterProvedor, provedorEfetivo } from "../_shared/emailProviders/index.ts";
 import { buscarSupressao, supressaoSeAplica } from "../_shared/supressao.ts";
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
-import { contextoDeAutomacao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
+import { contextoDeAutomacao, contextoNaNutricao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
 import { resolverModeloCampanhaAB } from "./campanhaAB.ts";
 import { expandirVariaveis, renderizarTags } from "../_shared/emailBuilder/mergeTags.ts";
 import { respostaOpcoesCampanhas } from "../_shared/emailCampanhasCapacidades.ts";
@@ -327,6 +327,23 @@ Deno.serve(async (req) => {
       if (suprimido) {
         return new Response(JSON.stringify({
           ok: true, suprimido: true, motivo: suprimido.motivo,
+          destinatario: payload.destinatario_email,
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
+
+    // Nutrição (17/12/2026): lead parado, mensal que já recebeu no mês ou no teto não recebe
+    // e-mail de marketing. A regra e o modo (simulação/ligado) moram em `crm_nutricao_trava`.
+    // Erro na trava deixa o envio seguir: é economia, não consentimento (esse é a supressão acima).
+    if (ehCampanha && contextoNaNutricao(payload.contexto_tipo)) {
+      const { data: travado, error: erroTrava } = await supabaseAdmin.rpc("crm_nutricao_trava", {
+        p_canal: "email", p_lead_id: null, p_email: payload.destinatario_email,
+        p_telefone: null, p_contexto: payload.contexto_tipo,
+      });
+      if (erroTrava) console.error("email-send: trava da nutrição falhou", erroTrava.message);
+      else if (travado) {
+        return new Response(JSON.stringify({
+          ok: true, suprimido: true, motivo: `nutricao_${travado}`,
           destinatario: payload.destinatario_email,
         }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }

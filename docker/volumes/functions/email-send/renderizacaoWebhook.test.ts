@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextoDeAutomacao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
+import { contextoDeAutomacao, contextoNaNutricao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
 
 const modelo = {
   assunto: "Olá, {{nome}}", corpoHtml: '<p>Olá, {{nome}}</p><a href="{{link}}">Curso</a>',
@@ -124,5 +124,12 @@ describe("renderização de e-mail do webhook", () => {
     // Não é falta de dado: descadastro no assunto e filtro desconhecido seguem recusados.
     expect(() => renderizarEmailWebhook({ ...cadastro, semValorEmBranco: true, assunto: "{{descadastro_url}}" })).toThrow();
     expect(() => renderizarEmailWebhook({ ...cadastro, semValorEmBranco: true, corpoHtml: "<p>{{nome | maiusculo}}</p>" })).toThrow();
+  });
+});
+
+describe("contextos da trava da nutrição (17/12/2026)", () => {
+  it("campanha, fluxo e automação de funil entram; captação e SAC ficam fora", () => {
+    expect(["campanha", "fluxo", "automacao_crm"].every(contextoNaNutricao)).toBe(true);
+    expect(["webhook", "automacao_sac", "lead", "teste", undefined].some(contextoNaNutricao)).toBe(false);
   });
 });
