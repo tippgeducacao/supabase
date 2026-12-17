@@ -63,12 +63,23 @@ export function numerosDoTexto(texto: string): NumeroLido[] {
   return out;
 }
 
+/** Inteiro antes de "ponto(s)"/"pts" (fora "pontos de ação", "pontos fortes"…, que são contagem). */
+const PONTO_INTEIRO = new RegExp(
+  String.raw`(?<![A-Za-z_\d.,])(\d+(?:\.\d{3})*)(?![.,]?\d)` +
+  String.raw`(?=\s?(?:pontos?|pts)(?![A-Za-zÀ-ú])(?!\s+(?:de\s+(?:ação|atenção|melhoria|contato)|fortes|fracos)))`,
+  "g",
+);
+
 /**
  * Regra de ouro 5 (2 casas sempre): a IA às vezes copia 17.5 da entrada como "17,5". Número com
- * uma casa só ganha a segunda ("17,5" → "17,50"). Códigos (I04,5) e contagens não mudam.
+ * uma casa só ganha a segunda ("17,5" → "17,50"). Ponto nunca é contagem: inteiro antes de
+ * "ponto(s)"/"pts" ganha ",00" ("× 2 = 20 pontos" → "20,00 pontos"; a conta do C04 do SDR, desde
+ * 17/12/2026, tem muito ponto inteiro). Códigos (I04,5) e contagens não mudam.
  */
 export function duasCasas(texto: string): string {
-  return String(texto ?? "").replace(/(?<![A-Za-z_\d])(\d+(?:\.\d{3})*),(\d)(?!\d)/g, "$1,$20");
+  return String(texto ?? "")
+    .replace(/(?<![A-Za-z_\d])(\d+(?:\.\d{3})*),(\d)(?!\d)/g, "$1,$20")
+    .replace(PONTO_INTEIRO, "$1,00");
 }
 
 /** Todos os números que a IA pode citar: os da entrada e os das orientações da função. */

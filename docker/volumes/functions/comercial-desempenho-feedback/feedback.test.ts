@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { type Base, caminhoAteMeta, type FaixaBase, type IndicadorBase, montarEntrada, prioridadesDoPlano, type ValorBase } from "./entrada.ts";
 import { conferirSaida, duasCasas, numerosDoTexto, type Saida } from "./conferir.ts";
-import { textosModelo } from "./modelos.ts";
+import { completarPontos, textosModelo } from "./modelos.ts";
 import { ORIENTACOES } from "./prompt.ts";
 
 const faixa = (verde_min: number | null, verde_max: number | null, amarelo_min: number | null = null,
@@ -250,5 +250,45 @@ describe("duasCasas (regra de ouro 5)", () => {
     expect(duasCasas("Meta em 218,75% (17,5 pontos para 8).")).toBe("Meta em 218,75% (17,50 pontos para 8).");
     expect(duasCasas("1.260,5 interações; I04,5; 16/12; 2h40; 35 indicações")).toBe("1.260,50 interações; I04,5; 16/12; 2h40; 35 indicações");
     expect(duasCasas("47,22% e 0,5 por dia")).toBe("47,22% e 0,50 por dia");
+  });
+  it("ponto inteiro ganha ,00 (17/12/2026: a IA escreveu \"20 pontos\" na conta do C04)", () => {
+    expect(duasCasas("A pontuação foi 24,60 (10 reuniões que aconteceram × 2 = 20 pontos, 1 conversão e 3,60 de extras)."))
+      .toBe("A pontuação foi 24,60 (10 reuniões que aconteceram × 2 = 20,00 pontos, 1 conversão e 3,60 de extras).");
+    expect(duasCasas("1 ponto, 40 pts, 1.260 pontos e 17,5 pontos")).toBe("1,00 ponto, 40,00 pts, 1.260,00 pontos e 17,50 pontos");
+    expect(duasCasas("6 pontos percentuais")).toBe("6,00 pontos percentuais");
+  });
+  it("contagem com a palavra ponto não muda", () => {
+    const fica = "3 pontos de ação, 2 pontos de atenção, 2 pontos fortes, 40,00 pontos, I04 pontos, 10 reuniões, 2 pontual";
+    expect(duasCasas(fica)).toBe(fica);
+  });
+});
+
+describe("completarPontos (um ponto de ação por amarelo/vermelho)", () => {
+  const b = (): Base => ({
+    ...sdrReativacaoB(),
+    funcao: "SDR_CAPTACAO",
+    indicadores: [ind("C02", "num", 1, "faixa", false), ind("C04", "pts", null, "faixa", true)],
+    valores: {
+      C02: val(9, "amarelo", faixa(10, null, 8, 9.99)),
+      C04: {
+        ...val(24.6, "vermelho", faixa(40, null, 32, 39.99)),
+        detalhe: { reunioes: 10, pts_reunioes: 20, conversoes: 1, extras: 3.6, venda_rapida: 0, meta_oficial: 40 },
+      },
+    },
+  });
+  it("indicador que a IA pulou ganha o ponto do modelo, na ordem dos indicadores; o texto da IA fica", () => {
+    const e = montarEntrada(b());
+    const modelo = textosModelo(e, { C02: "num", C04: "pts" }, "C04");
+    const ia: Saida = { ...modelo, pontos_acao: [{ codigo: "C02", texto: "Texto da IA.", impacto: "Impacto da IA." }] };
+    const r = completarPontos(ia, modelo);
+    expect(r.pontos_acao.map((p) => p.codigo)).toEqual(["C02", "C04"]);
+    expect(r.pontos_acao[0].texto).toBe("Texto da IA.");
+    expect(r.pontos_acao[1].texto).toBe("24,60 pontos; faltaram 15,40. Isso equivale a 8 reuniões que aconteceram.");
+    expect(conferirSaida(r, e, ORIENTACOES.SDR_CAPTACAO)).toMatchObject({ ok: true });
+  });
+  it("sem falta, devolve a mesma saída", () => {
+    const e = montarEntrada(b());
+    const modelo = textosModelo(e, { C02: "num", C04: "pts" }, "C04");
+    expect(completarPontos(modelo, modelo)).toBe(modelo);
   });
 });

@@ -171,6 +171,20 @@ function resumo(e: Entrada, u: Unidades, principal: string | undefined): string 
   return partes.join(" ");
 }
 
+/**
+ * O Anexo A pede um ponto de ação por indicador AMARELO ou VERMELHO, mas a IA às vezes pula um
+ * (17/12/2026: o C04 vermelho da Brenda foi parar dentro do ponto do C02). O texto da IA fica;
+ * o indicador que ficou sem ponto ganha o ponto do modelo, na ordem dos indicadores.
+ */
+export function completarPontos(ia: Saida, modelo: Saida): Saida {
+  const tem = new Set(ia.pontos_acao.map((p) => p.codigo));
+  if (modelo.pontos_acao.every((p) => tem.has(p.codigo))) return ia;
+  const daIa = new Map(ia.pontos_acao.map((p) => [p.codigo, p]));
+  const ordem = modelo.pontos_acao.map((p) => daIa.get(p.codigo) ?? p);
+  const extras = ia.pontos_acao.filter((p) => !modelo.pontos_acao.some((m) => m.codigo === p.codigo));
+  return { ...ia, pontos_acao: [...ordem, ...extras] };
+}
+
 export function textosModelo(e: Entrada, unidades: Unidades, principal?: string): Saida {
   const foco = e.indicadores.find((i) => i.codigo === e.prioridades_plano[0]);
   return {

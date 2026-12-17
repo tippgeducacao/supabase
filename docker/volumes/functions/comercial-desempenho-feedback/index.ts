@@ -18,7 +18,7 @@ import { modeloVigente, SONNET_ATUAL, textoDaResposta } from "../_shared/claudeM
 import { tirarTravessao } from "../_shared/limparSaidaIA.ts";
 import { type Base, montarEntrada, type Entrada, type Unidade } from "./entrada.ts";
 import { conferirSaida, duasCasas, type Saida } from "./conferir.ts";
-import { textosModelo } from "./modelos.ts";
+import { completarPontos, textosModelo } from "./modelos.ts";
 import { ORIENTACOES, promptDoSistema, SCHEMA_SAIDA, VERSAO_PROMPT } from "./prompt.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -128,7 +128,9 @@ async function gerarUma(admin: Db, apiKey: string | null, semana: string, usuari
     if (c.motivo.startsWith("número")) break; // número inventado: direto para os modelos (capítulo 12)
   }
   const origem: "ia" | "modelo" = saida ? "ia" : "modelo";
-  const texto = saida ?? textosModelo(entrada, unidades, principal);
+  const modelo = textosModelo(entrada, unidades, principal);
+  // Indicador amarelo/vermelho que a IA deixou sem ponto de ação ganha o do modelo.
+  const texto = saida ? completarPontos(saida, modelo) : modelo;
 
   const { error: eg } = await admin.rpc("comercial_desempenho_feedback_gravar", {
     p_semana: semana,
