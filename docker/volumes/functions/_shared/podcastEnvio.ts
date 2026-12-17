@@ -193,14 +193,24 @@ export async function enviarModeloPodcast(admin: any, a: {
   params: ParametroWa[];
   sac: { professorId: string; telefone?: string | null; nome?: string | null; podcastId?: string | null };
   enviadaEm?: string;
+  /** Documento no cabeçalho do modelo (ex.: o comprovante em pagamento_comprovante_host). */
+  documento?: { link: string; filename?: string | null } | null;
 }): Promise<{ ok: boolean; wamid: string | null; erro?: unknown }> {
   try {
+    const components: unknown[] = [];
+    if (a.documento?.link) {
+      components.push({
+        type: "header",
+        parameters: [{ type: "document", document: { link: a.documento.link, ...(a.documento.filename ? { filename: a.documento.filename } : {}) } }],
+      });
+    }
+    components.push({ type: "body", parameters: a.params });
     const r = await fetch(`${META_GRAPH}/${a.wa.phone_number_id}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${a.wa.access_token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         messaging_product: "whatsapp", to: a.to, type: "template",
-        template: { name: a.tpl.nome, language: { code: a.tpl.idioma || "pt_BR" }, components: [{ type: "body", parameters: a.params }] },
+        template: { name: a.tpl.nome, language: { code: a.tpl.idioma || "pt_BR" }, components },
       }),
     });
     const resp = await r.json().catch(() => ({} as any));
