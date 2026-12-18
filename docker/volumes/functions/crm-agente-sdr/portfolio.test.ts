@@ -22,7 +22,7 @@ describe('envio do portfólio', () => {
     const r = await enviarPortfolio(ctx as any, 'tu_1', enviar as any);
     const corpo = JSON.parse((enviar.mock.calls[0] as any[])[1].body);
     expect(corpo).toMatchObject({ telefone: '5546988166051', tipo: 'document', mime_type: 'application/pdf', wa_account_id: 'conta-1' });
-    expect(String(corpo.anexo_url)).toMatch(/Portifolio_2026\.pdf$/);
+    expect(String(corpo.anexo_url)).toMatch(/PORTIFOLIO_ATUALIZADO\.pdf$/);
     expect(r).toMatchObject({ id: 'tu_1', portfolio_enviado: true });
     expect(String(r.resultado)).toContain(FALA_DEPOIS_DO_PORTFOLIO);
   });

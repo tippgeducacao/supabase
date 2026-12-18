@@ -43,8 +43,10 @@ export function linkDoWhatsapp(numeroDisplay: string | null | undefined): string
 export const IG_RECIBO_TEMPLATE = "cadastro_pos_registrado_utility";
 export const IG_RECIBO_IDIOMA = "pt_BR";
 
+// 18/12/2026: o portfólio foi atualizado em 17/12 com OUTRO nome de arquivo e o antigo (Portifolio_2026.pdf) saiu do
+// bucket; a IA seguiu mandando o endereço morto. Trocar o arquivo no bucket com outro nome exige trocar aqui.
 export const IG_PORTFOLIO_URL =
-  "https://api.ppgeducacao.site/storage/v1/object/public/materiais-comerciais/Portifolio_2026.pdf";
+  "https://api.ppgeducacao.site/storage/v1/object/public/materiais-comerciais/PORTIFOLIO_ATUALIZADO.pdf";
 export const IG_PORTFOLIO_ARQUIVO = "Portfolio PPGVET 2026.pdf";
 export const IG_PORTFOLIO_LEGENDA = "Aqui está o portfólio das nossas pós-graduações que você pediu no Instagram 📄";
 
