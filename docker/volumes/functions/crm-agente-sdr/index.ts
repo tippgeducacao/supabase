@@ -52,6 +52,7 @@ import { AULA_V2_ABERTURA, AULA_V2_REGRAS, varsAulaV2 } from './prompts-aula-v2.
 import { aulaV2Ligada, contextoAulaV2, toolsDaAulaV2 } from './aulaV2.ts';
 import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente, LINK_ESCOLA_GRATUITA } from './escolaGratuita.ts';
 import { CHAVE_DESPEDIDA_COM_PLATAFORMAS, comPlataformasNaDespedida } from './despedidaComPlataformas.ts';
+import { CHAVE_FORA_DO_ASSUNTO, comForaDoAssunto } from './foraDoAssunto.ts';
 import { encerramentoDeclarado, incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, textoHorarioTravado, type ConfirmacaoAgendamento,
@@ -1154,6 +1155,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const INSTRUCAO_POS_PAUSA = instrucaoPosPausa(estaNaEscola, ctx.regrasV2 === true);
   // Despedida com a Central de Talentos e a Academy (despedidaComPlataformas.ts), pela chave de ensaio.
   const despedidaComPlataformas = await chaveDeEnsaioLigada(supabase, CHAVE_DESPEDIDA_COM_PLATAFORMAS, telefone);
+  // Assunto de fora da PPG (foraDoAssunto.ts): bloco no fim do prompt, pela chave de ensaio. Webchat tem prompt próprio.
+  const foraDoAssunto = ctx.canal !== 'webchat' && await chaveDeEnsaioLigada(supabase, CHAVE_FORA_DO_ASSUNTO, telefone);
   // ▸ Casos especiais preparados antes do loop: lead que só reagiu com emoji, IA que ficou calada,
   //   oferta de "te chamo na próxima turma" (desliga o follow-up). Cada um com o incidente que o criou.
   // Reação sem texto (caso Peterson) e a instrução dela: regrasDaRodada.ts.
@@ -1479,9 +1482,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       : ctx.semPosDefinida && ficha?.texto ? fichaSemPos(ficha.texto) : ficha?.texto;
     const pedidoPrincipal = {
       // O texto por etapa é só nosso; o prompt inteiro já leva o nome do lead, e um lead João não vira outro nome.
-      promptAgente: !ctx.personaDoNumero ? (volta ? volta.promptAgente : promptAgente)
+      promptAgente: comForaDoAssunto(!ctx.personaDoNumero ? (volta ? volta.promptAgente : promptAgente)
         : volta ? comNomeDoAgente(volta.promptAgente, ctx.personaDoNumero)
-        : leadSeChamaJoao(lead?.nome) ? promptAgente : comNomeDoAgente(promptAgente, ctx.personaDoNumero),
+        : leadSeChamaJoao(lead?.nome) ? promptAgente : comNomeDoAgente(promptAgente, ctx.personaDoNumero), foraDoAssunto),
       ...(volta ? { porEtapa: { bloco: ctx.personaDoNumero ? comNomeDoAgente(volta.bloco, ctx.personaDoNumero) : volta.bloco } } : {}),
       contextoEntregaMateriais,
       // Sem o bloco (leitura falhou), a instrução também fica de fora: ela aponta para ele.
