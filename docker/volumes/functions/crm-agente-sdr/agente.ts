@@ -54,7 +54,7 @@ export type ProvedorIA =
     /** Outro modelo da Anthropic (simulador e piloto `claude_telefones`): troca o `model` e põe `output_config.effort`. */
     modelo?: string; esforco?: string;
     /** Piloto do Claude por telefone, modelo por nota do lead ou recontato (pilotoOpenai.ts): só para a telemetria. */
-    origem?: 'lista' | 'nota' | 'recontato' | 'ab'; nota?: string;
+    origem?: 'lista' | 'nota' | 'ab'; nota?: string;
     /** Chamadas de apoio (roteador, leitura de etapa, leitor de horário) saem por este provedor (pilotoOpenai.ts, `apoio_na_luna`). */
     apoio?: ProvedorIA }
   | { nome: string; formato: 'openai'; base: string; chave: string; modelo: string; esforco: string;

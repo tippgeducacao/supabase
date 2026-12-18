@@ -31,22 +31,6 @@ export async function provedorPelaNota(supabase: any, telefone: string, config: 
 }
 
 /**
- * Recontato sempre no Sonnet 5.5 (10/12/2026, decisão do usuário): o lead em `modo_recontato` (quem não compareceu
- * à reunião) é atendido pelo Sonnet 5.5 seja qual for a nota. Antes, 42% dessas rodadas saíam pelo modelo da OpenAI,
- * porque a escolha olhava só a nota. Erro na leitura = segue a seleção de sempre: nunca deixa o lead sem resposta.
- */
-export async function provedorDoRecontato(supabase: any, telefone: string): Promise<ProvedorIA | null> {
-  try {
-    const jids = phoneVariants(telefone).map((t) => `${t}@s.whatsapp.net`);
-    if (!jids.length) return null;
-    const { data, error } = await supabase.from('cliente_ppg_leads_sdr').select('modo_recontato')
-      .in('remotejid', jids).eq('modo_recontato', true).limit(1);
-    if (error || !Array.isArray(data) || !data.length) return null;
-    return { ...provedorAnthropicModelo('claude-sonnet-5-5'), origem: 'recontato' } as ProvedorIA;
-  } catch { return null; }
-}
-
-/**
  * Balde estável 0–99 do lead, para ligar a Luna numa fatia (`luna_percentual`, 26/09/2026).
  * Pelos 8 últimos dígitos: o 9º dígito e o DDI não mudam o balde, então atendimento e follow-up
  * do mesmo lead caem sempre no mesmo lado — e o grupo de controle é recalculável depois, só com
@@ -136,9 +120,8 @@ export async function selecionarProvedorDoLead(supabase: any, telefone: string):
       const lado = !naLista ? ladoDoTesteAB(telefone, data.ab_modelos_percentual_sonnet) : null;
       if (lado === 'sonnet') return comApoio({ ...provedorAnthropicModelo('claude-sonnet-5-5'), origem: 'ab' } as ProvedorIA);
       if (lado === 'openai') return openaiDaConfig('ab');
-      // Recontato (não compareceu): com o teste desligado, sempre Sonnet 5.5, antes da nota e da Luna.
-      const doRecontato = await provedorDoRecontato(supabase, telefone);
-      if (doRecontato) return comApoio(doRecontato);
+      // Recontato (não compareceu) segue a mesma escolha de todo lead desde 18/12/2026 ("tudo para o Terra"):
+      // a regra "recontato sempre no Sonnet 5.5" de 10/12 saiu junto com o fim do teste A/B.
       // Modelo por nota do lead: vem depois do piloto por telefone e antes da Luna.
       const pelaNota = await provedorPelaNota(supabase, telefone, data);
       if (pelaNota) return comApoio(pelaNota);
