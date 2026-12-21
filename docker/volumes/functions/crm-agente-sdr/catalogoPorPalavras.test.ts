@@ -86,8 +86,8 @@ describe('não é pós nossa, ou o termo é genérico: a busca por palavras não
     expect(buscar(pedido).tipo).toBe('nenhuma');
   });
 
-  it('erro de digitação não casa por palavra (fica para a semelhança, que pergunta "é essa?")', () => {
-    expect(buscar('psicultura').tipo).toBe('nenhuma');
+  it('erro de digitação que não está nas formas curtas não casa por palavra (fica para a semelhança, que pergunta)', () => {
+    expect(buscar('pissicultura').tipo).toBe('nenhuma');
   });
 });
 
@@ -119,10 +119,11 @@ describe('dentro do catálogo (consultarCatalogo)', () => {
     expect(r.status).toBe('curso_confirmado');
     expect(r.curso.nome).toBe('MEDICINA INTEGRATIVA E FITOTERAPIA COM ÊNFASE EM CÃES E GATOS');
     expect(r.instrucao).toContain('O lead disse "Medicina Integrativa": é esta pós.');
-    expect(r.instrucao).toContain('depois pode chamá-la pelo nome curto que ele usou');
+    expect(r.instrucao).toContain('"ah, vc tá falando da pós em medicina integrativa e fitoterapia com ênfase em cães e gatos, né?"');
+    expect(r.instrucao).toContain('Depois pode chamá-la pelo nome curto que ele usou');
   });
 
-  it('sem a chave: continua como era ("não temos essa pós")', async () => {
+  it('sem a chave: não acha pelo nome curto', async () => {
     const r: any = await consultarCatalogo(banco(), 'Medicina Integrativa');
     expect(r.status).toBe('curso_nao_encontrado');
   });
@@ -133,7 +134,7 @@ describe('dentro do catálogo (consultarCatalogo)', () => {
     // No catálogo o MBA aparece com 'MBA' na frente do nome.
     expect(r.opcoes.map((c: any) => c.nome)).toEqual(['MBA GESTÃO DE COOPERATIVAS DE CRÉDITO', 'MBA GESTÃO DE PESSOAS E RH EM COOPERATIVAS DE CRÉDITO']);
     expect(r.instrucao).toContain('Não diga que não temos.');
-    expect(r.instrucao).toContain('pergunte qual delas');
+    expect(r.instrucao).toContain('"vc tá falando do MBA em gestão de cooperativas de crédito ou do MBA em gestão de pessoas e RH em cooperativas de crédito?"');
   });
 
   it('com a chave: "Pós em Cannabis Medicinal Veterinária" casa com o nome exato (era "não confirmei")', async () => {
@@ -146,7 +147,7 @@ describe('dentro do catálogo (consultarCatalogo)', () => {
   it('com a chave: o apelido cadastrado continua valendo antes das palavras', async () => {
     const r: any = await consultarCatalogo(banco({ id: 'c21', via: 'alias' }), '3 em 1', { porPalavras: true });
     expect(r).toMatchObject({ status: 'curso_confirmado', curso: { id: 'c21' } });
-    expect(r.instrucao).not.toContain('nome curto');
+    expect(r.instrucao).toContain('"ah, vc tá falando da pós em reprodução, nutrição e gestão de bovinos (3 em 1), né?"');
   });
 
   it('com a chave: a semelhança apontava uma pós e as palavras dizem outra: valem as palavras', async () => {
@@ -154,9 +155,9 @@ describe('dentro do catálogo (consultarCatalogo)', () => {
     expect(r.curso.nome).toBe('MEDICINA INTEGRATIVA E FITOTERAPIA COM ÊNFASE EM CÃES E GATOS');
   });
 
-  it('com a chave: pedido que não é nosso continua "não temos"; semelhança sem palavra continua "é essa?"', async () => {
+  it('com a chave: pedido que não é nosso não é achado; semelhança sem palavra pergunta "vc tá falando de…, né?"', async () => {
     expect((await consultarCatalogo(banco(), 'Fisioterapia Veterinária', { porPalavras: true }) as any).status).toBe('curso_nao_encontrado');
-    expect((await consultarCatalogo(banco({ id: 'c18', via: 'fuzzy' }), 'psicultura', { porPalavras: true }) as any).status).toBe('curso_nao_confirmado');
+    expect((await consultarCatalogo(banco({ id: 'c18', via: 'fuzzy' }), 'pissicultura', { porPalavras: true }) as any).status).toBe('curso_nao_confirmado');
   });
 });
 

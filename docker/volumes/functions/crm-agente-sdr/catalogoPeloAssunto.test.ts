@@ -66,7 +66,7 @@ describe('no catálogo', () => {
   } as any;
 
   it('com a chave, o pedido sem nome de pós volta com as opções pelo assunto, sem adotar nenhuma', async () => {
-    const r: any = await consultarCatalogo(banco, 'criação de galinha poedeira', { porPalavras: true, peloAssunto: true });
+    const r: any = await consultarCatalogo(banco, 'produção de galinha poedeira e ovos em granja', { porPalavras: true, peloAssunto: true });
     expect(r.status).toBe('pos_pelo_assunto');
     expect(r.opcoes).toHaveLength(1);
     expect(r.opcoes[0].assunto).toContain('produção de ovos');
@@ -75,7 +75,7 @@ describe('no catálogo', () => {
   });
 
   it('sem a chave, segue como antes: pós não encontrada', async () => {
-    const r: any = await consultarCatalogo(banco, 'criação de galinha poedeira', { porPalavras: true });
+    const r: any = await consultarCatalogo(banco, 'produção de galinha poedeira e ovos em granja', { porPalavras: true });
     expect(r.status).toBe('curso_nao_encontrado');
   });
 

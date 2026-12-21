@@ -11,7 +11,7 @@ export const CURSOS_LIVRES_VENDA = [
 ] as const;
 
 const normalizar = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\bcann?abis\b/g, 'cannabis').replace(/\s+/g, ' ').trim();
 
 export const INSTRUCAO_CURSOS_LIVRES_VENDA = `[CURSOS LIVRES À VENDA — gestão, 16/11/2026]
 Oferecemos Gestão Estratégica de Fazendas Leiteiras; Ambiência, Manejo e Sanidade de Frangos de Corte; Curso de Cannabis Medicinal. O VALOR TOTAL de cada curso é R$ 492,50, confirmado pela gestão em 16/11/2026. Não é matrícula, mensalidade ou valor de parcela. Cada curso aceita pessoas com ou sem graduação. São cursos livres, não pós-graduações. Não invente parcelamento, descontos, condições de pagamento à vista, taxa extra, prazo, duração, conteúdo, certificado ou habilitação profissional.

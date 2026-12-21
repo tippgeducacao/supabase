@@ -12,7 +12,11 @@
 //   · de duas a quatro contêm → devolve as opções, para a IA perguntar qual;
 //   · nenhuma, ou muitas (termo genérico) → segue o caminho de antes (apelido, semelhança, "não temos").
 // Todas as palavras precisam estar no nome: "clínica de pequenos animais" não vira Clínica de Bovinos.
-// Os apelidos continuam valendo para sigla e nome que não está no título (BEA, POA, 3 em 1, suinocultura).
+// Siglas e formas curtas (mkt, poa, bea, agro, leite…) viram a palavra do nome antes da busca: siglasDasPos.ts (21/12/2026).
+// Os apelidos do banco continuam valendo para o nome inteiro (formulários, webhooks).
+
+import { cursoDaConversa } from './ganchoLote.ts';
+import { trocarFormasCurtas, trocarSiglas } from './siglasDasPos.ts';
 
 export const CHAVE_CATALOGO_POR_PALAVRAS = 'catalogo_por_palavras';
 
@@ -52,23 +56,86 @@ export type BuscaPorPalavras<C> =
   | { tipo: 'varias'; opcoes: C[] }
   | { tipo: 'nenhuma' };
 
+/** As palavras que contam, com as siglas e formas curtas já trocadas. Vale para o pedido e para o nome. */
+const palavrasComSiglas = (texto: string): string[] => trocarFormasCurtas(palavrasDoNome(trocarSiglas(texto)));
+
+/**
+ * "BEA", "bem estar animal", "comportamento animal": sem dizer de qual animal. São duas pós (companhia e silvestres,
+ * produção), e o apelido do banco leva sempre à primeira. Aqui a IA pergunta qual.
+ */
+export function bemEstarSemDizerQual(pedido: string): boolean {
+  const palavras = palavrasComSiglas(pedido);
+  return palavras.some((p) => p === 'estar' || p === 'comportamento') && palavras.every((p) => ['comportamento', 'bem', 'estar', 'animal'].includes(p));
+}
+
+/** As pós cujo nome contém todas estas palavras. Só palavra genérica não diz qual é. */
+function posQueContem<C extends CursoDoCatalogo>(cursos: readonly C[], palavras: readonly string[]): C[] {
+  if (!palavras.length || palavras.every((p) => GENERICAS.has(p))) return [];
+  return cursos.filter((c) => { const doNome = new Set(palavrasComSiglas(c.nome)); return palavras.every((p) => doNome.has(p)); });
+}
+
+/** "avicultura e suinocultura": dois temas nossos num pedido só. Vale se CADA parte for nossa; "clínica e cirurgia de equinos" não é. */
+function posDeCadaTema<C extends CursoDoCatalogo>(cursos: readonly C[], pedido: string): C[] {
+  const partes = pedido.split(/\s+(?:e|ou)\s+|\s*[,/+]\s*/i).filter((t) => t.trim());
+  if (partes.length < 2) return [];
+  const achadas = partes.map((t) => posQueContem(cursos, palavrasComSiglas(t)));
+  return achadas.every((a) => a.length) ? cursos.filter((c) => achadas.some((a) => a.includes(c))) : [];
+}
+
 /** As pós cujo nome contém TODAS as palavras do pedido. */
 export function buscarPorPalavras<C extends CursoDoCatalogo>(cursos: readonly C[], pedido: string): BuscaPorPalavras<C> {
-  const palavras = palavrasDoNome(pedido);
-  if (!palavras.length || palavras.every((p) => GENERICAS.has(p))) return { tipo: 'nenhuma' };
-  const contem = cursos.filter((c) => { const doNome = new Set(palavrasDoNome(c.nome)); return palavras.every((p) => doNome.has(p)); });
+  const palavras = palavrasComSiglas(pedido);
+  let contem = posQueContem(cursos, palavras);
+  // "medicina integrativa e fitoterapia veterinária": o nome não traz "veterinária", e as outras palavras já dizem qual é.
+  const semVeterinaria = palavras.filter((p) => p !== 'veterinaria');
+  if (!contem.length && semVeterinaria.length >= 2 && semVeterinaria.length < palavras.length) contem = posQueContem(cursos, semVeterinaria);
+  if (!contem.length) contem = posDeCadaTema(cursos, pedido);
   if (contem.length === 1) return { tipo: 'uma', curso: contem[0] };
   if (contem.length >= 2 && contem.length <= MAX_OPCOES) return { tipo: 'varias', opcoes: contem };
   return { tipo: 'nenhuma' };
 }
 
-/** O que a IA faz quando o nome curto cabe em mais de uma pós. */
-export const INSTRUCAO_VARIAS_POS = 'O lead usou um nome curto que cabe em mais de uma pós nossa. Não diga que não temos. '
-  + 'Diga quais são, pelos nomes em opcoes, e pergunte qual delas ele quer conhecer. Não troque o interesse nem ofereça horário antes da resposta.';
+// ── as falas (21/12/2026) ───────────────────────────────────────────────────────────────────────────────────
+// Palavras do Gustavo: "ela vai falar: ah, você está falando da pós, né? Daí fala o nome da pós inteira. E não vai falar
+// não temos um MBA, não temos uma pós, a menos que seja algo totalmente absurdo". A frase "não temos essa pós no
+// catálogo" vinha do retorno da ferramenta, que mandava dizer isso.
 
-/** O que a IA faz quando o nome curto é de uma pós só. */
-export const notaDoNomeCurto = (pedido: string) =>
-  ` O lead disse "${pedido}": é esta pós. Confirme que temos, dizendo o nome completo uma vez; depois pode chamá-la pelo nome curto que ele usou.`;
+/** "da pós em sanidade avícola" / "do MBA em gestão da pecuária leiteira": o nome inteiro, como se fala. */
+export const posNaFala = (nome: string): string => cursoDaConversa(nome)
+  .replace('(3em1)', '(3 em 1)').replace(/\bleitera\b/g, 'leiteira').replace(/\brh\b/g, 'RH').replace(' - ênfase', ', com ênfase');
+/** A fala de quem entendeu o nome curto. */
+export const falaEntendi = (nome: string): string => `ah, vc tá falando ${posNaFala(nome)}, né?`;
+/** A pergunta de quando o nome curto cabe em mais de uma pós. */
+export function falaQualDelas(nomes: readonly string[]): string {
+  const falas = nomes.map(posNaFala);
+  return `vc tá falando ${falas.filter((_, i) => i < falas.length - 1).join(', ')} ou ${falas[falas.length - 1]}?`;
+}
+
+/** O que a IA faz quando o nome curto cabe em mais de uma pós. */
+export const instrucaoVariasPos = (nomes: readonly string[]) => 'O lead usou um nome curto que cabe em mais de uma pós nossa. '
+  + `Não diga que não temos. Pergunte qual delas é: "${falaQualDelas(nomes)}" Não troque o interesse nem ofereça horário antes da resposta.`;
+
+/** O lead escreveu o nome da pós quase inteiro? Aí não há o que confirmar. */
+export function disseONomeQuaseInteiro(pedido: string, nome: string): boolean {
+  const literais = (t: string) => palavrasDoNome(t).map((p) => (p === 'leitera' ? 'leiteira' : p));
+  const doPedido = new Set(literais(pedido));
+  const doNome = literais(nome);
+  return doNome.filter((p) => doPedido.has(p)).length >= doNome.length * 0.75;
+}
+
+/** O que a IA faz quando o nome curto é de uma pós só. '' quando ele já disse o nome quase inteiro. */
+export const notaDoNomeCurto = (pedido: string, nome: string) => disseONomeQuaseInteiro(pedido, nome) ? ''
+  : ` O lead disse "${pedido}": é esta pós. Comece a resposta com "${falaEntendi(nome)}" e siga, na mesma mensagem, com o próximo passo da conversa. Depois pode chamá-la pelo nome curto que ele usou.`;
+
+/** Há só semelhança na escrita: a IA confirma antes de adotar. */
+export const instrucaoParecida = (nome: string) => `A escrita é parecida com a de uma pós nossa. Pergunte só: "${falaEntendi(nome)}" `
+  + 'Aguarde a resposta e, se ele confirmar, consulte de novo com o nome em possivel_correspondencia antes de registrar o interesse ou seguir.';
+
+/** Nada foi achado pelo nome. A IA olha a lista antes de dizer que o tema não existe. */
+export const INSTRUCAO_NAO_ACHEI = 'Nenhuma pós foi achada por essas palavras. Olhe alternativas_disponiveis: se uma delas é o que ele quis dizer (sigla, abreviação, erro de digitação, '
+  + 'outro jeito de dizer o mesmo tema), pergunte só "ah, vc tá falando da pós em <nome completo>, né?" e aguarde a resposta antes de trocar o interesse. '
+  + 'Se ele pediu outro tema e nenhuma trata dele, seja honesto em uma frase curta, dizendo o tema: "de <tema> a gente não tem", sem falar em catálogo, sistema ou "com esse nome", '
+  + 'e cite a que chega mais perto do que ele busca, se houver. Não prometa matrícula nem horário para um tema que não temos.';
 
 // ── busca pelo ASSUNTO (11/12/2026, chave de ensaio `catalogo_pelo_assunto`) ─────────────────────────────────
 // A busca acima só olha o NOME. Em 14 dias, 206 de 1.762 consultas voltaram "não temos essa pós" e pelo menos 68
@@ -112,6 +179,6 @@ export function buscarPeloAssunto<C extends CursoComAssunto>(cursos: readonly C[
 }
 
 /** O que a IA faz com as pós achadas pelo assunto. */
-export const INSTRUCAO_PELO_ASSUNTO = 'Com o nome que o lead disse não temos pós. Pelo assunto, as pós em opcoes tratam do que ele pediu: leia o assunto de cada uma. '
-  + 'Diga que com esse nome não temos, apresente as que de fato tratam do que ele busca, dizendo do que cada uma trata, e pergunte se alguma é o que ele procura. '
-  + 'Se o assunto de nenhuma for o que ele pediu, diga que não temos pós nesse tema. Não troque o interesse nem ofereça horário antes de ele escolher.';
+export const INSTRUCAO_PELO_ASSUNTO = 'Pelo assunto, as pós em opcoes tratam do que o lead pediu: leia o assunto de cada uma. '
+  + 'Apresente as que de fato tratam do que ele busca, dizendo do que cada uma trata, e pergunte se é uma delas. Não diga que não temos com esse nome. '
+  + 'Se o assunto de nenhuma for o que ele pediu, diga com naturalidade que esse tema a gente não tem. Não troque o interesse nem ofereça horário antes de ele escolher.';

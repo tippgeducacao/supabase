@@ -3,7 +3,10 @@
 // comercial também contém divergências; não usá-lo para inferir essa modalidade.
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda } from './cursosLivresVenda.ts';
-import { buscarPeloAssunto, buscarPorPalavras, INSTRUCAO_PELO_ASSUNTO, INSTRUCAO_VARIAS_POS, notaDoNomeCurto, semPrefixoDePos } from './catalogoPorPalavras.ts';
+import {
+  bemEstarSemDizerQual, buscarPeloAssunto, buscarPorPalavras, INSTRUCAO_NAO_ACHEI, INSTRUCAO_PELO_ASSUNTO, instrucaoParecida, instrucaoVariasPos,
+  notaDoNomeCurto, semPrefixoDePos,
+} from './catalogoPorPalavras.ts';
 const SEMIPRESENCIAIS = new Set([
   '482013e3-7634-4b7d-8e5e-73416548ca5c', // Clínica Médica e Cirúrgica de Bovinos
   'd391cef0-f4d6-4b1d-a32d-2238427fbe9c', // Reprodução, Nutrição e Gestão de Bovinos (3em1)
@@ -24,7 +27,7 @@ type Curso = { id: string; nome: string };
 /** O nome de uma pós pode enganar: quem diz do que ela trata é o campo `assunto`. */
 export const SOBRE_O_ASSUNTO = 'O campo assunto diz do que cada pós trata: é por ele, e não pelo nome, que se sabe se uma pós serve ao que o lead busca '
   + '(o nome pode enganar: "Postura Comercial" é produção de ovos, não vendas). Só apresente uma pós como alternativa quando o assunto dela for o que o lead pediu; '
-  + 'se nenhuma for, diga que não temos pós nesse tema.';
+  + 'se nenhuma for, diga com naturalidade que esse tema a gente não tem.';
 export interface ConsultaCatalogo {
   select(campos: string): ConsultaCatalogo;
   eq(campo: string, valor: string | boolean): ConsultaCatalogo;
@@ -119,26 +122,28 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
     const { data: dados, error: erro } = await supabase.rpc('fn_sdr_api_resolver_pos_graduacao', { p_valor: pedido });
     const resolvido = dados as { id?: unknown; via?: unknown } | null;
     if (erro) return catalogoIndisponivel();
-    const candidato = cursos.find(c => c.id === resolvido?.id);
+    // "BEA" sem dizer de qual animal: o apelido do banco leva sempre à mesma pós, e são duas. A IA pergunta qual.
+    const candidato = porPalavras && bemEstarSemDizerQual(pedido) ? undefined : cursos.find(c => c.id === resolvido?.id);
     // Sem nome igual nem apelido: as palavras do lead dentro dos nomes das pós (catalogoPorPalavras.ts).
     const busca = porPalavras && (!candidato || resolvido?.via === 'fuzzy') ? buscarPorPalavras(cursos, pedido) : null;
-    if (busca?.tipo === 'varias') return { status: 'varias_correspondencias', consulta: alvo, opcoes: busca.opcoes, instrucao: `${SOBRE_O_ASSUNTO} ${INSTRUCAO_VARIAS_POS} ${limites}` };
-    if (busca?.tipo === 'uma') { curso = busca.curso; notaCurta = notaDoNomeCurto(alvo); }
+    if (busca?.tipo === 'varias') return { status: 'varias_correspondencias', consulta: alvo, opcoes: busca.opcoes, instrucao: `${SOBRE_O_ASSUNTO} ${instrucaoVariasPos(busca.opcoes.map((c) => c.nome))} ${limites}` };
+    if (busca?.tipo === 'uma') curso = busca.curso;
     else if (resolvido?.via === 'fuzzy' && candidato) return {
       status: 'curso_nao_confirmado', consulta: alvo, alternativas_disponiveis: alternativas,
       possivel_correspondencia: focoCompanhia ? undefined : candidato.nome,
       instrucao: `${SOBRE_O_ASSUNTO} ` + (focoCompanhia
-        ? 'O nome pedido NÃO está confirmado no catálogo: a busca retornou apenas semelhança textual de outra espécie/área. Não adote o resultado aproximado, não confirme que oferecemos a pós pedida e não ofereça matrícula/agenda para ela. Explique que não temos essa pós com esse nome no catálogo atual. Se houver outra pós pertinente, apresente-a como alternativa distinta e aguarde a escolha explícita do lead antes de trocar o interesse.'
-        : 'Há apenas semelhança textual, que não comprova qual pós o lead quer. Não adote a correspondência automaticamente nem diga que a pós não existe só por diferença na escrita. Pergunte se ele se refere ao nome oficial em possivel_correspondencia. Aguarde a confirmação e consulte novamente com esse nome antes de registrar o interesse ou seguir para materiais/agenda.') + orientarAlternativas,
+        ? 'O nome pedido NÃO está confirmado no catálogo: a busca retornou apenas semelhança textual de outra espécie/área. Não adote o resultado aproximado, não confirme que oferecemos a pós pedida e não ofereça matrícula/agenda para ela. Diga com naturalidade que esse tema a gente não tem, sem falar em catálogo. Se houver outra pós pertinente, apresente-a como alternativa distinta e aguarde a escolha explícita do lead antes de trocar o interesse.'
+        : instrucaoParecida(candidato.nome)) + orientarAlternativas,
     };
     else curso = candidato;
+    if (curso && porPalavras) notaCurta = notaDoNomeCurto(alvo, curso.nome);
   }
   // Sem achar pelo nome: as pós que tratam do que o lead pediu, pelo assunto (catalogoPorPalavras.ts).
   const pelasPalavras = !curso && peloAssunto ? buscarPeloAssunto(cursos, pedido) : [];
   if (pelasPalavras.length) return { status: 'pos_pelo_assunto', consulta: alvo, opcoes: pelasPalavras, instrucao: `${INSTRUCAO_PELO_ASSUNTO} ${limites}` };
   if (!curso) return {
     status: 'curso_nao_encontrado', consulta: alvo, alternativas_disponiveis: alternativas,
-    instrucao: `${SOBRE_O_ASSUNTO} ` + 'Não temos essa pós no catálogo ativo. Diga isso claramente, sem fingir que a oferecemos. Não prometa matrícula/agenda para ela. Só sugira alternativas existentes pertinentes à área do lead, como cursos diferentes; aguarde escolha explícita antes de trocar o interesse.' + orientarAlternativas,
+    instrucao: `${SOBRE_O_ASSUNTO} ` + INSTRUCAO_NAO_ACHEI + orientarAlternativas,
   };
   return { status: 'curso_confirmado', curso, instrucao: limites + notaCurta };
 }

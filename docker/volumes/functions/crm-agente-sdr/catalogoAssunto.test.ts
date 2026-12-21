@@ -50,7 +50,7 @@ describe('o catálogo diz do que cada pós trata', () => {
 
   it('a instrução explica que o nome pode enganar', () => {
     expect(SOBRE_O_ASSUNTO).toContain('"Postura Comercial" é produção de ovos, não vendas');
-    expect(SOBRE_O_ASSUNTO).toContain('diga que não temos pós nesse tema');
+    expect(SOBRE_O_ASSUNTO).toContain('esse tema a gente não tem');
   });
 
   it('a migration dá assunto às 24 pós e MBAs do catálogo', () => {
