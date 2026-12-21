@@ -76,6 +76,7 @@ import { codigoErroEmpresa, dadosDaEmpresa, falhaDaEmpresa, responsavelDaEmpresa
 import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
 import { prepararPosDoCheckout, type PosDoCheckout } from "./posDoCheckout.ts";
+import { contextoDoProduto } from "./personaDoProduto.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1468,8 +1469,10 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
           typeof p.sacFunilId === "string" && /^[0-9a-f-]{36}$/i.test(p.sacFunilId) ? p.sacFunilId : null;
         const produtoChave = typeof p.produto === "string" && produtosPorChave.has(p.produto) ? p.produto : null;
         const produto = produtoChave ? produtosPorChave.get(produtoChave)! : null;
-        if (produto?.ia_persona && produto.ia_persona !== "aula") {
-          produtoIaCtx = { persona: produto.ia_persona, produto: produtoChave, origem: "webhook", disparado_em: new Date().toISOString() };
+        // Só a persona que a coluna do lead aceita (personaDoProduto.ts); "qualificador" é o padrão e não grava nada.
+        if (produto?.ia_persona) {
+          const ctxProduto = contextoDoProduto(produto.ia_persona, produtoChave);
+          if (ctxProduto) produtoIaCtx = ctxProduto;
         }
         titulosDosCards.push(tituloResolved);
         if (typeof p.funilId === "string" && p.funilId) funisDosCards.push(p.funilId);
@@ -2147,7 +2150,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         .maybeSingle();
       const novaForm = formacaoLead ?? tempoFormacao ?? areaLead;
       if (!leadSdr) {
-        await admin.from("cliente_ppg_leads_sdr").insert({
+        const { error: seedErr } = await admin.from("cliente_ppg_leads_sdr").insert({
           remotejid: remoteJid,
           nome: inNome ?? criacaoDefaults.nome ?? null,
           numero_formatado: whatsappLead,
@@ -2165,6 +2168,12 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
           // Persona pelo PRODUTO da ação (27/10/2026). Lead novo: sempre.
           ...(produtoIaCtx ? { contexto_campanha: produtoIaCtx } : {}),
         });
+        // O erro era engolido (20/12/2026): o lead ficava fora da base do agente sem rastro nenhum.
+        if (seedErr) {
+          console.error("[crm-lead-webhook] seed cliente_ppg_leads_sdr recusado:", seedErr.message);
+          await logAtividade(leadId, "acao_webhook", "A IA não foi ativada: o cadastro do lead na base do agente foi recusado",
+            integration.nome ?? slug, seedErr.message);
+        }
       } else {
         // Lead JÁ EXISTIA: preenche os campos VAZIOS do registro do agente (fill-if-empty,
         // não sobrescreve bom). Antes só mexia em iniciar_atendimento → por isso ~95% ficavam
@@ -2180,7 +2189,8 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         // aula_id) não é sobrescrito pelo webhook; só preenche o vazio.
         if (produtoIaCtx && !ls.contexto_campanha) patch.contexto_campanha = produtoIaCtx;
         if (Object.keys(patch).length) {
-          await admin.from("cliente_ppg_leads_sdr").update(patch).eq("id", ls.id);
+          const { error: patchErr } = await admin.from("cliente_ppg_leads_sdr").update(patch).eq("id", ls.id);
+          if (patchErr) console.error("[crm-lead-webhook] seed cliente_ppg_leads_sdr recusado (atualização):", patchErr.message);
         }
         // 13/10/2026: inscrição nova em OUTRA pós troca o curso da IA (antes ela seguia falando
         // da primeira; caso Eliel). A regra mora em crm_sdr_curso_da_inscricao: aula não troca,
