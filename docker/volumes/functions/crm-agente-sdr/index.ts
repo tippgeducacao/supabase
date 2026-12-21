@@ -42,6 +42,7 @@ import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeForm
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
 import { executarAudioDeAbertura, MOTIVO_CONVITE_NAO_CABE, prepararAudioDeAbertura } from './audioDeAbertura.ts';
+import { executarAudioDaEscola } from './audioDaEscola.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
@@ -1271,9 +1272,15 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // ▸ Lead da Escola (cadastroNaEscola.ts): a mesma abertura, também para quem já tinha uma pós no cadastro; com
   //   reunião marcada ela não sai.
   const recusouAbertura = recusaDaIndicacao(conteudo);
-  const portfolioJaFoi = (ctx.semPosDefinida || ctx.leadDaEscola) ? portfolioJaEnviado(await carregarHistorico(supabase, remotejid)) : true;
+  const historicoDaAbertura = (ctx.semPosDefinida || ctx.leadDaEscola) ? await carregarHistorico(supabase, remotejid) : null;
+  const portfolioJaFoi = historicoDaAbertura ? portfolioJaEnviado(historicoDaAbertura) : true;
   const aberturaDaEscola = cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, recusou: recusouAbertura, portfolioJaEnviado: portfolioJaFoi });
   if (aberturaDaEscola || (ctx.semPosDefinida && !ctx.leadDaEscola && !recusouAbertura && !portfolioJaFoi)) {
+    // O áudio da Escola vai antes do portfólio (audioDaEscola.ts); sem áudio, o portfólio sai do mesmo jeito.
+    if (aberturaDaEscola) {
+      const audio = await executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [] });
+      tel.registrar('audio_da_escola', audio.enviado ? { enviado: true } : { enviado: false, motivo: audio.motivo }, undefined, audio.enviado ? undefined : audio.erro);
+    }
     const envio = await enviarPortfolio(ctx, aberturaDaEscola ? 'portfolio-escola' : 'portfolio-indicacao');
     tel.registrar(aberturaDaEscola ? 'abertura_da_escola' : 'portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
     if (envio.portfolio_enviado === true) {

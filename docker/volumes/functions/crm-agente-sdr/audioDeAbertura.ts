@@ -171,6 +171,8 @@ const MODULO_DO_AUDIO: Record<string, () => Promise<{ default: string }>> = {
   'abertura-masculina-b.ogg': () => import('./audios/aberturaMasculinaB.ts'),
   'abertura-feminina-a.ogg': () => import('./audios/aberturaFemininaA.ts'),
   'abertura-feminina-b.ogg': () => import('./audios/aberturaFemininaB.ts'),
+  // O áudio do lead da Escola (audioDaEscola.ts) mora na mesma pasta e sobe pelo mesmo caminho.
+  'escola-masculina.ogg': () => import('./audios/escolaMasculina.ts'),
 };
 export async function bytesDoAudio(arquivo: string): Promise<Uint8Array> {
   const carregar = MODULO_DO_AUDIO[arquivo];
@@ -208,6 +210,30 @@ export async function urlDoAudio(arquivo: string, deps: {
   }
   jaConferidos.add(arquivo);
   return publica;
+}
+
+/** O endereço do áudio com as chaves deste ambiente (o arquivo sobe para o storage na primeira vez). */
+export function urlDoAudioGravado(arquivo: string): Promise<string> {
+  return urlDoAudio(arquivo, { supabaseUrl: Deno.env.get('SUPABASE_URL') ?? '', serviceRole: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '' });
+}
+
+/** Manda um áudio gravado ao lead pelo crm-whatsapp-send, como nota de voz. `true` = a Meta aceitou. */
+export async function mandarAudioGravado(ctx: {
+  telefone: string; waAccountId: string | null; leadId: string | null; oportunidadeId: string | null;
+}, url: string, arquivo: string, buscar: typeof fetch = fetch): Promise<boolean> {
+  const sendUrl = (Deno.env.get('AGENTE_SDR_SEND_URL') ?? `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1/crm-whatsapp-send`).replace(/\/$/, '');
+  const res = await buscar(sendUrl, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      telefone: ctx.telefone, tipo: 'audio', origem: 'ia', anexo_url: url, filename: arquivo, mime_type: 'audio/ogg',
+      conteudo: '', wa_account_id: ctx.waAccountId, lead_id: ctx.leadId, oportunidade_id: ctx.oportunidadeId,
+    }),
+  });
+  const corpo = await res.json().catch(() => null);
+  const saiu = res.ok && corpo?.success === true;
+  if (!saiu) console.error(`[crm-agente-sdr] áudio gravado (${arquivo}) não saiu para ${ctx.telefone}: HTTP ${res.status}`);
+  return saiu;
 }
 
 // ── o envio ──────────────────────────────────────────────────────────────────
@@ -294,9 +320,6 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
     // horários da agenda (o horário que acompanha o cronograma), o áudio vai do mesmo jeito, sem uma segunda oferta.
     const horariosJaNaResposta = Boolean(opcoesDeAgenda(o.historico)?.length);
     if (await o.pausada()) { o.tel.registrar('audio_de_abertura', { enviado: false, motivo: 'ia_pausada' }); return; }
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-    const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-    const sendUrl = (Deno.env.get('AGENTE_SDR_SEND_URL') ?? `${supabaseUrl}/functions/v1/crm-whatsapp-send`).replace(/\/$/, '');
     const ferramentas = await import('./tools.ts');
     let consultada: Awaited<ReturnType<typeof ferramentas.dadosDisponibilidade>> | null = null;
     const r = await enviarAudioDeAbertura({
@@ -305,20 +328,8 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
         consultada = await ferramentas.dadosDisponibilidade(supabase, { curso_escolhido: o.curso }, o.ctx as never);
         return consultada as never;
       },
-      url: (arquivo) => urlDoAudio(arquivo, { supabaseUrl, serviceRole }),
-      enviarAudio: async (url, arquivo) => {
-        const res = await fetch(sendUrl, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${serviceRole}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            telefone: o.ctx.telefone, tipo: 'audio', origem: 'ia', anexo_url: url, filename: arquivo, mime_type: 'audio/ogg',
-            conteudo: '', wa_account_id: o.ctx.waAccountId, lead_id: o.ctx.leadId, oportunidade_id: o.ctx.oportunidadeId,
-          }),
-        });
-        const corpo = await res.json().catch(() => null);
-        if (!res.ok || corpo?.success !== true) console.error(`[crm-agente-sdr] áudio de abertura não saiu para ${o.ctx.telefone}: HTTP ${res.status}`);
-        return res.ok && corpo?.success === true;
-      },
+      url: urlDoAudioGravado,
+      enviarAudio: (url, arquivo) => mandarAudioGravado(o.ctx, url, arquivo),
       reservar: () => reservarAudio(supabase, { telefone: o.ctx.telefone, remotejid: o.remotejid, waAccountId: o.ctx.waAccountId, ...o.previsto }),
       soltar: () => soltarAudio(supabase, o.ctx.telefone),
       confirmar: () => confirmarAudio(supabase, o.ctx.telefone),

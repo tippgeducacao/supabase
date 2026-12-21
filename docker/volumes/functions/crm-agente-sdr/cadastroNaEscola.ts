@@ -8,8 +8,8 @@
 //
 // O fluxo (aprovado em 21/12/2026): a primeira resposta do lead recebe o portfólio e a pergunta de qual pós chama a
 // atenção, pelo mesmo trilho do lead sem pós definida (indicacaoPortfolio.ts): portfólio sem a pergunta da formação,
-// e a formação é conferida quando ele escolhe a pós. O áudio próprio da Escola entra antes do portfólio quando a
-// gravação chegar; até lá o portfólio e a pergunta saem sem ele.
+// e a formação é conferida quando ele escolhe a pós. Antes do portfólio sai o áudio próprio da Escola
+// (audioDaEscola.ts).
 
 export const PERSONA_ESCOLA = 'escola';
 
