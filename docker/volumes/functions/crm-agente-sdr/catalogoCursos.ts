@@ -4,7 +4,7 @@
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda } from './cursosLivresVenda.ts';
 import {
-  bemEstarSemDizerQual, buscarPeloAssunto, buscarPorPalavras, INSTRUCAO_NAO_ACHEI, INSTRUCAO_PELO_ASSUNTO, instrucaoParecida, instrucaoVariasPos,
+  buscarPeloAssunto, buscarPorPalavras, INSTRUCAO_NAO_ACHEI, INSTRUCAO_PELO_ASSUNTO, instrucaoParecida, instrucaoVariasPos,
   notaDoNomeCurto, semPrefixoDePos,
 } from './catalogoPorPalavras.ts';
 const SEMIPRESENCIAIS = new Set([
@@ -122,8 +122,7 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
     const { data: dados, error: erro } = await supabase.rpc('fn_sdr_api_resolver_pos_graduacao', { p_valor: pedido });
     const resolvido = dados as { id?: unknown; via?: unknown } | null;
     if (erro) return catalogoIndisponivel();
-    // "BEA" sem dizer de qual animal: o apelido do banco leva sempre à mesma pós, e são duas. A IA pergunta qual.
-    const candidato = porPalavras && bemEstarSemDizerQual(pedido) ? undefined : cursos.find(c => c.id === resolvido?.id);
+    const candidato = cursos.find(c => c.id === resolvido?.id);
     // Sem nome igual nem apelido: as palavras do lead dentro dos nomes das pós (catalogoPorPalavras.ts).
     const busca = porPalavras && (!candidato || resolvido?.via === 'fuzzy') ? buscarPorPalavras(cursos, pedido) : null;
     if (busca?.tipo === 'varias') return { status: 'varias_correspondencias', consulta: alvo, opcoes: busca.opcoes, instrucao: `${SOBRE_O_ASSUNTO} ${instrucaoVariasPos(busca.opcoes.map((c) => c.nome))} ${limites}` };

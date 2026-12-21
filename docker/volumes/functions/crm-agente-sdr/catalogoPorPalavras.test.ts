@@ -64,9 +64,8 @@ describe('nome curto que cabe em mais de uma pós: devolve as opções, para a I
   it('cooperativas (9 vezes em 7 dias, com "não temos")', () => {
     expect(varias('Cooperativas')).toEqual(['GESTÃO DE COOPERATIVAS DE CRÉDITO', 'GESTÃO DE PESSOAS E RH EM COOPERATIVAS DE CRÉDITO']);
   });
-  it('nutrição de bovinos, comportamento, fitoterapia, bovinos', () => {
+  it('nutrição de bovinos, fitoterapia, bovinos', () => {
     expect(varias('Nutrição de Bovinos')).toEqual(['NUTRIÇÃO E GESTÃO DE BOVINOS', 'REPRODUÇÃO, NUTRIÇÃO E GESTÃO DE BOVINOS (3EM1)']);
-    expect(varias('comportamento')).toEqual(['COMPORTAMENTO E BEM-ESTAR DE ANIMAIS DE COMPANHIA E SILVESTRES', 'COMPORTAMENTO E BEM-ESTAR DE ANIMAIS DE PRODUÇÃO']);
     expect(varias('Fitoterapia')).toEqual(['FITOTERAPIA VETERINÁRIA COM ÊNFASE EM PLANTAS MEDICINAIS', 'MEDICINA INTEGRATIVA E FITOTERAPIA COM ÊNFASE EM CÃES E GATOS']);
     expect(varias('bovinos')).toHaveLength(3);
     expect(varias('gestão de pessoas')).toHaveLength(3);
@@ -118,7 +117,7 @@ describe('dentro do catálogo (consultarCatalogo)', () => {
     const r: any = await consultarCatalogo(banco(), 'Medicina Integrativa', { porPalavras: true });
     expect(r.status).toBe('curso_confirmado');
     expect(r.curso.nome).toBe('MEDICINA INTEGRATIVA E FITOTERAPIA COM ÊNFASE EM CÃES E GATOS');
-    expect(r.instrucao).toContain('O lead disse "Medicina Integrativa": é esta pós.');
+    expect(r.instrucao).toContain('"Medicina Integrativa" é esta pós.');
     expect(r.instrucao).toContain('"ah, vc tá falando da pós em medicina integrativa e fitoterapia com ênfase em cães e gatos, né?"');
     expect(r.instrucao).toContain('Depois pode chamá-la pelo nome curto que ele usou');
   });

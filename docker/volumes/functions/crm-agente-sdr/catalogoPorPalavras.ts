@@ -59,13 +59,16 @@ export type BuscaPorPalavras<C> =
 /** As palavras que contam, com as siglas e formas curtas já trocadas. Vale para o pedido e para o nome. */
 const palavrasComSiglas = (texto: string): string[] => trocarFormasCurtas(palavrasDoNome(trocarSiglas(texto)));
 
+const SO_BEM_ESTAR = new Set(['comportamento', 'bem', 'estar', 'animal', 'veterinaria']);
 /**
- * "BEA", "bem estar animal", "comportamento animal": sem dizer de qual animal. São duas pós (companhia e silvestres,
- * produção), e o apelido do banco leva sempre à primeira. Aqui a IA pergunta qual.
+ * As palavras do pedido. "Comportamento", "BEA", "bem-estar animal" sem dizer o animal é a pós de companhia e silvestres
+ * (Gustavo, 21/12/2026): é a que quase todo mundo pede (mais de 3.000 cadastros, contra 60 da de produção), e quem quer a
+ * outra diz "produção". A fala com "né?" deixa o lead corrigir.
  */
-export function bemEstarSemDizerQual(pedido: string): boolean {
+function palavrasDoPedido(pedido: string): string[] {
   const palavras = palavrasComSiglas(pedido);
-  return palavras.some((p) => p === 'estar' || p === 'comportamento') && palavras.every((p) => ['comportamento', 'bem', 'estar', 'animal'].includes(p));
+  const semOAnimal = palavras.some((p) => p === 'comportamento' || p === 'estar') && palavras.every((p) => SO_BEM_ESTAR.has(p));
+  return semOAnimal ? [...palavras, 'companhia'] : palavras;
 }
 
 /** As pós cujo nome contém todas estas palavras. Só palavra genérica não diz qual é. */
@@ -78,13 +81,13 @@ function posQueContem<C extends CursoDoCatalogo>(cursos: readonly C[], palavras:
 function posDeCadaTema<C extends CursoDoCatalogo>(cursos: readonly C[], pedido: string): C[] {
   const partes = pedido.split(/\s+(?:e|ou)\s+|\s*[,/+]\s*/i).filter((t) => t.trim());
   if (partes.length < 2) return [];
-  const achadas = partes.map((t) => posQueContem(cursos, palavrasComSiglas(t)));
+  const achadas = partes.map((t) => posQueContem(cursos, palavrasDoPedido(t)));
   return achadas.every((a) => a.length) ? cursos.filter((c) => achadas.some((a) => a.includes(c))) : [];
 }
 
 /** As pós cujo nome contém TODAS as palavras do pedido. */
 export function buscarPorPalavras<C extends CursoDoCatalogo>(cursos: readonly C[], pedido: string): BuscaPorPalavras<C> {
-  const palavras = palavrasComSiglas(pedido);
+  const palavras = palavrasDoPedido(pedido);
   let contem = posQueContem(cursos, palavras);
   // "medicina integrativa e fitoterapia veterinária": o nome não traz "veterinária", e as outras palavras já dizem qual é.
   const semVeterinaria = palavras.filter((p) => p !== 'veterinaria');
@@ -125,7 +128,7 @@ export function disseONomeQuaseInteiro(pedido: string, nome: string): boolean {
 
 /** O que a IA faz quando o nome curto é de uma pós só. '' quando ele já disse o nome quase inteiro. */
 export const notaDoNomeCurto = (pedido: string, nome: string) => disseONomeQuaseInteiro(pedido, nome) ? ''
-  : ` O lead disse "${pedido}": é esta pós. Comece a resposta com "${falaEntendi(nome)}" e siga, na mesma mensagem, com o próximo passo da conversa. Depois pode chamá-la pelo nome curto que ele usou.`;
+  : ` "${pedido}" é esta pós. Se foi assim que o lead escreveu agora, comece a resposta com "${falaEntendi(nome)}" e siga, na mesma mensagem, com o próximo passo da conversa. Depois pode chamá-la pelo nome curto que ele usou.`;
 
 /** Há só semelhança na escrita: a IA confirma antes de adotar. */
 export const instrucaoParecida = (nome: string) => `A escrita é parecida com a de uma pós nossa. Pergunte só: "${falaEntendi(nome)}" `

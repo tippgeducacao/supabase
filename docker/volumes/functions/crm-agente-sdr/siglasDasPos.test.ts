@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { consultarCatalogo } from './catalogoCursos';
-import { bemEstarSemDizerQual, buscarPorPalavras, falaEntendi, falaQualDelas, INSTRUCAO_NAO_ACHEI, INSTRUCAO_PELO_ASSUNTO, semPrefixoDePos } from './catalogoPorPalavras';
+import { buscarPorPalavras, falaEntendi, falaQualDelas, INSTRUCAO_NAO_ACHEI, INSTRUCAO_PELO_ASSUNTO, semPrefixoDePos } from './catalogoPorPalavras';
 import { consultarCursosLivresVenda } from './cursosLivresVenda';
 
 // Trava das siglas das pós (21/12/2026). Os nomes são os do catálogo de 21/12; "a de poa", "mkt e vendas", "bea de
@@ -32,6 +32,8 @@ describe('sigla ou forma curta de uma pós só: acha a pós', () => {
     ['mba de leite', 'PECUÁRIA LEITERA'], ['pecuária leiteira', 'PECUÁRIA LEITERA'], ['gestão em gado de leite', 'PECUÁRIA LEITERA'], ['gado leiteiro', 'PECUÁRIA LEITERA'],
     ['mba de rh em cooperativa', 'RH EM COOPERATIVAS'], ['rh coop', 'RH EM COOPERATIVAS'],
     ['bea de produção', 'ANIMAIS DE PRODUÇÃO'], ['bem estar de animais de produção', 'ANIMAIS DE PRODUÇÃO'],
+    ['comportamento', 'COMPANHIA E SILVESTRES'], ['bea', 'COMPANHIA E SILVESTRES'], ['comportamento e bea', 'COMPANHIA E SILVESTRES'],
+    ['bem estar animal', 'COMPANHIA E SILVESTRES'], ['comportamento animal', 'COMPANHIA E SILVESTRES'], ['comportamento de animais de produção', 'ANIMAIS DE PRODUÇÃO'],
     ['bea silvestres', 'COMPANHIA E SILVESTRES'], ['comportamento de pets', 'COMPANHIA E SILVESTRES'], ['comportamento de cães e gatos', 'COMPANHIA E SILVESTRES'],
     ['a 3 em 1', '3EM1'], ['3x1', '3EM1'], ['repro', '3EM1'], ['reprodução bovina', '3EM1'], ['iatf', '3EM1'],
     ['suinocultura', 'SUÍNOS'], ['mba de ovos', 'POSTURA'], ['galinha poedeira', 'POSTURA'], ['aves de postura', 'POSTURA'],
@@ -47,13 +49,9 @@ describe('sigla ou forma curta de uma pós só: acha a pós', () => {
 
 describe('forma curta que cabe em mais de uma pós: volta com as opções', () => {
   it.each([
-    ['bea', 2], ['avicultura', 2], ['aves', 2], ['fito', 2], ['coop', 2], ['nutri', 2], ['rh', 3], ['gado de corte', 3], ['gestão de pessoas', 3],
+    ['avicultura', 2], ['aves', 2], ['fito', 2], ['coop', 2], ['nutri', 2], ['rh', 3], ['gado de corte', 3], ['gestão de pessoas', 3],
     ['avicultura e suinocultura', 3], ['medicina integrativa e plantas medicinais', 2], ['criação de galinha', 2],
   ])('%s', (pedido, quantas) => { expect(achou(pedido as string)).toHaveLength(quantas as number); });
-  it('"BEA" sem dizer de qual animal pergunta, mesmo com o apelido do banco apontando uma', () => {
-    for (const p of ['bea', 'bem estar animal', 'comportamento animal', 'comportamento e bea']) expect(bemEstarSemDizerQual(p), p).toBe(true);
-    for (const p of ['bea de produção', 'bea silvestres', 'poa', 'animal']) expect(bemEstarSemDizerQual(p), p).toBe(false);
-  });
 });
 
 describe('o que não é nosso continua não sendo achado', () => {
@@ -89,10 +87,16 @@ describe('a fala', () => {
     expect(r.status).toBe('curso_confirmado');
     expect(r.instrucao).not.toContain('vc tá falando');
   });
-  it('"BEA" pergunta qual das duas', async () => {
-    const r: any = await consultarCatalogo(banco({ id: 'c9', via: 'alias' }), 'BEA', { porPalavras: true });
-    expect(r.status).toBe('varias_correspondencias');
-    expect(r.instrucao).toContain('"vc tá falando da pós em comportamento e bem-estar de animais de companhia e silvestres ou da pós em comportamento e bem-estar de animais de produção?"');
+  it('"comportamento" é a de companhia e silvestres, sem perguntar qual das duas', async () => {
+    for (const p of ['comportamento', 'BEA']) {
+      const r: any = await consultarCatalogo(banco(), p, { porPalavras: true });
+      expect(r.status, p).toBe('curso_confirmado');
+      expect(r.instrucao, p).toContain('"ah, vc tá falando da pós em comportamento e bem-estar de animais de companhia e silvestres, né?"');
+    }
+  });
+  it('a fala é para o que o lead escreveu: a IA também consulta com o nome do cadastro', async () => {
+    const r: any = await consultarCatalogo(banco(), 'Comportamento e BEA', { porPalavras: true });
+    expect(r.instrucao).toContain('Se foi assim que o lead escreveu agora');
   });
   it('nenhum retorno manda dizer "não temos essa pós no catálogo"; tema que não é nosso continua com resposta honesta', async () => {
     const r: any = await consultarCatalogo(banco(), 'equinos', { porPalavras: true });
