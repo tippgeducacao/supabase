@@ -5,13 +5,15 @@
 // portfólio vem em seguida.
 //
 //   - a voz é a do número (`crm_whatsapp_accounts.voz_do_audio`); hoje só há gravação masculina. Número sem gravação
-//     da sua voz segue sem áudio: o portfólio e a pergunta saem do mesmo jeito;
+//     da sua voz segue sem áudio: o portfólio e a pergunta saem do mesmo jeito. O telefone de teste recebe a gravação
+//     que existir em qualquer linha, para o fluxo inteiro poder ser conferido na linha com a janela aberta;
 //   - uma vez por conversa: o que ele diz fica no histórico, e é o histórico que diz que já foi (como no portfólio);
 //   - a marca no histórico é PRÓPRIA. A do áudio de abertura quer dizer "o convite pro meet já foi feito"
 //     (aberturaMapa.ts), e este áudio não convida;
 //   - é o único áudio do lead da Escola: o de abertura, que leva os horários junto, não sai para ele (index.ts).
 import { mandarAudioGravado, urlDoAudioGravado, vozDoNumero, type VozDoAudio } from './audioDeAbertura.ts';
 import { gravarMensagem, type Msg } from './historico.ts';
+import { ehTelefoneDeTeste } from './limparTeste.ts';
 
 export const ARQUIVO_DO_AUDIO_DA_ESCOLA: Partial<Record<VozDoAudio, string>> = { masculina: 'escola-masculina.ogg' };
 /** Tempo entre o áudio e o portfólio, para chegarem na ordem. */
@@ -37,6 +39,7 @@ export type ResultadoDoAudioDaEscola = { enviado: true } | { enviado: false; mot
 export async function enviarAudioDaEscola(o: {
   historico: readonly Msg[];
   voz: () => Promise<VozDoAudio | null>;
+  telefoneDeTeste: () => Promise<boolean>;
   url: (arquivo: string) => Promise<string>;
   enviarAudio: (url: string, arquivo: string) => Promise<boolean>;
   registrarAudio: (texto: string) => Promise<unknown>;
@@ -45,7 +48,8 @@ export async function enviarAudioDaEscola(o: {
   if (audioDaEscolaJaEnviado(o.historico)) return { enviado: false, motivo: 'ja_enviado' };
   try {
     const voz = await o.voz();
-    const arquivo = voz ? ARQUIVO_DO_AUDIO_DA_ESCOLA[voz] : undefined;
+    const arquivo = (voz ? ARQUIVO_DO_AUDIO_DA_ESCOLA[voz] : undefined)
+      ?? (await o.telefoneDeTeste() ? Object.values(ARQUIVO_DO_AUDIO_DA_ESCOLA)[0] : undefined);
     if (!arquivo) return { enviado: false, motivo: voz ? 'sem_gravacao_na_voz_do_numero' : 'numero_sem_voz' };
     if (!await o.enviarAudio(await o.url(arquivo), arquivo)) return { enviado: false, motivo: 'audio_nao_saiu' };
   } catch (e) {
@@ -67,6 +71,7 @@ export async function executarAudioDaEscola(supabase: Parameters<typeof vozDoNum
   return await enviarAudioDaEscola({
     historico: o.historico,
     voz: () => vozDoNumero(supabase, o.ctx.waAccountId),
+    telefoneDeTeste: () => ehTelefoneDeTeste(supabase, o.ctx.telefone),
     url: urlDoAudioGravado,
     enviarAudio: (url, arquivo) => mandarAudioGravado(o.ctx, url, arquivo),
     registrarAudio: (texto) => gravarMensagem(supabase as never, o.remotejid, { role: 'assistant', content: [{ type: 'text', text: texto }] } as Msg),

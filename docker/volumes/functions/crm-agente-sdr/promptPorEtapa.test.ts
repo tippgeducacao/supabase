@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('Deno', { env: { get: () => '' } });
@@ -25,6 +26,35 @@ const lead = (t: string): Msg => ({ role: 'user', content: t });
 const ia = (t: string): Msg => ({ role: 'assistant', content: t });
 const CONVITE = 'faz sentido uma conversa rápida no meet com um monitor especialista?';
 const dados = { reuniaoMarcada: false, cursoComArtigo: 'da pós em clínica' };
+
+describe('lead da Escola: qualifica antes do convite (21/12/2026)', () => {
+  const pergunta = { graduacao: 'Medicina Veterinária', pergunta: 'vc já concluiu a graduação em medicina veterinária?' };
+  const escola = { ...dados, leadDaEscola: true, perguntaDeFormacao: pergunta };
+  const conversa = [lead('oi'), ia('te enviei aqui o portfólio com todas as nossas pós. qual delas mais chama a sua atenção?'), lead('me interessei pela de sanidade avícola')];
+  it('com a formação por conferir, a etapa é a qualificação, sem a abertura da oferta nem o convite', () => {
+    const v = voltaPorEtapa(conversa, escola);
+    expect(v.bloco).toContain('## ETAPA: QUALIFICAÇÃO');
+    expect(v.bloco).not.toContain('chegar ao convite');
+    expect(v.bloco).not.toContain('nessa reta final de ano');
+    expect(v.checkpoint).toContain('ETAPA: qualificação.');
+    expect(v.checkpoint).not.toContain('chegar ao convite');
+    expect(v.checkpoint).toContain(pergunta.pergunta);
+  });
+  it('com a formação aprovada, segue a abordagem de sempre', () => {
+    const v = voltaPorEtapa(conversa, { ...escola, formacaoConferida: true });
+    expect(v.bloco).toContain('## ETAPA: ABORDAGEM');
+    expect(v.checkpoint).toContain('ETAPA: abordagem.');
+  });
+  it('quem pede horário não é segurado, e o lead de venda continua como era', () => {
+    expect(voltaPorEtapa([...conversa, ia(CONVITE), lead('pode ser às 10')], escola).bloco).toContain('## ETAPA: AGENDAMENTO');
+    expect(voltaPorEtapa(conversa, { ...escola, leadDaEscola: false }).bloco).toContain('## ETAPA: ABORDAGEM');
+  });
+  it('a rodada diz ao prompt que o lead é da Escola', () => {
+    const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+    expect(fonte).toContain('leadDaEscola: ctx.leadDaEscola === true,');
+    expect(fonte).toContain('if (!ctx.leadDaEscola && await coletaFatoAntesDoConviteLigada(');
+  });
+});
 
 describe('prompt por etapa', () => {
   it('o prompt fixo não traz o que é função de ferramenta de informação ou de argumento', () => {

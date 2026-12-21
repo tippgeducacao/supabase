@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { consultarCatalogo } from './catalogoCursos';
 import { consultarCursosLivresVenda, CURSOS_LIVRES_VENDA, INSTRUCAO_CURSOS_LIVRES_VENDA, ultimoCursoLivreDeclarado } from './cursosLivresVenda';
@@ -37,6 +38,17 @@ describe('três cursos livres confirmados pela gestão', () => {
 
   it.each(['CURSO | GESTÃO EXTRATÉGICA DE FAZENDAS LEITEIRAS', 'CURSO | DESENVOLVIMENTO EM AMBIÊNCIA, MANEJO E SANIDADE DE FRANGOS DE CORTE', 'CURSO | CANNABIS', 'Curso de Desenvolvimento | Cannabis Medicinal'])('reconhece os nomes legados: %s', nome => {
     expect(consultarCursosLivresVenda(nome)).toMatchObject({ status: 'curso_livre_confirmado' });
+  });
+
+  it('escolhida no portfólio das pós, Cannabis é a pós; "Curso de Cannabis Medicinal" continua sendo o livre (21/12/2026)', async () => {
+    const pos = { id: 'p1', nome: 'PÓS | CANNABIS MEDICINAL VETERINÁRIA' };
+    const lista = { eq: () => lista, order: async () => ({ data: [pos], error: null }) };
+    const db = { from: () => ({ select: () => lista }), rpc: async () => ({ data: { id: 'p1', via: 'alias' }, error: null }) };
+    expect(await consultarCatalogo(db as any, 'Cannabis Medicinal')).toMatchObject({ status: 'produto_ambiguo' });
+    expect(await consultarCatalogo(db as any, 'Cannabis Medicinal', { doPortfolio: true })).toMatchObject({ status: 'curso_confirmado', curso: { id: 'p1' } });
+    expect(await consultarCatalogo(db as any, 'Curso de Cannabis Medicinal', { doPortfolio: true })).toMatchObject({ status: 'curso_livre_confirmado' });
+    const fonte = readFileSync(new URL('./tools.ts', import.meta.url), 'utf8');
+    expect(fonte).toContain('const doPortfolio = Boolean(troca) && portfolioJaEnviado(ctx.historicoConversa ?? []);');
   });
 
   it.each(['Cannabis', 'Cannabis Medicinal'])('esclarece produto ambíguo antes de aplicar preço/requisito: %s', nome => {

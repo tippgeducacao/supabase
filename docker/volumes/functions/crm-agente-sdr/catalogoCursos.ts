@@ -66,9 +66,11 @@ function catalogoIndisponivel() {
 // Somente leitura. Nenhuma similaridade autoriza adotar outra área como interesse.
 // O resolver legado chega a devolver Bovinos para "clínica ... pequenos animais".
 // `porPalavras` (catalogoPorPalavras.ts, chave de ensaio): nome curto do lead casa pelas palavras dentro do nome.
-export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opcoes: { porPalavras?: boolean; peloAssunto?: boolean } = {}) {
+// `doPortfolio`: o lead está escolhendo entre as pós do portfólio que recebeu. Ali só há pós, então "cannabis medicinal"
+// é a pós, sem a pergunta "curso livre ou pós?" (21/12/2026). "Curso de Cannabis Medicinal" continua sendo o livre.
+export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opcoes: { porPalavras?: boolean; peloAssunto?: boolean; doPortfolio?: boolean } = {}) {
   const ofertaLivre = consultarCursosLivresVenda(alvo);
-  if (ofertaLivre) return ofertaLivre;
+  if (ofertaLivre && !(opcoes.doPortfolio && ofertaLivre.status === 'produto_ambiguo')) return ofertaLivre;
   const cursoLivre = consultarCattleClinic(alvo);
   if (cursoLivre) return cursoLivre;
   const comLivres = <T extends object>(resultado: T) => {

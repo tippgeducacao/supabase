@@ -940,7 +940,8 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
         promptAgente = abertura.prompt;
         contextoEfetivo += abertura.bloco;
         // Antes do convite, a coleta devolve o fato, não "pergunte a data" (proximoPassoColeta.ts, 26/10/2026).
-        if (await coletaFatoAntesDoConviteLigada(supabase, String(remotejid).split('@')[0])) ctx.coletaAntesDoConvite = true;
+        // O lead da Escola é qualificado antes do convite: para ele a data se pergunta na hora.
+        if (!ctx.leadDaEscola && await coletaFatoAntesDoConviteLigada(supabase, String(remotejid).split('@')[0])) ctx.coletaAntesDoConvite = true;
       }
       tel.registrar('abertura_mapa', { grupo: abertura.grupo, fase: fase?.fase ?? null, feitas: fase?.feitas ?? null,
         perfil: fase?.perfil?.ramo ?? null, estudante: fase?.estudante ?? null, coleta_fato: ctx.coletaAntesDoConvite === true,
@@ -1494,6 +1495,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       graduacaoGuardada: String(ficha?.entrada.jornada.coleta?.graduacao || ficha?.avaliacao.profissao || ficha?.entrada.graduacaoSalva || ''),
       reuniaoAnterior: preparo.recontatoPorEtapa,
       momento: audioDeAbertura.previsto ? 'audio' : conviteNaoCabe ? 'sem_convite' : null,
+      leadDaEscola: ctx.leadDaEscola === true,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;

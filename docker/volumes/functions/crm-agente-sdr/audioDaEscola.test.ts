@@ -5,11 +5,12 @@ import { bytesDoAudio } from './audioDeAbertura';
 import { MARCA_DO_AUDIO_NO_HISTORICO } from './audioDeAberturaFicha';
 import { portfolioJaEnviado } from './indicacaoPortfolio';
 
-function montar(voz: 'masculina' | 'feminina' | null = 'masculina', aceito = true) {
+function montar(voz: 'masculina' | 'feminina' | null = 'masculina', aceito = true, teste = false) {
   const ordem: string[] = [];
   const o = {
     historico: [] as { role: 'user' | 'assistant'; content: string }[],
     voz: vi.fn(async () => voz),
+    telefoneDeTeste: vi.fn(async () => teste),
     url: vi.fn(async (arquivo: string) => `https://x/${arquivo}`),
     enviarAudio: vi.fn(async (_url: string, arquivo: string) => { ordem.push(`audio:${arquivo}`); return aceito; }),
     registrarAudio: vi.fn(async (texto: string) => { ordem.push(`historico:${texto}`); }),
@@ -38,6 +39,13 @@ describe('áudio do lead da Escola (21/12/2026)', () => {
     expect(await enviarAudioDaEscola(n.o)).toEqual({ enviado: false, motivo: 'numero_sem_voz' });
     expect(f.o.enviarAudio).not.toHaveBeenCalled();
     expect(n.o.enviarAudio).not.toHaveBeenCalled();
+  });
+  it('telefone de teste recebe a gravação em qualquer linha', async () => {
+    for (const voz of ['feminina', null] as const) {
+      const { o } = montar(voz, true, true);
+      expect(await enviarAudioDaEscola(o)).toEqual({ enviado: true });
+      expect(o.enviarAudio).toHaveBeenCalledWith('https://x/escola-masculina.ogg', 'escola-masculina.ogg');
+    }
   });
   it('áudio recusado ou com erro não lança e não entra no histórico: o portfólio segue', async () => {
     const recusado = montar('masculina', false);

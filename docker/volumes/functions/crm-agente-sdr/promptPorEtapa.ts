@@ -178,14 +178,29 @@ Objetivo desta resposta: responder o que o lead disse, curto.
 - Se ainda não fez, pode fazer uma pergunta de carreira do MAPA DA PÓS. Senão, termine sem pergunta.
 - Lead veio de indicação sem pós definida: descubra a pós antes das perguntas de carreira.`;
 
+/**
+ * Lead da Escola de Especialização (cadastroNaEscola.ts, 21/12/2026). A ordem dele é outra, nas palavras do Gustavo:
+ * "a gente aguarda ela verificar se ela tem interesse. E daí a gente qualifica e agenda". Ele não pediu informação de
+ * uma pós: chegou pelas aulas gratuitas. Enquanto a formação não está conferida, este bloco fica no lugar da abordagem;
+ * conferida, segue a abordagem de sempre (abertura da oferta e convite).
+ */
+export const BLOCO_QUALIFICACAO_DA_ESCOLA = `## ETAPA: QUALIFICAÇÃO
+Objetivo desta resposta: saber qual pós interessou e conferir a formação dele. A conversa com o monitor vem depois.
+- Ele se cadastrou para as aulas gratuitas da Escola de Especialização e já recebeu um áudio, o portfólio com todas as pós e a pergunta de qual delas mais chama a atenção.
+- Ele ainda não disse uma pós: responda o que ele trouxe e volte a essa pergunta. Quem quer só as aulas gratuitas fica à vontade.
+- Ele disse uma pós: é uma das pós do portfólio. Registre com consulta_pos_disponiveis (trocar_para) e, nesta mesma resposta, pergunte a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
+- Ele respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós que ele escolheu.
+- A abertura da oferta, o convite e os horários entram com a formação aprovada.`;
+const OBJETIVO_DA_QUALIFICACAO = 'saber qual pós interessou e conferir a formação';
+
 export const MOMENTO_SEM_CONVITE = `## MOMENTO DO LEAD (lido pelo sistema nesta mensagem)
 Ele recusou, adiou ou disse que agora não é a hora. Objetivo desta resposta: responder isso.
 - Esta resposta não traz a abertura da oferta nem oferta de horário. Se a resposta aprovada da objeção terminar numa pergunta, é ela a pergunta desta resposta.
 - Se ele reabrir a conversa depois, o convite volta.`;
 
-export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string, momento: MomentoDaRodada = null): string {
+export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string, momento: MomentoDaRodada = null, qualificarAntes = false): string {
   if (momento === 'audio' && etapa === 'abordagem') return BLOCO_ABORDAGEM_COM_AUDIO;
-  const bloco = BLOCOS[etapa].replace('%CURSO%', cursoComArtigo.trim() || 'da pós');
+  const bloco = qualificarAntes ? BLOCO_QUALIFICACAO_DA_ESCOLA : BLOCOS[etapa].replace('%CURSO%', cursoComArtigo.trim() || 'da pós');
   return momento === 'sem_convite' && (etapa === 'abordagem' || etapa === 'convite') ? `${bloco}\n\n${MOMENTO_SEM_CONVITE}` : bloco;
 }
 
@@ -200,7 +215,7 @@ const OBJETIVO: Record<Etapa, string> = {
 const NOME_DA_ETAPA: Record<Etapa, string> = { abordagem: 'abordagem', convite: 'convite', agendamento: 'agendamento', reuniao_marcada: 'reunião marcada' };
 
 /** A SITUAÇÃO DO ATENDIMENTO: só fatos, gerados pelo código a cada volta. */
-export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false, graduacaoGuardada = ''): string {
+export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false, graduacaoGuardada = '', qualificarAntes = false): string {
   const formacao = l.formacao === 'aprovada'
     ? conferidaNaReuniao ? 'aprovada para esta pós (já conferida: ele participou de uma reunião desta pós)' : 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
     : perguntaDeFormacao
@@ -217,7 +232,8 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
     + `Lead quer horário: ${l.lead_quer_horario ? 'sim' : 'ainda não'}\n`
     + `Formação: ${formacao}\n`
     + `Reunião: ${reuniao}${dados}\n`
-    + `ETAPA: ${NOME_DA_ETAPA[l.etapa]}. Objetivo desta resposta: ${OBJETIVO[l.etapa]}.`;
+    + (qualificarAntes ? `ETAPA: qualificação. Objetivo desta resposta: ${OBJETIVO_DA_QUALIFICACAO}.`
+      : `ETAPA: ${NOME_DA_ETAPA[l.etapa]}. Objetivo desta resposta: ${OBJETIVO[l.etapa]}.`);
 }
 
 // ── O que é função de ferramenta vai na descrição dela (texto que já existia, sem reescrever) ──────────
@@ -318,9 +334,12 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   reuniaoAnterior?: boolean;
   /** O momento da rodada (áudio de abertura saindo, ou lead que recusou/adiou): muda o bloco da etapa. */
   momento?: MomentoDaRodada;
+  /** Lead da Escola: a formação é conferida antes do convite. */
+  leadDaEscola?: boolean;
 }): VoltaPorEtapa {
   const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada, reuniaoAnterior: d.reuniaoAnterior === true });
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '') };
+  const qualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente';
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes) };
 }
