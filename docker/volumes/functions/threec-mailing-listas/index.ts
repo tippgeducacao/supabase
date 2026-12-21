@@ -52,6 +52,12 @@ const HEADER = ['identifier', 'areacode', 'phone', 'nome', 'email', 'formacao', 
 // Campanhas de origem (INDICAÇÕES / LEADS ORGÂNICOS) mostram também de onde o lead veio e
 // quem o cadastrou — "Indicação · cadastrado por Fulana" (pedido do usuário, 22/09/2026).
 const HEADER_ORIGEM = [...HEADER, 'origem'] as const
+// Campanhas de reunião ("Não compareceu" / "Proposta enviada"): o número, a pós, quem fez
+// a reunião, a data e a proposta passada, como na antiga "COMPARECEU E NÃO COMPROU 90 DIAS"
+// (pedido do usuário, 21/12/2026). Saem de `threec_mailing_reuniao_contexto`.
+const HEADER_REUNIAO = [...HEADER, 'telefone', 'pos', 'vendedor', 'data_reuniao', 'proposta'] as const
+// O cartão do 3C não precisa do texto inteiro; 90% das propostas têm até ~220 caracteres.
+const MAX_PROPOSTA = 400
 
 const MAX_POR_POST = 300 // teto do 3C: "O campo Mailing deve ter no maximo 300 itens"
 const MAX_POR_DELETE = 100
@@ -77,6 +83,25 @@ const humanizarFormacao = (s: string): string => {
 // DDD+telefone, de resto nao precisa mais nada estar com identificador". É por ele que
 // se confere uma linha do mailing contra o CRM; nome e curso continuam nas colunas.
 const montarIdentifier = (telefone: string): string => telefone
+
+// "(11) 99999-0001": o `phone`/`identifier` não aparece no cartão do agente, só `data`.
+const formatarTelefone = (telefone: string): string => {
+  const d = (telefone ?? '').replace(/\D/g, '')
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
+  return d
+}
+
+const encurtar = (s: string, max: number): string =>
+  s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`
+
+interface ReuniaoContexto {
+  canon: string
+  pos: string
+  vendedor: string
+  data_reuniao: string
+  proposta: string
+}
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -133,6 +158,8 @@ interface ListaCfg {
   lista_id: string | null
   recorte: string
   limite_por_rodada: number
+  // Só nas campanhas de reunião: 'nao_compareceu' | 'compareceu_nao_comprou'.
+  ref_resultado?: string | null
 }
 
 interface LeadRow {
@@ -262,15 +289,16 @@ async function expurgar(cfg: ListaCfg, limite: number, dry: boolean, renovarLeas
 // ⚠️ A NOITE é SÓ `grupo_segmento`. Novo Lead SDR (outra function), Orgânico/Indicação
 // (`origem`) e as filas de reunião (`resultado_reuniao`) NÃO entram — o escopo já custou
 // caro em 09/09. Orgânico/Indicação só se renovam A PEDIDO, com `?lista=<uuid>` explícito
-// (troca do campo `origem`, 22/09/2026): nunca pelo cron.
+// (troca do campo `origem`, 22/09/2026): nunca pelo cron. As de reunião também, a pedido
+// (campos novos da reunião, 21/12/2026): a lista velha no 3C não aceita edição de linha.
 const RECORTE_RENOVAVEL = 'grupo_segmento'
-const RECORTES_RENOVAVEIS_A_PEDIDO = [RECORTE_RENOVAVEL, 'origem']
+const RECORTES_RENOVAVEIS_A_PEDIDO = [RECORTE_RENOVAVEL, 'origem', 'resultado_reuniao']
 
 async function renovar(cfg: ListaCfg, dry: boolean, renovarLease?: RenovarLease, aPedido = false): Promise<Response> {
   const permitidos = aPedido ? RECORTES_RENOVAVEIS_A_PEDIDO : [RECORTE_RENOVAVEL]
   if (!permitidos.includes(cfg.recorte)) {
     return json({ ok: false, campanha: cfg.nome, error: aPedido
-      ? 'renovação a pedido vale só para campanhas de pós (grupo_segmento) e de origem'
+      ? 'renovação a pedido vale só para campanhas de pós (grupo_segmento), de origem e de reunião'
       : 'renovação noturna vale só para campanhas de pós (grupo_segmento)' }, 400)
   }
   let listas: Array<{ id: string; nome: string; estoque: number }>
@@ -366,26 +394,54 @@ async function sincronizar(cfg: ListaCfg, limite: number | null, dry: boolean, r
     return json({ ok: true, campanha: cfg.nome, enviados: 0, motivo: 'sem novos contatos liberados agora', ...detalheRecuperacao })
   }
 
-  const mailing = rows.map((r) => ({
-    identifier: montarIdentifier(r.telefone),
-    areacode: r.telefone.substring(0, 2),
-    phone: r.telefone,
-    // O atendimento do 3C só lê os extras de `mailing.data`. Na raiz a API
-    // armazena o nome, mas ele não aparece na ligação (incidente de 09/09/2026).
-    data: {
-      nome: limpar(r.nome),
-      email: limpar(r.email),
-      formacao: humanizarFormacao(r.formacao),
-      curso: limpar(r.curso),
-      ...(cfg.recorte === 'origem' ? { origem: limpar(r.origem ?? '') } : {}),
-    },
-  }))
-  const header = cfg.recorte === 'origem' ? HEADER_ORIGEM : HEADER
+  // Campanha de reunião: pós, vendedor, data e proposta da reunião que pôs a pessoa aqui.
+  // Falhar esta leitura NÃO segura a discagem: o contato vai só com o número, e o erro
+  // fica registrado na rodada.
+  const ehReuniao = cfg.recorte === 'resultado_reuniao'
+  const contexto = new Map<string, ReuniaoContexto>()
+  let erroContexto: string | undefined
+  if (ehReuniao) {
+    const { data: ctx, error: eCtx } = await supabase.rpc('threec_mailing_reuniao_contexto', {
+      p_canons: rows.map((r) => r.canon),
+      p_resultado: cfg.ref_resultado ?? '',
+    })
+    if (eCtx) {
+      erroContexto = eCtx.message
+      console.error('[threec-mailing-listas] falhou ao ler a reunião dos contatos', eCtx.message)
+    } else for (const c of (ctx ?? []) as ReuniaoContexto[]) contexto.set(c.canon, c)
+  }
+
+  const mailing = rows.map((r) => {
+    const c = contexto.get(r.canon)
+    return {
+      identifier: montarIdentifier(r.telefone),
+      areacode: r.telefone.substring(0, 2),
+      phone: r.telefone,
+      // O atendimento do 3C só lê os extras de `mailing.data`. Na raiz a API
+      // armazena o nome, mas ele não aparece na ligação (incidente de 09/09/2026).
+      data: {
+        nome: limpar(r.nome),
+        email: limpar(r.email),
+        formacao: humanizarFormacao(r.formacao),
+        curso: limpar(r.curso),
+        ...(cfg.recorte === 'origem' ? { origem: limpar(r.origem ?? '') } : {}),
+        ...(ehReuniao ? {
+          telefone: formatarTelefone(r.telefone),
+          pos: limpar(c?.pos ?? ''),
+          vendedor: limpar(c?.vendedor ?? ''),
+          data_reuniao: limpar(c?.data_reuniao ?? ''),
+          proposta: encurtar(limpar(c?.proposta ?? ''), MAX_PROPOSTA),
+        } : {}),
+      },
+    }
+  })
+  const header = cfg.recorte === 'origem' ? HEADER_ORIGEM : ehReuniao ? HEADER_REUNIAO : HEADER
 
   if (dry) {
     return json({
       ok: true, dry: true, campanha: cfg.nome, campanha_id: cfg.campanha_id,
       total: mailing.length, amostra: mailing.slice(0, 5),
+      ...(erroContexto ? { erro_contexto: erroContexto } : {}),
     })
   }
 
@@ -461,6 +517,7 @@ async function sincronizar(cfg: ListaCfg, limite: number | null, dry: boolean, r
     marcados: (marcados as number) ?? 0,
     descartados_duplicata_campanha: descartadosPeloTresC,
     falhas: falhas.slice(0, 3),
+    ...(erroContexto ? { erro_contexto: erroContexto } : {}),
     ...detalheRecuperacao,
   }
   await supabase.from('threec_mailing_listas').update({
@@ -518,7 +575,7 @@ async function handler(req: Request): Promise<Response> {
   // a campanha pedida, ou a mais atrasada da fila. Cada ação tem a SUA fila: ordenar
   // o expurgo por `ultima_sync_em` faria ele voltar sempre à mesma campanha.
   const colunaFila = acao === 'sincronizar' ? 'ultima_sync_em' : 'ultimo_expurgo_em'
-  const campos = 'id, nome, campanha_id, lista_id, recorte, limite_por_rodada'
+  const campos = 'id, nome, campanha_id, lista_id, recorte, limite_por_rodada, ref_resultado'
   let q = supabase.from('threec_mailing_listas').select(campos)
   q = qLista ? q.eq('id', qLista) : q.eq('ativo', true)
   if (qRecorte) q = q.eq('recorte', qRecorte)

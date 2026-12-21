@@ -161,12 +161,64 @@ describe('threec-mailing-listas: campanhas de origem (Indicação / Orgânico)',
   })
 })
 
+describe('threec-mailing-listas: campanhas de reunião mostram número, pós, vendedor e proposta', () => {
+  const configReuniao = (ref_resultado: string) => fronteiras.from.mockImplementation(() => ({
+    select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: [{
+      id: 'config-teste', nome: 'Proposta enviada | AUTOMATICA', campanha_id: 'campanha-teste',
+      lista_id: 'lista-teste', recorte: 'resultado_reuniao', ref_resultado, limite_por_rodada: 300,
+    }], error: null }) }) }) }),
+    update: () => ({ eq: async () => ({ error: null }) }),
+  }))
+  const comContexto = (ctx: { data: unknown; error: unknown }) => {
+    const rpcBase = fronteiras.rpc.getMockImplementation()!
+    fronteiras.rpc.mockImplementation(async (nome: string, args: unknown) =>
+      nome === 'threec_mailing_reuniao_contexto' ? ctx : rpcBase(nome, args))
+  }
+  const propostaLonga = `Valor integral R$ 17.000,00 · ${'x'.repeat(600)}`
+
+  it('manda os campos da reunião em mailing.data e no header', async () => {
+    configReuniao('compareceu_nao_comprou')
+    comContexto({ data: [{
+      canon: '11999990001', pos: 'PÓS | SANIDADE AVÍCOLA', vendedor: 'Amanda',
+      data_reuniao: '21/12/2026', proposta: propostaLonga,
+    }], error: null })
+    const resposta = await chamar('threec-mailing-listas')
+    expect(resposta.status).toBe(200)
+    const chamadaCtx = fronteiras.rpc.mock.calls.find(([n]) => n === 'threec_mailing_reuniao_contexto')!
+    expect(chamadaCtx[1]).toEqual({ p_canons: ['11999990001', '21999990002'], p_resultado: 'compareceu_nao_comprou' })
+    const [, init] = fronteiras.fetch.mock.calls.find(([, i]) => i.method === 'POST')!
+    const corpo = JSON.parse(init.body)
+    expect(corpo.header).toEqual(['identifier', 'areacode', 'phone', 'nome', 'email', 'formacao', 'curso',
+      'telefone', 'pos', 'vendedor', 'data_reuniao', 'proposta'])
+    expect(corpo.mailing[0].data).toMatchObject({
+      telefone: '(11) 99999-0001', pos: 'PÓS | SANIDADE AVÍCOLA', vendedor: 'Amanda', data_reuniao: '21/12/2026',
+    })
+    expect(corpo.mailing[0].data.proposta).toHaveLength(400)
+    expect(corpo.mailing[0].data.proposta.endsWith('…')).toBe(true)
+    // Sem reunião achada: vai o número e os campos vazios, sem travar o envio.
+    expect(corpo.mailing[1].data).toMatchObject({ telefone: '(21) 99999-0002', pos: '', vendedor: '', proposta: '' })
+  })
+
+  it('se a leitura da reunião falhar, envia com o número e registra o erro', async () => {
+    configReuniao('nao_compareceu')
+    comContexto({ data: null, error: { message: 'timeout' } })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const resposta = await chamar('threec-mailing-listas')
+    expect(resposta.status).toBe(200)
+    expect(await resposta.json()).toMatchObject({ enviados: 2, erro_contexto: 'timeout' })
+    const [, init] = fronteiras.fetch.mock.calls.find(([, i]) => i.method === 'POST')!
+    expect(JSON.parse(init.body).mailing[0].data).toMatchObject({ telefone: '(11) 99999-0001', pos: '' })
+  })
+})
+
 describe('threec-mailing-listas: campanha de pós não ganha a coluna origem', () => {
   it('mantém o header original', async () => {
     await chamar('threec-mailing-listas')
     const [, init] = fronteiras.fetch.mock.calls.find(([, i]) => i.method === 'POST')!
     const corpo = JSON.parse(init.body)
     expect(corpo.header).not.toContain('origem')
+    expect(corpo.header).not.toContain('proposta')
     expect(corpo.mailing[0].data).not.toHaveProperty('origem')
+    expect(corpo.mailing[0].data).not.toHaveProperty('telefone')
   })
 })

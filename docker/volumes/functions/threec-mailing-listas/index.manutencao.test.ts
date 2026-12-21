@@ -77,6 +77,7 @@ beforeEach(() => {
     if (nome === 'threec_mailing_lista_destravar') return { data: true, error: null }
     if (nome === 'threec_mailing_a_expurgar_lista') return { data: expurgos.slice(0, Number(args.p_limite)), error: null }
     if (nome === 'threec_mailing_selecionar_lista') return { data: entradas, error: null }
+    if (nome === 'threec_mailing_reuniao_contexto') return { data: [], error: null }
     if (nome === 'threec_mailing_marcar_removidos') {
       expurgos = expurgos.filter(e => !(args.p_canons as string[]).includes(String(e.canon)))
       return { data: (args.p_canons as string[]).length, error: null }
@@ -160,7 +161,9 @@ describe('manutenção das listas automáticas', () => {
     await chamar('acao=manter&dry=1')
     expect(updates).toEqual([])
     expect(fronteiras.fetch).not.toHaveBeenCalled()
-    expect(nomesRpc().every(n => ['threec_mailing_a_expurgar_lista', 'threec_mailing_selecionar_lista'].includes(n))).toBe(true)
+    // A leitura da reunião (pós, vendedor, proposta) só consulta: pode rodar na simulação.
+    expect(nomesRpc().every(n => ['threec_mailing_a_expurgar_lista', 'threec_mailing_selecionar_lista',
+      'threec_mailing_reuniao_contexto'].includes(n))).toBe(true)
   })
 
   it('expurgo vazio em simulação também preserva o próximo item da fila', async () => {
