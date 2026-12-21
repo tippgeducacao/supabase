@@ -8,7 +8,7 @@ export interface AvisoWhatsapp {
   agendamento_id: string;
   embaixador_id: string;
   data_agendamento: string;
-  /** 'marcada' | 'remarcada' | id do toque espelhado do indicado */
+  /** 'marcada' | 'remarcada' | 'cancelada' | id do toque espelhado do indicado */
   momento: string;
   whatsapp: string;
   embaixador: string;
@@ -27,6 +27,11 @@ export const TEXTO_LEMBRETE =
   "Olá, {{1}}! Lembrete: a reunião do seu indicado {{2}} é {{3}} (horário de Brasília).\n\n" +
   "Para entrar: {{4}}\n\n" +
   "Entre no horário e peça para participar: o consultor libera a sua entrada.\n\n" +
+  "Programa de Embaixadores PPGVET";
+
+// Cancelamento (21/12/2026): só sai pela linha do WhatsApp Web (texto comum), sem modelo da Meta.
+export const TEXTO_CANCELADA =
+  "Olá, {{1}}! A reunião do seu indicado {{2}}, que estava marcada para {{3}} (horário de Brasília), foi cancelada.\n\n" +
   "Programa de Embaixadores PPGVET";
 
 const EXEMPLO_LINK = "https://meet.google.com/abc-defg-hij";
@@ -114,6 +119,11 @@ export function textoDoAviso(
   urlDaAgenda: string,
   agora: Date = new Date(),
 ): string {
+  if (a.momento === "cancelada") {
+    const nome = primeiroNome(a.embaixador) || "embaixador";
+    const indicado = (a.indicado ?? "").trim() || "cadastrado pela sua página";
+    return preencher(TEXTO_CANCELADA, [nome, indicado, quandoPorExtenso(a.data_agendamento)]);
+  }
   const { modelo, parametros } = mensagemDoAviso(a, nomes, urlDaAgenda, agora);
   return preencher(modelo === nomes.marcada ? TEXTO_MARCADA : TEXTO_LEMBRETE, parametros);
 }

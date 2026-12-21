@@ -57,9 +57,25 @@
 //   • Lead SEM número Meta (nunca escreveu) segue pelas rotas configuradas
 //     (responsável meta [se a conta dele tem linha], linha Web [texto livre] ou
 //     conta padrão em reunião do agente) — o opt-in de reunião humana continua.
+//
+// REMARCOU (21/12/2026): o gatilho trg_crm_reuniao_mudou_lembretes apaga crm_lembrete_envios
+// quando o horário muda (5 min ou mais) — os toques saem de novo no horário novo.
+//
+// CONTA BLOQUEADA NA META (21/12/2026): crm_lembrete_reservas_ativas() devolve as contas com 3+
+// modelos recusados por pagamento (131042) nas últimas 24 h e nenhuma entrega depois; a rota
+// dessas contas vira a conta reserva (crm_lembrete_contas_reserva), inclusive para decidir quais
+// toques valem. Volta sozinha quando a conta entrega de novo.
+//
+// AVISO AO LEAD (21/12/2026): quando uma pessoa remarca ou cancela, o gatilho põe o aviso em
+// crm_reuniao_avisos_lead; esta edge o manda (2 min depois, até 3 tentativas) pelas mesmas rotas
+// do lembrete: modelo da conta em crm_reuniao_aviso_contas ou texto comum na linha Web. Textos em
+// mudancas.ts.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { brMinutoEDia, fixoDevido } from './horarioFixo.ts';
+import {
+  contaComReserva, ehTipoAviso, type Rota, rotaKey, rotasComReserva, TEXTO_AVISO, type TipoAviso,
+} from './mudancas.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -193,11 +209,7 @@ function tplParaConta(
 // 4) conta padrão (só reunião do agente 'API SDR'). O fallback em cadeia (tenta a
 // próxima se o envio falhar) vale SÓ entre números com linha no toque — e o toque em
 // si só se aplica quando o NÚMERO DO LEAD (1 ?? 2) tem linha nele (ver cabeçalho).
-type Rota =
-  | { via: 'meta'; wa_account_id: string | null } // null = conta padrão (comportamento original)
-  | { via: 'web'; wa_conexao_id: string };
-
-const rotaKey = (r: Rota) => (r.via === 'web' ? `web:${r.wa_conexao_id}` : `meta:${r.wa_account_id ?? 'DEFAULT'}`);
+// (Rota e rotaKey moram em mudancas.ts; wa_account_id null = conta padrão.)
 
 // Variantes do telefone com/sem 9º dígito (formato 55DDD + 8/9), p/ casar o inbound.
 function variantesTelefone(raw: string | null | undefined): string[] {
@@ -344,13 +356,24 @@ async function enviarTexto(telefone: string, texto: string, waConexaoId: string)
   return true;
 }
 
-async function rodar(): Promise<{ toques: number; candidatos: number; enviados: number }> {
+// Contas bloqueadas pela Meta agora → reserva. Sem a função (migration não aplicada) = nenhuma.
+async function carregarReservas(): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>();
+  const { data, error } = await supabase.rpc('crm_lembrete_reservas_ativas');
+  if (error) { console.error(`[lembretes] reservas: ${error.message}`); return mapa; }
+  for (const r of (data ?? []) as Array<{ wa_account_id: string; reserva_account_id: string }>) {
+    mapa.set(r.wa_account_id, r.reserva_account_id);
+  }
+  if (mapa.size) console.log(`[lembretes] conta bloqueada → reserva: ${[...mapa].map(([a, b]) => `${a}→${b}`).join(', ')}`);
+  return mapa;
+}
+
+async function rodar(padraoId: string | null, reservas: Map<string, string>): Promise<{ toques: number; candidatos: number; enviados: number }> {
   const toques = await carregarToques();
   if (!toques.length) return { toques: 0, candidatos: 0, enviados: 0 };
 
-  // Template por número + conta padrão (p/ resolver a linha da rota "padrão").
+  // Template por número (a conta padrão vem do chamador, p/ resolver a linha da rota "padrão").
   const overrides = await carregarTemplatesPorConta(toques.map((t) => t.id));
-  const padraoId = await contaPadraoId();
   const temLinha = (toque: Toque, accountId: string | null) =>
     !!accountId && overrides.has(`${toque.id}:${accountId}`);
 
@@ -420,8 +443,8 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
     const linhaWebEscolhida = ((ag as any).lembrete_wa_conexao_id as string | null) ?? null;
     const contaLead = linhaWebEscolhida
       ? null
-      : (((ag as any).lembrete_wa_account_id as string | null) ?? contaConv);
-    const rotas = await resolverRotas(ag as any, contaConv);
+      : contaComReserva(((ag as any).lembrete_wa_account_id as string | null) ?? contaConv, reservas);
+    const rotas = rotasComReserva(await resolverRotas(ag as any, contaConv), reservas, padraoId);
     if (!rotas.length) continue; // sem número configurado e fora do padrão da IA → não lembra
 
     for (const toque of devidos) {
@@ -465,6 +488,76 @@ async function rodar(): Promise<{ toques: number; candidatos: number; enviados: 
   return { toques: toques.length, candidatos: candidatos.length, enviados };
 }
 
+// ── Aviso ao lead: reunião remarcada ou cancelada por uma pessoa ────────────
+type AvisoPendente = {
+  id: string; agendamento_id: string; tipo: string; data_agendamento: string; tentativas: number;
+  origem: string | null; sdr_id: string | null; link_reuniao: string | null;
+  lembrete_wa_account_id: string | null; lembrete_wa_conexao_id: string | null;
+  lead_nome: string | null; lead_whatsapp: string;
+};
+
+async function rodarAvisos(padraoId: string | null, reservas: Map<string, string>): Promise<{ avisos: number; avisos_enviados: number }> {
+  const { data, error } = await supabase.rpc('crm_reuniao_avisos_lead_pendentes');
+  if (error) { console.error(`[avisos] pendentes: ${error.message}`); return { avisos: 0, avisos_enviados: 0 }; }
+  const pendentes = (data ?? []) as AvisoPendente[];
+  if (!pendentes.length) return { avisos: 0, avisos_enviados: 0 };
+
+  // Modelo de cada aviso por conta (`${tipo}:${conta}`).
+  const modelos = new Map<string, TplResolvido>();
+  const { data: linhas, error: erroModelos } = await supabase
+    .from('crm_reuniao_aviso_contas')
+    .select('wa_account_id, tipo, template_name, template_lang, template_variaveis');
+  if (erroModelos) console.error(`[avisos] modelos: ${erroModelos.message}`);
+  for (const r of linhas ?? []) {
+    modelos.set(`${r.tipo}:${r.wa_account_id}`, {
+      template_name: r.template_name,
+      template_lang: r.template_lang || 'pt_BR',
+      template_variaveis: (r.template_variaveis ?? []) as string[],
+    });
+  }
+
+  let enviados = 0;
+  for (const p of pendentes) {
+    if (!ehTipoAviso(p.tipo)) continue;
+    const tipo: TipoAviso = p.tipo;
+    const telefone = String(p.lead_whatsapp ?? '').trim();
+    const { dia, hora } = brData(p.data_agendamento);
+    const ctx: Ctx = { nome: primeiroNome(p.lead_nome) || 'doutor(a)', dia, hora, link: linkDaReuniao(p.link_reuniao) };
+    const contaConv = await contaDaConversa(telefone);
+    const rotas = rotasComReserva(await resolverRotas({
+      id: p.agendamento_id, origem: p.origem, sdr_id: p.sdr_id,
+      lembrete_wa_account_id: p.lembrete_wa_account_id, lembrete_wa_conexao_id: p.lembrete_wa_conexao_id,
+    }, contaConv), reservas, padraoId);
+    const viaveis = rotas.filter((r) => r.via === 'web' || modelos.has(`${tipo}:${r.wa_account_id ?? padraoId}`));
+    if (!viaveis.length) continue; // sem número com o modelo aprovado: espera (a fila vale 12 h)
+
+    // Conta a tentativa antes de enviar e só se ninguém pegou (dois ticks juntos não mandam 2x).
+    const { data: pego } = await supabase.from('crm_reuniao_avisos_lead')
+      .update({ tentativas: p.tentativas + 1 })
+      .eq('id', p.id).eq('tentativas', p.tentativas).is('enviado_em', null)
+      .select('id');
+    if (!pego?.length) continue;
+
+    let rotaOk: Rota | null = null;
+    for (const rota of viaveis) {
+      const ok = rota.via === 'web'
+        ? await enviarTexto(telefone, resolverTextoLivre(TEXTO_AVISO[tipo], ctx), rota.wa_conexao_id)
+        : await enviarTemplate(telefone, modelos.get(`${tipo}:${rota.wa_account_id ?? padraoId}`)!, ctx, rota.wa_account_id);
+      if (ok) { rotaOk = rota; break; }
+      console.warn(`[avisos] rota ${rotaKey(rota)} falhou p/ ${p.agendamento_id} (${tipo}) — tentando próxima`);
+    }
+    if (rotaOk) {
+      enviados++;
+      await supabase.from('crm_reuniao_avisos_lead')
+        .update({ enviado_em: new Date().toISOString(), rota: rotaKey(rotaOk), erro: null }).eq('id', p.id);
+      console.log(`[avisos] ${tipo} enviado p/ ${telefone} via ${rotaKey(rotaOk)} (reunião ${dia} ${hora})`);
+    } else {
+      await supabase.from('crm_reuniao_avisos_lead').update({ erro: 'todas as rotas falharam' }).eq('id', p.id);
+    }
+  }
+  return { avisos: pendentes.length, avisos_enviados: enviados };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok');
   if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
@@ -481,8 +574,15 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const r = await rodar();
-    return json({ ok: true, ...r });
+    const padraoId = await contaPadraoId();
+    const reservas = await carregarReservas();
+    const r = await rodar(padraoId, reservas);
+    // Aviso de remarcação/cancelamento: falha aqui não derruba os lembretes (já enviados acima).
+    const avisos = await rodarAvisos(padraoId, reservas).catch((e) => {
+      console.error('[avisos] fatal:', e);
+      return { avisos: 0, avisos_enviados: 0 };
+    });
+    return json({ ok: true, ...r, ...avisos, contas_em_reserva: reservas.size });
   } catch (e) {
     console.error('[lembretes] fatal:', e);
     return json({ error: (e as Error).message }, 500);

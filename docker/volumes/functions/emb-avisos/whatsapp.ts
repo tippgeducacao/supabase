@@ -6,6 +6,7 @@
 // Desde 15/12/2026, com wa_conexao_id na config, o aviso sai pela linha do WhatsApp Web (a do TI) como
 // texto comum (linhaWeb.ts) e não espera modelo aprovado; os modelos continuam conferidos na Meta para
 // a volta ao número oficial (wa_conexao_id = null).
+// Desde 21/12/2026 avisa também o cancelamento (momento 'cancelada'), só pela linha Web.
 // Ver docs/Embaixadores.md.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { type AvisoWhatsapp, mensagemDoAviso, modelosDoEmbaixador, modelosProntos, textoDoAviso } from "./avisoWhatsapp.ts";
@@ -124,6 +125,8 @@ export async function avisosPorWhatsapp(admin: SupabaseClient, urlDaAgenda: stri
   }
   let enviados = 0;
   for (const a of pendentes) {
+    // Cancelamento não tem modelo na Meta: só sai pela linha Web.
+    if (a.momento === "cancelada" && !linha) continue;
     const chave = { agendamento_id: a.agendamento_id, data_agendamento: a.data_agendamento, momento: a.momento };
     const { data: ja } = await admin.from("emb_avisos_whatsapp").select("tentativas").match(chave).maybeSingle();
     const tentativas = ((ja as { tentativas?: number } | null)?.tentativas ?? 0) + 1;
