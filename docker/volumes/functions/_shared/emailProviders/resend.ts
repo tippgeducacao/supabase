@@ -171,6 +171,9 @@ export interface DominioResend {
   name: string;
   status: string;
   capabilities?: { sending?: string };
+  /** Vêm na lista do Resend; a aba E-mails do Gerenciar CRM mostra (21/12/2026). */
+  region?: string;
+  created_at?: string;
 }
 
 /** Consulta todas as páginas: o domínio usado pode não estar nos primeiros 20. */
