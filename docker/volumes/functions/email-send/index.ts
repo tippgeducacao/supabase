@@ -20,6 +20,7 @@ import { buscarSupressao, supressaoSeAplica } from "../_shared/supressao.ts";
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
 import { contextoDeAutomacao, contextoNaNutricao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
 import { resolverModeloCampanhaAB } from "./campanhaAB.ts";
+import { anexosParaLog, buildRFC2822, enviarRfcAoGmail, LIMITE_ANEXOS_BYTES, totalAnexosBytes } from "./gmail.ts";
 import { expandirVariaveis, renderizarTags } from "../_shared/emailBuilder/mergeTags.ts";
 import { respostaOpcoesCampanhas } from "../_shared/emailCampanhasCapacidades.ts";
 import { autorizarEnvioEmail, conferirContaEnvioEmail, ErroAcessoEnvioEmail } from "../_shared/emailSendAuth.ts";
@@ -78,75 +79,6 @@ interface SendPayload {
  */
 function renderTemplate(s: string, dados: Record<string, unknown>, html = false, variaveisHtml: string[] = []): string {
   return renderizarTags(s, dados, { escapar: html, naoResolvida: "literal", variaveisHtml });
-}
-
-function base64url(input: string | Uint8Array): string {
-  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
-  let str = "";
-  for (const b of bytes) str += String.fromCharCode(b);
-  return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function buildRFC2822({
-  fromEmail, fromName, to, subject, html, text, replyTo, anexos,
-}: {
-  fromEmail: string; fromName: string; to: string; subject: string;
-  html: string; text?: string | null; replyTo?: string | null;
-  anexos?: Array<{ filename: string; content_base64: string; content_type?: string }>;
-}): string {
-  const boundaryAlt = `alt_${crypto.randomUUID()}`;
-  const boundaryMix = `mix_${crypto.randomUUID()}`;
-  const encSubject = `=?UTF-8?B?${btoa(unescape(encodeURIComponent(subject)))}?=`;
-  const encFromName = `=?UTF-8?B?${btoa(unescape(encodeURIComponent(fromName)))}?=`;
-  const headers: string[] = [
-    `From: ${encFromName} <${fromEmail}>`,
-    `To: ${to}`,
-    `Subject: ${encSubject}`,
-    "MIME-Version: 1.0",
-  ];
-  if (replyTo) headers.push(`Reply-To: ${replyTo}`);
-
-  const hasAttachments = !!anexos?.length;
-  const altPart = [
-    `Content-Type: multipart/alternative; boundary="${boundaryAlt}"`,
-    "",
-    `--${boundaryAlt}`,
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: 7bit",
-    "",
-    text ?? html.replace(/<[^>]+>/g, ""),
-    "",
-    `--${boundaryAlt}`,
-    "Content-Type: text/html; charset=UTF-8",
-    "Content-Transfer-Encoding: 7bit",
-    "",
-    html,
-    "",
-    `--${boundaryAlt}--`,
-  ].join("\r\n");
-
-  if (!hasAttachments) {
-    return [...headers, altPart].join("\r\n");
-  }
-
-  const parts = [
-    `Content-Type: multipart/mixed; boundary="${boundaryMix}"`,
-    "",
-    `--${boundaryMix}`,
-    altPart,
-  ];
-  for (const a of anexos!) {
-    parts.push(
-      `--${boundaryMix}`,
-      `Content-Type: ${a.content_type ?? "application/octet-stream"}; name="${a.filename}"`,
-      "Content-Transfer-Encoding: base64",
-      `Content-Disposition: attachment; filename="${a.filename}"`,
-      "",
-      a.content_base64.replace(/(.{76})/g, "$1\r\n"),
-    );
-  }
-  parts.push(`--${boundaryMix}--`);
-  return [...headers, parts.join("\r\n")].join("\r\n");
 }
 
 async function refreshGoogleToken(refreshToken: string): Promise<{ access_token: string; expires_in: number } | null> {
@@ -408,6 +340,17 @@ Deno.serve(async (req) => {
       // envio, e sem credencial o SDK devolve erro nomeado que o catch traduz.
     }
 
+    // Anexo grande demais: recusa ANTES de gravar log. Passar disso derrubava o worker
+    // (21/12/2026) ou levava recusa do Gmail, e a pessoa só via "sistema instável".
+    const totalAnexos = totalAnexosBytes(payload.anexos);
+    if (totalAnexos > LIMITE_ANEXOS_BYTES) {
+      const mb = (n: number) => (n / 1048576).toFixed(2).replace(".", ",");
+      return new Response(JSON.stringify({
+        error: `Os anexos somam ${mb(totalAnexos)} MB e o limite é ${mb(LIMITE_ANEXOS_BYTES)} MB. Comprima o PDF ou mande um link do Drive.`,
+        codigo: "anexos_grandes",
+      }), { status: 413, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     // Cria log enfileirado
     const logRow = {
       template_id: templateId,
@@ -420,7 +363,7 @@ Deno.serve(async (req) => {
       assunto_render: assunto,
       corpo_html_render: corpoHtml,
       corpo_texto_render: corpoTexto,
-      anexos: payload.anexos ?? [],
+      anexos: anexosParaLog(payload.anexos),
       status: "enfileirado",
       provider,
       idempotencia_key: payload.idempotencia_key ?? null,
@@ -662,14 +605,9 @@ Deno.serve(async (req) => {
       subject: assunto, html: corpoHtml, text: corpoTexto, replyTo,
       anexos: payload.anexos,
     });
-    const raw = base64url(rfc);
 
     async function callGmail() {
-      return await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ raw }),
-      });
+      return await enviarRfcAoGmail(rfc, accessToken);
     }
     let gmailRes = await callGmail();
     if (gmailRes.status === 429) {
