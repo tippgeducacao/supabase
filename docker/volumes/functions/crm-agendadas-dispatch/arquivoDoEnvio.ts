@@ -11,6 +11,21 @@
 export const BASE_PUBLICA_PADRAO = "https://api.ppgeducacao.site";
 const NOME_DO_PDF = /^[A-Za-z0-9._-]{1,150}\.pdf$/;
 
+/**
+ * Imagem da cadência D8–D60 (21/12/2026): cada pós manda a SUA imagem no cabeçalho do modelo.
+ * As 132 imagens moram no próprio site (`public/cadencia-d60/`, servidas pela Cloudflare) e só
+ * esta pasta passa — mesma régua do gatilho da fila (`crm_cadencia_imagem__permitida`).
+ */
+export const PASTA_IMAGENS_CADENCIA = "https://sistemappgvet.ppgeducacao.site/cadencia-d60/";
+const NOME_DA_IMAGEM = /^[a-z0-9_]{1,40}\.jpg$/;
+
+export function imagemDaCadenciaPermitida(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  const endereco = url.trim();
+  if (!endereco.startsWith(PASTA_IMAGENS_CADENCIA)) return null;
+  return NOME_DA_IMAGEM.test(endereco.slice(PASTA_IMAGENS_CADENCIA.length)) ? endereco : null;
+}
+
 export function arquivoDoEnvioPermitido(url: unknown, basesPublicas: Array<string | null | undefined> = [BASE_PUBLICA_PADRAO]): string | null {
   if (typeof url !== "string") return null;
   const endereco = url.trim();

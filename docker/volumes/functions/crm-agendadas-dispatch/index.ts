@@ -19,7 +19,7 @@ import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { AUTOR_REENVIO_MATERIAL, LIMITE_REENVIO_MS, proximaTentativaMaterial } from '../_shared/reenvioMaterial.ts';
 import { interpretarEnvioMaterial } from '../_shared/resultadoEnvioMaterial.ts';
 import { phoneVariants } from '../crm-whatsapp-send/telefoneConversa.ts';
-import { arquivoDoEnvioPermitido, nomeDoArquivoDoEnvio } from './arquivoDoEnvio.ts';
+import { arquivoDoEnvioPermitido, imagemDaCadenciaPermitida, nomeDoArquivoDoEnvio } from './arquivoDoEnvio.ts';
 import {
   chaveDaConta, CODIGO_RATE_LIMIT, criarRitmo, intercalarPorConta,
   MAX_REAGENDAMENTOS_RATE_LIMIT, proximaTentativaRateLimit,
@@ -303,12 +303,17 @@ export async function processarUma(
         // motor. Só passa PDF do acervo PÚBLICO de ementas — nunca endereço de fora nem de
         // bucket privado, que este pedido (com a chave de serviço) faria o envio abrir.
         const arquivo = arquivoDoEnvioPermitido(row.contexto_campanha.header_media_url, [Deno.env.get("PUBLIC_SUPABASE_URL")]);
+        // Imagem da cadência D8–D60 (21/12/2026): a da pós do card, da pasta do site.
+        const imagem = arquivo ? null : imagemDaCadenciaPermitida(row.contexto_campanha.header_media_url);
         if (arquivo) {
           sendBody.header_media_url = arquivo;
           sendBody.header_media_format = "DOCUMENT";
           sendBody.header_media_filename = nomeDoArquivoDoEnvio(row.contexto_campanha.header_media_filename);
+        } else if (imagem) {
+          sendBody.header_media_url = imagem;
+          sendBody.header_media_format = "IMAGE";
         } else {
-          console.warn(`[crm-agendadas-dispatch] arquivo do cabeçalho recusado (fora do acervo de ementas) na linha ${row.id}`);
+          console.warn(`[crm-agendadas-dispatch] arquivo do cabeçalho recusado (fora das pastas permitidas) na linha ${row.id}`);
         }
       }
     } else if (row.tipo_mensagem === "midia") {

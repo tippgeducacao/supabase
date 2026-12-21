@@ -134,7 +134,20 @@ describe('reenvio do cronograma na fila real, com transporte simulado', () => {
       header_media_url: PDF, header_media_format: 'DOCUMENT', header_media_filename: 'Cronograma - Pós em Suínos.pdf' });
     expect(corpo.fluxo_id).toBeUndefined();
   });
+  it('cadência D60: a imagem da pós sai como IMAGE, sem nome de arquivo', async () => {
+    const IMG = 'https://sistemappgvet.ppgeducacao.site/cadencia-d60/cba_c01.jpg';
+    linha = { ...linha, tipo_mensagem: 'template', template_name: 'cad60_c01_d09_teste_rapido_img_v2', criado_por_nome: 'Automação', automacao_id: 'auto-1',
+      anexo_url: null, filename: null, mime_type: null,
+      contexto_campanha: { header_media_url: IMG, header_media_format: 'DOCUMENT', header_media_filename: 'x.pdf' } };
+    flags = { permitido: true };
+    expect(await chamar()).toBe('enviado');
+    const corpo = JSON.parse(mocks.fetch.mock.calls[0][1].body);
+    expect(corpo).toMatchObject({ header_media_url: IMG, header_media_format: 'IMAGE' });
+    expect(corpo.header_media_filename).toBeUndefined();
+  });
   it.each([
+    'https://sistemappgvet.ppgeducacao.site/cadencia-d60/../index.html',
+    'https://sistemappgvet.ppgeducacao.site/outra-pasta/cba_c01.jpg',
     'https://externo.example/ementas/qualquer.pdf',
     'https://api.ppgeducacao.site/storage/v1/object/sign/whatsapp-recebidos/abc/documento.pdf',
     'https://api.ppgeducacao.site/storage/v1/object/public/whatsapp-anexos/abc/documento.pdf',
