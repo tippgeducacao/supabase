@@ -1123,7 +1123,10 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
     // Modalidade e existência são fatos por curso. A base legada dizia que a
     // maioria das pós tem semi, contrariando a regra comercial de 10/09/2026.
     if (filtro.tipo_objecao === 'pergunta_modalidade') {
-      return { ...await consultarCatalogo(supabase, String(input.curso_consulta ?? input.curso_escolhido ?? '')), id: toolUseId };
+      // "a de poa é online?": a mesma busca por palavras e siglas de consulta_pos_disponiveis (21/12/2026).
+      const porPalavras = await chaveDeEnsaioLigada(supabase, CHAVE_CATALOGO_POR_PALAVRAS, ctx?.telefone);
+      const portfolioEnviado = portfolioJaEnviado(ctx?.historicoConversa ?? []);
+      return { ...await consultarCatalogo(supabase, String(input.curso_consulta ?? input.curso_escolhido ?? ''), { porPalavras, portfolioEnviado }), id: toolUseId };
     }
     if (ctx?.soInformar && ['pergunta_preco', 'pergunta_conteudo', 'pergunta_duracao'].includes(filtro.tipo_objecao)) {
       return { resposta_objecao: 'CONSULTAR_MATERIAL', id: toolUseId,
