@@ -48,7 +48,7 @@ describe('três cursos livres confirmados pela gestão', () => {
     expect(await consultarCatalogo(db as any, 'Cannabis Medicinal', { doPortfolio: true })).toMatchObject({ status: 'curso_confirmado', curso: { id: 'p1' } });
     expect(await consultarCatalogo(db as any, 'Curso de Cannabis Medicinal', { doPortfolio: true })).toMatchObject({ status: 'curso_livre_confirmado' });
     const fonte = readFileSync(new URL('./tools.ts', import.meta.url), 'utf8');
-    expect(fonte).toContain('const doPortfolio = Boolean(troca) && portfolioJaEnviado(ctx.historicoConversa ?? []);');
+    expect(fonte).toContain('const doPortfolio = Boolean(troca) && portfolioEnviado;');
   });
 
   it.each(['Cannabis', 'Cannabis Medicinal'])('esclarece produto ambíguo antes de aplicar preço/requisito: %s', nome => {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { consultarCatalogo } from './catalogoCursos';
-import { buscarPorPalavras, falaEntendi, falaQualDelas, INSTRUCAO_NAO_ACHEI, INSTRUCAO_PELO_ASSUNTO, semPrefixoDePos } from './catalogoPorPalavras';
+import { buscarPorPalavras, falaEntendi, falaQualDelas, FALA_NAO_TEMOS, INSTRUCAO_PELO_ASSUNTO, instrucaoNaoAchei, semPrefixoDePos } from './catalogoPorPalavras';
 import { consultarCursosLivresVenda } from './cursosLivresVenda';
 
 // Trava das siglas das pós (21/12/2026). Os nomes são os do catálogo de 21/12; "a de poa", "mkt e vendas", "bea de
@@ -49,7 +49,7 @@ describe('sigla ou forma curta de uma pós só: acha a pós', () => {
 
 describe('forma curta que cabe em mais de uma pós: volta com as opções', () => {
   it.each([
-    ['avicultura', 2], ['aves', 2], ['fito', 2], ['coop', 2], ['nutri', 2], ['rh', 3], ['gado de corte', 3], ['gestão de pessoas', 3],
+    ['pequenos animais', 2], ['pós para pequenos animais', 2], ['avicultura', 2], ['aves', 2], ['fito', 2], ['coop', 2], ['nutri', 2], ['rh', 3], ['gado de corte', 3], ['gestão de pessoas', 3],
     ['avicultura e suinocultura', 3], ['medicina integrativa e plantas medicinais', 2], ['criação de galinha', 2],
   ])('%s', (pedido, quantas) => { expect(achou(pedido as string)).toHaveLength(quantas as number); });
 });
@@ -101,13 +101,25 @@ describe('a fala', () => {
   it('nenhum retorno manda dizer "não temos essa pós no catálogo"; tema que não é nosso continua com resposta honesta', async () => {
     const r: any = await consultarCatalogo(banco(), 'equinos', { porPalavras: true });
     expect(r.status).toBe('curso_nao_encontrado');
-    expect(r.instrucao).toContain(INSTRUCAO_NAO_ACHEI);
-    expect(INSTRUCAO_NAO_ACHEI).toContain('de <tema> a gente não tem');
+    expect(r.instrucao).toContain(instrucaoNaoAchei(false));
+    expect(instrucaoNaoAchei(false)).toContain('de <tema> a gente não tem pós');
+    expect(instrucaoNaoAchei(false)).not.toContain('portfólio');
     for (const arq of ['./catalogoCursos.ts', './catalogoPorPalavras.ts', './tools-luna-v2.ts']) {
       const fonte = readFileSync(new URL(arq, import.meta.url), 'utf8').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
       expect(fonte, arq).not.toMatch(/não temos essa pós no catálogo|diga que não temos e ofereça|diga que com esse nome não temos/i);
     }
     expect(INSTRUCAO_PELO_ASSUNTO).toContain('Não diga que não temos com esse nome');
+  });
+  it('tema que não é nosso, com o portfólio já enviado: a frase do Gustavo, sem perguntar a área de um tema que não temos', async () => {
+    expect(FALA_NAO_TEMOS).toBe('De <tema> a gente não tem pós. Das que te mandei no portfólio, alguma é do seu interesse?');
+    for (const pedido of ['fisioterapia', 'equinos', 'clínica de pequenos animais']) {
+      const com: any = await consultarCatalogo(banco(), pedido, { porPalavras: true, portfolioEnviado: true });
+      expect(com.status, pedido).toBe('curso_nao_encontrado');
+      expect(com.instrucao, pedido).toContain(FALA_NAO_TEMOS);
+      const sem: any = await consultarCatalogo(banco(), pedido, { porPalavras: true });
+      expect(sem.instrucao, pedido).not.toContain('portfólio');
+      for (const r of [com, sem]) expect(r.instrucao, pedido).not.toMatch(/pergunte o foco/);
+    }
   });
   it('"canabis" segue a mesma regra de "cannabis" (curso livre ou pós)', () => {
     expect(consultarCursosLivresVenda('canabis')).toMatchObject({ status: 'produto_ambiguo' });

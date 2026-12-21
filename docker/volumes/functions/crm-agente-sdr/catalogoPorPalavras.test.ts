@@ -76,7 +76,7 @@ describe('não é pós nossa, ou o termo é genérico: a busca por palavras não
   it.each([
     'Fisioterapia Veterinária', 'vigilância sanitária', 'saúde mental no trabalho', 'didática do ensino superior', 'cardiologia',
     'equinos', 'especialização em equinos', 'oncologia veterinária', 'ultrassonografia', 'apicultura e meliponicultura',
-    'nutrição de bovinos leiteiros', 'pós para pequenos animais', 'NR 01', 'QGIS',
+    'nutrição de bovinos leiteiros', 'NR 01', 'QGIS',
     // Todas as palavras têm de estar no nome: pequenos animais não vira Bovinos.
     'clínica médica de pequenos animais', 'clínica e cirurgia de pequenos animais',
     // Genérico: sozinho não diz qual pós é.

@@ -29,7 +29,7 @@ const FRASES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bmedicina veterinaria\b/g, 'veterinaria'],
   [/\bsaude publica e (?:controle de )?zoono[sz]\w*|\bzoono[sz]\w* e saude publica\b/g, 'saude unica zoonose'],
   [/\bfrangos? de corte\b/g, 'avicola'],
-  [/\bcaes e gatos\b|\bgatos e caes\b|\bpets?\b/g, 'companhia'],
+  [/\bcaes e gatos\b|\bgatos e caes\b|\bpequenos animais\b|\banimais de pequeno porte\b|\bpets?\b/g, 'companhia'],
 ];
 
 /** Trocas palavra por palavra (já sem acento e no singular): forma curta, variação ou erro comum → a palavra do nome. */

@@ -4,7 +4,7 @@
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda } from './cursosLivresVenda.ts';
 import {
-  buscarPeloAssunto, buscarPorPalavras, INSTRUCAO_NAO_ACHEI, INSTRUCAO_PELO_ASSUNTO, instrucaoParecida, instrucaoVariasPos,
+  buscarPeloAssunto, buscarPorPalavras, INSTRUCAO_PELO_ASSUNTO, instrucaoNaoAchei, instrucaoNaoTemos, instrucaoParecida, instrucaoVariasPos,
   notaDoNomeCurto, semPrefixoDePos,
 } from './catalogoPorPalavras.ts';
 const SEMIPRESENCIAIS = new Set([
@@ -71,7 +71,8 @@ function catalogoIndisponivel() {
 // `porPalavras` (catalogoPorPalavras.ts, chave de ensaio): nome curto do lead casa pelas palavras dentro do nome.
 // `doPortfolio`: o lead está escolhendo entre as pós do portfólio que recebeu. Ali só há pós, então "cannabis medicinal"
 // é a pós, sem a pergunta "curso livre ou pós?" (21/12/2026). "Curso de Cannabis Medicinal" continua sendo o livre.
-export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opcoes: { porPalavras?: boolean; peloAssunto?: boolean; doPortfolio?: boolean } = {}) {
+// `portfolioEnviado`: ele já tem o portfólio em mãos; um tema que não é nosso volta para as pós de lá.
+export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opcoes: { porPalavras?: boolean; peloAssunto?: boolean; doPortfolio?: boolean; portfolioEnviado?: boolean } = {}) {
   const ofertaLivre = consultarCursosLivresVenda(alvo);
   if (ofertaLivre && !(opcoes.doPortfolio && ofertaLivre.status === 'produto_ambiguo')) return ofertaLivre;
   const cursoLivre = consultarCattleClinic(alvo);
@@ -81,7 +82,7 @@ export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opco
     return alvo.trim() ? resultado : { ...resultado, cursos_livres: lista && 'cursos' in lista ? lista.cursos : [] };
   };
   try {
-    const resultado = await consultarCatalogoInterno(supabase, alvo, opcoes.porPalavras === true, opcoes.peloAssunto === true);
+    const resultado = await consultarCatalogoInterno(supabase, alvo, opcoes.porPalavras === true, opcoes.peloAssunto === true, opcoes.portfolioEnviado === true);
     // A lista de livres não passa pelo filtro acadêmico exclusivo das pós.
     return comLivres(resultado);
   } catch {
@@ -91,7 +92,7 @@ export async function consultarCatalogo(supabase: BancoCatalogo, alvo = '', opco
   }
 }
 
-async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, porPalavras = false, peloAssunto = false) {
+async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, porPalavras = false, peloAssunto = false, portfolioEnviado = false) {
   const { data, error } = await supabase.from('cursos').select('id,nome')
     .eq('ativo', true).eq('modalidade', 'Pós-Graduação').order('nome');
   if (error || !data?.length) return catalogoIndisponivel();
@@ -109,7 +110,7 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
   const alternativas = focoCompanhia ? cursos.filter(c => /companhia/.test(normalizar(c.nome))) : cursos;
   const orientarAlternativas = focoCompanhia
     ? ' O foco informado é pequenos animais: não sugira Bovinos ou outras espécies como substitutos. Se apresentar Comportamento e Bem-estar de Animais de Companhia e Silvestres, explique que é outra área, não uma pós clínica/cirúrgica; pergunte se há interesse sem presumir.'
-    : ' Sugira apenas alternativas pertinentes à área explicitamente informada pelo lead; se faltar essa informação, pergunte o foco antes de sugerir.';
+    : ' Sugira apenas alternativas pertinentes à área explicitamente informada pelo lead.';
   const limites = 'Use apenas os cursos ativos retornados. Modalidades são específicas de cada curso; lista vazia significa não confirmada. Não invente frequência, cidade, encontros, carga horária, disciplinas ou obrigatoriedade presencial. Responda à dúvida primeiro; depois retome somente a qualificação ou o agendamento pendente. Não use prefixos PÓS | / MBA | na conversa.';
   // A nota do assunto vai onde a IA ESCOLHE entre pós (lista, várias, alternativas). Com a pós já confirmada ela não muda nada.
   if (!alvo.trim()) return { status: 'catalogo_disponivel', cursos, instrucao: `${SOBRE_O_ASSUNTO} ${limites}` };
@@ -131,8 +132,9 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
       status: 'curso_nao_confirmado', consulta: alvo, alternativas_disponiveis: alternativas,
       possivel_correspondencia: focoCompanhia ? undefined : candidato.nome,
       instrucao: `${SOBRE_O_ASSUNTO} ` + (focoCompanhia
-        ? 'O nome pedido NÃO está confirmado no catálogo: a busca retornou apenas semelhança textual de outra espécie/área. Não adote o resultado aproximado, não confirme que oferecemos a pós pedida e não ofereça matrícula/agenda para ela. Diga com naturalidade que esse tema a gente não tem, sem falar em catálogo. Se houver outra pós pertinente, apresente-a como alternativa distinta e aguarde a escolha explícita do lead antes de trocar o interesse.'
-        : instrucaoParecida(candidato.nome)) + orientarAlternativas,
+        ? 'O nome pedido NÃO está confirmado no catálogo: a busca retornou apenas semelhança textual de outra espécie/área. Não adote o resultado aproximado e aguarde a escolha explícita do lead antes de trocar o interesse. '
+          + `Se ele pediu outro tema, ${instrucaoNaoTemos(portfolioEnviado)}`
+        : instrucaoParecida(candidato.nome)) + (portfolioEnviado ? '' : orientarAlternativas),
     };
     else curso = candidato;
     if (curso && porPalavras) notaCurta = notaDoNomeCurto(alvo, curso.nome);
@@ -142,7 +144,7 @@ async function consultarCatalogoInterno(supabase: BancoCatalogo, alvo: string, p
   if (pelasPalavras.length) return { status: 'pos_pelo_assunto', consulta: alvo, opcoes: pelasPalavras, instrucao: `${INSTRUCAO_PELO_ASSUNTO} ${limites}` };
   if (!curso) return {
     status: 'curso_nao_encontrado', consulta: alvo, alternativas_disponiveis: alternativas,
-    instrucao: `${SOBRE_O_ASSUNTO} ` + INSTRUCAO_NAO_ACHEI + orientarAlternativas,
+    instrucao: `${SOBRE_O_ASSUNTO} ` + instrucaoNaoAchei(portfolioEnviado) + (portfolioEnviado ? '' : orientarAlternativas),
   };
   return { status: 'curso_confirmado', curso, instrucao: limites + notaCurta };
 }

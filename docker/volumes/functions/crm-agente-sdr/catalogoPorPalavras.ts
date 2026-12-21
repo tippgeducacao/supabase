@@ -134,11 +134,19 @@ export const notaDoNomeCurto = (pedido: string, nome: string) => disseONomeQuase
 export const instrucaoParecida = (nome: string) => `A escrita é parecida com a de uma pós nossa. Pergunte só: "${falaEntendi(nome)}" `
   + 'Aguarde a resposta e, se ele confirmar, consulte de novo com o nome em possivel_correspondencia antes de registrar o interesse ou seguir.';
 
+/** Tema que não é nosso, para quem já recebeu o portfólio. Palavras do Gustavo (21/12/2026). */
+export const FALA_NAO_TEMOS = 'De <tema> a gente não tem pós. Das que te mandei no portfólio, alguma é do seu interesse?';
+const TEMA_QUE_NAO_TEMOS = 'Não prometa matrícula nem horário para um tema que não temos, e não fale em catálogo, sistema ou "com esse nome".';
+
+/** O tema não é nosso: a honestidade em uma frase, e a volta para as pós que ele já tem em mãos. */
+export const instrucaoNaoTemos = (portfolioEnviado: boolean) => (portfolioEnviado
+  ? `responda só, com o tema que ele disse: "${FALA_NAO_TEMOS}" `
+  : 'seja honesto em uma frase curta, dizendo o tema: "de <tema> a gente não tem pós", e cite a que chega mais perto do que ele busca, se houver. ') + TEMA_QUE_NAO_TEMOS;
+
 /** Nada foi achado pelo nome. A IA olha a lista antes de dizer que o tema não existe. */
-export const INSTRUCAO_NAO_ACHEI = 'Nenhuma pós foi achada por essas palavras. Olhe alternativas_disponiveis: se uma delas é o que ele quis dizer (sigla, abreviação, erro de digitação, '
+export const instrucaoNaoAchei = (portfolioEnviado: boolean) => 'Nenhuma pós foi achada por essas palavras. Olhe alternativas_disponiveis: se uma delas é o que ele quis dizer (sigla, abreviação, erro de digitação, '
   + 'outro jeito de dizer o mesmo tema), pergunte só "ah, vc tá falando da pós em <nome completo>, né?" e aguarde a resposta antes de trocar o interesse. '
-  + 'Se ele pediu outro tema e nenhuma trata dele, seja honesto em uma frase curta, dizendo o tema: "de <tema> a gente não tem", sem falar em catálogo, sistema ou "com esse nome", '
-  + 'e cite a que chega mais perto do que ele busca, se houver. Não prometa matrícula nem horário para um tema que não temos.';
+  + `Se ele pediu outro tema e nenhuma trata dele, ${instrucaoNaoTemos(portfolioEnviado)}`;
 
 // ── busca pelo ASSUNTO (11/12/2026, chave de ensaio `catalogo_pelo_assunto`) ─────────────────────────────────
 // A busca acima só olha o NOME. Em 14 dias, 206 de 1.762 consultas voltaram "não temos essa pós" e pelo menos 68

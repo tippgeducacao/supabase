@@ -1488,8 +1488,9 @@ async function consultaPosDisponiveis(supabase: any, input: any, ctx: CtxConvers
   // Sem achar pelo nome, procura no assunto de cada pós (catalogoPorPalavras.ts, buscarPeloAssunto). Só na consulta:
   // troca de interesse exige o nome da pós.
   const peloAssunto = !troca && await chaveDeEnsaioLigada(supabase, CHAVE_CATALOGO_PELO_ASSUNTO, ctx.telefone);
-  const doPortfolio = Boolean(troca) && portfolioJaEnviado(ctx.historicoConversa ?? []);
-  let resultado: any = await consultarCatalogo(supabase, consulta || troca, { porPalavras, peloAssunto, doPortfolio });
+  const portfolioEnviado = portfolioJaEnviado(ctx.historicoConversa ?? []);
+  const doPortfolio = Boolean(troca) && portfolioEnviado;
+  let resultado: any = await consultarCatalogo(supabase, consulta || troca, { porPalavras, peloAssunto, doPortfolio, portfolioEnviado });
   // Toda lista que a IA pode oferecer como opção sai filtrada pela formação (26/10/2026, caso Jemima).
   if (resultado.status === 'catalogo_disponivel' || Array.isArray(resultado.alternativas_disponiveis)) {
     const campo = resultado.status === 'catalogo_disponivel' ? 'cursos' : 'alternativas_disponiveis';
