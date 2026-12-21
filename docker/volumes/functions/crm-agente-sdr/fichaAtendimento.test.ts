@@ -18,6 +18,7 @@ import {
   registrarEnvioNaJornada,
   registrarPerguntaNaJornada,
   SCRIPT_ANTES_DO_CRONOGRAMA,
+  falaAntesDoCronograma,
   SCRIPT_PERGUNTA_POS,
   type Jornada,
 } from './fichaAtendimento';
@@ -79,7 +80,7 @@ describe('o que falta coletar antes do cronograma', () => {
     const a = avaliarFicha({ cadastro: 'Médico Veterinário (a)', jornada });
     expect(a.faltaParaCronograma).toEqual(['se ele já se formou em Medicina Veterinária (graduação concluída)']);
     expect(a.graduacaoConcluida).toBe(false);
-    expect(a.proximoPasso).toContain('se ele já se formou em Medicina Veterinária');
+    expect(a.proximoPasso).toContain('só me confirma: sua graduação em Medicina Veterinária está concluída?');
   });
   it('profissão no formulário e atuação genérica não confirmam graduação concluída', () => {
     const a = avaliarFicha({ cadastro: 'Zootecnista', jornada: { coleta: { atua_na_area: 'sim' } } });
@@ -224,6 +225,21 @@ describe('a recusa do envia_informacoes', () => {
     expect(r.cronograma_enviado).toBe(false);
     expect(r.resultado).toContain('qual é a graduação dele e em que área ele atua hoje');
     expect(r.instrucao).toContain(SCRIPT_ANTES_DO_CRONOGRAMA);
+  });
+  // 21/12/2026 (lead final 0364): a promessa e a pergunta saíam em duas frases, o envio partia em dois balões
+  // e parecia que a IA não tinha respondido. A fala nasce pronta, numa frase só, com "só me confirma".
+  it('profissão nomeada: a fala vem pronta, promessa e pergunta na mesma frase', () => {
+    const a = avaliarFicha({ cadastro: 'Médico Veterinário (a)', jornada: { cronograma: { pedido_em: '2026-12-21T13:00:00.000Z' } } });
+    const fala = falaAntesDoCronograma(a.perguntaConfirmacaoFormacao);
+    expect(fala).toBe('claro, te mando o cronograma completo da pós por aqui, só me confirma: sua graduação em Medicina Veterinária está concluída?');
+    expect(fala).not.toMatch(/[\n.]\s*\S/);
+    expect(bloqueioCronograma('t10', a).instrucao).toContain(fala);
+    expect(a.proximoPasso).toContain(fala);
+  });
+  it('sem pergunta pronta (cadastro vago), a instrução ainda pede a mesma frase', () => {
+    const a = avaliarFicha({ cadastro: 'Sou formado em outra área', jornada: {} });
+    expect(falaAntesDoCronograma(a.perguntaConfirmacaoFormacao)).toBeNull();
+    expect(bloqueioCronograma('t11', a).instrucao).toContain(`${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: `);
   });
 });
 

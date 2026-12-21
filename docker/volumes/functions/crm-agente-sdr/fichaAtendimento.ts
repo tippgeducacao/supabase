@@ -25,7 +25,7 @@ import { linhaDoAudioDeAbertura } from './audioDeAberturaFicha.ts';
 import { encontrarFormacao, FORMACOES_OFICIAIS } from './contexto.ts';
 import { declaracaoProfissionalDeConclusao } from './formacaoProfissional.ts';
 import { jidsDoTelefone } from './historico.ts';
-import { perguntaDeConclusao } from './perguntaDeConclusao.ts';
+import { perguntaDeConclusao, perguntaSemAbertura } from './perguntaDeConclusao.ts';
 import { phoneVariants } from '../crm-whatsapp-send/telefoneConversa.ts';
 
 export type GrupoCadastro = 'vago' | 'profissao' | 'estudante' | 'desconhecido';
@@ -123,6 +123,22 @@ const VAGAS = new Set(['Outra área', 'Sem formação superior']);
 const RE_ESTUDANTE = /faculdade|per[ií]odo|semestre|cursando|estudante|gradua(?:ndo|nda)/i;
 
 export const SCRIPT_ANTES_DO_CRONOGRAMA = 'claro, te mando o cronograma completo da pós por aqui';
+/**
+ * A fala inteira de quem pediu o cronograma e ainda não confirmou a conclusão (21/12/2026). Texto do Gustavo:
+ * promessa e pergunta na MESMA frase, ligadas por "só me confirma". Em duas frases a IA mandava dois balões
+ * ("claro, te mando o cronograma" / "sua graduação está concluída?") e parecia que não tinha respondido.
+ */
+export function falaAntesDoCronograma(perguntaConfirmacaoFormacao: string | null | undefined): string | null {
+  const pergunta = perguntaSemAbertura(String(perguntaConfirmacaoFormacao ?? ''));
+  return pergunta ? `${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: ${pergunta}` : null;
+}
+/** Como a instrução pede a fala: pronta quando a pergunta é a da conclusão; senão, o modelo emenda a que falta. */
+function pedidoDaFalaAntesDoCronograma(perguntaConfirmacaoFormacao: string | null | undefined, falta: string[]): string {
+  const fala = falaAntesDoCronograma(perguntaConfirmacaoFormacao);
+  return fala
+    ? `responda com esta frase, numa mensagem só e sem quebra de linha: "${fala}"`
+    : `responda numa frase só, sem quebra de linha: "${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: " + a pergunta do que falta (${falta.join(' e ')})`;
+}
 export const SCRIPT_PERGUNTA_POS = 'chegou o arquivo pra vc? e me diz, vc já possui alguma pós-graduação?';
 
 /** Em que grupo o cadastro do formulário coloca o lead. Decide QUAL pergunta vem antes do cronograma. */
@@ -216,7 +232,7 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
           : jaPerguntou
             ? 'Você já perguntou uma vez. Se ele pedir o cronograma de novo sem responder, chame envia_informacoes assim mesmo e siga; '
               + 'se ele responder, registre com atualizar_dados_lead antes de enviar.'
-            : `Antes de enviar o cronograma, diga "${SCRIPT_ANTES_DO_CRONOGRAMA}" e pergunte, numa frase só: ${falta.join(' e ')}. `
+            : `Antes de enviar o cronograma, ${pedidoDaFalaAntesDoCronograma(perguntaConfirmacaoFormacao, falta)}. `
               + 'Só depois da resposta chame envia_informacoes.';
   return { grupo, profissao, faltaParaCronograma: falta, semGraduacao, graduacaoConcluida, formacaoConferidaNaReuniao, conclusaoConferidaNaReuniao, perguntaConfirmacaoFormacao, jaPerguntou, liberaCronograma, pedidoPendente, perguntarPos, proximoPasso };
 }
@@ -307,7 +323,7 @@ Se o próprio lead já afirmou que concluiu ou se apresentou na conversa como pr
 Se você já fez uma pergunta e o lead respondeu de um jeito que não fecha a dúvida, não repita a mesma frase: diga o que entendeu e pergunte só o pedaço que falta.
 
 ### Pedido de cronograma (clique em "Receber Cronograma", "manda as informações por aqui" ou pedido em texto)
-- Se a ficha traz FALTA COLETAR: responda "${SCRIPT_ANTES_DO_CRONOGRAMA}" e faça, numa frase só, a pergunta do PRÓXIMO PASSO. Sempre diga O QUE vai mandar (o cronograma); nunca só "te envio". Não chame envia_informacoes nesta resposta. Isso NÃO é puxar assunto de formação por conta própria: é a condição para entregar o material que ele pediu.
+- Se a ficha traz FALTA COLETAR: responda "${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: " + a pergunta do PRÓXIMO PASSO, tudo na mesma frase e sem quebra de linha. Sempre diga O QUE vai mandar (o cronograma); nunca só "te envio". Não chame envia_informacoes nesta resposta. Isso NÃO é puxar assunto de formação por conta própria: é a condição para entregar o material que ele pediu.
 - Quando ele responder, registre com atualizar_dados_lead (graduação, se concluiu, área de atuação, se atua na área da pós), rode verificar_compatibilidade_curso e, aprovado, chame envia_informacoes.
 - Se ele não responder à pergunta e insistir no cronograma, chame envia_informacoes de novo: o sistema decide se libera.
 - Depois de enviar: se a graduação dele está concluída e a ficha ainda não sabe se ele tem pós, pergunte "${SCRIPT_PERGUNTA_POS}" e registre a resposta com atualizar_dados_lead (possui_pos, qual_pos). A resposta não muda nada: em seguida reconduza para a reunião.
@@ -514,7 +530,7 @@ export function bloqueioCronograma(id: string, a: AvaliacaoFicha, material: 'cro
       : material === 'portfolio'
         ? `Não diga que enviou. Responda "${SCRIPT_ANTES_DO_PORTFOLIO}". `
           + 'Quando ele responder, registre com atualizar_dados_lead e chame envia_informacoes com conteudo="portfolio" de novo.'
-        : `Não diga que enviou. Responda "${SCRIPT_ANTES_DO_CRONOGRAMA}" e faça, numa frase só, a pergunta do que falta. `
+        : `Não diga que enviou: ${pedidoDaFalaAntesDoCronograma(a.perguntaConfirmacaoFormacao, a.faltaParaCronograma)}. `
           + 'Quando ele responder, registre com atualizar_dados_lead e chame envia_informacoes de novo.',
   };
 }
