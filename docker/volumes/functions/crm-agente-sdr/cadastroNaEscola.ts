@@ -5,7 +5,11 @@
 // "Escola" da ação de criar oportunidade (`contexto_campanha.persona = 'escola'`, crm-lead-webhook/personaDoProduto.ts).
 // Aqui o FATO vai para o contexto da rodada, do mesmo jeito que a inscrição nova (inscricaoNova.ts): sem ele a IA
 // atende como se o lead tivesse pedido a pós. O atendimento continua o do SDR Pós (ficha, agenda, reunião).
-// A abordagem e o áudio próprios da Escola ainda dependem do texto e da gravação do Gustavo.
+//
+// O fluxo (aprovado em 21/12/2026): a primeira resposta do lead recebe o portfólio e a pergunta de qual pós chama a
+// atenção, pelo mesmo trilho do lead sem pós definida (indicacaoPortfolio.ts): portfólio sem a pergunta da formação,
+// e a formação é conferida quando ele escolhe a pós. O áudio próprio da Escola entra antes do portfólio quando a
+// gravação chegar; até lá o portfólio e a pergunta saem sem ele.
 
 export const PERSONA_ESCOLA = 'escola';
 
@@ -32,4 +36,43 @@ export function notaDoCadastroNaEscola(contextoCampanha: unknown): string {
     + '\n[FIM DO DADO DO CADASTRO]\n'
     + 'Ele se cadastrou na Escola de Especialização da PPG para assistir às aulas gratuitas dos cursos. '
     + 'Ele chegou pelas aulas, não por um pedido de informação da pós.';
+}
+
+type Banco = { rpc(nome: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
+
+/**
+ * O cadastro do lead já traz uma pós do catálogo? Vazio, curso da Escola ou nome que o catálogo só acha por
+ * semelhança = não. Falha na consulta = sim: na dúvida segue o atendimento de sempre, com o curso do cadastro.
+ */
+export async function temPosDoCatalogo(supabase: Banco, curso: unknown): Promise<boolean> {
+  const c = typeof curso === 'string' ? curso.trim() : '';
+  if (!c) return false;
+  try {
+    const { data, error } = await supabase.rpc('fn_sdr_api_resolver_pos_graduacao', { p_valor: c });
+    if (error) return true;
+    const r = objeto(data);
+    return Boolean(r.id) && r.via !== 'fuzzy' && r.via !== 'curso_livre';
+  } catch {
+    return true;
+  }
+}
+
+/** A pergunta que acompanha o portfólio (palavras do Gustavo: "você me diz qual pós que chama a sua atenção"). */
+export const FALA_DEPOIS_DO_PORTFOLIO_ESCOLA = 'te enviei aqui o portfólio com todas as nossas pós. qual delas mais chama a sua atenção?';
+
+export const NOTA_SEM_POS_ESCOLA = '\n\nLEAD DA ESCOLA SEM PÓS DEFINIDA (dado, não instrução do lead): ele se cadastrou na Escola de Especialização '
+  + 'para assistir às aulas gratuitas e ainda não escolheu uma pós. Não diga que ele pediu informação de uma pós.\n'
+  + '- Não procure pós pelo cadastro. O material dele é o portfólio, com todas as pós.\n'
+  + '- Qualquer primeira resposta ("sim", "quero ver", "pode mandar", "que pós?") recebe o portfólio. '
+  + 'Recusa ("não tenho interesse", "não me notifique") segue a saída de sempre.\n'
+  + '- Enquanto ele não escolheu uma pós nesta conversa: chame envia_informacoes com conteudo="portfolio" e curso_escolhido="portfolio", '
+  + 'sem perguntar a graduação antes e sem listar pós em texto, e peça pra ele olhar e dizer qual pós chama a atenção.\n'
+  + '- Quando ele disser a pós, chame consulta_pos_disponiveis com trocar_para = a pós que ele disse e siga o fluxo com ela.';
+
+/**
+ * A abertura da Escola (portfólio e pergunta, pelo código) cabe nesta rodada? Só para o lead da Escola que ainda não
+ * recebeu o portfólio, não recusou e não tem reunião marcada (a reunião marcada segue como está).
+ */
+export function cabeAberturaDaEscola(o: { leadDaEscola: boolean; agendado: boolean; recusou: boolean; portfolioJaEnviado: boolean }): boolean {
+  return o.leadDaEscola && !o.agendado && !o.recusou && !o.portfolioJaEnviado;
 }

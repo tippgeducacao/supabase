@@ -106,7 +106,7 @@ import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
 import { cliqueDoPayload, notaCliqueLigada, notaConviteLigada, notaDosCliques, type Clique } from './cliqueDeBotao.ts';
 import { leadConfirmouConclusao, simPelaConversaLigado, TRECHO_SIM_A_PERGUNTA } from './confirmacaoPelaConversa.ts';
 import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
-import { notaDoCadastroNaEscola } from './cadastroNaEscola.ts';
+import { cabeAberturaDaEscola, ehLeadDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, temPosDoCatalogo } from './cadastroNaEscola.ts';
 import { corrigirLinksConhecidos } from './linksConhecidos.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { ehAcaoV9, rotaV9 } from './rotasV9.ts';
@@ -524,10 +524,14 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   };
   // Indicação/captação sem pós no cadastro (indicacaoPortfolio.ts, 16/10/2026): o campo do curso traz a
   // origem ("Cadastrado por:Adones"). O curso sai do prompt e o material é o portfólio.
-  if (await chaveDeEnsaioLigada(supabase, 'indicacao_portfolio', telefone)
-    && !(await posDoCadastroDefinida(supabase, lead?.curso_interesse_original))) {
+  // Lead da Escola de Especialização (cadastroNaEscola.ts, 21/12/2026): sem pós do catálogo no cadastro, segue o
+  // mesmo trilho, com a fala e a nota dele. Não depende da chave: quem o marca é o produto do webhook.
+  if (ehLeadDaEscola(lead?.contexto_campanha) && ctx.canal !== 'webchat') ctx.leadDaEscola = true;
+  const escolaSemPos = ctx.leadDaEscola === true && !(await temPosDoCatalogo(supabase, lead?.curso_interesse_original));
+  if (escolaSemPos || (await chaveDeEnsaioLigada(supabase, 'indicacao_portfolio', telefone)
+    && !(await posDoCadastroDefinida(supabase, lead?.curso_interesse_original)))) {
     ctx.semPosDefinida = true;
-    ctx.cadastroProprio = cadastroProprioSemPos(lead?.curso_interesse_original);
+    ctx.cadastroProprio = !escolaSemPos && cadastroProprioSemPos(lead?.curso_interesse_original);
     vars.curso_interesse_original = '';
     vars.curso_com_artigo = 'da pós';
     tel.registrar('lead_sem_pos_definida', { cadastro: cortar(String(lead?.curso_interesse_original ?? ''), 80) });
@@ -920,7 +924,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     }
   }
   if (ctx.semPosDefinida) {
-    contextoEfetivo += ctx.cadastroProprio ? NOTA_SEM_POS_CADASTRO : NOTA_SEM_POS;
+    contextoEfetivo += ctx.leadDaEscola ? NOTA_SEM_POS_ESCOLA : ctx.cadastroProprio ? NOTA_SEM_POS_CADASTRO : NOTA_SEM_POS;
     if (portfolioJaEnviado(await carregarHistorico(supabase, remotejid))) contextoEfetivo += NOTA_PORTFOLIO_ENVIADO;
   }
   // Conhecer a pessoa antes do convite, pelo mapa do Wellinton (aberturaMapa.ts, 16/10/2026): só na
@@ -1264,16 +1268,21 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
 
   // ▸ Indicação sem pós (indicacaoPortfolio.ts, 16/10/2026): a 1ª resposta do lead que não é recusa recebe o
   //   portfólio e a apresentação pelo código. Falha no envio: segue o modelo, com a nota do portfólio.
-  if (ctx.semPosDefinida && !recusaDaIndicacao(conteudo) && !portfolioJaEnviado(await carregarHistorico(supabase, remotejid))) {
-    const envio = await enviarPortfolio(ctx, 'portfolio-indicacao');
-    tel.registrar('portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
+  // ▸ Lead da Escola (cadastroNaEscola.ts): a mesma abertura, também para quem já tinha uma pós no cadastro; com
+  //   reunião marcada ela não sai.
+  const recusouAbertura = recusaDaIndicacao(conteudo);
+  const portfolioJaFoi = (ctx.semPosDefinida || ctx.leadDaEscola) ? portfolioJaEnviado(await carregarHistorico(supabase, remotejid)) : true;
+  const aberturaDaEscola = cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, recusou: recusouAbertura, portfolioJaEnviado: portfolioJaFoi });
+  if (aberturaDaEscola || (ctx.semPosDefinida && !ctx.leadDaEscola && !recusouAbertura && !portfolioJaFoi)) {
+    const envio = await enviarPortfolio(ctx, aberturaDaEscola ? 'portfolio-escola' : 'portfolio-indicacao');
+    tel.registrar(aberturaDaEscola ? 'abertura_da_escola' : 'portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
     if (envio.portfolio_enviado === true) {
       const falaDaIndicacao = falaDepoisDoPortfolioSemPos(ctx);
       if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: falaDaIndicacao });
       const enviada = await enviarFala(falaDaIndicacao,
         (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid)));
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
-      tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: true, motivo: 'portfolio_indicacao' }, Date.now() - inicioRodada);
+      tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: true, motivo: aberturaDaEscola ? 'abertura_da_escola' : 'portfolio_indicacao' }, Date.now() - inicioRodada);
       return;
     }
   }

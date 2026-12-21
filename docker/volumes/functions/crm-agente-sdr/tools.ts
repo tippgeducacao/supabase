@@ -95,6 +95,8 @@ export type CtxConversa = ContextoElegibilidade & {
   semPosDefinida?: boolean;
   /** Sem pós porque a própria pessoa se cadastrou sem escolher uma ("Origem: …" no curso): a fala não cita indicação. */
   cadastroProprio?: boolean;
+  /** Lead que se cadastrou na Escola de Especialização (cadastroNaEscola.ts): a abertura é o portfólio e a pergunta da pós. */
+  leadDaEscola?: boolean;
   /** O nome com que a IA se apresenta neste número (nomeDoAgente.ts). Ausente = João, como sempre. */
   personaDoNumero?: { nome: string; feminino: boolean };
   /** O fuso que o DDD do lead sugere, com a chave `fuso_pelo_ddd` ligada para ele (fusoDoLead.ts). */
