@@ -106,6 +106,7 @@ import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
 import { cliqueDoPayload, notaCliqueLigada, notaConviteLigada, notaDosCliques, type Clique } from './cliqueDeBotao.ts';
 import { leadConfirmouConclusao, simPelaConversaLigado, TRECHO_SIM_A_PERGUNTA } from './confirmacaoPelaConversa.ts';
 import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
+import { notaDoCadastroNaEscola } from './cadastroNaEscola.ts';
 import { corrigirLinksConhecidos } from './linksConhecidos.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { ehAcaoV9, rotaV9 } from './rotasV9.ts';
@@ -603,6 +604,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   const temporalDaRodada = montarContextoTemporal(await carregarDiasSemAtendimento(supabase));
   const contextoTemporal = (ctx.regrasV2 ? contextoTemporalV2(temporalDaRodada) : temporalDaRodada) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
     + notaDaInscricao(lead?.jornada, vars.curso_interesse_original, agoraDaRodada)
+    + notaDoCadastroNaEscola(lead?.contexto_campanha)
     + contextoEspecialidadeCannabis(vars.curso_interesse_original)
     + notaReunioes
     + notaAnotacoes

@@ -76,7 +76,7 @@ import { codigoErroEmpresa, dadosDaEmpresa, falhaDaEmpresa, responsavelDaEmpresa
 import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
 import { prepararPosDoCheckout, type PosDoCheckout } from "./posDoCheckout.ts";
-import { contextoDoProduto } from "./personaDoProduto.ts";
+import { contextoDepoisDaInscricao, contextoDoProduto } from "./personaDoProduto.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1441,6 +1441,8 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
   // Persona do ÚLTIMO produto com ação de card nesta chamada — vai para o lead do SDR (10a).
   // 'aula' fica de fora: a persona de aula exige a aula cadastrada (contexto do fluxo de aula).
   let produtoIaCtx: Record<string, unknown> | null = null;
+  // Produto da ÚLTIMA ação de card desta chamada: é a inscrição mais recente do lead (personaDoProduto.ts).
+  let produtoDaInscricao: string | null = null;
 
   if (abrirCards) {
     let captacaoVinculada = false;
@@ -1469,6 +1471,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
           typeof p.sacFunilId === "string" && /^[0-9a-f-]{36}$/i.test(p.sacFunilId) ? p.sacFunilId : null;
         const produtoChave = typeof p.produto === "string" && produtosPorChave.has(p.produto) ? p.produto : null;
         const produto = produtoChave ? produtosPorChave.get(produtoChave)! : null;
+        if (produtoChave) produtoDaInscricao = produtoChave;
         // Só a persona que a coluna do lead aceita (personaDoProduto.ts); "qualificador" é o padrão e não grava nada.
         if (produto?.ia_persona) {
           const ctxProduto = contextoDoProduto(produto.ia_persona, produtoChave);
@@ -2185,9 +2188,10 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         if (vazio(ls.nome) && nome) patch.nome = nome;
         if (vazio(ls.formacao_academica) && novaForm) patch.formacao_academica = novaForm;
         if (acaoAtivarIa) patch.iniciar_atendimento = true; // responde quando reagir ao template
-        // Persona pelo produto (27/10/2026): gradual — lead que JÁ tem contexto (ex.: aula com
-        // aula_id) não é sobrescrito pelo webhook; só preenche o vazio.
-        if (produtoIaCtx && !ls.contexto_campanha) patch.contexto_campanha = produtoIaCtx;
+        // Persona pelo produto: o cadastro mais recente vence (21/12/2026, contextoDepoisDaInscricao). O contexto
+        // de aula (com aula_id) continua intocado por aqui.
+        const ctxNovo = contextoDepoisDaInscricao(ls.contexto_campanha, produtoIaCtx, produtoDaInscricao);
+        if (ctxNovo.mudar) patch.contexto_campanha = ctxNovo.contexto;
         if (Object.keys(patch).length) {
           const { error: patchErr } = await admin.from("cliente_ppg_leads_sdr").update(patch).eq("id", ls.id);
           if (patchErr) console.error("[crm-lead-webhook] seed cliente_ppg_leads_sdr recusado (atualização):", patchErr.message);

@@ -19,3 +19,20 @@ export function contextoDoProduto(iaPersona: string | null | undefined, produtoC
   if (!(PERSONAS_DE_PRODUTO_NO_LEAD as readonly string[]).includes(persona)) return null;
   return { persona, produto: produtoChave ?? null, origem: 'webhook', disparado_em: agora.toISOString() };
 }
+
+/**
+ * O contexto do lead que JÁ existe depois de uma inscrição nova (21/12/2026, decisão do Gustavo: "o cadastro
+ * mais recente vence"). Quem tem oportunidade de pós e se cadastra na Escola passa a ser lead da Escola; quem
+ * estava na Escola e se inscreve numa pós volta ao atendimento padrão da pós. O contexto de AULA não é mexido
+ * por aqui: ele carrega a aula (link, horário) e é o fluxo de aula que cuida dele. Reunião marcada e IA pausada
+ * não entram na conta: trocar o contexto não desmarca a reunião nem tira a pausa.
+ */
+export function contextoDepoisDaInscricao(atual: unknown, doProduto: Record<string, unknown> | null,
+  produtoChave: string | null | undefined): { mudar: boolean; contexto: Record<string, unknown> | null } {
+  const a = atual && typeof atual === 'object' && !Array.isArray(atual) ? atual as Record<string, unknown> : null;
+  const igual = { mudar: false, contexto: a };
+  if (a && !(PERSONAS_DE_PRODUTO_NO_LEAD as readonly unknown[]).includes(a.persona)) return igual;
+  if (doProduto) return a?.persona === doProduto.persona ? igual : { mudar: true, contexto: doProduto };
+  if (produtoChave === 'pos' && a?.persona === 'escola') return { mudar: true, contexto: null };
+  return igual;
+}
