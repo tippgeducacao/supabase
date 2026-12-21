@@ -136,8 +136,8 @@ export function falaAntesDoCronograma(perguntaConfirmacaoFormacao: string | null
 function pedidoDaFalaAntesDoCronograma(perguntaConfirmacaoFormacao: string | null | undefined, falta: string[]): string {
   const fala = falaAntesDoCronograma(perguntaConfirmacaoFormacao);
   return fala
-    ? `responda com esta frase, numa mensagem só e sem quebra de linha: "${fala}"`
-    : `responda numa frase só, sem quebra de linha: "${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: " + a pergunta do que falta (${falta.join(' e ')})`;
+    ? `responda com esta frase: "${fala}"`
+    : `responda "${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: " + a pergunta do que falta (${falta.join(' e ')})`;
 }
 export const SCRIPT_PERGUNTA_POS = 'chegou o arquivo pra vc? e me diz, vc já possui alguma pós-graduação?';
 
@@ -323,7 +323,7 @@ Se o próprio lead já afirmou que concluiu ou se apresentou na conversa como pr
 Se você já fez uma pergunta e o lead respondeu de um jeito que não fecha a dúvida, não repita a mesma frase: diga o que entendeu e pergunte só o pedaço que falta.
 
 ### Pedido de cronograma (clique em "Receber Cronograma", "manda as informações por aqui" ou pedido em texto)
-- Se a ficha traz FALTA COLETAR: responda "${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: " + a pergunta do PRÓXIMO PASSO, tudo na mesma frase e sem quebra de linha. Sempre diga O QUE vai mandar (o cronograma); nunca só "te envio". Não chame envia_informacoes nesta resposta. Isso NÃO é puxar assunto de formação por conta própria: é a condição para entregar o material que ele pediu.
+- Se a ficha traz FALTA COLETAR: responda "${SCRIPT_ANTES_DO_CRONOGRAMA}, só me confirma: " + a pergunta do PRÓXIMO PASSO. Sempre diga O QUE vai mandar (o cronograma); nunca só "te envio". Não chame envia_informacoes nesta resposta. Isso NÃO é puxar assunto de formação por conta própria: é a condição para entregar o material que ele pediu.
 - Quando ele responder, registre com atualizar_dados_lead (graduação, se concluiu, área de atuação, se atua na área da pós), rode verificar_compatibilidade_curso e, aprovado, chame envia_informacoes.
 - Se ele não responder à pergunta e insistir no cronograma, chame envia_informacoes de novo: o sistema decide se libera.
 - Depois de enviar: se a graduação dele está concluída e a ficha ainda não sabe se ele tem pós, pergunte "${SCRIPT_PERGUNTA_POS}" e registre a resposta com atualizar_dados_lead (possui_pos, qual_pos). A resposta não muda nada: em seguida reconduza para a reunião.
