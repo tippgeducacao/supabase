@@ -41,6 +41,7 @@ import {
 } from './pedidoDeValor.ts';
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
+import { marcarSegmentoDaPosEscolhida } from './indicacaoPortfolio.ts';
 import { janelaDoPeriodo, periodoDe } from './periodosDaAgenda.ts';
 import { CHAVE_CATALOGO_PELO_ASSUNTO, CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
@@ -92,6 +93,8 @@ export type CtxConversa = ContextoElegibilidade & {
   perguntaFormacaoPendente?: string;
   /** Lead de indicação/captação sem pós no cadastro: o material é o portfólio, sem a trava da graduação (indicacaoPortfolio.ts). */
   semPosDefinida?: boolean;
+  /** Sem pós porque a própria pessoa se cadastrou sem escolher uma ("Origem: …" no curso): a fala não cita indicação. */
+  cadastroProprio?: boolean;
   /** O nome com que a IA se apresenta neste número (nomeDoAgente.ts). Ausente = João, como sempre. */
   personaDoNumero?: { nome: string; feminino: boolean };
   /** O fuso que o DDD do lead sugere, com a chave `fuso_pelo_ddd` ligada para ele (fusoDoLead.ts). */
@@ -1513,6 +1516,15 @@ async function consultaPosDisponiveis(supabase: any, input: any, ctx: CtxConvers
   } catch {
     return { ...resultado, status: 'erro_atualizar_interesse', id: toolUseId,
       instrucao: 'O curso existe, mas não foi possível registrar a troca. Não diga que atualizou o cadastro; tente novamente antes de seguir usando o novo interesse.' };
+  }
+  // Cadastro próprio sem pós (Linktree, 21/12/2026): a escolha vira o segmento do contato, e a automação da etapa
+  // "Sem pós definida" leva o card ao 1.1. Falha aqui não desfaz a troca: o time marca o segmento à mão.
+  if (!ctx.modoTeste && ctx.cadastroProprio && ctx.leadId) {
+    try {
+      await marcarSegmentoDaPosEscolhida(supabase, ctx.leadId, String(resultado.curso.id));
+    } catch (e) {
+      console.error('[crm-agente-sdr] segmento da pós escolhida:', (e as Error)?.message ?? e);
+    }
   }
   return { ...resultado, status: 'interesse_atualizado', simulado: !!ctx.modoTeste, id: toolUseId,
     instrucao: resultado.instrucao + ` Interesse ${ctx.modoTeste ? 'simulado' : 'registrado'}: ${resultado.curso.nome}. `

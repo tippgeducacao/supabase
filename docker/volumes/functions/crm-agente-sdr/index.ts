@@ -81,9 +81,9 @@ import { cursoDaAbertura, semAberturaSobrando } from './travaAbertura.ts';
 import { conferirFala, type CotaDaTrava, type VereditoDaFala } from './travasDaFala.ts';
 import { conferirVezDaEquipe, equipeEmConversa, equipeFalouDesdeEm, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, ehPersonaPadrao, leadSeChamaJoao, notaDoNomeDoAgente } from './nomeDoAgente.ts';
-import { carregarQuemIndicou, CHAVE_QUEM_INDICOU, falaComQuemIndicou, notaQuemIndicou } from './quemIndicou.ts';
-import { cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
-import { enviarPortfolio } from './portfolio.ts';
+import { carregarQuemIndicou, CHAVE_QUEM_INDICOU, notaQuemIndicou } from './quemIndicou.ts';
+import { cadastroProprioSemPos, cursoDoCadastroParaFala, fichaSemPos, NOTA_PORTFOLIO_ENVIADO, NOTA_SEM_POS, NOTA_SEM_POS_CADASTRO, portfolioJaEnviado, posDoCadastroDefinida, recusaDaIndicacao } from './indicacaoPortfolio.ts';
+import { enviarPortfolio, falaDepoisDoPortfolioSemPos } from './portfolio.ts';
 import { carregarFusoDoLead, notaDoFuso } from './fusoDoLead.ts';
 import { apoioDe } from './provedorDeApoio.ts';
 import { chamarHorariosOferecidos, CHAVE_TRAVA_HORARIO_LIDA, ofertaNoLugarDoSilencio } from './horarioOferecido.ts';
@@ -526,6 +526,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   if (await chaveDeEnsaioLigada(supabase, 'indicacao_portfolio', telefone)
     && !(await posDoCadastroDefinida(supabase, lead?.curso_interesse_original))) {
     ctx.semPosDefinida = true;
+    ctx.cadastroProprio = cadastroProprioSemPos(lead?.curso_interesse_original);
     vars.curso_interesse_original = '';
     vars.curso_com_artigo = 'da pós';
     tel.registrar('lead_sem_pos_definida', { cadastro: cortar(String(lead?.curso_interesse_original ?? ''), 80) });
@@ -917,7 +918,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
     }
   }
   if (ctx.semPosDefinida) {
-    contextoEfetivo += NOTA_SEM_POS;
+    contextoEfetivo += ctx.cadastroProprio ? NOTA_SEM_POS_CADASTRO : NOTA_SEM_POS;
     if (portfolioJaEnviado(await carregarHistorico(supabase, remotejid))) contextoEfetivo += NOTA_PORTFOLIO_ENVIADO;
   }
   // Conhecer a pessoa antes do convite, pelo mapa do Wellinton (aberturaMapa.ts, 16/10/2026): só na
@@ -1265,7 +1266,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     const envio = await enviarPortfolio(ctx, 'portfolio-indicacao');
     tel.registrar('portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
     if (envio.portfolio_enviado === true) {
-      const falaDaIndicacao = falaComQuemIndicou(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO, ctx.quemIndicou ?? '');
+      const falaDaIndicacao = falaDepoisDoPortfolioSemPos(ctx);
       if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: falaDaIndicacao });
       const enviada = await enviarFala(falaDaIndicacao,
         (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid)));

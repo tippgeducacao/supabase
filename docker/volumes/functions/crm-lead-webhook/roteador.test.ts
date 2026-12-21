@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { camposFaltando, corpoParaFicha, ehTeste, escolherRota, etiquetaDoPayload } from './roteador';
+import { camposFaltando, corpoParaFicha, ehTeste, escolherRota, etiquetaDoPayload, paginaDoPayload } from './roteador';
 
 const rota = (site: string, formulario: string, pos: string, evento = '', id = `${site}/${formulario}/${pos}/${evento}`) =>
   ({ site, formulario, pos, evento, curso: null, integration_id: id });
@@ -32,6 +32,27 @@ describe('roteador dos sites', () => {
   it('pós nova sem rota cai na reserva; sem reserva, null', () => {
     expect(escolher({ site: 'ppgvet', formulario: 'pos', pos: 'nova' })).toBe('reserva');
     expect(escolherRota(rotas.slice(1), etiquetaDoPayload({ site: 'x', formulario: 'pos', pos: 'nova' }))).toBeNull();
+  });
+
+  // 21/12/2026: o Linktree manda `monitor` na raiz (lead de pós) e nas subpáginas de podcast (ouvinte).
+  it('a página separa a raiz do Linktree das subpáginas; página sem rota própria cai na rota geral', () => {
+    const doLinktree = [
+      { ...rota('linktree', 'monitor', '*', '*', 'ouvintes'), pagina: '*' },
+      { ...rota('linktree', 'monitor', '*', '*', 'especialista'), pagina: 'links.ppgvet.com.br' },
+    ];
+    const pela = (pagina: string) => escolherRota(doLinktree, etiquetaDoPayload({ site: 'linktree', formulario: 'monitor', pagina }))?.integration_id;
+    expect(pela('links.ppgvet.com.br/')).toBe('especialista');
+    expect(pela('https://www.Links.ppgvet.com.br/?utm_source=ig')).toBe('especialista');
+    expect(pela('links.ppgvet.com.br/oaviario')).toBe('ouvintes');
+    expect(pela('')).toBe('ouvintes');
+    // Rota gravada antes da coluna (sem pagina) vale para qualquer página.
+    expect(escolher({ site: 'ppgvet', formulario: 'pos', pos: 'mifv', pagina: 'site.ppgvet.com.br/mifv' })).toBe('form-pos-mifv');
+  });
+
+  it('a página normalizada', () => {
+    expect(paginaDoPayload('links.ppgvet.com.br/')).toBe('links.ppgvet.com.br');
+    expect(paginaDoPayload('HTTPS://links.ppgvet.com.br/oaviario/#topo')).toBe('links.ppgvet.com.br/oaviario');
+    expect(paginaDoPayload(null)).toBe('');
   });
 
   it('teste pela flag ou pelo e-mail reservado', () => {

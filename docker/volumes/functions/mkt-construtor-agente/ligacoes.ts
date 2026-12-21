@@ -80,7 +80,7 @@ export function etiquetasDa(l: Ligacao, site = "paginappgvet"): Etiqueta[] {
   if (l.tipo === "trilha") return [{ site: "trilhas", formulario: "trilha", pos: "", evento: l.chave }];
   if (l.tipo === "pos") return [{ site: site === "p-gina-ppg" ? "ppg" : "ppgvet", formulario: "pos", pos: l.chave, evento: "" }];
   if (l.tipo === "curso") return [{ site: "ppgvet", formulario: "curso", pos: l.chave, evento: "" }];
-  // Podcast: a rota é a mesma de todos (ficha linktree-podcasts); o segmento vai no payload.
+  // Podcast: a rota é a mesma de todos (ficha podcasts-ouvintes, 1.2 LEAD AULA); o segmento vai no payload.
   if (l.tipo === "podcast") return [{ site: "ppgvet", formulario: "newsletter", pos: "", evento: "" }];
   return (l.siglas ?? []).map((pos) => ({ site: "ppgvet", formulario: "evento", pos, evento: l.chave }));
 }

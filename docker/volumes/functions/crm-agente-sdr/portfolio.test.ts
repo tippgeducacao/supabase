@@ -81,3 +81,14 @@ describe('aula MVP: portfólio no ponto de uso', () => {
     expect(passoAulaSemPos({ nome: 'Carla' })).toBe('');
   });
 });
+
+// 21/12/2026: lead sem pós do Linktree (cadastro próprio) não ouve "um colega seu passou o seu contato".
+describe('fala depois do portfólio para o lead sem pós', () => {
+  it('cadastro próprio usa a fala do link; indicação segue com quem indicou', async () => {
+    const { falaDepoisDoPortfolioSemPos } = await import('./portfolio');
+    const { FALA_DEPOIS_DO_PORTFOLIO_CADASTRO, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } = await import('./indicacaoPortfolio');
+    expect(falaDepoisDoPortfolioSemPos({ cadastroProprio: true, quemIndicou: 'Sara' })).toBe(FALA_DEPOIS_DO_PORTFOLIO_CADASTRO);
+    expect(falaDepoisDoPortfolioSemPos({ quemIndicou: 'Sara' })).toMatch(/Sara passou o seu contato/);
+    expect(falaDepoisDoPortfolioSemPos({})).toBe(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO);
+  });
+});

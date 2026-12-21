@@ -6,18 +6,26 @@
 
 export const DOMINIO_TESTE = "teste.ppgvet.com.br";
 
-const CAMPOS = ["site", "formulario", "pos", "evento"] as const;
-// pos pesa mais que evento, que pesa mais que formulario e site: a rota mais específica vence.
-const PESO = { pos: 8, evento: 4, formulario: 2, site: 1 } as const;
+const CAMPOS = ["site", "formulario", "pos", "evento", "pagina"] as const;
+// pagina pesa mais que pos, que pesa mais que evento, formulario e site: a rota mais específica vence.
+// pagina (21/12/2026): o Linktree manda `formulario=monitor` na raiz (lead de pós) e nas subpáginas de podcast
+// (ouvinte); só o endereço separa os dois. Rota sem página (a coluna nasce '*') casa qualquer página.
+const PESO = { pagina: 16, pos: 8, evento: 4, formulario: 2, site: 1 } as const;
 
-export type Etiqueta = Record<(typeof CAMPOS)[number], string>;
+// pagina é opcional: quem monta etiqueta sem página (construtor de páginas) casa só as rotas de qualquer página.
+export type Etiqueta = Record<Exclude<(typeof CAMPOS)[number], "pagina">, string> & { pagina?: string };
 export type Rota = Etiqueta & { curso: string | null; integration_id: string };
 type Payload = Record<string, unknown>;
 
 const limpo = (v: unknown) => String(v ?? "").trim().toLowerCase();
 
+/** O endereço da página sem protocolo, www, busca, âncora e barra final: "links.ppgvet.com.br/oaviario". */
+export function paginaDoPayload(v: unknown): string {
+  return limpo(v).replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+}
+
 export function etiquetaDoPayload(p: Payload): Etiqueta {
-  return { site: limpo(p.site), formulario: limpo(p.formulario), pos: limpo(p.pos), evento: limpo(p.evento) };
+  return { site: limpo(p.site), formulario: limpo(p.formulario), pos: limpo(p.pos), evento: limpo(p.evento), pagina: paginaDoPayload(p.pagina) };
 }
 
 export function ehTeste(p: Payload): boolean {
@@ -25,12 +33,14 @@ export function ehTeste(p: Payload): boolean {
 }
 
 /** A rota que casa com mais peso ('*' casa qualquer valor); `null` sem nenhuma. */
-export function escolherRota<R extends Etiqueta>(rotas: R[], e: Etiqueta): R | null {
+export function escolherRota<R extends Partial<Etiqueta>>(rotas: R[], e: Etiqueta): R | null {
   let melhor: R | null = null;
   let nota = -1;
   for (const r of rotas) {
-    if (!CAMPOS.every((c) => r[c] === "*" || r[c] === e[c])) continue;
-    const n = CAMPOS.reduce((s, c) => s + (r[c] === "*" ? 0 : PESO[c]), 0);
+    // Campo ausente na rota vale '*' (rota gravada antes da coluna existir).
+    const de = (c: (typeof CAMPOS)[number]) => r[c] ?? "*";
+    if (!CAMPOS.every((c) => de(c) === "*" || de(c) === (e[c] ?? ""))) continue;
+    const n = CAMPOS.reduce((s, c) => s + (de(c) === "*" ? 0 : PESO[c]), 0);
     if (n > nota) [melhor, nota] = [r, n];
   }
   return melhor;
@@ -126,12 +136,12 @@ export async function rotearSites(args: {
   // (o site não repete 4xx e o lead se perderia). Ficha = o próprio roteador também (laço).
   const { data: rotas, error } = await admin
     .from("crm_webhook_rotas")
-    .select("site, formulario, pos, evento, curso, integration_id, crm_webhook_integrations!inner(ativa)")
+    .select("site, formulario, pos, evento, pagina, curso, integration_id, crm_webhook_integrations!inner(ativa)")
     .eq("ativa", true)
     .eq("crm_webhook_integrations.ativa", true)
     .neq("integration_id", roteador.id)
     .in("site", [e.site, "*"]).in("formulario", [e.formulario, "*"])
-    .in("pos", [e.pos, "*"]).in("evento", [e.evento, "*"]);
+    .in("pos", [e.pos, "*"]).in("evento", [e.evento, "*"]).in("pagina", [e.pagina, "*"]);
   // 503: o site tenta de novo (falha passageira não pode perder o lead).
   if (error) return json({ error: "temporarily_unavailable" }, 503);
   const rota = escolherRota((rotas ?? []) as Rota[], e);

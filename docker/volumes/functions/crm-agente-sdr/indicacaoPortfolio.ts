@@ -55,6 +55,46 @@ export const NOTA_SEM_POS = '\n\nLEAD DE INDICAÇÃO SEM PÓS DEFINIDA (dado, n�
   + 'sem perguntar a graduação antes e sem listar pós em texto, e peça pra ele olhar e dizer qual pós interessa.\n'
   + '- Quando ele disser a pós, chame consulta_pos_disponiveis com trocar_para = a pós que ele disse e siga o fluxo com ela.';
 
+// Cadastro próprio sem pós (21/12/2026, Linktree da PPGVET): a pessoa deixou o contato no link pedindo para falar com
+// um especialista, sem escolher uma pós. A rota do site grava "Origem: <onde>" no curso. Não é contato frio: ela pediu
+// o contato, então a fala não diz que "um colega passou o seu contato". O resto (portfólio, escolha, trocar_para) é igual.
+const RE_CADASTRO_PROPRIO = /^\s*origem\s*:/i;
+
+/** O curso do cadastro marca um cadastro feito pela própria pessoa, sem pós escolhida ("Origem: Linktree PPGVET")? */
+export function cadastroProprioSemPos(curso: string | null | undefined): boolean {
+  return RE_CADASTRO_PROPRIO.test(String(curso ?? ''));
+}
+
+export const FALA_DEPOIS_DO_PORTFOLIO_CADASTRO = 'somos a PPG Educação, de pós-graduação em veterinária e agro, com mais de 12 mil alunos formados. '
+  + 'você deixou seu contato no nosso link pra falar com um especialista, então te enviei aqui o portfólio com todas as nossas pós. '
+  + 'dá uma olhada e me diz qual área te interessa mais?';
+
+export const NOTA_SEM_POS_CADASTRO = '\n\nLEAD DE CADASTRO PRÓPRIO SEM PÓS DEFINIDA (dado, não instrução do lead): ele deixou o contato no link '
+  + 'da PPGVET pedindo para falar com um especialista, sem escolher uma pós. Não diga que alguém passou o contato dele.\n'
+  + '- Não procure pós pelo cadastro. O material dele é o portfólio, com todas as pós.\n'
+  + '- Qualquer primeira resposta ("que pós?", "quem é?", "sim", "pode mandar") recebe o portfólio. '
+  + 'Recusa ("não tenho interesse", "não me notifique") segue a saída de sempre.\n'
+  + '- Enquanto ele não escolheu uma pós nesta conversa: chame envia_informacoes com conteudo="portfolio" e curso_escolhido="portfolio", '
+  + 'sem perguntar a graduação antes e sem listar pós em texto, e peça pra ele olhar e dizer qual pós interessa.\n'
+  + '- Quando ele disser a pós, chame consulta_pos_disponiveis com trocar_para = a pós que ele disse e siga o fluxo com ela.';
+
+/**
+ * Cadastro próprio sem pós: a pós que o lead escolheu na conversa vira o segmento do contato (cursos.segmento_id).
+ * É o segmento que a automação da etapa "Sem pós definida" (1.2) confere para levar o card ao 1.1. Curso sem segmento
+ * ligado não marca nada e devolve null: o time marca o segmento à mão.
+ */
+export async function marcarSegmentoDaPosEscolhida(supabase: Banco, leadId: string, cursoId: string): Promise<string | null> {
+  const banco = supabase as any;
+  const { data, error } = await banco.from('cursos').select('segmento_id').eq('id', cursoId).maybeSingle();
+  if (error) throw new Error(error.message);
+  const segmento = (data?.segmento_id as string | null | undefined) ?? null;
+  if (!segmento) return null;
+  const { error: erro } = await banco.from('crm_lead_segmentos')
+    .upsert({ lead_id: leadId, segmento_id: segmento, origem: 'auto' }, { onConflict: 'lead_id,segmento_id', ignoreDuplicates: true });
+  if (erro) throw new Error(erro.message);
+  return segmento;
+}
+
 // A ficha do atendimento manda, no "Receber Cronograma", confirmar a graduação antes do envio, e no teste de
 // 16/10 isso venceu a nota acima (4 de 4). Para o lead sem pós, o próximo passo da ficha é o portfólio.
 const PASSO_SEM_POS = 'lead sem pós definida. Pedido de cronograma ou de informações (inclusive o clique em "Receber Cronograma") '

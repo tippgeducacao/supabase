@@ -98,3 +98,54 @@ describe('o portfólio da indicação sai pelo código', () => {
     expect(portfolioJaEnviado([{ role: 'assistant', content: 'oi' }, { role: 'user', content: 'te enviei o portfólio' }])).toBe(false);
   });
 });
+
+// 21/12/2026: o lead do Linktree da PPGVET se cadastra sem escolher pós ("Falar com um especialista"). A rota do site
+// grava "Origem: Linktree PPGVET" no curso: recebe o portfólio como a indicação, mas a fala não cita colega nenhum.
+describe('cadastro próprio sem pós (Linktree)', () => {
+  it('"Origem:" no curso é sem pós e é cadastro próprio; indicação não é cadastro próprio', async () => {
+    const { cadastroProprioSemPos } = await import('./indicacaoPortfolio');
+    expect(await posDoCadastroDefinida(banco, 'Origem: Linktree PPGVET')).toBe(false);
+    expect(cadastroProprioSemPos('Origem: Linktree PPGVET')).toBe(true);
+    expect(cadastroProprioSemPos('  origem:x')).toBe(true);
+    for (const c of ['Cadastrado por:Adones', 'Captação orgânica por:', 'PÓS | CANNABIS MEDICINAL VETERINÁRIA', '', null]) {
+      expect(cadastroProprioSemPos(c)).toBe(false);
+    }
+  });
+
+  it('a fala e a nota do cadastro próprio não falam de indicação e mandam o portfólio', async () => {
+    const { FALA_DEPOIS_DO_PORTFOLIO_CADASTRO, NOTA_SEM_POS_CADASTRO, portfolioJaEnviado } = await import('./indicacaoPortfolio');
+    expect(FALA_DEPOIS_DO_PORTFOLIO_CADASTRO).not.toMatch(/colega|indica/i);
+    expect(FALA_DEPOIS_DO_PORTFOLIO_CADASTRO).toMatch(/link pra falar com um especialista/);
+    expect(portfolioJaEnviado([{ role: 'assistant', content: FALA_DEPOIS_DO_PORTFOLIO_CADASTRO }])).toBe(true);
+    expect(NOTA_SEM_POS_CADASTRO).not.toMatch(/colega passou|contato frio/i);
+    expect(NOTA_SEM_POS_CADASTRO).toContain('conteudo="portfolio"');
+    expect(NOTA_SEM_POS_CADASTRO).toContain('trocar_para');
+  });
+});
+
+describe('a pós escolhida vira o segmento do contato (cadastro próprio)', () => {
+  const bancoDoCurso = (segmento: string | null) => {
+    const gravados: unknown[] = [];
+    const b: any = {
+      from: (tabela: string) => tabela === 'cursos'
+        ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { segmento_id: segmento }, error: null }) }) }) }
+        : { upsert: async (linha: unknown, opcoes: unknown) => { gravados.push({ tabela, linha, opcoes }); return { error: null }; } },
+    };
+    return { b, gravados };
+  };
+
+  it('curso com segmento: grava no contato sem duplicar', async () => {
+    const { marcarSegmentoDaPosEscolhida } = await import('./indicacaoPortfolio');
+    const { b, gravados } = bancoDoCurso('seg-suinos');
+    expect(await marcarSegmentoDaPosEscolhida(b, 'lead-1', 'curso-1')).toBe('seg-suinos');
+    expect(gravados).toEqual([{ tabela: 'crm_lead_segmentos', linha: { lead_id: 'lead-1', segmento_id: 'seg-suinos', origem: 'auto' },
+      opcoes: { onConflict: 'lead_id,segmento_id', ignoreDuplicates: true } }]);
+  });
+
+  it('curso sem segmento ligado: não grava nada', async () => {
+    const { marcarSegmentoDaPosEscolhida } = await import('./indicacaoPortfolio');
+    const { b, gravados } = bancoDoCurso(null);
+    expect(await marcarSegmentoDaPosEscolhida(b, 'lead-1', 'curso-1')).toBeNull();
+    expect(gravados).toEqual([]);
+  });
+});

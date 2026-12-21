@@ -9,7 +9,7 @@
 
 import { IG_PORTFOLIO_ARQUIVO, IG_PORTFOLIO_URL } from '../_shared/igWhatsapp.ts';
 import type { CtxConversa } from './tools.ts';
-import { FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
+import { FALA_DEPOIS_DO_PORTFOLIO_CADASTRO, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { falaComQuemIndicou } from './quemIndicou.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -21,6 +21,11 @@ export const LEGENDA_PORTFOLIO = 'Portfólio das pós-graduações da PPGVET �
 export const FALA_DEPOIS_DO_PORTFOLIO = 'te enviei o portfólio por aqui. qual área chamou mais a sua atenção?';
 
 export type EnvioPortfolio = { ok: boolean; erro?: string };
+
+/** A fala depois do portfólio para o lead sem pós: cadastro próprio (Linktree) ou indicação (com quem indicou). */
+export function falaDepoisDoPortfolioSemPos(ctx: Pick<CtxConversa, 'cadastroProprio' | 'quemIndicou'>): string {
+  return ctx.cadastroProprio ? FALA_DEPOIS_DO_PORTFOLIO_CADASTRO : falaComQuemIndicou(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO, ctx.quemIndicou ?? '');
+}
 
 /** O modelo às vezes troca os campos (conteudo="cronograma", curso_escolhido="portfolio"). */
 export function pedidoDePortfolio(input: Record<string, unknown> | null | undefined): boolean {
@@ -87,5 +92,5 @@ export async function enviarPortfolio(ctx: CtxConversa, id: string, enviar: type
     envio = { ok: false, erro: (e as Error)?.message ?? String(e) };
     console.error(`[crm-agente-sdr] portfólio não saiu para ${ctx.telefone}: ${envio.erro}`);
   }
-  return resultadoPortfolio(id, envio, ctx.semPosDefinida ? falaComQuemIndicou(FALA_DEPOIS_DO_PORTFOLIO_INDICACAO, ctx.quemIndicou ?? '') : FALA_DEPOIS_DO_PORTFOLIO);
+  return resultadoPortfolio(id, envio, ctx.semPosDefinida ? falaDepoisDoPortfolioSemPos(ctx) : FALA_DEPOIS_DO_PORTFOLIO);
 }
