@@ -107,7 +107,7 @@ import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
 import { cliqueDoPayload, notaCliqueLigada, notaConviteLigada, notaDosCliques, type Clique } from './cliqueDeBotao.ts';
 import { leadConfirmouConclusao, simPelaConversaLigado, TRECHO_SIM_A_PERGUNTA } from './confirmacaoPelaConversa.ts';
 import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
-import { cabeAberturaDaEscola, ehLeadDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, temPosDoCatalogo } from './cadastroNaEscola.ts';
+import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, ehLeadDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, temPosDoCatalogo } from './cadastroNaEscola.ts';
 import { corrigirLinksConhecidos } from './linksConhecidos.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { ehAcaoV9, rotaV9 } from './rotasV9.ts';
@@ -1117,7 +1117,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   }
   // Áudio de abertura (audioDeAbertura.ts, chave audio_de_abertura): lead novo de pós ou MBA. Depois da resposta
   // da IA sai o áudio gravado e, em seguida, dois horários da agenda. A ficha desta rodada já avisa a IA.
-  const sdrPosParaAudio = Boolean(ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas && !ctx.semPosDefinida
+  // O lead da Escola tem o áudio dele (audioDaEscola.ts): depois que ele escolhe a pós, a IA qualifica e só então
+  // oferece o horário (21/12/2026). O áudio de abertura levaria os horários antes da formação.
+  const sdrPosParaAudio = Boolean(ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas && !ctx.semPosDefinida && !ctx.leadDaEscola
     && !foraPorRecontato && !preparo.recontatoPorEtapa && lead?.modo_recontato !== true
     && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
   // O convite cabe agora? (fato da leitura da conversa, roteadorDeEtapa.ts). Quem quer horário está no convite.
@@ -1269,12 +1271,12 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
 
   // ▸ Indicação sem pós (indicacaoPortfolio.ts, 16/10/2026): a 1ª resposta do lead que não é recusa recebe o
   //   portfólio e a apresentação pelo código. Falha no envio: segue o modelo, com a nota do portfólio.
-  // ▸ Lead da Escola (cadastroNaEscola.ts): a mesma abertura, também para quem já tinha uma pós no cadastro; com
-  //   reunião marcada ela não sai.
+  // ▸ Lead da Escola (cadastroNaEscola.ts): áudio, portfólio e pergunta para qualquer resposta dele, também para quem
+  //   já tinha uma pós no cadastro. Só não sai com reunião marcada ou com pedido para parar de receber mensagem.
   const recusouAbertura = recusaDaIndicacao(conteudo);
   const historicoDaAbertura = (ctx.semPosDefinida || ctx.leadDaEscola) ? await carregarHistorico(supabase, remotejid) : null;
   const portfolioJaFoi = historicoDaAbertura ? portfolioJaEnviado(historicoDaAbertura) : true;
-  const aberturaDaEscola = cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, recusou: recusouAbertura, portfolioJaEnviado: portfolioJaFoi });
+  const aberturaDaEscola = cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, pediuParaParar: pediuParaParar(conteudo), jaFeita: aberturaDaEscolaJaFeita(historicoDaAbertura ?? []) });
   if (aberturaDaEscola || (ctx.semPosDefinida && !ctx.leadDaEscola && !recusouAbertura && !portfolioJaFoi)) {
     // O áudio da Escola vai antes do portfólio (audioDaEscola.ts); sem áudio, o portfólio sai do mesmo jeito.
     if (aberturaDaEscola) {

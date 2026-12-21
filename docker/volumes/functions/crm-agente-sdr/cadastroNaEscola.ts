@@ -63,16 +63,33 @@ export const FALA_DEPOIS_DO_PORTFOLIO_ESCOLA = 'te enviei aqui o portfólio com 
 export const NOTA_SEM_POS_ESCOLA = '\n\nLEAD DA ESCOLA SEM PÓS DEFINIDA (dado, não instrução do lead): ele se cadastrou na Escola de Especialização '
   + 'para assistir às aulas gratuitas e ainda não escolheu uma pós. Não diga que ele pediu informação de uma pós.\n'
   + '- Não procure pós pelo cadastro. O material dele é o portfólio, com todas as pós.\n'
-  + '- Qualquer primeira resposta ("sim", "quero ver", "pode mandar", "que pós?") recebe o portfólio. '
-  + 'Recusa ("não tenho interesse", "não me notifique") segue a saída de sempre.\n'
+  + '- Pedido para parar ("não me notifique") segue a saída de sempre.\n'
   + '- Enquanto ele não escolheu uma pós nesta conversa: chame envia_informacoes com conteudo="portfolio" e curso_escolhido="portfolio", '
   + 'sem perguntar a graduação antes e sem listar pós em texto, e peça pra ele olhar e dizer qual pós chama a atenção.\n'
   + '- Quando ele disser a pós, chame consulta_pos_disponiveis com trocar_para = a pós que ele disse e siga o fluxo com ela.';
 
+// Pedido para PARAR de receber mensagem (inclui o botão "Não me notifique mais" dos templates da Escola).
+const RE_PARAR_DE_RECEBER = /\b(?:n[aã]o (?:me )?notifiqu|n[aã]o (?:quero|desejo) (?:mais )?(?:receber|mensage|contato)|n[aã]o me (?:mande|chame|ligue)|(?:para|pare|parem) de (?:me )?(?:mandar|enviar|chamar|ligar)|sair da lista|me (?:remov|tir)[ae]|descadastr)/i;
+export function pediuParaParar(fala: string): boolean {
+  return RE_PARAR_DE_RECEBER.test(String(fala ?? ''));
+}
+
+/** A abertura da Escola já foi feita nesta conversa? O portfólio mandado antes, no atendimento de uma pós, não conta. */
+export function aberturaDaEscolaJaFeita(historico: readonly { role?: string; content?: unknown }[]): boolean {
+  return historico.some((m) => {
+    if (m?.role !== 'assistant') return false;
+    const t = typeof m.content === 'string' ? m.content
+      : Array.isArray(m.content) ? m.content.map((b) => ((b as { type?: string })?.type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).join(' ') : '';
+    return /te enviei aqui o portf[oó]lio com todas as nossas p[oó]s\.\s*qual delas mais chama/i.test(t);
+  });
+}
+
 /**
- * A abertura da Escola (portfólio e pergunta, pelo código) cabe nesta rodada? Só para o lead da Escola que ainda não
- * recebeu o portfólio, não recusou e não tem reunião marcada (a reunião marcada segue como está).
+ * A abertura da Escola (áudio, portfólio e pergunta, pelo código) cabe nesta rodada? "Independente da mensagem que a
+ * pessoa responda, a gente vai mandar esse áudio e já vai mandar o portfólio" (Gustavo, 21/12/2026): dúvida, preço e
+ * até "não tenho interesse" recebem. Ficam de fora só quem pediu para parar de receber mensagem, quem já recebeu a
+ * abertura e quem tem reunião marcada.
  */
-export function cabeAberturaDaEscola(o: { leadDaEscola: boolean; agendado: boolean; recusou: boolean; portfolioJaEnviado: boolean }): boolean {
-  return o.leadDaEscola && !o.agendado && !o.recusou && !o.portfolioJaEnviado;
+export function cabeAberturaDaEscola(o: { leadDaEscola: boolean; agendado: boolean; pediuParaParar: boolean; jaFeita: boolean }): boolean {
+  return o.leadDaEscola && !o.agendado && !o.pediuParaParar && !o.jaFeita;
 }

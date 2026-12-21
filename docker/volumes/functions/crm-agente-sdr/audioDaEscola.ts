@@ -8,8 +8,8 @@
 //     da sua voz segue sem áudio: o portfólio e a pergunta saem do mesmo jeito;
 //   - uma vez por conversa: o que ele diz fica no histórico, e é o histórico que diz que já foi (como no portfólio);
 //   - a marca no histórico é PRÓPRIA. A do áudio de abertura quer dizer "o convite pro meet já foi feito"
-//     (aberturaMapa.ts), e este áudio não convida nem fala de valor: o áudio de abertura continua saindo na vez dele,
-//     depois que o lead escolhe a pós.
+//     (aberturaMapa.ts), e este áudio não convida;
+//   - é o único áudio do lead da Escola: o de abertura, que leva os horários junto, não sai para ele (index.ts).
 import { mandarAudioGravado, urlDoAudioGravado, vozDoNumero, type VozDoAudio } from './audioDeAbertura.ts';
 import { gravarMensagem, type Msg } from './historico.ts';
 
