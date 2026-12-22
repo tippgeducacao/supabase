@@ -30,4 +30,6 @@ export const EMENTA_SIGLA_TO_SLUG: Record<string, string> = {
   gpdca: "gestao-de-pessoas-e-desenvolvimento-de-carreira-no-agronegocio",
   // Volta em dez/2026 para campanha (site.ppgvet.com.br/pos-cbeap, 08/12/2026).
   cbeap: "comportamento-e-bem-estar-animal-enfase-em-producao-animal",
+  // Lançamento de dez/2026 (site.ppgvet.com.br/pos-mf, 22/12/2026).
+  mf: "medicina-felina",
 };
