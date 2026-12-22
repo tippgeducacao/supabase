@@ -3,13 +3,13 @@
 // republicar quando algo mudou, pedido do usuário em 01/12/2026).
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { EMENTA_SIGLA_TO_SLUG } from "./siglasDasPos.ts";
-import { bioUtil, intercalarAoRedor, primeiraFrase } from "./landingPages.ts";
+import { bioUtil, intercalarAoRedor } from "./landingPages.ts";
 
 const PDFS = "https://api.ppgeducacao.site/storage/v1/object/public/ementas";
 
 type Linha = {
   nome: string; titulacao: string | null; foto_url: string | null; bio: string | null;
-  bio_site: string | null; lattes: string | null; coordenador: boolean; convidado: boolean;
+  lattes: string | null; coordenador: boolean; convidado: boolean;
 };
 
 export type DadosDosSites = {
@@ -35,8 +35,9 @@ export async function montarDadosDosSites(admin: SupabaseClient): Promise<DadosD
       nome: p.nome,
       titulacao: p.titulacao,
       foto_url: p.foto_url,
-      // O resumo do site (≤185); enquanto ele não existe, a 1ª frase da bio do Pedagógico.
-      bio: p.bio_site ?? primeiraFrase(p.bio),
+      // A bio inteira do Pedagógico (Bio final, ou o currículo do curso para o coordenador): o card do
+      // site mostra 5 linhas e "Ler mais". Sem resumo por IA desde 22/12/2026 (pedido do dono).
+      bio: p.bio,
       lattes: p.lattes,
       coordenador: p.coordenador,
       convidado: p.convidado,

@@ -1,3 +1,5 @@
+// SEM USO desde 22/12/2026 (só a edge mkt-bios-site-gerar, também sem uso, a importa): os sites mostram a
+// bio inteira, sem resumo por IA. Ver docs/Marketing — Portal e Conteúdo.md.
 // Geração do resumo da bio para o card do site (≤185 caracteres), com o Claude, só com fatos da bio.
 // Usada pela edge mkt-bios-site-gerar (cron e Marketing) e pelo botão "Atualizar sites"
 // (mkt-lp-atualizar-sites, 22/12/2026), que gera os pendentes antes de disparar os sites.
