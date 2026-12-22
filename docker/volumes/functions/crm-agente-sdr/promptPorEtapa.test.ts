@@ -5,7 +5,7 @@ vi.stubGlobal('Deno', { env: { get: () => '' } });
 
 import type { Msg } from './historico';
 import {
-  agenteDaEtapa, blocoDaEtapa, checkpoint, descricoesPorEtapa, LINHA_VOU_PENSAR_V2, PROMPT_FIXO, PROMPT_FIXO_VALOR_NA_FERRAMENTA, TROCAS,
+  agenteDaEtapa, blocoDaEtapa, checkpoint, CONVITE_COM_HORARIOS, descricoesPorEtapa, LINHA_VOU_PENSAR_V2, PROMPT_FIXO, PROMPT_FIXO_VALOR_NA_FERRAMENTA, TROCAS,
   VALOR_NA_FERRAMENTA, voltaPorEtapa,
 } from './promptPorEtapa';
 import { V2_SAIDAS } from './prompts-luna-v2';
@@ -102,6 +102,28 @@ describe('prompt por etapa', () => {
     }
     for (const etapa of ['agendamento', 'reuniao_marcada'] as const) {
       expect(blocoDaEtapa(etapa, 'x')).toContain('o sistema envia ao lead a confirmação com data, monitor e link');
+    }
+  });
+
+  // 22/12/2026 (Gustavo, teste do lead da Escola): formação aprovada e a IA ainda perguntava "procuro um encaixe pra ainda hoje?".
+  it('formação aprovada: o convite já sai com dois horários, na Escola e na venda', () => {
+    const conversa = [lead('me interessei pela de sanidade avícola'), ia('só me confirma, sua graduação está concluída?'), lead('sim')];
+    const convidado = [...conversa, ia(CONVITE), lead('é online?')];
+    for (const leadDaEscola of [true, false]) {
+      for (const c of [conversa, convidado]) {
+        const { bloco } = voltaPorEtapa(c, { ...dados, leadDaEscola, formacaoConferida: true });
+        expect(bloco).toContain('dois horários reais');
+        expect(bloco).not.toMatch(/CONVITE DE AGENDA|ofereça um período|ofereça o período/);
+      }
+    }
+    expect(voltaPorEtapa(conversa, { ...dados, formacaoConferida: true }).bloco).toContain('nessa reta final de ano');
+  });
+  it('formação por conferir, ou lead que recusou agora: o convite continua como era', () => {
+    for (const etapa of ['abordagem', 'convite'] as const) {
+      expect(blocoDaEtapa(etapa, 'x')).toContain('CONVITE DE AGENDA');
+      expect(blocoDaEtapa(etapa, 'x', 'sem_convite', false, true)).toContain('CONVITE DE AGENDA');
+      // As frases trocadas têm de existir no bloco: mudou o texto lá, a troca para de valer sem ninguém ver.
+      for (const [de] of CONVITE_COM_HORARIOS[etapa]!) expect(blocoDaEtapa(etapa, 'x')).toContain(de);
     }
   });
 

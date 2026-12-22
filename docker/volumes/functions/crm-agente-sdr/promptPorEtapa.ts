@@ -162,6 +162,22 @@ Objetivo desta resposta: a pessoa comparecer.
 };
 
 /**
+ * Formação aprovada: o convite já leva os horários (22/12/2026, Gustavo: "a formação já foi validada, já devemos
+ * retornar o horário"). Nos blocos acima o convite fecha com uma frase ("procuro um encaixe pra ainda hoje?") porque a
+ * formação ainda pode faltar; com ela aprovada, a pergunta só gastava uma mensagem: 20 leads em 4 dias.
+ */
+export const CONVITE_COM_HORARIOS: Partial<Record<Etapa, ReadonlyArray<readonly [string, string]>>> = {
+  abordagem: [['- Feche a abertura com uma frase do CONVITE DE AGENDA do contexto.',
+    '- A formação dele já está aprovada: consulte a agenda e feche a abertura com dois horários reais, numa pergunta de escolha.']],
+  convite: [
+    ['volte ao convite com uma frase do CONVITE DE AGENDA do contexto.',
+      'volte ao convite com dois horários reais da agenda, numa pergunta de escolha: a formação dele já está aprovada.'],
+    ['ofereça o período ou os horários.', 'ofereça os horários.'],
+    ['não repita o convite inteiro; ofereça um período.', 'não repita o convite inteiro; ofereça dois horários reais.'],
+  ],
+};
+
+/**
  * O momento desta rodada, lido antes de a IA responder (10/12/2026, segunda rodada de testes com falas reais):
  *  - 'audio': o áudio de abertura sai logo depois da resposta. Ele é a abertura e o convite. Com o bloco de sempre a
  *    IA escrevia a abertura inteira por texto (cortada depois, sobrava "Oi. Consegue conversar ainda hoje?").
@@ -198,10 +214,11 @@ Ele recusou, adiou ou disse que agora não é a hora. Objetivo desta resposta: r
 - Esta resposta não traz a abertura da oferta nem oferta de horário. Se a resposta aprovada da objeção terminar numa pergunta, é ela a pergunta desta resposta.
 - Se ele reabrir a conversa depois, o convite volta.`;
 
-export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string, momento: MomentoDaRodada = null, qualificarAntes = false): string {
+export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string, momento: MomentoDaRodada = null, qualificarAntes = false, formacaoAprovada = false): string {
   if (momento === 'audio' && etapa === 'abordagem') return BLOCO_ABORDAGEM_COM_AUDIO;
   const bloco = qualificarAntes ? BLOCO_QUALIFICACAO_DA_ESCOLA : BLOCOS[etapa].replace('%CURSO%', cursoComArtigo.trim() || 'da pós');
-  return momento === 'sem_convite' && (etapa === 'abordagem' || etapa === 'convite') ? `${bloco}\n\n${MOMENTO_SEM_CONVITE}` : bloco;
+  if (momento === 'sem_convite' && (etapa === 'abordagem' || etapa === 'convite')) return `${bloco}\n\n${MOMENTO_SEM_CONVITE}`;
+  return formacaoAprovada ? trocar(bloco, CONVITE_COM_HORARIOS[etapa] ?? []) : bloco;
 }
 
 const QUEM_CONVIDOU: Record<OrigemDoConvite, string> = {
@@ -341,5 +358,5 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
   const qualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente';
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes) };
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada'), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes) };
 }
