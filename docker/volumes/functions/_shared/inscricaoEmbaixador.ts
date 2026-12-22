@@ -3,8 +3,9 @@
 // `submeter-embaixador`. Puro (sem Deno nem DOM) para rodar no vitest.
 import { escaparHtml } from "./escaparHtml.ts";
 
-/** Inscrições até 21/12/2026 23:59 de Brasília; +1 h para o vídeo de quem começou no fim terminar de subir. */
-export const FIM_DAS_INSCRICOES_MS = Date.parse("2026-12-21T23:59:59-03:00") + 60 * 60 * 1000;
+/** Chave manual: a página diz "até 10/01/2027", mas só fecha quando o dono pedir (22/12/2026).
+ *  Fechar = `false` aqui e no site (`paginappgvet` `src/lib/inscricaoEmbaixador.ts`). */
+export const INSCRICOES_ABERTAS: boolean = true;
 
 export const PASTA_DOS_VIDEOS = "gt-task-attachments/embaixadores";
 /** 1 min de celular em 4K passa de 300 MB; 500 MB cobre sem abrir a porta para arquivo enorme. */
@@ -127,7 +128,7 @@ export function descricaoDaTarefa(
     `<p><strong>🎥 Vídeo de apresentação</strong></p>\n${video}`,
     origem ? `<p><strong>🧭 Origem</strong></p><ul>${origem}</ul>` : "",
     `<hr/><p><em><strong>Protocolo:</strong> ${escaparHtml(extras.protocolo)} · <strong>Recebido em:</strong> ` +
-      `${escaparHtml(extras.recebidoEm)} · Resultado em 23/12 · Origem: inscrição do Programa de Embaixadores (site).</em></p>`,
+      `${escaparHtml(extras.recebidoEm)} · Resultado em 12/01 · Origem: inscrição do Programa de Embaixadores (site).</em></p>`,
   ]
     .filter(Boolean)
     .join("\n");

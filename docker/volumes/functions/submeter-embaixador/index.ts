@@ -2,7 +2,7 @@
 //
 // submeter-embaixador — inscrição no Programa de Embaixadores pela página
 // `ppgvet.com.br/embaixadores` (pedido do Marketing em 11/12/2026). Cada inscrição vira
-// uma tarefa em 📸 DEMANDAS MARKETING → "1-NOVAS TAREFAS", etapa "à fazer", prazo 22/12,
+// uma tarefa em 📸 DEMANDAS MARKETING → "1-NOVAS TAREFAS", etapa "à fazer", prazo 11/01,
 // responsáveis Laura e Analice. Espelha `submeter-patrocinio`.
 //
 // O vídeo (até 1 min) NÃO passa por esta edge: arquivo de celular passa de 100 MB.
@@ -14,12 +14,12 @@
 //      → { ok, protocolo } — confere o vídeo subido (existe e ≤ 500 MB) e cria a tarefa.
 //
 // ⚠️ O link assinado não limita tamanho (o bucket aceita 5 GB). O que segura o disco:
-// teto por IP, prazo (fecha em 21/12) e TETO_DA_PASTA_BYTES (25 GB) na pasta inteira.
+// teto por IP, chave `INSCRICOES_ABERTAS` (fecha quando o dono pedir) e TETO_DA_PASTA_BYTES (25 GB) na pasta inteira.
 // Vídeo subido sem inscrição fica órfão na pasta; apagar a pasta depois do resultado.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { chaveDoCliente, criarLimitador } from "../_shared/visitaChatgpt.ts";
 import {
-  FIM_DAS_INSCRICOES_MS,
+  INSCRICOES_ABERTAS,
   MAX_VIDEO_BYTES,
   PASTA_DOS_VIDEOS,
   TETO_DA_PASTA_BYTES,
@@ -41,8 +41,8 @@ const STATUS_A_FAZER = "189823c0-de2b-4750-9b0d-7cd51a5dcc99";
 const LAURA_ID = "61dc434c-2d87-43a4-8a26-ac5f4008cc5f";
 const ANALICE_ID = "1c8d0078-8ee0-4c67-803e-81446a31bfe4";
 const ASSIGNEES = [LAURA_ID, ANALICE_ID];
-// Véspera do resultado (23/12), para dar tempo de ver todos os vídeos.
-const PRAZO = new Date("2026-12-22T23:59:00-03:00");
+// Véspera do resultado (12/01), para dar tempo de ver todos os vídeos.
+const PRAZO = new Date("2027-01-11T23:59:00-03:00");
 
 const BUCKET = "gt-doc-assets";
 const PUBLIC_SUPABASE_URL = Deno.env.get("PUBLIC_SUPABASE_URL") || "https://api.ppgeducacao.site";
@@ -68,7 +68,7 @@ function aleatorio(): string {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ ok: false, error: "Método não permitido" }, 405);
-  if (Date.now() > FIM_DAS_INSCRICOES_MS)
+  if (!INSCRICOES_ABERTAS)
     return json({ ok: false, encerradas: true, error: "As inscrições foram encerradas." }, 410);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -174,7 +174,7 @@ Deno.serve(async (req) => {
         priority: "normal",
         progress: 0,
         sort_order: 0,
-        due_date: "2026-12-22",
+        due_date: "2027-01-11",
         due_at: PRAZO.toISOString(),
         assignee_id: LAURA_ID,
         reporter_id: LAURA_ID,
