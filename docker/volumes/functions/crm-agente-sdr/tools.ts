@@ -49,7 +49,7 @@ import { consultarCursosLivresVenda, ultimoCursoLivreDeclarado } from './cursosL
 import { falasDoLead } from './perguntasRecentes.ts';
 import { filtrarCatalogoPelaFormacao, LEITURA_FORMACAO_SYSTEM, evidenciasDaFormacao, lerLeituraDaFormacao } from './catalogoPorFormacao.ts';
 import { resultadoConfirmacao } from './confirmacaoAgendamento.ts';
-import { fatoDaColeta, proximoPassoDaColeta } from './proximoPassoColeta.ts';
+import { fatoDaColeta, graduacaoConhecida, proximoPassoDaColeta } from './proximoPassoColeta.ts';
 import { enviarPortfolio, passoAulaSemPos, pedidoDePortfolio } from './portfolio.ts';
 import { desempatarPeloCadastro } from './posDoCadastro.ts';
 import {
@@ -1604,8 +1604,10 @@ async function atualizarDadosLead(supabase: any, input: any, ctx: CtxConversa, t
   }
   // Canário (25/09/2026): o próximo passo exato, com o prazo já lido pelo código (proximoPassoColeta.ts).
   // Aula MVP (sem pós): depois da formação vem o portfólio, para os dois modelos (portfolio.ts).
+  const faltaOCurso = Boolean(ctx.ficha) && !ctx.modoTeste && !formacao && input?.graduacao_concluida === 'cursando'
+    && !graduacaoConhecida(await carregarFicha(supabase, ctx));
   const passoDaColeta = ctx.aulaSemPos ? passoAulaSemPos(input ?? {})
-    : ctx.soInformar ? fatoDaColeta(input ?? {}) : ctx.ficha ? proximoPassoDaColeta(input ?? {}, new Date(), ctx.coletaAntesDoConvite === true) : '';
+    : ctx.soInformar ? fatoDaColeta(input ?? {}) : ctx.ficha ? proximoPassoDaColeta(input ?? {}, new Date(), ctx.coletaAntesDoConvite === true, faltaOCurso) : '';
   const proximoPasso = passoDaColeta;
   if (!nome && !formacao && !tempoFormacao) {
     if (ctx.soInformar) return sair(`Registrado.${registroFicha}${proximoPasso ? ` ${proximoPasso}` : ''}`);

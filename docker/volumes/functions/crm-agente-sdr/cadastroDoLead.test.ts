@@ -36,7 +36,13 @@ describe('cadastro do lead: profissão ou, nos leads antigos, área de interesse
     }
   });
 
-  it('profissão que a ficha não reconhece cede para a área de interesse reconhecida', () => {
+  it('profissão respondida vale, mesmo que a ficha não a reconheça: a resposta antiga não volta (22/12/2026)', () => {
+    for (const profissao of ['Administrador / Contador', 'Gestão de Pessoas', 'Não possuo formação']) {
+      expect(cadastroDoLead({ profissao, area_interesse: 'Médico Veterinário (a)' })).toBe(profissao);
+    }
+  });
+
+  it('"Não informado" não é resposta: vale a área de interesse reconhecida', () => {
     expect(cadastroDoLead({ profissao: 'Não informado', area_interesse: 'Médico Veterinário (a)' })).toBe('Médico Veterinário (a)');
     expect(cadastroDoLead({ profissao: 'Não informado', area_interesse: 'Cirurgia de Bovinos' })).toBe('Não informado');
   });

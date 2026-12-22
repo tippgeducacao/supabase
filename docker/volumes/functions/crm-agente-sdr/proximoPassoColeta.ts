@@ -9,6 +9,8 @@
 // A decisão continua sendo da checagem (tools.ts): isto só a antecipa.
 
 import { avaliarConclusao, limiteFormaturaFormatado } from './elegibilidadeFormatura.ts';
+import type { FichaCarregada } from './fichaAtendimento.ts';
+import { PERGUNTA_CURSO_E_DATA } from './perguntaDeConclusao.ts';
 
 const texto = (v: unknown) => String(v ?? '').trim();
 
@@ -16,12 +18,19 @@ function mesAno(d: Date): string {
   return `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
 }
 
+/** O curso de graduação dele já é conhecido (dito na conversa, no cadastro ou guardado)? Sem ficha, vale o passo de sempre. */
+export const graduacaoConhecida = (f: FichaCarregada | null): boolean => !f
+  || Boolean(texto(f.entrada.jornada.coleta?.graduacao) || f.avaliacao.profissao || texto(f.entrada.graduacaoSalva));
+
 /**
+ * `faltaOCurso` (22/12/2026): ele disse só que cursa ("sim" a "está cursando alguma?"). O passo mandava perguntar só a
+ * data, e o curso ficava para outra mensagem. Faltando as duas coisas, é uma pergunta só (decisão de 07/12/2026).
+ *
  * `antesDoConvite` (26/10/2026, caso Vinicius): antes do convite, "pergunte quando ele conclui" atropelava o fluxo
  * (a formação vem depois do aceite) e a Luna obedecia: 83 de 171 rodadas pediram a formação antes do convite. Ali
  * essas duas ordens viram o fato; a data já lida (fora do prazo ou dentro dele) segue com o passo exato.
  */
-export function proximoPassoDaColeta(input: Record<string, unknown> | null | undefined, agora: Date = new Date(), antesDoConvite = false): string {
+export function proximoPassoDaColeta(input: Record<string, unknown> | null | undefined, agora: Date = new Date(), antesDoConvite = false, faltaOCurso = false): string {
   const formacao = texto(input?.formacao);
   const tempo = texto(input?.tempo_formacao);
   const concluida = texto(input?.graduacao_concluida).toLowerCase();
@@ -56,6 +65,10 @@ export function proximoPassoDaColeta(input: Record<string, unknown> | null | und
     if (antesDoConvite) {
       return `${fatoDaColeta(input, agora)} A data de conclusão se pergunta quando ele aceitar a conversa com o monitor `
         + 'ou pedir horário, cronograma ou preço.';
+    }
+    if (faltaOCurso) {
+      return 'PRÓXIMO PASSO: falta saber o curso de graduação e quando ele conclui (mês e ano). O que ele ainda não disse nesta '
+        + `conversa vai numa pergunta só: "${PERGUNTA_CURSO_E_DATA}"`;
     }
     if (leitura?.leitura.tipo === 'posicao_no_curso') {
       return `PRÓXIMO PASSO: "${tempo}" é a posição no curso, não a data de conclusão. Pergunte só em que mês e ano `

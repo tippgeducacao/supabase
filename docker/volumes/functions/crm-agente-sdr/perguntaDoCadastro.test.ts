@@ -6,6 +6,8 @@ import { avaliarFicha, type FichaCarregada, type Jornada } from './fichaAtendime
 import type { Msg } from './historico';
 import { PERGUNTA_CURSO_E_DATA, PERGUNTA_ESTUDANTE_DO_CADASTRO, PERGUNTA_SEM_FORMACAO_DO_CADASTRO, perguntaSemAbertura } from './perguntaDeConclusao';
 import { checkpoint, perguntaProntaDaFicha } from './promptPorEtapa';
+import { graduacaoConhecida, proximoPassoDaColeta } from './proximoPassoColeta';
+import { DESCRICOES_V2 } from './tools-luna-v2';
 import { V2_ELEGIBILIDADE } from './prompts-luna-v2';
 import { respondeAPerguntaDeGraduacao } from './situacaoDaFormacao';
 
@@ -63,5 +65,21 @@ describe('a pergunta chega à IA e a resposta vale', () => {
     expect(perguntaSemAbertura(PERGUNTA_ESTUDANTE_DO_CADASTRO)).toBe('vi que vc ainda está na faculdade, qual curso vc faz e quando se forma?');
     expect(perguntaDeGraduacaoNaFala(PERGUNTA_ESTUDANTE_DO_CADASTRO)).toBe('Qual curso vc faz e quando se forma?');
     expect(perguntaDeGraduacaoNaFala(PERGUNTA_SEM_FORMACAO_DO_CADASTRO)).toBe('vi que vc ainda não tem graduação, está cursando alguma?');
+  });
+  it('"não" fecha: a regra não exige mais que ele diga que nunca cursou', () => {
+    expect(V2_ELEGIBILIDADE).toContain('não tem graduação nem está cursando uma');
+    expect(`${V2_ELEGIBILIDADE}${DESCRICOES_V2.pausa_ia.descricao}`).not.toMatch(/nunca (?:ter )?curs/);
+  });
+  it('"sim, estou cursando" sem dizer o curso: o passo pede curso e data juntos; com o curso conhecido, só a data', () => {
+    const agora = new Date('2026-12-22T15:00:00Z');
+    const cursa = { graduacao_concluida: 'cursando' };
+    expect(proximoPassoDaColeta(cursa, agora, false, true)).toContain(PERGUNTA_CURSO_E_DATA);
+    expect(proximoPassoDaColeta({ ...cursa, tempo_formacao: '5º período' }, agora, false, true)).toContain(PERGUNTA_CURSO_E_DATA);
+    expect(proximoPassoDaColeta(cursa, agora)).not.toContain(PERGUNTA_CURSO_E_DATA);
+    expect(graduacaoConhecida(ficha(SEM))).toBe(false);
+    expect(graduacaoConhecida(ficha(FACULDADE))).toBe(false);
+    expect(graduacaoConhecida(ficha('Médico Veterinário (a)'))).toBe(true);
+    expect(graduacaoConhecida(ficha(SEM, { graduacao: 'Biologia' }))).toBe(true);
+    expect(graduacaoConhecida(null)).toBe(true);
   });
 });

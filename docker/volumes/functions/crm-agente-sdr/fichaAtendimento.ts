@@ -607,14 +607,16 @@ export type FichaCarregada = { texto: string; avaliacao: AvaliacaoFicha; entrada
  * A resposta do formulário de um lead do CRM. Ela mora em `profissao`; nos leads antigos (carga "Lead Antigo" e
  * os criados até jul/2026) a mesma resposta ficou em `area_interesse`, com `profissao` vazia. Em outros leads
  * `area_interesse` guarda o nome de um curso, por isso ela só vale quando é uma resposta que a ficha reconhece
- * (profissão, estudante ou formação vaga). Caso de 08/12/2026 (final 7872): "Médico Veterinário (a)" estava só
+ * (profissão, estudante ou formação vaga) e quando `profissao` não tem resposta nenhuma. Até 22/12/2026 ela também
+ * vencia uma profissão que a ficha não reconhece: "Administrador / Contador" no cadastro novo voltava a ser o
+ * "Médico Veterinário (a)" do formulário antigo, e a IA perguntava da graduação errada. Caso de 08/12/2026 (final 7872): "Médico Veterinário (a)" estava só
  * em `area_interesse`, a ficha saiu "sem cadastro" e a IA perguntou a graduação que o CRM já tinha.
  */
 export function cadastroDoLead(lead: { profissao?: unknown; area_interesse?: unknown } | null | undefined): string | null {
   const profissao = texto(lead?.profissao);
   const area = texto(lead?.area_interesse);
-  const reconhecido = [profissao, area].find((c) => c && grupoDoCadastro(c).grupo !== 'desconhecido');
-  return reconhecido || profissao || null;
+  if (profissao && !/^n[ãa]o informad[oa]$/i.test(profissao)) return profissao;
+  return area && grupoDoCadastro(area).grupo !== 'desconhecido' ? area : profissao || null;
 }
 
 async function cadastroDoCrm(supabase: Banco, ctx: ContextoFicha): Promise<string | null> {

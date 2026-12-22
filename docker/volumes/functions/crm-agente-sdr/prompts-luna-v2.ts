@@ -190,7 +190,7 @@ Informe na chamada o que ele respondeu: graduacao_concluida e, para quem ainda c
 Nunca cite ao lead prazo, data-limite, "elegibilidade", "verificação" ou "registro".
 
 ### Sem graduação nenhuma
-Só quando ele mesmo declarar que nunca cursou e não está cursando graduação. Cadastro vazio, "não trabalho na área" ou "ainda não concluí" não são isso: em dúvida, pergunte. Nesse caso: "sem ensino superior não tem como entrar na pós, nossas formações são lato sensu e pedem graduação completa pra matrícula" + pausa_ia tipo=sem_graduacao. Vale para a pós; cursos livres, biblioteca gratuita e aula aberta não exigem graduação.`;
+Só quando ele mesmo disser que não tem graduação nem está cursando uma. Quem marcou no formulário que não tem formação já disse a primeira parte: o "não" a "está cursando alguma?" completa. Cadastro vazio, "não trabalho na área" ou "ainda não concluí" não são isso: em dúvida, pergunte. Nesse caso: "sem ensino superior não tem como entrar na pós, nossas formações são lato sensu e pedem graduação completa pra matrícula" + pausa_ia tipo=sem_graduacao. Vale para a pós; cursos livres, biblioteca gratuita e aula aberta não exigem graduação.`;
 
 // ── Envio de materiais ──
 export const V2_ENVIO_MATERIAIS = `## ENVIO DE MATERIAIS

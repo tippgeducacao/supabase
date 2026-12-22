@@ -66,7 +66,7 @@ export const DESCRICOES_V2: Record<string, DescricaoV2> = {
     },
   },
   pausa_ia: {
-    descricao: 'Interrompe a IA. Use conforme SAÍDAS: nao_perturbe no pedido de parar mensagens; pausa para atendimento humano, ligação, matrícula paga, vínculo com a PPG comprovado (FATOS DO LEAD), cancelamento de reunião, ou formação incompatível sem alternativa aceita; sem_graduacao só com declaração própria de nunca ter cursado graduação (o executor confere o histórico). Não use para análise, ausência momentânea, estudante ou objeção. Execute antes de confirmar e responda conforme o retorno.',
+    descricao: 'Interrompe a IA. Use conforme SAÍDAS: nao_perturbe no pedido de parar mensagens; pausa para atendimento humano, ligação, matrícula paga, vínculo com a PPG comprovado (FATOS DO LEAD), cancelamento de reunião, ou formação incompatível sem alternativa aceita; sem_graduacao só com declaração própria de não ter graduação nem estar cursando uma (o executor confere o histórico). Não use para análise, ausência momentânea, estudante ou objeção. Execute antes de confirmar e responda conforme o retorno.',
     parametros: {
       tipo: 'pausa = atendimento humano, sem cancelar campanhas. nao_perturbe = opt-out: arquiva e tira de campanhas. sem_graduacao = arquiva; nunca para estudante.',
       motivo: "Motivo concreto pela fala do lead. Ex.: 'Lead pediu atendimento humano', 'Lead com formação incompatível'.",
