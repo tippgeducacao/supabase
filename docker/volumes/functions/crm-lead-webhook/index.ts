@@ -72,7 +72,7 @@ import { receberComArquivos } from "./arquivosWebhook.ts";
 import { etapaPorCampo } from "./arquivosValidacao.ts";
 import { decidirAvanco, etapasDeOrigem } from "./avancarCard.ts";
 import { nomeComPrefixo } from "./prefixoNome.ts";
-import { profissaoDepoisDoCadastro } from "./profissaoDoCadastro.ts";
+import { profissaoNovaDoCadastro } from "./profissaoDoCadastro.ts";
 import { codigoErroEmpresa, dadosDaEmpresa, falhaDaEmpresa, responsavelDaEmpresa } from "./empresaWebhook.ts";
 import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
@@ -1094,7 +1094,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
       if (!existing.whatsapp && whatsappLead)                                     patch.whatsapp = whatsappLead;
       if (!existing.curso_interesse && (inCurso ?? criacaoDefaults.curso_interesse))   patch.curso_interesse = (inCurso ?? criacaoDefaults.curso_interesse)!;
       // A profissão é a exceção ao "só preenche vazio": vale a do cadastro mais recente (profissaoDoCadastro.ts).
-      const profissaoNova = profissaoDepoisDoCadastro(existing.profissao, inProf ?? criacaoDefaults.profissao);
+      const profissaoNova = await profissaoNovaDoCadastro(admin, existing.profissao, inProf ?? criacaoDefaults.profissao);
       if (profissaoNova) patch.profissao = profissaoNova;
       if (!existing.area_interesse && (inArea ?? criacaoDefaults.area_interesse))     patch.area_interesse = (inArea ?? criacaoDefaults.area_interesse)!;
       if (!existing.tempo_formacao && (inTempo ?? criacaoDefaults.tempo_formacao))    patch.tempo_formacao = (inTempo ?? criacaoDefaults.tempo_formacao)!;

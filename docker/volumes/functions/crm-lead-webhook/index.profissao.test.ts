@@ -76,6 +76,16 @@ describe("cadastro novo de contato que já existia", () => {
     expect(await cadastrar("Médico Veterinário")).toEqual(["Médico Veterinário"]);
     expect(JSON.stringify(gravacoes)).toContain("Na faculdade - 1º e 2º Período → Médico Veterinário");
   });
+  it("o texto cru do formulário da Meta é comparado já padronizado pelo banco", async () => {
+    const padrao: Record<string, string> = { "médico_veterinário_(a)": "Médico Veterinário (a)", "outra_formação": "Não informado" };
+    cliente.rpc.mockImplementation(async (nome: string, a: { p_texto?: string }) => ({ data: nome === "crm_formacao_canonizar" ? padrao[a.p_texto ?? ""] ?? null : null, error: null }));
+    expect(await cadastrar("médico_veterinário_(a)")).toEqual(["Médico Veterinário (a)"]);
+    contato.profissao = "Médico Veterinário (a)";
+    gravacoes = {};
+    expect(await cadastrar("médico_veterinário_(a)")).toEqual([]);
+    expect(await cadastrar("outra_formação")).toEqual([]);
+    expect(JSON.stringify(gravacoes)).not.toContain("Profissão atualizada");
+  });
   it("a mesma profissão, ou uma resposta que não diz nenhuma, não regrava", async () => {
     contato.profissao = "Biólogo";
     expect(await cadastrar("Biólogo")).toEqual([]);

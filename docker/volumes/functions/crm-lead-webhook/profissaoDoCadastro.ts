@@ -16,3 +16,22 @@ export function profissaoDepoisDoCadastro(guardada: string | null | undefined, r
   if (!agora || igual(antes, agora)) return null;
   return antes && SEM_RESPOSTA.test(agora) ? null : agora;
 }
+
+type Banco = { rpc: (nome: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error?: unknown }> };
+
+/**
+ * O mesmo, comparando com o texto que o banco vai gravar: a trigger `leads_formacao_canoniza` padroniza a profissão
+ * ("médico_veterinário_(a)", do formulário da Meta, vira "Médico Veterinário (a)"). Comparar o texto cru contava
+ * troca onde não houve.
+ */
+export async function profissaoNovaDoCadastro(banco: Banco, guardada: string | null | undefined, recebida: string | null | undefined): Promise<string | null> {
+  const nova = profissaoDepoisDoCadastro(guardada, recebida);
+  if (!nova || !guardada?.trim()) return nova;
+  try {
+    const { data } = await banco.rpc("crm_formacao_canonizar", { p_texto: nova });
+    return typeof data === "string" && data ? profissaoDepoisDoCadastro(guardada, data) : nova;
+  } catch (e) {
+    console.error("[crm-lead-webhook] crm_formacao_canonizar:", (e as Error)?.message ?? e);
+    return nova;
+  }
+}
