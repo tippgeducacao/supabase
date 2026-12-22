@@ -170,18 +170,23 @@ Deno.serve(async (req) => {
       if (!m) return json({ error: "Envie o contrato em PDF (ou foto JPG/PNG)." }, 400);
       const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
       if (bytes.length > 10 * 1024 * 1024) return json({ error: "Arquivo acima de 10 MB." }, 400);
+      // Data da assinatura; sem ela, o dia de hoje em São Paulo (toISOString viraria amanhã depois das 21h).
+      const hojeSP = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
       const data = /^\d{4}-\d{2}-\d{2}$/.test(corpo.data ?? "") ? corpo.data! : null;
+      const assinadoEm = data ?? hojeSP;
       const { data: emb } = await admin.from("emb_embaixadores").select("id, nome, status").eq("id", corpo.embaixador_id).maybeSingle();
       if (!emb || !["onboarding", "ativo"].includes(emb.status)) return json({ error: "Só depois do formulário respondido." }, 409);
       const ext = m[1] === "application/pdf" ? "pdf" : m[1] === "image/png" ? "png" : "jpg";
-      const path = `${emb.id}/contrato-${Date.now()}.${ext}`;
-      const { error: eUp } = await admin.storage.from("emb-docs").upload(path, bytes, { contentType: m[1] });
+      // 22/12/2026: a data da assinatura vai no nome do arquivo. O contrato anterior continua no bucket (ninguém
+      // apaga) e a Gestão lista todos como histórico, cada um com a sua data.
+      const path = `${emb.id}/contrato-${assinadoEm}-${Date.now()}.${ext}`;
+      const { error: eUp } = await admin.storage.from("emb-docs").upload(path, bytes, { contentType: m[1], upsert: false });
       if (eUp) return json({ error: "Não foi possível guardar o arquivo." }, 500);
       const { error } = await admin.from("emb_embaixadores").update({
-        contrato_path: path, contrato_assinado_em: data ?? new Date().toISOString().slice(0, 10), atualizado_em: new Date().toISOString(),
+        contrato_path: path, contrato_assinado_em: assinadoEm, atualizado_em: new Date().toISOString(),
       }).eq("id", emb.id);
       if (error) return json({ error: error.message }, 500);
-      await registrar(emb.id, "anexou_contrato", emb.nome, { data });
+      await registrar(emb.id, "anexou_contrato", emb.nome, { data: assinadoEm, path });
       return json({ ok: true, path });
     }
 
