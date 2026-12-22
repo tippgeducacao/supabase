@@ -46,6 +46,22 @@ export function escolherRota<R extends Partial<Etiqueta>>(rotas: R[], e: Etiquet
   return melhor;
 }
 
+/** Nome de curso para comparar: sem acento, caixa nem espaço sobrando. */
+const nomeDoCurso = (v: unknown) => limpo(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+
+/**
+ * Formulário único para todas as pós (hub da Escola, 22/12/2026): vem sem `pos`, só com o nome em
+ * `curso_interesse`, que é o mesmo `curso` da rota daquela pós. O lead segue pela ficha da pós
+ * (segmento e título dela); `null` = fica na ficha do hub.
+ */
+export function escolheuPosNoHub(p: Payload): boolean {
+  return limpo(p.formulario) === "hub" && !limpo(p.pos) && !!nomeDoCurso(p.curso_interesse);
+}
+export function rotaDaPosEscolhida<R extends Pick<Rota, "curso">>(rotasDePos: R[], p: Payload): R | null {
+  if (!escolheuPosNoHub(p)) return null;
+  return rotasDePos.find((r) => nomeDoCurso(r.curso) === nomeDoCurso(p.curso_interesse)) ?? null;
+}
+
 /** Campos sem os quais o lead não serve; o teste devolve a lista. */
 export function camposFaltando(p: Payload): string[] {
   const contato = limpo(p.formulario) === "newsletter" ? ["nome", "email"] : ["nome", "email", "whatsapp"];
@@ -134,17 +150,23 @@ export async function rotearSites(args: {
   const e = etiquetaDoPayload(payload);
   // Só rota de ficha ativa: ficha despublicada na tela cai na reserva em vez de devolver 403
   // (o site não repete 4xx e o lead se perderia). Ficha = o próprio roteador também (laço).
-  const { data: rotas, error } = await admin
+  const rotasAtivas = () => admin
     .from("crm_webhook_rotas")
     .select("site, formulario, pos, evento, pagina, curso, integration_id, crm_webhook_integrations!inner(ativa)")
     .eq("ativa", true)
     .eq("crm_webhook_integrations.ativa", true)
-    .neq("integration_id", roteador.id)
+    .neq("integration_id", roteador.id);
+  const { data: rotas, error } = await rotasAtivas()
     .in("site", [e.site, "*"]).in("formulario", [e.formulario, "*"])
     .in("pos", [e.pos, "*"]).in("evento", [e.evento, "*"]).in("pagina", [e.pagina, "*"]);
   // 503: o site tenta de novo (falha passageira não pode perder o lead).
   if (error) return json({ error: "temporarily_unavailable" }, 503);
-  const rota = escolherRota((rotas ?? []) as Rota[], e);
+  let rota = escolherRota((rotas ?? []) as Rota[], e);
+  if (escolheuPosNoHub(payload)) {
+    const { data: dePos, error: erroPos } = await rotasAtivas().eq("site", e.site).eq("formulario", "pos").eq("evento", "");
+    if (erroPos) return json({ error: "temporarily_unavailable" }, 503);
+    rota = rotaDaPosEscolhida((dePos ?? []) as Rota[], payload) ?? rota;
+  }
   const { data: destino } = rota
     ? await admin.from("crm_webhook_integrations").select("id, slug, nome, secret, ativa, config").eq("id", rota.integration_id).maybeSingle()
     : { data: null };
