@@ -31,3 +31,18 @@ export function lerInviteInfo(status: number, corpo: unknown): Conferencia {
   if ((status === 400 || status === 500) && CONVITE_MORTO.test(erro)) return { situacao: "quebrado", erro };
   return { situacao: "falhou", erro };
 }
+
+export type LinhaDeConsulta = {
+  id: string; numero_display: string | null; server_url: string | null; status_conexao: string | null;
+  ativo: boolean | null; token: string | null;
+};
+
+/**
+ * A linha que lê os convites: a preferida (Web SDRs) se estiver conectada; senão a primeira conectada da lista
+ * (a edge manda em ordem de status mais recente). null = nenhuma serve. Só consulta: não entra nem envia
+ * (a Web SDRs foi desligada em 15/12/2026 e a conferência parou; dono, 22/12/2026).
+ */
+export function escolherLinha(linhas: LinhaDeConsulta[], preferida: string): LinhaDeConsulta | null {
+  const serve = (l: LinhaDeConsulta) => l.ativo !== false && l.status_conexao === "conectado" && !!l.server_url && !!l.token;
+  return linhas.find((l) => l.id === preferida && serve(l)) ?? linhas.find(serve) ?? null;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { caminhoNaEscolaDeHoje, nomeDaPagina, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, juntarForaUtm, ordenar, paginasDoSeletor, semMarcaNoTitulo, sitesDoSeletor, slugDaPagina, titulosPorSlug, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
+import { caminhoNaEscolaDeHoje, nomeDaPagina, paginaNaLista, comAnterior, desistencia, funil, paginaRelevante, rejeicao, semUtmNoCrm, juntarDias, linkDaVersao, juntarPaginas, juntarUtm, juntarForaUtm, ordenar, paginasDoSeletor, semMarcaNoTitulo, sitesDoSeletor, slugDaPagina, titulosPorSlug, testesPorSorteio, valorUtm, variacao } from './mktAnalytics.ts';
 
 const crm = (n: number) => ({ leads: n, qualificados: 0, reunioes: 0, matriculas: 0 });
 
@@ -149,6 +149,19 @@ describe('UTMs e páginas', () => {
     expect(paginaRelevante({ ...l, pessoas: 5 })).toBe(true);
     expect(paginaRelevante({ ...l, leads: 1 })).toBe(true);
     expect(paginaRelevante({ ...l, leadsGa4: 1 })).toBe(true);
+  });
+  it('lista enxuta: página de pós entra sempre, mesmo pequena (CBEAP, 22/12/2026)', () => {
+    const l = { pessoas: 1, leadsGa4: 0, leads: 0, qualificados: 0, reunioes: 0, matriculas: 0 };
+    const siglas = new Set(['cbeap', 'sa']);
+    expect(paginaNaLista({ ...l, slug: 'pos-cbeap' }, siglas)).toBe(true);
+    expect(paginaNaLista({ ...l, slug: 'sa' }, siglas)).toBe(true);
+    expect(paginaNaLista({ ...l, slug: 'sobre-nos' }, siglas)).toBe(false);
+    expect(paginaNaLista({ ...l, slug: null }, siglas)).toBe(false);
+    expect(paginaNaLista({ ...l, slug: 'sobre-nos', pessoas: 5 }, siglas)).toBe(true);
+  });
+  it('nome da pós sem grupo vem do curso (CBEAP)', () => {
+    const nomes = new Map([['cbeap', 'Comportamento e Bem-Estar de Animais de Produção']]);
+    expect(nomeDaPagina('pos-cbeap', 'site.ppgvet.com.br', nomes)).toBe('Comportamento e Bem-Estar de Animais de Produção');
   });
 });
 

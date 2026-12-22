@@ -2,7 +2,8 @@
 // (Landing Pages › Grupos de WhatsApp, 01/12/2026).
 //
 // Lê cada convite pela Uazapi `POST /group/inviteInfo`, que mostra o grupo SEM entrar nele e sem mandar
-// nada, pela linha Web SDRs (decisão do usuário, 01/12/2026). Quem chama:
+// nada, pela linha Web SDRs (decisão do usuário, 01/12/2026); com ela fora (desligada em 15/12/2026), pela
+// primeira linha do WhatsApp Web conectada (`escolherLinha`, 22/12/2026). Quem chama:
 //   - o cron mkt-grupos-whatsapp-diario (todo dia de manhã), com o segredo do cofre no cabeçalho
 //     x-mkt-grupos-cron: confere até 40 grupos não conferidos nas últimas 20 horas por chamada;
 //   - o botão "Conferir" da tela (Marketing logado), com { ids: [...] } (até 40).
@@ -11,9 +12,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
-import { lerInviteInfo } from "./regras.ts";
+import { escolherLinha, lerInviteInfo, type LinhaDeConsulta } from "./regras.ts";
 
-/** Linha Web SDRs (wa_conexoes, instancia_nome "SDR"). Só consulta: não entra nem envia. */
+/** Linha preferida: Web SDRs (wa_conexoes, instancia_nome "SDR"). Só consulta: não entra nem envia. */
 const LINHA_CONSULTA = "95106a87-ef41-45bd-8ae5-d4421c66943b";
 const MAX_POR_CHAMADA = 40;
 const INTERVALO_MS = 1500;
@@ -62,17 +63,26 @@ Deno.serve(async (req) => {
   if (erroGrupos) return json({ ok: false, erro: erroGrupos.message }, 500);
   if (!grupos?.length) return json({ ok: true, conferidos: 0, funcionam: 0, quebrados: 0, falhas: 0 });
 
-  const { data: linha } = await admin
+  // A preferida e as conectadas, da confirmação de status mais recente para a mais antiga.
+  const { data: linhas } = await admin
     .from("wa_conexoes")
-    .select("server_url, status_conexao, wa_conexoes_secrets(token)")
-    .eq("id", LINHA_CONSULTA)
-    .maybeSingle();
+    .select("id, numero_display, server_url, status_conexao, ativo, ultimo_status_em, wa_conexoes_secrets(token)")
+    .eq("provider", "uazapi")
+    .or(`id.eq.${LINHA_CONSULTA},status_conexao.eq.conectado`)
+    .order("ultimo_status_em", { ascending: false, nullsFirst: false });
   type Segredo = { token?: string | null };
-  const segredos = (linha as { wa_conexoes_secrets?: Segredo | Segredo[] | null } | null)?.wa_conexoes_secrets;
-  const token = Array.isArray(segredos) ? segredos[0]?.token : segredos?.token;
-  if (!linha?.server_url || !token || linha.status_conexao !== "conectado") {
-    return json({ ok: false, erro: "A linha Web SDRs está desconectada. Reconecte em WhatsApp Web e confira de novo." }, 503);
+  const linha = escolherLinha(
+    ((linhas ?? []) as (Omit<LinhaDeConsulta, "token"> & { wa_conexoes_secrets?: Segredo | Segredo[] | null })[]).map((l) => {
+      const s = l.wa_conexoes_secrets;
+      return { ...l, token: (Array.isArray(s) ? s[0]?.token : s?.token) ?? null };
+    }),
+    LINHA_CONSULTA,
+  );
+  if (!linha) {
+    return json({ ok: false, erro: "Nenhuma linha do WhatsApp Web está conectada para conferir os grupos. Conecte uma em WhatsApp Web e confira de novo." }, 503);
   }
+  const token = linha.token!;
+  console.log(`[mkt-grupos-whatsapp-conferir] linha=${linha.numero_display ?? linha.id}`);
 
   // Um link em vários lugares (Novo grupo, 02/12/2026) é lido uma vez só e o resultado vale para todas
   // as linhas dele.

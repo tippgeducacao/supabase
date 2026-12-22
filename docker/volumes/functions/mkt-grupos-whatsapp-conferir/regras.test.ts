@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lerInviteInfo } from "./regras";
+import { escolherLinha, lerInviteInfo, type LinhaDeConsulta } from "./regras";
 
 describe("lerInviteInfo", () => {
   it("lê nome e ParticipantCount", () => {
@@ -21,5 +21,23 @@ describe("lerInviteInfo", () => {
     expect(lerInviteInfo(500, { error: "error getting group info: websocket not connected" }).situacao).toBe("falhou");
     expect(lerInviteInfo(401, {}).situacao).toBe("falhou");
     expect(lerInviteInfo(200, {}).situacao).toBe("falhou");
+  });
+});
+
+describe("escolherLinha", () => {
+  const l = (id: string, extra: Partial<LinhaDeConsulta> = {}): LinhaDeConsulta =>
+    ({ id, numero_display: id, server_url: "https://u", status_conexao: "conectado", ativo: true, token: "t", ...extra });
+
+  it("usa a preferida quando ela está conectada", () => {
+    expect(escolherLinha([l("a"), l("sdr")], "sdr")?.id).toBe("sdr");
+  });
+
+  it("preferida desligada, desconectada ou sem chave: a primeira conectada", () => {
+    expect(escolherLinha([l("sdr", { ativo: false }), l("a")], "sdr")?.id).toBe("a");
+    expect(escolherLinha([l("sdr", { status_conexao: "desconectado" }), l("b", { token: null }), l("c")], "sdr")?.id).toBe("c");
+  });
+
+  it("nenhuma conectada: null", () => {
+    expect(escolherLinha([l("a", { status_conexao: "conectando" })], "sdr")).toBeNull();
   });
 });

@@ -191,6 +191,12 @@ export const semUtmNoCrm = (l: Pick<LinhaUtm, 'chave' | 'leads'>) => l.leads ===
 /** Página que entra na lista enxuta: 5 pessoas ou mais, ou com algum lead (o resto é robô e página velha). */
 export const MIN_PESSOAS_PAGINA = 5;
 export const paginaRelevante = (p: Linha) => p.pessoas >= MIN_PESSOAS_PAGINA || p.leads > 0 || p.leadsGa4 > 0;
+/**
+ * Página de pós (`pos-<sigla>` ou, na Escola, `<sigla>`) fica sempre na lista enxuta, mesmo com pouca visita: pós
+ * nova de campanha (CBEAP, 22/12/2026) sumia entre as "pequenas". `siglas` = as pós dos sites (`EMENTA_SIGLA_TO_SLUG`).
+ */
+export const paginaNaLista = (p: Linha & { slug: string | null }, siglas: ReadonlySet<string>) =>
+  paginaRelevante(p) || (!!p.slug && siglas.has(p.slug.replace(/^pos-/, '')));
 
 export function juntarUtm(ga4: LinhaGa4[], crm: RespostaCrm['por_utm'], por: AgrupamentoUtm): LinhaUtm[] {
   const campos = AGRUPAMENTOS_UTM[por];
