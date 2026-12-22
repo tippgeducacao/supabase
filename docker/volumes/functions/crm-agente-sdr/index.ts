@@ -46,6 +46,7 @@ import { executarAudioDaEscola } from './audioDaEscola.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
 import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, perguntaProntaDaFicha, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
+import { CHAVE_FALTA_PELO_FUNIL, dossieDaFalta, reuniaoQueFaltou, type DossieDaFalta } from './quemFaltou.ts';
 import { CHAVE_RECONTATO_POR_ETAPA, contextoDoRecontato, etapaDeQuemTeveReuniao } from './recontatoPorEtapa.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
 import { AGENTE_AULA, type AulaParaPrompt, montarVarsAula, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -637,8 +638,16 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   // Recontato no motor por etapa (recontatoPorEtapa.ts, chave recontato_por_etapa): o lead que faltou à reunião é
   // atendido pelo mesmo motor do SDR Pós, com o dossiê e a nota de retomada no contexto. Só quando o prompt por
   // etapa vale para ele; senão segue pelo prompt próprio do recontato, como antes.
+  // Quem faltou é lido da agenda e do card no 1.7 (quemFaltou.ts, chave falta_pelo_funil): a cadência de 5 dias
+  // não grava `modo_recontato`, e a IA atendia quem faltou como primeiro contato.
+  let falta: DossieDaFalta | null = null;
+  const reuniaoPerdida = reuniaoQueFaltou(reunioesDoLead, agoraDaRodada, lead?.contexto_campanha?.disparado_em);
+  if (reuniaoPerdida && await chaveDeEnsaioLigada(supabase, CHAVE_FALTA_PELO_FUNIL, telefone)) {
+    try { falta = await dossieDaFalta(supabase, reuniaoPerdida); }
+    catch (e) { tel.registrar('erro', { onde: 'falta_pelo_funil' }, undefined, String((e as Error)?.message ?? e)); }
+  }
   let recontatoPorEtapa = false;
-  if (lead?.modo_recontato === true && conjuntoPrompt === 'luna-v2' && ctx.ficha && !ctx.semPosDefinida && !aulaDaCampanha) {
+  if ((lead?.modo_recontato === true || falta) && conjuntoPrompt === 'luna-v2' && ctx.ficha && !ctx.semPosDefinida && !aulaDaCampanha) {
     recontatoPorEtapa = true;
     for (const chave of [CHAVE_RECONTATO_POR_ETAPA, CHAVE_PROMPT_ENXUTO, CHAVE_PROMPT_POR_ETAPA]) {
       if (!(await chaveDeEnsaioLigada(supabase, chave, telefone))) { recontatoPorEtapa = false; break; }
@@ -702,7 +711,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     pre: {
       remotejid, telefone, inicioRodada, conteudo, itens, registrarFalaAposEnvio, conjuntoPrompt, ctx, lead,
       pedidoPorPalavraChave, quebraDoValor, pedidoDaRodada, modoTroca, aberturaControlada, desdeLimpeza, sinalTroca, vars, campanha, aulaPiloto, aulaV2,
-      aulaDaCampanha, contextoTemporal, persona, recontatoPorEtapa, ehCampanha, aplicarTroca, agenteAnterior, notaTroca, naListaDoCanario,
+      aulaDaCampanha, contextoTemporal, persona, recontatoPorEtapa, falta, ehCampanha, aplicarTroca, agenteAnterior, notaTroca, naListaDoCanario,
       configJev, configLeitura, coletaFeita, precisaRouter, reuniaoMarcadaNaAgenda: marcadaNaAgendaAgora, notaReunioes,
     },
   };
@@ -861,9 +870,9 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
       tools = await toolsDoAgente(abrirComAula ? 'agente_aula' : agenteAtual, provedor, pre.conjuntoPrompt);
     }
     if (pre.recontatoPorEtapa) {
-      const dossie = montarDossieRecontato(lead?.contexto_recontato);
+      const dossie = montarDossieRecontato(pre.falta ?? lead?.contexto_recontato);
       contextoEfetivo += contextoDoRecontato(dossie);
-      tel.registrar('recontato_por_etapa', { dossie: Boolean(dossie), agente: agenteAtual });
+      tel.registrar('recontato_por_etapa', { dossie: Boolean(dossie), agente: agenteAtual, pelo_funil: Boolean(pre.falta) });
     }
   }
   // ▸ Acabamentos do prompt (valem para todas as personas): presente da Escola gratuita, aviso de

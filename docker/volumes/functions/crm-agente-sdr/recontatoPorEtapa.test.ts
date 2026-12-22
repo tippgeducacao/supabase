@@ -56,7 +56,7 @@ describe('recontato por etapa: a ligação no motor', () => {
   const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
   it('só vale com a chave e com o prompt por etapa valendo para o lead; senão segue o prompt próprio', () => {
     expect(CHAVE_RECONTATO_POR_ETAPA).toBe('recontato_por_etapa');
-    expect(fonte).toContain("if (lead?.modo_recontato === true && conjuntoPrompt === 'luna-v2' && ctx.ficha && !ctx.semPosDefinida && !aulaDaCampanha) {");
+    expect(fonte).toContain("if ((lead?.modo_recontato === true || falta) && conjuntoPrompt === 'luna-v2' && ctx.ficha && !ctx.semPosDefinida && !aulaDaCampanha) {");
     expect(fonte).toContain('for (const chave of [CHAVE_RECONTATO_POR_ETAPA, CHAVE_PROMPT_ENXUTO, CHAVE_PROMPT_POR_ETAPA]) {');
     expect(fonte).toContain("const persona = recontatoPorEtapa ? 'qualificador'");
   });
