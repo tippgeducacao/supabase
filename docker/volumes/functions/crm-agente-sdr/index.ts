@@ -44,7 +44,7 @@ import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
 import { executarAudioDeAbertura, MOTIVO_CONVITE_NAO_CABE, prepararAudioDeAbertura } from './audioDeAbertura.ts';
 import { executarAudioDaEscola } from './audioDaEscola.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
-import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, voltaPorEtapa } from './promptPorEtapa.ts';
+import { agenteDaEtapa, CHAVE_ETAPA_SEM_ROTEADOR, CHAVE_PERGUNTA_DE_FORMACAO, CHAVE_PROMPT_POR_ETAPA, descricoesPorEtapa, perguntaProntaDaFicha, voltaPorEtapa } from './promptPorEtapa.ts';
 import { AGENTE_RECONTATO, montarDossieRecontato } from './prompts-recontato.ts';
 import { CHAVE_RECONTATO_POR_ETAPA, contextoDoRecontato, etapaDeQuemTeveReuniao } from './recontatoPorEtapa.ts';
 import { AGENTE_CAMPANHA_DIRETA } from './prompts-campanha-direta.ts';
@@ -1488,8 +1488,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       cursoComArtigo: cursoDaConversa(cursoDoCadastroParaFala(lead?.curso_interesse_original)),
       dadosColetados: entradaSemParcela(ficha?.entrada ?? {}),
       valorNaFerramenta,
-      perguntaDeFormacao: perguntaDeFormacaoPronta && ficha?.avaliacao.perguntaConfirmacaoFormacao && ficha.avaliacao.profissao
-        ? { graduacao: ficha.avaliacao.profissao, pergunta: ficha.avaliacao.perguntaConfirmacaoFormacao } : null,
+      perguntaDeFormacao: perguntaDeFormacaoPronta ? perguntaProntaDaFicha(ficha?.avaliacao) : null,
       formacaoConferida: ficha?.avaliacao.formacaoConferidaNaReuniao === true,
       conclusaoConferida: ficha?.avaliacao.conclusaoConferidaNaReuniao === true,
       graduacaoGuardada: String(ficha?.entrada.jornada.coleta?.graduacao || ficha?.avaliacao.profissao || ficha?.entrada.graduacaoSalva || ''),

@@ -72,6 +72,7 @@ import { receberComArquivos } from "./arquivosWebhook.ts";
 import { etapaPorCampo } from "./arquivosValidacao.ts";
 import { decidirAvanco, etapasDeOrigem } from "./avancarCard.ts";
 import { nomeComPrefixo } from "./prefixoNome.ts";
+import { profissaoDepoisDoCadastro } from "./profissaoDoCadastro.ts";
 import { codigoErroEmpresa, dadosDaEmpresa, falhaDaEmpresa, responsavelDaEmpresa } from "./empresaWebhook.ts";
 import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
@@ -1092,7 +1093,9 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
       if (!existing.email && emailLead)                                           patch.email = emailLead;
       if (!existing.whatsapp && whatsappLead)                                     patch.whatsapp = whatsappLead;
       if (!existing.curso_interesse && (inCurso ?? criacaoDefaults.curso_interesse))   patch.curso_interesse = (inCurso ?? criacaoDefaults.curso_interesse)!;
-      if (!existing.profissao && (inProf ?? criacaoDefaults.profissao))          patch.profissao = (inProf ?? criacaoDefaults.profissao)!;
+      // A profissão é a exceção ao "só preenche vazio": vale a do cadastro mais recente (profissaoDoCadastro.ts).
+      const profissaoNova = profissaoDepoisDoCadastro(existing.profissao, inProf ?? criacaoDefaults.profissao);
+      if (profissaoNova) patch.profissao = profissaoNova;
       if (!existing.area_interesse && (inArea ?? criacaoDefaults.area_interesse))     patch.area_interesse = (inArea ?? criacaoDefaults.area_interesse)!;
       if (!existing.tempo_formacao && (inTempo ?? criacaoDefaults.tempo_formacao))    patch.tempo_formacao = (inTempo ?? criacaoDefaults.tempo_formacao)!;
       if (!existing.regiao && (inRegiao ?? criacaoDefaults.regiao))               patch.regiao = (inRegiao ?? criacaoDefaults.regiao)!;
@@ -1108,6 +1111,10 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
       Object.assign(patch, complementarPrimeiraAtribuicao(existing, atribuicaoRecebida));
       if (Object.keys(patch).length) {
         await admin.from("leads").update(patch).eq("id", existing.id);
+        if (profissaoNova && existing.profissao) {
+          await logAtividade(existing.id, "acao_webhook", "Profissão atualizada pelo cadastro mais recente",
+            integration.nome ?? slug, `${existing.profissao} → ${profissaoNova}`);
+        }
         for (const [c, v] of Object.entries(utmDasAcoes)) if (patch[c] === v) utmPreAplicadas.add(c);
       }
     } else {

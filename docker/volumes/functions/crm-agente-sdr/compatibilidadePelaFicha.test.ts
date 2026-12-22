@@ -13,6 +13,7 @@ import { avaliarEvidenciaSemGraduacao } from './evidenciaFormacao';
 import { despedidaDe, encerramentoDeclarado } from './encerramento';
 import { avaliarFicha, montarBlocoFicha, type FichaCarregada, type Jornada } from './fichaAtendimento';
 import type { Msg } from './historico';
+import { PERGUNTA_ESTUDANTE_DO_CADASTRO } from './perguntaDeConclusao';
 import type { CtxConversa } from './tools';
 
 const mocks = vi.hoisted(() => ({ modelo: vi.fn(), ficha: vi.fn(), registrar: vi.fn() }));
@@ -152,10 +153,10 @@ describe('sem a conclusão respondida não existe aprovação', () => {
       expect(mocks.modelo).not.toHaveBeenCalled();
     });
 
-    it('o formulário diz "Estudante": a conclusão já é conhecida (ainda cursa), falta só a graduação', async () => {
+    it('o formulário diz "Estudante": pergunta o curso e quando se forma, sem perguntar se já se formou', async () => {
       comLead('Estudante');
       const r = await executar(banco(), pedido({ formacao_academica: 'Estudante' }), contexto());
-      expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', falta: [FALTA_GRADUACAO], pergunta: PERGUNTA_GRADUACAO });
+      expect(r).toMatchObject({ output: 'CONFIRMAR_CONCLUSAO', falta: [FALTA_GRADUACAO, FALTA_CONCLUSAO], pergunta: PERGUNTA_ESTUDANTE_DO_CADASTRO });
     });
   });
 

@@ -25,7 +25,7 @@ import { linhaDoAudioDeAbertura } from './audioDeAberturaFicha.ts';
 import { encontrarFormacao, FORMACOES_OFICIAIS } from './contexto.ts';
 import { declaracaoProfissionalDeConclusao } from './formacaoProfissional.ts';
 import { jidsDoTelefone } from './historico.ts';
-import { perguntaDeConclusao, perguntaSemAbertura } from './perguntaDeConclusao.ts';
+import { PERGUNTA_ESTUDANTE_DO_CADASTRO, PERGUNTA_SEM_FORMACAO_DO_CADASTRO, perguntaDeConclusao, perguntaSemAbertura } from './perguntaDeConclusao.ts';
 import { phoneVariants } from '../crm-whatsapp-send/telefoneConversa.ts';
 
 export type GrupoCadastro = 'vago' | 'profissao' | 'estudante' | 'desconhecido';
@@ -110,6 +110,8 @@ export type AvaliacaoFicha = {
   conclusaoConferidaNaReuniao: boolean;
   /** Pergunta direta quando o cadastro nomeia a graduação, mas o lead não confirmou a conclusão. */
   perguntaConfirmacaoFormacao: string | null;
+  /** Ele marcou no formulário que está na faculdade, ou que não tem formação, e ainda não disse nada na conversa. */
+  perguntaDoCadastro: string | null;
   jaPerguntou: boolean;
   liberaCronograma: boolean;
   /** Há pedido de cronograma ainda não atendido. Sem ele, o script da coleta não aparece. */
@@ -188,6 +190,10 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
   const perguntaConfirmacaoFormacao = grupo === 'profissao' && !graduacaoConcluida
     && !semGraduacao && c.graduacao_concluida !== 'cursando'
     ? perguntaDeConclusao(String(profissao)) : null;
+  const nadaDitoDaGraduacao = !texto(c.graduacao) && !c.graduacao_concluida && !texto(c.tempo_formacao) && !texto(e.graduacaoSalva);
+  const perguntaDoCadastro = !nadaDitoDaGraduacao || conclusaoConferidaNaReuniao ? null
+    : grupo === 'estudante' ? PERGUNTA_ESTUDANTE_DO_CADASTRO
+    : grupo === 'vago' && encontrarFormacao(texto(e.cadastro)) === 'Sem formação superior' ? PERGUNTA_SEM_FORMACAO_DO_CADASTRO : null;
   const falta: string[] = [];
   if (!semGraduacao && !formacaoConferidaNaReuniao) {
     if (grupo === 'vago' || grupo === 'desconhecido') {
@@ -232,9 +238,9 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
           : jaPerguntou
             ? 'Você já perguntou uma vez. Se ele pedir o cronograma de novo sem responder, chame envia_informacoes assim mesmo e siga; '
               + 'se ele responder, registre com atualizar_dados_lead antes de enviar.'
-            : `Antes de enviar o cronograma, ${pedidoDaFalaAntesDoCronograma(perguntaConfirmacaoFormacao, falta)}. `
+            : `Antes de enviar o cronograma, ${pedidoDaFalaAntesDoCronograma(perguntaConfirmacaoFormacao ?? perguntaDoCadastro, falta)}. `
               + 'Só depois da resposta chame envia_informacoes.';
-  return { grupo, profissao, faltaParaCronograma: falta, semGraduacao, graduacaoConcluida, formacaoConferidaNaReuniao, conclusaoConferidaNaReuniao, perguntaConfirmacaoFormacao, jaPerguntou, liberaCronograma, pedidoPendente, perguntarPos, proximoPasso };
+  return { grupo, profissao, faltaParaCronograma: falta, semGraduacao, graduacaoConcluida, formacaoConferidaNaReuniao, conclusaoConferidaNaReuniao, perguntaConfirmacaoFormacao, perguntaDoCadastro, jaPerguntou, liberaCronograma, pedidoPendente, perguntarPos, proximoPasso };
 }
 
 const NOME_GRUPO: Record<GrupoCadastro, string> = {
@@ -530,7 +536,7 @@ export function bloqueioCronograma(id: string, a: AvaliacaoFicha, material: 'cro
       : material === 'portfolio'
         ? `Não diga que enviou. Responda "${SCRIPT_ANTES_DO_PORTFOLIO}". `
           + 'Quando ele responder, registre com atualizar_dados_lead e chame envia_informacoes com conteudo="portfolio" de novo.'
-        : `Não diga que enviou: ${pedidoDaFalaAntesDoCronograma(a.perguntaConfirmacaoFormacao, a.faltaParaCronograma)}. `
+        : `Não diga que enviou: ${pedidoDaFalaAntesDoCronograma(a.perguntaConfirmacaoFormacao ?? a.perguntaDoCadastro, a.faltaParaCronograma)}. `
           + 'Quando ele responder, registre com atualizar_dados_lead e chame envia_informacoes de novo.',
   };
 }

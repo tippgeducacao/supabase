@@ -17,6 +17,7 @@
 // existe na abordagem; até duas perguntas de carreira antes do convite.
 // Texto aprovado em docs/analises/2026-12-03-fase4-texto-dos-blocos-sdr-pos.md.
 import type { Msg } from './historico.ts';
+import type { AvaliacaoFicha } from './fichaAtendimento.ts';
 import { lerEtapa, type Etapa, type LeituraDaEtapa, type OrigemDoConvite } from './etapa.ts';
 import { V2_ELEGIBILIDADE, V2_ENVIO_MATERIAIS, V2_SAIDAS } from './prompts-luna-v2.ts';
 
@@ -28,7 +29,13 @@ export const CHAVE_ETAPA_SEM_ROTEADOR = 'etapa_sem_roteador';
 // tem a graduação no cadastro ("sua graduação em Medicina Veterinária está concluída?") deixou de chegar à IA, e ela
 // perguntava "qual é a sua graduação?" a quem já tinha dito no formulário (52 vezes em 08/12, contra 35 afirmativas).
 export const CHAVE_PERGUNTA_DE_FORMACAO = 'pergunta_formacao_pronta';
-export type PerguntaDeFormacao = { graduacao: string; pergunta: string };
+/** `graduacao` null: o formulário não nomeia uma (ele marcou que está na faculdade, ou que não tem formação). */
+export type PerguntaDeFormacao = { graduacao: string | null; pergunta: string };
+/** A pergunta que a ficha já sabe montar com o que ele respondeu no formulário. null = o formulário não ajuda. */
+export function perguntaProntaDaFicha(a?: Pick<AvaliacaoFicha, 'profissao' | 'perguntaConfirmacaoFormacao' | 'perguntaDoCadastro'> | null): PerguntaDeFormacao | null {
+  if (a?.perguntaConfirmacaoFormacao && a.profissao) return { graduacao: a.profissao, pergunta: a.perguntaConfirmacaoFormacao };
+  return a?.perguntaDoCadastro ? { graduacao: null, pergunta: a.perguntaDoCadastro } : null;
+}
 
 /**
  * O agente que a etapa indica, para o que ainda depende dele (agente_atual do lead, mapa da pós, telemetria).
@@ -236,7 +243,7 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
   const formacao = l.formacao === 'aprovada'
     ? conferidaNaReuniao ? 'aprovada para esta pós (já conferida: ele participou de uma reunião desta pós)' : 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
     : perguntaDeFormacao
-      ? `ainda não conferida. O cadastro já traz a graduação (${perguntaDeFormacao.graduacao}); falta saber só se ele concluiu. Pergunta pronta: "${perguntaDeFormacao.pergunta}"`
+      ? `ainda não conferida. ${perguntaDeFormacao.graduacao ? `O cadastro já traz a graduação (${perguntaDeFormacao.graduacao}); falta saber só se ele concluiu` : 'Ele já respondeu isso em parte no formulário'}. Pergunta pronta: "${perguntaDeFormacao.pergunta}"`
       : conclusaoConferida
         ? 'ainda não conferida para esta pós. A conclusão da graduação já foi conferida (ele já teve reunião com a equipe): não pergunte se ele concluiu'
           + (graduacaoGuardada ? `. A graduação dele já está guardada (${graduacaoGuardada}): não pergunte qual é, a verificação de compatibilidade usa esse dado` : '')
@@ -339,7 +346,7 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   reuniaoMarcada: boolean | null; cursoComArtigo: string; dadosColetados?: Record<string, unknown> | null;
   /** Pedido de valor decidido em código nesta rodada: o prompt vai sem o desvio de preço. */
   valorNaFerramenta?: boolean;
-  /** Cadastro já nomeia a graduação e falta só a conclusão: a pergunta pronta vai na SITUAÇÃO. */
+  /** O formulário já responde parte da formação: a pergunta pronta do que falta vai na SITUAÇÃO. */
   perguntaDeFormacao?: PerguntaDeFormacao | null;
   /** A ficha traz a formação conferida pelo comparecimento a uma reunião desta pós (fichaAtendimento.ts). */
   formacaoConferida?: boolean;

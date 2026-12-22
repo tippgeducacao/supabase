@@ -51,6 +51,7 @@ import { filtrarCatalogoPelaFormacao, LEITURA_FORMACAO_SYSTEM, evidenciasDaForma
 import { resultadoConfirmacao } from './confirmacaoAgendamento.ts';
 import { fatoDaColeta, proximoPassoDaColeta } from './proximoPassoColeta.ts';
 import { enviarPortfolio, passoAulaSemPos, pedidoDePortfolio } from './portfolio.ts';
+import { desempatarPeloCadastro } from './posDoCadastro.ts';
 import {
   type ContextoElegibilidade, consultarAprovacao,
   recusaElegibilidade, VERSAO_REGRA_ELEGIBILIDADE,
@@ -1494,6 +1495,13 @@ async function consultaPosDisponiveis(supabase: any, input: any, ctx: CtxConvers
   const portfolioEnviado = portfolioJaEnviado(ctx.historicoConversa ?? []);
   const doPortfolio = Boolean(troca) && portfolioEnviado;
   let resultado: any = await consultarCatalogo(supabase, consulta || troca, { porPalavras, peloAssunto, doPortfolio, portfolioEnviado });
+  if (troca) {
+    resultado = await desempatarPeloCadastro(resultado, {
+      pedido: troca, historico: ctx.historicoConversa ?? [],
+      lerCadastro: async () => (await buscarLead(supabase, ctx.remotejid))?.curso_interesse_original,
+      consultar: (nome) => consultarCatalogo(supabase, nome, { porPalavras, doPortfolio, portfolioEnviado }),
+    });
+  }
   // Toda lista que a IA pode oferecer como opção sai filtrada pela formação (26/10/2026, caso Jemima).
   if (resultado.status === 'catalogo_disponivel' || Array.isArray(resultado.alternativas_disponiveis)) {
     const campo = resultado.status === 'catalogo_disponivel' ? 'cursos' : 'alternativas_disponiveis';

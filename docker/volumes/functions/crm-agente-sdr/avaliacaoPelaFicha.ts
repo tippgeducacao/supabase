@@ -10,7 +10,7 @@
 // (sdr-api/avaliarElegibilidadeV1.ts), onde ela nasceu.
 import { avaliarConclusao } from './elegibilidadeFormatura.ts';
 import { avaliarFicha, type FichaCarregada, type Jornada } from './fichaAtendimento.ts';
-import { perguntaDeConclusao } from './perguntaDeConclusao.ts';
+import { PERGUNTA_CURSO_E_DATA, PERGUNTA_SEM_FORMACAO_DO_CADASTRO, perguntaDeConclusao, perguntaSemAbertura } from './perguntaDeConclusao.ts';
 
 const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : '';
 
@@ -19,6 +19,8 @@ export type AvaliacaoPreparada =
     input?: undefined; ficha?: undefined; evidencia?: undefined; motivo: 'formacao_ausente' | 'conclusao_nao_confirmada'; mensagem: string;
     /** Com a graduação ausente: a conclusão também não foi respondida (as duas coisas faltam). */
     conclusaoTambemFalta?: boolean;
+    /** Estudante, ou quem marcou no formulário que não tem formação: a pergunta já leva em conta o que ele disse. */
+    perguntaPronta?: string;
   }
   | {
     ficha: FichaCarregada;
@@ -38,6 +40,7 @@ export function prepararAvaliacao(ficha: FichaCarregada, conclusaoDoCrm: unknown
     coleta: { ...coleta, tempo_formacao: conclusao },
   } };
   let avaliacao = avaliarFicha(entrada);
+  const { perguntaDoCadastro } = avaliacao;
   const agora = new Date();
   const previsao = conclusao ? avaliarConclusao(conclusao, null, agora).leitura : null;
   const estudante = !avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && (
@@ -52,7 +55,8 @@ export function prepararAvaliacao(ficha: FichaCarregada, conclusaoDoCrm: unknown
   const formacao = texto(coleta.graduacao) || avaliacao.profissao || texto(ficha.entrada.graduacaoSalva);
   const faltaConclusao = !avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && !estudante && !avaliacao.perguntaConfirmacaoFormacao;
   if (!avaliacao.semGraduacao && !formacao) {
-    return { motivo: 'formacao_ausente', conclusaoTambemFalta: faltaConclusao,
+    const perguntaPronta = perguntaDoCadastro ?? (estudante && !conclusao ? PERGUNTA_CURSO_E_DATA : undefined);
+    return { motivo: 'formacao_ausente', conclusaoTambemFalta: faltaConclusao, ...(perguntaPronta ? { perguntaPronta } : {}),
       mensagem: 'Pergunte qual é o curso de graduação do lead e registre a resposta para avaliar a compatibilidade.' };
   }
   if (faltaConclusao) {
@@ -103,6 +107,9 @@ export const PERGUNTA_TER_GRADUACAO = 'vc chegou a cursar alguma graduação?';
  */
 export function oQueFalta(dados: AvaliacaoPreparada, graduacaoNaFicha: unknown): { falta: string[]; pergunta: string } | null {
   if (dados.input) return null;
+  if (dados.perguntaPronta) {
+    return { falta: dados.perguntaPronta === PERGUNTA_SEM_FORMACAO_DO_CADASTRO ? [FALTA_TER_GRADUACAO] : [FALTA_GRADUACAO, FALTA_CONCLUSAO], pergunta: dados.perguntaPronta };
+  }
   const graduacao = texto(graduacaoNaFicha);
   const faltaGraduacao = dados.motivo === 'formacao_ausente' || !graduacao;
   const faltaConclusao = dados.motivo === 'conclusao_nao_confirmada' || dados.conclusaoTambemFalta === true;
@@ -138,7 +145,7 @@ export function retornoFaltaDado(falta: string | readonly string[], pergunta: st
 // A verificação devolve a pergunta pronta e a rodada termina nela. Em 07/12 a IA recebeu "vc já se formou
 // em Engenharia Civil e Ambiental?" e escreveu o convite para a conversa com o monitor: a pergunta não saiu
 // e o lead ficou sem aprovação. O texto do retorno pede; quem garante é o motor (index.ts), com isto.
-const RE_PERGUNTA_DE_FORMACAO = /gradua|formou|formad|se forma\b|faculdade|curso superior|col(?:ou|ar|a) grau|conclui/i;
+const RE_PERGUNTA_DE_FORMACAO = /gradua|formou|formad|se forma\b|faculdade|curso superior|col(?:ou|ar|a) grau|conclui|cursando alguma/i;
 
 /** A fala pergunta ao lead sobre a graduação dele (o curso ou a conclusão)? "Pós-graduação" não conta. */
 export function perguntaSobreAGraduacao(fala: string): boolean {
@@ -148,7 +155,9 @@ export function perguntaSobreAGraduacao(fala: string): boolean {
 /** A pergunta sobre a graduação que a fala faz, como foi escrita (a última, se houver mais de uma). '' = não pergunta. */
 export function perguntaDeGraduacaoNaFala(fala: string): string {
   const semPos = String(fala ?? '').replace(/p[oó]s[\s-]*gradua[cç][aã]o/gi, 'pós');
-  return ((semPos.match(/[^.!?\n]*\?/g) ?? []).filter((frase) => RE_PERGUNTA_DE_FORMACAO.test(frase)).at(-1) ?? '').trim();
+  const frase = ((semPos.match(/[^.!?\n]*\?/g) ?? []).filter((f) => RE_PERGUNTA_DE_FORMACAO.test(f)).at(-1) ?? '').trim();
+  // Sozinho, "Está cursando alguma?" não diz alguma o quê: vai com a frase de antes.
+  return /^est[áa] cursando alguma\?$/i.test(frase) ? perguntaSemAbertura(PERGUNTA_SEM_FORMACAO_DO_CADASTRO) : frase;
 }
 
 /**
