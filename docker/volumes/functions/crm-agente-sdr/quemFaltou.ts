@@ -15,6 +15,9 @@ export const CHAVE_FALTA_PELO_FUNIL = 'falta_pelo_funil';
 /** 1.7 Não comparecidos - RECONTATO. */
 export const FUNIL_NAO_COMPARECIDOS = '3adf204b-c3f7-451d-84a9-3fa2ce9745c7';
 
+/** Falta mais antiga que isto não é retomada: o lead segue como os demais (decisão do Gustavo, 22/12/2026). */
+export const FALTA_VALE_DIAS = 30;
+
 /** O dossiê no formato de `contexto_recontato` (montarDossieRecontato, prompts-recontato.ts). */
 export type DossieDaFalta = { curso?: string; data_reuniao?: string; observacoes?: string; dor?: string; local?: string };
 
@@ -27,8 +30,10 @@ export function reuniaoQueFaltou(lista: readonly ReuniaoDoLead[] | null, agora: 
   const validas = (lista ?? []).filter((r) => situacaoDaReuniao(r, agora) !== 'cancelada');
   const ultima = validas[0];
   if (!ultima || situacaoDaReuniao(ultima, agora) !== 'nao_compareceu') return null;
+  const quando = ultima.data_agendamento ? Date.parse(ultima.data_agendamento) : NaN;
+  if (Number.isNaN(quando) || agora.getTime() - quando > FALTA_VALE_DIAS * 24 * 3600_000) return null;
   const entrou = campanhaEm ? Date.parse(campanhaEm) : NaN;
-  if (!Number.isNaN(entrou) && ultima.data_agendamento && entrou > Date.parse(ultima.data_agendamento)) return null;
+  if (!Number.isNaN(entrou) && entrou > quando) return null;
   return ultima;
 }
 

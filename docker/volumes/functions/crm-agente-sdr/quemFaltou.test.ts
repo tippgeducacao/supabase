@@ -22,6 +22,11 @@ describe('quem faltou, pela agenda', () => {
     expect(reuniaoQueFaltou([], AGORA)).toBeNull();
     expect(reuniaoQueFaltou(null, AGORA)).toBeNull();
   });
+  it('vale por 30 dias; falta mais antiga é atendida como os demais', () => {
+    expect(reuniaoQueFaltou([r({ data_agendamento: '2026-11-23T12:30:00Z' })], AGORA)?.id).toBe('a1');
+    expect(reuniaoQueFaltou([r({ data_agendamento: '2026-11-21T12:30:00Z' })], AGORA)).toBeNull();
+    expect(reuniaoQueFaltou([r({ data_agendamento: null })], AGORA)).toBeNull();
+  });
   it('inscrição na Escola ou na aula depois da falta é conversa nova; antes da falta, não muda nada', () => {
     expect(reuniaoQueFaltou([r({})], AGORA, '2026-12-22T13:00:00Z')).toBeNull();
     expect(reuniaoQueFaltou([r({})], AGORA, '2026-12-20T13:00:00Z')?.id).toBe('a1');
