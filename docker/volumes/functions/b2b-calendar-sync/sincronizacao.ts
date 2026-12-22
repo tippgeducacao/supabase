@@ -1,6 +1,6 @@
 import {
   avisarConvidado, convidadosDaReuniao, convidadosDoEvento, corpoEventoB2B, hashConteudoB2B,
-  idEventoB2B, reuniaoCancelada, type ReuniaoB2B,
+  idEventoB2B, linkColadoSemEvento, reuniaoCancelada, type ReuniaoB2B,
 } from './regras.ts';
 
 /**
@@ -90,10 +90,13 @@ export async function sincronizarReunioes(
     if (agora() > limite) break;
     const anterior = espelhos.find(e => e.agendamento_id === snapshot.id);
     if (reuniaoCancelada(snapshot.status)) continue;
+    // Link colado = a reunião já está numa agenda: nada de 2º evento nem 2º convite.
+    if (linkColadoSemEvento(snapshot, !!anterior)) continue;
     if (anterior?.estado === 'sincronizado' && anterior.hash_conteudo === await hashConteudoB2B(corpoEventoB2B(snapshot))) continue;
     const reuniao = await repositorio.buscarReuniao(snapshot.id, config.user_id);
     if (!reuniao) continue;
     if (reuniaoCancelada(reuniao.status)) continue;
+    if (linkColadoSemEvento(reuniao, !!anterior)) continue;
     if (anterior && anterior.integration_id !== config.integration_id) throw new Error('A agenda de destino mudou; confira o vínculo anterior.');
     const geracao = anterior?.estado === 'cancelado' ? anterior.geracao + 1 : anterior?.geracao || 0;
     const eventId = anterior && anterior.estado !== 'cancelado'

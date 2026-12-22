@@ -30,6 +30,20 @@ export function reuniaoCancelada(status: string): boolean {
   return ['cancelado', 'cancelada', 'desmarcado', 'desmarcada', 'desqualificado', 'desqualificada'].includes(status.toLowerCase());
 }
 
+/**
+ * Reunião que NASCEU com link colado e que o sistema nunca levou ao Google (22/12/2026, pedido do
+ * Bruno). Quem cola o link já marcou a reunião numa agenda e já convidou o lead; criar outro evento
+ * punha na agenda do vendedor um 2º evento no mesmo horário e mandava ao lead um 2º convite.
+ * Ela fica só no sistema. A reunião que já tem evento do sistema (espelho ou `google_event_id`)
+ * segue sendo atualizada, mesmo com o link do Meet gravado.
+ */
+export function linkColadoSemEvento(
+  reuniao: Pick<ReuniaoB2B, 'link_reuniao' | 'google_event_id'>,
+  temEspelho: boolean,
+): boolean {
+  return !temEspelho && !reuniao.google_event_id && !!(reuniao.link_reuniao ?? '').trim();
+}
+
 export function idEventoB2B(agendamentoId: string, userId: string, geracao = 0): string {
   // UUIDs sem hífen + prefixo usam exclusivamente o alfabeto base32hex do Google.
   return `ppgb2b${agendamentoId.replaceAll('-', '')}${userId.replaceAll('-', '')}g${geracao}`;

@@ -94,9 +94,20 @@ class GoogleMemoria {
   porMetodo(metodo: string) { return this.chamadas.filter(c => c.metodo === metodo); }
 }
 
-function ambiente() {
+/**
+ * `jaNoGoogle` (padrão): o sistema já começou a levar esta reunião ao Google (espelho `pendente`,
+ * como fica logo antes do 1º POST). Sem isso, a reunião do cenário — que tem link — é uma reunião
+ * de LINK COLADO, que desde 22/12/2026 não vai ao Google (`linkColadoSemEvento`).
+ */
+function ambiente({ jaNoGoogle = true }: { jaNoGoogle?: boolean } = {}) {
   const banco = new BancoMemoria();
   const google = new GoogleMemoria();
+  if (jaNoGoogle) {
+    banco.espelhos.set(`${reuniaoInicial.id}:${config.user_id}`, {
+      agendamento_id: reuniaoInicial.id, user_id: config.user_id, integration_id: config.integration_id,
+      external_event_id: idEventoB2B(reuniaoInicial.id, config.user_id), geracao: 0, estado: 'pendente',
+    });
+  }
   const rodar = () => sincronizarReunioes(config, { accessToken: 'simulado', calendarId: 'agenda@example.test' }, {
     repositorio: banco, google: google.cliente,
   });
@@ -104,7 +115,38 @@ function ambiente() {
 }
 
 describe('sincronização B2B com banco e Google simulados', () => {
-  it('cria uma única cópia com link manual e não solicita Meet nem convidados', async () => {
+  describe('link colado na criação (22/12/2026)', () => {
+    it('não cria evento nem convida: a reunião já está numa agenda', async () => {
+      const { banco, google, rodar } = ambiente({ jaNoGoogle: false });
+      banco.reuniao.convidado_email = 'lilian@empresa.com';
+      expect(await rodar()).toBe(0);
+      banco.reuniao.data_agendamento = '2026-09-14T15:00:00Z';
+      banco.reuniao.data_fim_agendamento = '2026-09-14T16:00:00Z';
+      banco.reuniao.updated_at = '2026-09-12T15:00:00Z';
+      expect(await rodar()).toBe(0);
+      expect(google.chamadas).toHaveLength(0);
+      expect(banco.espelhos.size).toBe(0);
+      expect(banco.reuniao.google_event_id).toBeNull();
+    });
+
+    it('cancelar a reunião de link colado não mexe no Google', async () => {
+      const { banco, google, rodar } = ambiente({ jaNoGoogle: false });
+      await rodar();
+      banco.reuniao.status = 'cancelado';
+      await rodar();
+      expect(google.chamadas).toHaveLength(0);
+    });
+
+    it('reunião que nasceu sem link segue indo ao Google e ganha o Meet', async () => {
+      const { banco, google, rodar } = ambiente({ jaNoGoogle: false });
+      banco.reuniao.link_reuniao = null;
+      await rodar();
+      expect(google.porMetodo('POST')).toHaveLength(1);
+      expect(google.porMetodo('POST')[0].corpo).toHaveProperty('conferenceData');
+    });
+  });
+
+  it('reunião já levada ao Google com link manual: uma única cópia, sem Meet nem convidados', async () => {
     const { banco, google, rodar } = ambiente();
     expect(await rodar()).toBe(1);
     expect(await rodar()).toBe(0);
@@ -231,7 +273,7 @@ describe('sincronização B2B com banco e Google simulados', () => {
   });
 
   it('não duplica nem adota evento legado sem as marcas do sistema', async () => {
-    const { banco, google, rodar } = ambiente();
+    const { banco, google, rodar } = ambiente({ jaNoGoogle: false });
     banco.reuniao.google_event_id = 'evento-legado';
     google.eventos.set('evento-legado', { id: 'evento-legado', summary: 'Evento sem marca' });
     await expect(rodar()).rejects.toThrow('outro evento');
