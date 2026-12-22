@@ -32,18 +32,27 @@ const FORMAS = [
   "NÃO SE APLICA",
 ];
 
+// Professor pago por RPA (opção do cadastro desde 22/12/2026): não emite nota fiscal.
+const FORMAS_RPA = ["RPA", "rpa", " RPA "];
+
 describe("documento de pagamento do professor ({{4}} do pós-aula)", () => {
-  it.each(FORMAS)("nunca diz 'recibo' — forma_pagamento=%p", (forma) => {
+  it.each(FORMAS)("fora do RPA pede nota fiscal e nunca 'recibo' — forma_pagamento=%p", (forma) => {
     const texto = documentoPagamentoTexto(forma);
     expect(texto.toLowerCase()).not.toContain("recibo");
     expect(texto).toBe("nota fiscal");
   });
 
-  it.each(FORMAS)("nunca é vazio (Meta 131008) — forma_pagamento=%p", (forma) => {
+  it.each(FORMAS_RPA)("professor RPA recebe pedido de RPA — forma_pagamento=%p", (forma) => {
+    const texto = documentoPagamentoTexto(forma);
+    expect(texto).toBe("RPA");
+    expect(texto.toLowerCase()).not.toContain("recibo");
+  });
+
+  it.each([...FORMAS, ...FORMAS_RPA])("nunca é vazio (Meta 131008) — forma_pagamento=%p", (forma) => {
     expect(documentoPagamentoTexto(forma).trim()).not.toBe("");
   });
 
-  it.each(FORMAS)("edge e app dão a MESMA frase — forma_pagamento=%p", (forma) => {
+  it.each([...FORMAS, ...FORMAS_RPA])("edge e app dão a MESMA frase — forma_pagamento=%p", (forma) => {
     const prof = { forma_pagamento: forma };
     expect(resolverNoApp("professor.documento_pagamento", prof)).toBe(
       resolverCampoProfessor("professor.documento_pagamento", prof),

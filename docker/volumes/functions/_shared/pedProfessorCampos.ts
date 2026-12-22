@@ -16,7 +16,11 @@ function formatValor(v: unknown): string {
 /**
  * DOCUMENTO que o professor precisa nos enviar para receber.
  *
- * ⚠️ SEMPRE "nota fiscal" (decisão da Janaína/Rafael, 2026-08-19). A cobrança
+ * "RPA" quando o cadastro diz RPA (nova modalidade de pagamento, 22/12/2026: o
+ * professor pago por RPA não emite nota fiscal). Qualquer outro valor, inclusive
+ * vazio e o texto livre antigo, segue "nota fiscal".
+ *
+ * ⚠️ Fora do RPA, SEMPRE "nota fiscal" (decisão da Janaína/Rafael, 2026-08-19). A cobrança
  * MANUAL sempre pediu exclusivamente NF; a automática derivava do campo livre
  * `forma_pagamento` do cadastro e podia dizer "recibo" ou "nota fiscal ou
  * recibo" — oferecendo uma escolha que não existe e contradizendo a cobrança
@@ -28,7 +32,8 @@ function formatValor(v: unknown): string {
  * campo que garante que {{4}} nunca é vazio, qualquer que seja o cadastro.
  * Trocar o corpo para embutir "nota fiscal" exigiria template NOVO aprovado.
  */
-export function documentoPagamentoTexto(_formaPagamento?: unknown): string {
+export function documentoPagamentoTexto(formaPagamento?: unknown): string {
+  if (String(formaPagamento ?? "").trim().toUpperCase() === "RPA") return "RPA";
   return "nota fiscal";
 }
 
