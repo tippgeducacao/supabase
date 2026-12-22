@@ -6,12 +6,18 @@
 // é repository_dispatch, que só pede "Contents: write", permissão que ela já tem.
 // A diária só dispara quando os dados mudaram (hash do JSON × `_hash` da última atualização que
 // deu certo; pedido do usuário, 01/12/2026). O botão sempre dispara.
+// O botão antes gera os resumos de bio pendentes (até 30, _shared/biosSiteGerar.ts, 22/12/2026), para a
+// bio editada no Pedagógico sair já resumida; falha ou falta de tempo na geração nunca barra o disparo.
 // https://docs.github.com/rest/repos/repos#create-a-repository-dispatch-event
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { getSegredo } from "../_shared/segredos.ts";
 import { hashDosDados, montarDadosDosSites } from "../_shared/dadosDosSites.ts";
+import { gerarResumosPendentes } from "../_shared/biosSiteGerar.ts";
+
+// Teto da geração de resumos no botão: a tela espera a resposta e o Cloudflare corta em ~100 s (docs/Pedagógico.md).
+const PRAZO_BIOS_MS = 60_000;
 
 // Site → repo no GitHub (org tippgeducacao) com a automação atualizar-do-sistema.yml (ouve esse event_type).
 // A Escola (ppgvetacademy) não entra: a chave não alcança o repo da Academy e ela confere sozinha todo
@@ -46,6 +52,17 @@ Deno.serve(async (req) => {
       quem = c.tipo === "usuario" ? c.usuarioId : null;
     } catch (e) {
       return respostaAcessoNegado(e, corsHeaders);
+    }
+  }
+
+  let bios: unknown = null;
+  if (!segredoCron) {
+    try {
+      bios = await gerarResumosPendentes(admin, { prazoMs: PRAZO_BIOS_MS });
+    } catch (e) {
+      const erro = e instanceof Error ? e.message : String(e);
+      console.error("[mkt-lp-atualizar-sites] resumos de bio:", erro);
+      bios = { ok: false, erro };
     }
   }
 
@@ -93,5 +110,5 @@ Deno.serve(async (req) => {
   await admin.from("mkt_lp_atualizacoes").insert({
     origem: segredoCron ? "diaria" : "botao", pedida_por: quem, resultado: { ...resultado, _hash: hash }, ok,
   });
-  return json({ ok, resultado });
+  return json({ ok, resultado, ...(bios ? { bios } : {}) });
 });

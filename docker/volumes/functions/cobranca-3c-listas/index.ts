@@ -29,6 +29,7 @@
 //                                     de peso 0, e apaga tudo no fim
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
+import { resumirCsv } from './resumoCsv.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -1205,7 +1206,15 @@ async function handler(req: Request): Promise<Response> {
       try {
         return json({ ok: resp.ok, status: resp.status, path: caminho, corpo: JSON.parse(txt) })
       } catch {
-        return json({ ok: resp.ok, status: resp.status, path: caminho, corpo_texto: txt.slice(0, 4000) })
+        // Texto cru segue cortado (resposta enxuta), mas o CSV com coluna de motivo
+        // (ex.: `.../filtered/csv`) e contado INTEIRO em `csv_resumo`.
+        const resumo = resumirCsv(txt)
+        return json({
+          ok: resp.ok, status: resp.status, path: caminho,
+          tamanho_texto: txt.length,
+          ...(resumo ? { csv_resumo: resumo } : {}),
+          corpo_texto: txt.slice(0, 4000),
+        })
       }
     } catch (err) {
       return json({ error: 'GET falhou', detail: String(err) }, 502)
