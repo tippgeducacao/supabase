@@ -173,6 +173,7 @@ const MODULO_DO_AUDIO: Record<string, () => Promise<{ default: string }>> = {
   'abertura-feminina-b.ogg': () => import('./audios/aberturaFemininaB.ts'),
   // O áudio do lead da Escola (audioDaEscola.ts) mora na mesma pasta e sobe pelo mesmo caminho.
   'escola-masculina.ogg': () => import('./audios/escolaMasculina.ts'),
+  'escola-feminina.ogg': () => import('./audios/escolaFeminina.ts'),
 };
 export async function bytesDoAudio(arquivo: string): Promise<Uint8Array> {
   const carregar = MODULO_DO_AUDIO[arquivo];

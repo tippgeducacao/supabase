@@ -1,12 +1,13 @@
-// O áudio do lead da Escola de Especialização (gravação entregue pelo Gustavo em 21/12/2026).
+// O áudio do lead da Escola de Especialização (gravações entregues pelo Gustavo: a masculina em 21/12/2026, a feminina
+// em 22/12, para o número da Flávia).
 //
 // O lead clica no botão do template e recebe, nesta ordem: este áudio, o portfólio e a pergunta de qual pós chama a
 // atenção (cadastroNaEscola.ts). O áudio dá os parabéns pela inscrição, conta que há pós-graduação e avisa que o
 // portfólio vem em seguida.
 //
-//   - a voz é a do número (`crm_whatsapp_accounts.voz_do_audio`); hoje só há gravação masculina. Número sem gravação
-//     da sua voz segue sem áudio: o portfólio e a pergunta saem do mesmo jeito. O telefone de teste recebe a gravação
-//     que existir em qualquer linha, para o fluxo inteiro poder ser conferido na linha com a janela aberta;
+//   - a voz é a do número (`crm_whatsapp_accounts.voz_do_audio`). Número sem voz cadastrada segue sem áudio: o
+//     portfólio e a pergunta saem do mesmo jeito. O telefone de teste recebe, nesse caso, a gravação masculina, para o
+//     fluxo inteiro poder ser conferido na linha com a janela aberta;
 //   - uma vez por conversa: o que ele diz fica no histórico, e é o histórico que diz que já foi (como no portfólio);
 //   - a marca no histórico é PRÓPRIA. A do áudio de abertura quer dizer "o convite pro meet já foi feito"
 //     (aberturaMapa.ts), e este áudio não convida;
@@ -15,12 +16,12 @@ import { mandarAudioGravado, urlDoAudioGravado, vozDoNumero, type VozDoAudio } f
 import { gravarMensagem, type Msg } from './historico.ts';
 import { ehTelefoneDeTeste } from './limparTeste.ts';
 
-export const ARQUIVO_DO_AUDIO_DA_ESCOLA: Partial<Record<VozDoAudio, string>> = { masculina: 'escola-masculina.ogg' };
+export const ARQUIVO_DO_AUDIO_DA_ESCOLA: Record<VozDoAudio, string> = { masculina: 'escola-masculina.ogg', feminina: 'escola-feminina.ogg' };
 /** Tempo entre o áudio e o portfólio, para chegarem na ordem. */
 export const ESPERA_ANTES_DO_PORTFOLIO_MS = 4000;
 
 export const MARCA_DO_AUDIO_DA_ESCOLA = '[áudio da Escola de Especialização enviado ao lead]';
-/** O que o áudio diz, palavra por palavra: a IA não ouve o arquivo. */
+/** O que o áudio diz: a IA não ouve o arquivo. As duas gravações dizem a mesma coisa. */
 export const TRANSCRICAO_DO_AUDIO_DA_ESCOLA = 'Oi, tudo bem? Parabéns, tá? Tô passando aqui para te dar parabéns por ter se inscrito na nossa Escola de Especialização. '
   + 'Quero que você aproveite muito o conteúdo que a gente tem disponível para você, né, com os certificados e tudo mais. '
   + 'E eu quero te falar também que a gente tem mais de 23 programas de pós-graduação. Quero entender contigo, é do teu interesse conhecer? '
@@ -47,10 +48,9 @@ export async function enviarAudioDaEscola(o: {
 }): Promise<ResultadoDoAudioDaEscola> {
   if (audioDaEscolaJaEnviado(o.historico)) return { enviado: false, motivo: 'ja_enviado' };
   try {
-    const voz = await o.voz();
-    const arquivo = (voz ? ARQUIVO_DO_AUDIO_DA_ESCOLA[voz] : undefined)
-      ?? (await o.telefoneDeTeste() ? Object.values(ARQUIVO_DO_AUDIO_DA_ESCOLA)[0] : undefined);
-    if (!arquivo) return { enviado: false, motivo: voz ? 'sem_gravacao_na_voz_do_numero' : 'numero_sem_voz' };
+    const voz = await o.voz() ?? (await o.telefoneDeTeste() ? 'masculina' : null);
+    if (!voz) return { enviado: false, motivo: 'numero_sem_voz' };
+    const arquivo = ARQUIVO_DO_AUDIO_DA_ESCOLA[voz];
     if (!await o.enviarAudio(await o.url(arquivo), arquivo)) return { enviado: false, motivo: 'audio_nao_saiu' };
   } catch (e) {
     const erro = (e as Error)?.message ?? String(e);

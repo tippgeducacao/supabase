@@ -32,19 +32,19 @@ describe('áudio do lead da Escola (21/12/2026)', () => {
     expect(await enviarAudioDaEscola(o)).toEqual({ enviado: false, motivo: 'ja_enviado' });
     expect(o.enviarAudio).not.toHaveBeenCalled();
   });
-  it('a voz é a do número: linha feminina ou sem voz não manda a gravação masculina', async () => {
+  it('a voz é a do número: linha feminina manda a gravação feminina; linha sem voz não manda nenhuma', async () => {
     const f = montar('feminina');
-    expect(await enviarAudioDaEscola(f.o)).toEqual({ enviado: false, motivo: 'sem_gravacao_na_voz_do_numero' });
+    expect(await enviarAudioDaEscola(f.o)).toEqual({ enviado: true });
+    expect(f.ordem[0]).toBe('audio:escola-feminina.ogg');
     const n = montar(null);
     expect(await enviarAudioDaEscola(n.o)).toEqual({ enviado: false, motivo: 'numero_sem_voz' });
-    expect(f.o.enviarAudio).not.toHaveBeenCalled();
     expect(n.o.enviarAudio).not.toHaveBeenCalled();
   });
-  it('telefone de teste recebe a gravação em qualquer linha', async () => {
-    for (const voz of ['feminina', null] as const) {
+  it('telefone de teste recebe a voz do número e, em linha sem voz, a masculina', async () => {
+    for (const [voz, arquivo] of [['feminina', 'escola-feminina.ogg'], [null, 'escola-masculina.ogg']] as const) {
       const { o } = montar(voz, true, true);
       expect(await enviarAudioDaEscola(o)).toEqual({ enviado: true });
-      expect(o.enviarAudio).toHaveBeenCalledWith('https://x/escola-masculina.ogg', 'escola-masculina.ogg');
+      expect(o.enviarAudio).toHaveBeenCalledWith(`https://x/${arquivo}`, arquivo);
     }
   });
   it('áudio recusado ou com erro não lança e não entra no histórico: o portfólio segue', async () => {
@@ -66,9 +66,9 @@ describe('áudio do lead da Escola (21/12/2026)', () => {
     expect(new RegExp(re![1], 'i').test(registro)).toBe(false);
     expect(portfolioJaEnviado([{ role: 'assistant', content: registro }])).toBe(false);
   });
-  it('o arquivo é uma nota de voz de verdade (OGG com Opus)', async () => {
-    const bytes = await bytesDoAudio(ARQUIVO_DO_AUDIO_DA_ESCOLA.masculina!);
-    expect(bytes.length).toBe(65857);
+  it.each([['masculina', 65857], ['feminina', 58220]] as const)('a gravação %s é uma nota de voz de verdade (OGG com Opus)', async (voz, tamanho) => {
+    const bytes = await bytesDoAudio(ARQUIVO_DO_AUDIO_DA_ESCOLA[voz]);
+    expect(bytes.length).toBe(tamanho);
     const inicio = String.fromCharCode(...bytes.subarray(0, 40));
     expect(inicio.startsWith('OggS')).toBe(true);
     expect(inicio).toContain('OpusHead');
