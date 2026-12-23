@@ -89,8 +89,9 @@ const chave = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerC
 // Pelo TEXTO, e não pelo tipo da mensagem: a reconciliação devolve o clique da noite como texto comum.
 export const ehBotaoDoLink = (fala: string): boolean => BOTOES_DO_LINK.some((b) => chave(b) === chave(fala));
 
-// Na dúvida, é pergunta: quem escreve é a IA, e nada do que ele perguntou fica sem resposta.
-const RE_TRAZ_PERGUNTA = /\?|\b(?:qual|quais|quanto|quantos|como|onde|quem|saber|d[uú]vidas?|valor(?:es)?|pre[cç]os?|mensalidade|cronograma|presencial|online|ead)\b/i;
+// Na dúvida, é pergunta: quem escreve é a IA, e nada do que ele perguntou fica sem resposta. "Queria saber da pós" não
+// é: é o interesse que a nossa pergunta pede, e o cronograma responde.
+const RE_TRAZ_PERGUNTA = /\?|\b(?:qual|quais|quanto|quantos|como|onde|quem|saber (?:se|quando|o que)|d[uú]vidas?|valor(?:es)?|pre[cç]os?|mensalidade|cronograma|presencial|online|ead)\b/i;
 
 export type LevaDoLead = { soOLink: boolean; temPergunta: boolean };
 export function lerLeva(itens: ReadonlyArray<{ mensagem?: unknown; conteudo?: unknown }>): LevaDoLead {

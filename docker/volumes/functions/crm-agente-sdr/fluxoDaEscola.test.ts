@@ -37,6 +37,13 @@ describe('o botão é lido pelo texto', () => {
   });
 });
 
+describe('a mensagem traz pergunta?', () => {
+  it('interesse não é pergunta; dúvida é', () => {
+    expect(leva('pensando bem, queria saber da pós sim, sou veterinário formado').temPergunta).toBe(false);
+    for (const fala of ['queria saber se é online', 'sou formado, qual o valor', 'as aulas são gravadas?']) expect(leva(fala).temPergunta, fala).toBe(true);
+  });
+});
+
 describe('quando o link sai', () => {
   const agora = Date.parse('2026-12-23T13:00:00Z');
   it('na primeira mensagem, clicada ou escrita; depois, só no clique', () => {
