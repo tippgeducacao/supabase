@@ -1317,10 +1317,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const aberturaDaEscola = (!ctx.fluxoDaEscola || passoDaEscola.portfolio === true) && cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, pediuParaParar: pediuParaParar(conteudo), jaFeita: aberturaDaEscolaJaFeita(historicoDaAbertura ?? []) });
   if (aberturaDaEscola || (ctx.semPosDefinida && !ctx.leadDaEscola && !recusouAbertura && !portfolioJaFoi)) {
     // O áudio da Escola vai antes do portfólio (audioDaEscola.ts); sem áudio, o portfólio sai do mesmo jeito.
-    if (aberturaDaEscola) {
-      const audio = await executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [] });
-      tel.registrar('audio_da_escola', audio.enviado ? { enviado: true } : { enviado: false, motivo: audio.motivo }, undefined, audio.enviado ? undefined : audio.erro);
-    }
+    if (aberturaDaEscola) await executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [], tel });
     const envio = await enviarPortfolio(ctx, aberturaDaEscola ? 'portfolio-escola' : 'portfolio-indicacao');
     tel.registrar(aberturaDaEscola ? 'abertura_da_escola' : 'portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
     if (envio.portfolio_enviado === true) {
@@ -1507,10 +1504,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       }
     }
     // FLUXO DO LINK DA ESCOLA (fluxoDaEscola.ts): a IA conferiu a formação e ela foi aprovada nesta rodada: o código
-    // manda o cronograma com os horários, uma vez.
+    // manda o áudio da Escola e o cronograma com os horários, uma vez.
     const daEscola = ctx.fluxoDaEscola && ficha && !falaEmCodigo && !encerrouPorTool ? entregaDepoisDaAprovacao(ctx.fluxoDaEscola, {
       enviadoEm: ficha.entrada.jornada.cronograma?.enviado_em, reuniaoMarcada: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true }) : null;
     if (daEscola && ctx.fluxoDaEscola) {
+      await executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [], tel });
       const saida = await chamarEmCodigo({ id: `escola_${rodada}_${tel.rodadaId}`, ...daEscola });
       falaEmCodigo = falaProntaDoRetorno(saida) || null;
       motivoDaFalaEmCodigo = 'fluxo_da_escola';
