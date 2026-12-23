@@ -6,11 +6,13 @@
 // O que passa a ser, para quem recebeu o modelo `escola_link_de_acesso_utility_v1`:
 //   1. ele clica (ou escreve qualquer coisa) e o SISTEMA manda o link de acesso, na hora. Sai na porta de entrada
 //      (escolaNaEntrada.ts), antes das conferências de IA pausada, aluno e silêncio da noite: quem pediu o link recebe;
-//   2. em seguida, uma pergunta só, em texto: tem interesse na pós do cadastro e já é formado?
+//   2. em seguida o áudio da Escola, que pergunta se ele tem interesse em conhecer as pós (audioDaEscola.ts), e uma
+//      pergunta só, em texto: já é formado? O interesse não vai por escrito: o áudio já o perguntou (Gustavo, 23/12);
 //   3. ele responde escrevendo e quem lê é a IA (BLOCO_QUALIFICACAO_DO_LINK, promptPorEtapa.ts). Formado: ela confere a
 //      formação e, aprovada, o código manda o cronograma com dois horários. Ainda estuda: curso e data de formatura, e
 //      segue igual se couber no prazo. Agora não: a porta fica aberta e o follow-up para.
-//   Sem pós no cadastro (ou curso da Escola que não é pós): a mesma pergunta sem o nome, e depois o portfólio.
+//   Sem pós no cadastro (ou curso da Escola que não é pós): link, áudio, portfólio e a pergunta de qual pós chama a
+//   atenção. A formação é conferida quando ele escolhe a pós.
 //
 // Quem liga o fluxo é o MODELO enviado, não uma chave: o lead que recebeu o modelo antigo segue no fluxo antigo.
 // Voltar atrás é voltar o modelo na ação do webhook.
@@ -19,8 +21,7 @@
 // Este arquivo só decide e escreve os textos. Quem fala com o banco e com o WhatsApp são escolaNaEntrada.ts e
 // escolaNaRodada.ts.
 import { FALA_CRONOGRAMA_ENVIADO, falaConviteDepoisDoCronograma } from '../_shared/resultadoEnvioMaterial.ts';
-import { pediuParaParar } from './cadastroNaEscola.ts';
-import { nomeDeConversa } from './ganchoLote.ts';
+import { FALA_DEPOIS_DO_PORTFOLIO_ESCOLA, pediuParaParar } from './cadastroNaEscola.ts';
 import type { HorarioDaAgenda } from './horarioNoEnvio.ts';
 import { fechoDaQuebra, slotsDe } from './pedidoDeValor.ts';
 import { ehRespostaAutomatica } from './respostaAutomatica.ts';
@@ -40,7 +41,6 @@ export type EstadoDaEscola = {
 
 /** O fluxo nesta rodada: o estado gravado e o que a rodada foi descobrindo. */
 export type FluxoDaEscola = EstadoDaEscola & {
-  pergunta: string;
   /** A pós para a qual a formação foi aprovada NESTA rodada: o cronograma sai em seguida. */
   aprovadaPara?: string;
   entregue?: boolean;
@@ -63,21 +63,11 @@ export const FALA_AGORA_NAO = 'Sem problema! Aproveite os cursos gratuitos e, se
 export const ehFalaAgoraNao = (fala: string): boolean => /aproveite os cursos gratuitos[^?]*[ée] s[óo] me chamar/i.test(String(fala ?? ''));
 export const MOTIVO_AGORA_NAO = 'escola_agora_nao';
 
-const MINUSCULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'a', 'o', 'com', 'para']);
-/** "PÓS | REPRODUÇÃO, NUTRIÇÃO E GESTÃO DE BOVINOS (3EM1)" → "Reprodução, Nutrição e Gestão de Bovinos". */
-function nomeEscrito(curso: string): string {
-  return nomeDeConversa(curso).replace(/\s*\([^)]*\)?\s*$/, '').split(' ')
-    .map((p, i) => p === 'MBA' || (i > 0 && MINUSCULAS.has(p)) ? p : comInicial(p)).join(' ');
-}
-const ABERTURA_DA_PERGUNTA = 'Me conta uma coisa: ';
-export function perguntaDaEscola(pos: string | null | undefined): string {
-  const nome = pos ? nomeEscrito(pos) : '';
-  const oQue = !nome ? 'uma pós-graduação' : nome.startsWith('MBA ') ? `o ${nome}` : `a pós-graduação em ${nome}`;
-  return `${ABERTURA_DA_PERGUNTA}você tem interesse em fazer ${oQue}? E já é formado(a)?`;
-}
+/** Só a formação: quem pergunta o interesse é o áudio, que sai logo antes. */
+export const PERGUNTA_DA_ESCOLA = 'Me conta uma coisa: você já é formado(a)?';
 /** A pergunta da Escola dentro de uma fala nossa, sem a abertura. '' = a fala não a traz (followupFormacaoPendente.ts). */
 export function perguntaDaEscolaNaFala(fala: string): string {
-  return /voc[eê] tem interesse em fazer [^?\n]+\? E j[aá] é formado\(a\)\?/i.exec(String(fala ?? ''))?.[0] ?? '';
+  return /voc[eê] j[aá] é formado\(a\)\?/i.exec(String(fala ?? ''))?.[0] ?? '';
 }
 
 // ── A leitura da mensagem ───────────────────────────────────────────────────
@@ -90,7 +80,7 @@ const chave = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerC
 export const ehBotaoDoLink = (fala: string): boolean => BOTOES_DO_LINK.some((b) => chave(b) === chave(fala));
 
 // Na dúvida, é pergunta: quem escreve é a IA, e nada do que ele perguntou fica sem resposta. "Queria saber da pós" não
-// é: é o interesse que a nossa pergunta pede, e o cronograma responde.
+// é: é o interesse que o áudio pergunta, e o cronograma responde.
 const RE_TRAZ_PERGUNTA = /\?|\b(?:qual|quais|quanto|quantos|como|onde|quem|saber (?:se|quando|o que)|d[uú]vidas?|valor(?:es)?|pre[cç]os?|mensalidade|cronograma|presencial|online|ead)\b/i;
 
 export type LevaDoLead = { soOLink: boolean; temPergunta: boolean };
@@ -121,9 +111,9 @@ export function estadoDaEscola(jornada: unknown): EstadoDaEscola | null {
 // ── O passo da rodada ───────────────────────────────────────────────────────
 export type PassoDaEscola =
   | 'so_o_link'      // o link já respondeu o que ele pediu
-  | 'perguntar'      // a pergunta
-  | 'ia_pergunta'    // ele trouxe uma pergunta: a IA responde e termina com a nossa
-  | 'portfolio'      // sem pós no cadastro: áudio e portfólio, como hoje
+  | 'perguntar'      // o áudio e a pergunta
+  | 'ia_pergunta'    // ele trouxe uma pergunta: o áudio, e a IA responde e termina com a nossa
+  | 'portfolio'      // sem pós no cadastro: o áudio e o portfólio
   | 'conversa';      // a IA lê o que ele respondeu e conduz
 export function passoDaEscola(estado: EstadoDaEscola, leva: LevaDoLead, o: {
   reuniaoMarcada: boolean; semPos: boolean; recusou: boolean; portfolioJaFoi: boolean;
@@ -132,15 +122,17 @@ export function passoDaEscola(estado: EstadoDaEscola, leva: LevaDoLead, o: {
 }): PassoDaEscola {
   if (o.reuniaoMarcada) return leva.soOLink ? 'so_o_link' : 'conversa';
   if (o.recusou) return 'conversa';
-  if (!estado.aberta_em) return leva.temPergunta ? 'ia_pergunta' : 'perguntar';
-  if (leva.soOLink) return 'so_o_link';
-  return o.semPos && !o.portfolioJaFoi && !o.adiou ? 'portfolio' : 'conversa';
+  if (o.semPos && !o.portfolioJaFoi && !o.adiou) return 'portfolio';
+  if (estado.aberta_em) return leva.soOLink ? 'so_o_link' : 'conversa';
+  if (o.semPos) return 'conversa';
+  return leva.temPergunta ? 'ia_pergunta' : 'perguntar';
 }
 
 /** Vai no contexto só da primeira resposta, quando quem a escreve é a IA. */
-export const notaDaPrimeiraResposta = (pergunta: string): string =>
-  '\n\n[PRIMEIRA RESPOSTA DEPOIS DO LINK DA ESCOLA — gerado pelo sistema]\nO link de acesso dele acabou de sair, pelo sistema. '
-  + `Responda em uma ou duas frases o que ele trouxe e termine com esta pergunta, do jeito que está: "${pergunta}"`;
+export const notaDaPrimeiraResposta = (passo: 'ia_pergunta' | 'portfolio'): string =>
+  `\n\n[PRIMEIRA RESPOSTA DEPOIS DO LINK DA ESCOLA — gerado pelo sistema]\n${passo === 'portfolio'
+    ? 'O link de acesso e o portfólio com todas as pós acabaram de sair, pelo sistema.' : 'O link de acesso dele acabou de sair, pelo sistema.'} `
+  + `Responda em uma ou duas frases o que ele trouxe e termine com esta fala, do jeito que está: "${passo === 'portfolio' ? FALA_DEPOIS_DO_PORTFOLIO_ESCOLA : PERGUNTA_DA_ESCOLA}"`;
 
 // ── A entrega do cronograma ─────────────────────────────────────────────────
 /** O que a verificação de formação devolveu à IA. */

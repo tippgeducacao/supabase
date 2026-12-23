@@ -8,7 +8,7 @@ vi.mock('./historico.ts', async (original) => ({ ...(await original<object>()),
   atualizarLead: vi.fn(async (_s: unknown, _r: string, c: any) => { pecas.historico.push(c); }) }));
 import { linkDaEscolaNaEntrada, mandarPelaEscola } from './escolaNaEntrada';
 import { fluxoDaRodada, rodadaDaEscola } from './escolaNaRodada';
-import { MODELO_DO_LINK, perguntaDaEscola } from './fluxoDaEscola';
+import { MODELO_DO_LINK, notaDaPrimeiraResposta, PERGUNTA_DA_ESCOLA } from './fluxoDaEscola';
 
 const banco = (template: string | null) => {
   const q: any = new Proxy({}, { get: (_a, p) => p === 'then' ? (ok: any) => ok({ data: template ? [{ wa_message_id: 'wamid.M', template_name: template, created_at: '2026-12-23T12:00:00Z' }] : [], error: null }) : () => q });
@@ -70,18 +70,20 @@ describe('o link na porta de entrada', () => {
 
 describe('a rodada', () => {
   const rodar = (falas: string[], extra: object = {}, mandar = aceita()) => {
+    const audio = vi.fn(async () => { expect(mandar).not.toHaveBeenCalled(); });
     const l = lead({ jornada: { escola: { modelo_id: 'wamid.M', modelo_em: '2026-12-23T12:00:00Z', link_em: '2026-12-23T12:30:00Z' } } });
     pecas.jornada = l.jornada;
-    const fluxo = fluxoDaRodada(l, 'PÓS | SANIDADE AVÍCOLA')!;
+    const fluxo = fluxoDaRodada(l)!;
     return rodadaDaEscola({} as any, { fluxo, conversa: { telefone: '55', waAccountId: null, leadId: null, oportunidadeId: null }, remotejid: '55@s',
       itens: falas.map((mensagem) => ({ mensagem })), semPos: false, reuniaoMarcada: false, recusou: false, adiou: false, portfolioJaFoi: false,
-      pausada: async () => false, tel, ...extra }, mandar).then((r) => ({ r, fluxo, mandar }));
+      pausada: async () => false, audio, tel, ...extra }, mandar).then((r) => ({ r, fluxo, mandar, audio }));
   };
-  it('a pergunta sai em texto puro, sem botão, e uma vez', async () => {
-    const { r, fluxo, mandar } = await rodar(['Receber meu link']);
+  it('o áudio e, em seguida, a pergunta em texto puro, sem botão, uma vez', async () => {
+    const { r, fluxo, mandar, audio } = await rodar(['Receber meu link']);
+    expect(audio).toHaveBeenCalledOnce();
     expect(r.fim).toEqual({ motivo: 'escola_pergunta', respondeu: true });
-    expect(mandar.mock.calls.map((c: any[]) => c[1])).toEqual([{ tipo: 'text', conteudo: perguntaDaEscola('PÓS | SANIDADE AVÍCOLA') }]);
-    expect(pecas.historico).toEqual([perguntaDaEscola('PÓS | SANIDADE AVÍCOLA')]);
+    expect(mandar.mock.calls.map((c: any[]) => c[1])).toEqual([{ tipo: 'text', conteudo: PERGUNTA_DA_ESCOLA }]);
+    expect(pecas.historico).toEqual([PERGUNTA_DA_ESCOLA]);
     expect(pecas.jornada.escola).toMatchObject({ modelo_id: 'wamid.M', link_em: '2026-12-23T12:30:00Z', aberta_em: fluxo.aberta_em });
   });
   it('a pergunta não saiu: ela não entra no histórico e a próxima mensagem tenta de novo', async () => {
@@ -91,11 +93,29 @@ describe('a rodada', () => {
     expect(pecas.jornada.escola.aberta_em).toBeUndefined();
   });
   it('IA pausada: nada além do link', async () => {
-    const { r, mandar } = await rodar(['Receber acesso'], { pausada: async () => true });
-    expect(r.fim).toEqual({ motivo: 'ia_pausada', respondeu: false });
+    for (const extra of [{}, { semPos: true }]) {
+      const { r, mandar, audio } = await rodar(['Receber acesso'], { pausada: async () => true, ...extra });
+      expect(r.fim).toEqual({ motivo: 'ia_pausada', respondeu: false });
+      expect(mandar).not.toHaveBeenCalled();
+      expect(audio).not.toHaveBeenCalled();
+    }
+  });
+  it('ele trouxe uma dúvida: o áudio sai e a fala é da IA', async () => {
+    const { r, mandar, audio } = await rodar(['Receber acesso', 'as aulas são online?']);
+    expect(audio).toHaveBeenCalledOnce();
     expect(mandar).not.toHaveBeenCalled();
+    expect(r).toEqual({ nota: notaDaPrimeiraResposta('ia_pergunta') });
+  });
+  it('sem pós: o áudio vai com o portfólio (index.ts), e não duas vezes', async () => {
+    const { r, audio } = await rodar(['Receber acesso'], { semPos: true });
+    expect(r).toEqual({ portfolio: true });
+    expect(audio).not.toHaveBeenCalled();
+    expect((await rodar(['Receber acesso', 'as aulas são online?'], { semPos: true })).r).toEqual({ portfolio: true, nota: notaDaPrimeiraResposta('portfolio') });
+  });
+  it('resposta à pergunta e recusa por escrito: sem áudio', async () => {
+    expect((await rodar(['não tenho interesse'], { recusou: true })).audio).not.toHaveBeenCalled();
   });
   it('sem o estado gravado na entrada, o fluxo não vale', () => {
-    expect(fluxoDaRodada({ jornada: {} }, 'x')).toBeUndefined();
+    expect(fluxoDaRodada({ jornada: {} })).toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, ehLeadDaEscola, FALA_DEPOIS_DO_PORTFOLIO_ESCOLA, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, posDoCatalogo } from './cadastroNaEscola';
+import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, ehLeadDaEscola, FALA_DEPOIS_DO_PORTFOLIO_ESCOLA, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, temPosDoCatalogo } from './cadastroNaEscola';
 import { portfolioJaEnviado } from './indicacaoPortfolio';
 
 describe('lead que se cadastrou na Escola de Especialização', () => {
@@ -31,14 +31,14 @@ describe('lead que se cadastrou na Escola de Especialização', () => {
 describe('abertura do lead da Escola: portfólio e a pergunta de qual pós (fluxo aprovado em 21/12/2026)', () => {
   const banco = (data: unknown, error: unknown = null) => ({ rpc: async () => ({ data, error }) });
   it('cadastro sem curso, ou com curso que o catálogo não reconhece, é lead sem pós', async () => {
-    expect((await posDoCatalogo(banco({ id: 'x', via: 'exato' }), '')).definida).toBe(false);
-    expect((await posDoCatalogo(banco({ id: null }), 'Curso de Bovinocultura')).definida).toBe(false);
-    expect((await posDoCatalogo(banco({ id: 'x', via: 'fuzzy' }), 'Nutricao')).definida).toBe(false);
-    expect((await posDoCatalogo(banco({ id: 'x', via: 'curso_livre' }), 'Cattle Clinic')).definida).toBe(false);
+    expect(await temPosDoCatalogo(banco({ id: 'x', via: 'exato' }), '')).toBe(false);
+    expect(await temPosDoCatalogo(banco({ id: null }), 'Curso de Bovinocultura')).toBe(false);
+    expect(await temPosDoCatalogo(banco({ id: 'x', via: 'fuzzy' }), 'Nutricao')).toBe(false);
+    expect(await temPosDoCatalogo(banco({ id: 'x', via: 'curso_livre' }), 'Cattle Clinic')).toBe(false);
   });
   it('pós do catálogo no cadastro conta; falha na consulta não vira "sem pós"', async () => {
-    expect((await posDoCatalogo(banco({ id: 'x', via: 'alias' }), 'Medicina Integrativa')).definida).toBe(true);
-    expect((await posDoCatalogo(banco(null, { message: 'fora' }), 'Medicina Integrativa')).definida).toBe(true);
+    expect(await temPosDoCatalogo(banco({ id: 'x', via: 'alias' }), 'Medicina Integrativa')).toBe(true);
+    expect(await temPosDoCatalogo(banco(null, { message: 'fora' }), 'Medicina Integrativa')).toBe(true);
   });
   it('a abertura sai uma vez, e não sai para quem pediu para parar ou tem reunião marcada', () => {
     const base = { leadDaEscola: true, agendado: false, pediuParaParar: false, jaFeita: false };

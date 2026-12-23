@@ -1152,16 +1152,15 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
       expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
       expect(fronteiras.enviar.mock.calls.map((c) => c[1])).toEqual([FALA]);
       expect(eventos('fala_em_codigo')[0]).toMatchObject({ motivo: 'fluxo_da_escola' });
-      expect(eventos('audio_da_escola')).toHaveLength(1);
+      expect(eventos('audio_da_escola')).toHaveLength(0);
     });
-    it('formação não aprovada: nem áudio nem cronograma, e a IA responde', async () => {
+    it('formação não aprovada: sem cronograma, e a IA responde', async () => {
       daEscola('ainda estudo, me formo em julho de 2028');
       verifica('REPROVADO_PRAZO');
       fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, output: 'REPROVADO_PRAZO' }));
       fronteiras.chamarPrincipal.mockResolvedValue({ content: [{ type: 'text', text: 'para esta turma precisa estar formado até março.' }] });
       await rodar();
       expect(fronteiras.executar.mock.calls.map((c) => c[1].name)).not.toContain('envia_informacoes');
-      expect(eventos('audio_da_escola')).toHaveLength(0);
       expect(fronteiras.enviar).toHaveBeenCalledOnce();
     });
     it('"agora não": a despedida aprovada desliga o follow-up; com o cronograma, ele volta', async () => {

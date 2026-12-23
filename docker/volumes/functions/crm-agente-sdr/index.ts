@@ -108,7 +108,7 @@ import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
 import { cliqueDoPayload, notaCliqueLigada, notaConviteLigada, notaDosCliques, type Clique } from './cliqueDeBotao.ts';
 import { leadConfirmouConclusao, simPelaConversaLigado, TRECHO_SIM_A_PERGUNTA } from './confirmacaoPelaConversa.ts';
 import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
-import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, ehLeadDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, posDoCatalogo } from './cadastroNaEscola.ts';
+import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, ehLeadDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, temPosDoCatalogo } from './cadastroNaEscola.ts';
 import { linkDaEscolaNaEntrada } from './escolaNaEntrada.ts';
 import { fluxoDaRodada, marcarAberturaDaEscola, rodadaDaEscola, type RodadaDaEscola } from './escolaNaRodada.ts';
 import { anotarAprovacao, ehFalaAgoraNao, entregaDepoisDaAprovacao, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
@@ -533,10 +533,9 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   // Lead da Escola de Especialização (cadastroNaEscola.ts, 21/12/2026): sem pós do catálogo no cadastro, segue o
   // mesmo trilho, com a fala e a nota dele. Não depende da chave: quem o marca é o produto do webhook.
   if (ehLeadDaEscola(lead?.contexto_campanha) && ctx.canal !== 'webchat') ctx.leadDaEscola = true;
-  const posDaEscola = ctx.leadDaEscola ? await posDoCatalogo(supabase, lead?.curso_interesse_original) : null;
-  const escolaSemPos = posDaEscola?.definida === false;
+  const escolaSemPos = ctx.leadDaEscola === true && !await temPosDoCatalogo(supabase, lead?.curso_interesse_original);
   // Quem recebeu o modelo do link segue o fluxo novo (fluxoDaEscola.ts, 23/12/2026); o modelo antigo segue no antigo.
-  if (posDaEscola) ctx.fluxoDaEscola = fluxoDaRodada(lead, posDaEscola.definida ? posDaEscola.nome : null);
+  if (ctx.leadDaEscola) ctx.fluxoDaEscola = fluxoDaRodada(lead);
   if (escolaSemPos || (await chaveDeEnsaioLigada(supabase, 'indicacao_portfolio', telefone)
     && !(await posDoCadastroDefinida(supabase, lead?.curso_interesse_original)))) {
     ctx.semPosDefinida = true;
@@ -1303,24 +1302,25 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const recusouAbertura = recusaDaIndicacao(conteudo);
   const historicoDaAbertura = (ctx.semPosDefinida || ctx.leadDaEscola) ? await carregarHistorico(supabase, remotejid) : null;
   const portfolioJaFoi = historicoDaAbertura ? portfolioJaEnviado(historicoDaAbertura) : true;
-  // ▸ Fluxo do link da Escola (fluxoDaEscola.ts): a pergunta sai pelo código; a resposta dele, escrita, quem lê é a IA.
+  // ▸ Fluxo do link da Escola (fluxoDaEscola.ts): o áudio e a pergunta saem pelo código; a resposta dele, escrita, quem lê é a IA.
+  const audioDaEscola = () => executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [], tel });
   const passoDaEscola: RodadaDaEscola = ctx.fluxoDaEscola && ctx.ficha && !pediuParaParar(conteudo) ? await rodadaDaEscola(supabase, {
     fluxo: ctx.fluxoDaEscola, conversa: ctx, remotejid, itens: preparo.itens ?? [], semPos: ctx.semPosDefinida === true,
     reuniaoMarcada: lead?.agendado === true || marcadaNaAgenda === true, recusou: recusouAbertura, adiou: conviteNaoCabe, portfolioJaFoi,
-    pausada: () => iaPausada(remotejid), tel }) : {};
+    pausada: () => iaPausada(remotejid), audio: audioDaEscola, tel }) : {};
   if (passoDaEscola.fim) {
     tel.registrar('rodada_fim', { voltas_llm: 0, ...passoDaEscola.fim }, Date.now() - inicioRodada);
     return;
   }
-  // A nota do lead sem pós manda oferecer o portfólio: na primeira resposta quem manda é a pergunta do link.
-  if (passoDaEscola.nota) contextoEfetivo = contextoEfetivo.replace(NOTA_SEM_POS_ESCOLA, () => '') + passoDaEscola.nota;
+  let notaDoLink = passoDaEscola.nota;
   const aberturaDaEscola = (!ctx.fluxoDaEscola || passoDaEscola.portfolio === true) && cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, pediuParaParar: pediuParaParar(conteudo), jaFeita: aberturaDaEscolaJaFeita(historicoDaAbertura ?? []) });
   if (aberturaDaEscola || (ctx.semPosDefinida && !ctx.leadDaEscola && !recusouAbertura && !portfolioJaFoi)) {
     // O áudio da Escola vai antes do portfólio (audioDaEscola.ts); sem áudio, o portfólio sai do mesmo jeito.
-    if (aberturaDaEscola) await executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [], tel });
+    if (aberturaDaEscola) await audioDaEscola();
     const envio = await enviarPortfolio(ctx, aberturaDaEscola ? 'portfolio-escola' : 'portfolio-indicacao');
     tel.registrar(aberturaDaEscola ? 'abertura_da_escola' : 'portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
-    if (envio.portfolio_enviado === true) {
+    if (envio.portfolio_enviado !== true) notaDoLink = undefined;
+    else if (!notaDoLink) {
       const falaDaIndicacao = falaDepoisDoPortfolioSemPos(ctx);
       if (!aberturaControlada) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: falaDaIndicacao });
       const enviada = await enviarFala(falaDaIndicacao,
@@ -1330,6 +1330,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       return;
     }
   }
+
+  // A nota do lead sem pós manda oferecer o portfólio, e nesta resposta ele acabou de sair pelo código.
+  if (notaDoLink) contextoEfetivo = contextoEfetivo.replace(NOTA_SEM_POS_ESCOLA, () => '') + notaDoLink;
 
   // ── RETENÇÃO PENDENTE ⇒ DESLIGA AS ESTEIRAS (2026-07-14) ──────────────────
   // Quando o lead demonstra desinteresse, o prompt manda fazer UMA pergunta de
@@ -1504,11 +1507,10 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       }
     }
     // FLUXO DO LINK DA ESCOLA (fluxoDaEscola.ts): a IA conferiu a formação e ela foi aprovada nesta rodada: o código
-    // manda o áudio da Escola e o cronograma com os horários, uma vez.
+    // manda o cronograma com os horários, uma vez.
     const daEscola = ctx.fluxoDaEscola && ficha && !falaEmCodigo && !encerrouPorTool ? entregaDepoisDaAprovacao(ctx.fluxoDaEscola, {
       enviadoEm: ficha.entrada.jornada.cronograma?.enviado_em, reuniaoMarcada: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true }) : null;
     if (daEscola && ctx.fluxoDaEscola) {
-      await executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [], tel });
       const saida = await chamarEmCodigo({ id: `escola_${rodada}_${tel.rodadaId}`, ...daEscola });
       falaEmCodigo = falaProntaDoRetorno(saida) || null;
       motivoDaFalaEmCodigo = 'fluxo_da_escola';

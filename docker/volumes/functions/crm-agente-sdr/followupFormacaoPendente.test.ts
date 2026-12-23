@@ -140,9 +140,9 @@ describe('fora da pendência, a ordem de sempre', () => {
 });
 
 describe('lead da Escola parado na primeira pergunta (23/12/2026)', () => {
-  const PERGUNTA = 'você tem interesse em fazer a pós-graduação em Sanidade Avícola? E já é formado(a)?';
+  const PERGUNTA = 'você já é formado(a)?';
   const h = [{ role: 'user', content: 'Receber meu link' }, { role: 'assistant', content: 'Ana, seu acesso já está liberado' }, { role: 'assistant', content: `Me conta uma coisa: ${PERGUNTA}` }] as any;
-  it('o toque repete a pergunta do interesse, sem falar em horário', () => {
+  it('o toque repete a pergunta, sem falar em horário', () => {
     expect(formacaoPendente({ historico: h, agora: MANHA, nome: 'Ana', jaRetomada: false })).toEqual({ situacao: 'perguntar', comHorario: false, fala: `Ana, ${PERGUNTA}` });
   });
   it('uma vez por ciclo', () => {

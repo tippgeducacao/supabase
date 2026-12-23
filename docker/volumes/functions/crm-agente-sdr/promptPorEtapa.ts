@@ -218,13 +218,14 @@ Objetivo desta resposta: saber qual pós interessou e conferir a formação dele
 const OBJETIVO_DA_QUALIFICACAO = 'saber qual pós interessou e conferir a formação';
 
 /**
- * O mesmo lead no fluxo do link (fluxoDaEscola.ts, 23/12/2026). Aqui a pós vem do cadastro e a pergunta de interesse e
- * formação já saiu pelo sistema, com botões. A IA entra quando ele escreve em vez de tocar, ou quando falta um dado.
+ * O mesmo lead no fluxo do link (fluxoDaEscola.ts, 23/12/2026). Aqui a pós vem do cadastro; o áudio, que pergunta o
+ * interesse, e a pergunta da formação já saíram pelo sistema. A IA lê o que ele responde.
  */
 export const BLOCO_QUALIFICACAO_DO_LINK = `## ETAPA: QUALIFICAÇÃO
 Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado. A conversa com o monitor vem depois.
-- Ele se cadastrou para as aulas gratuitas da Escola de Especialização. O sistema já mandou o link de acesso (${LINK_DA_ESCOLA}) e a pergunta: tem interesse na pós do cadastro e já é formado? Não conseguiu entrar: mande o link de novo.
-- Tem interesse e ainda não disse a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
+- Ele se cadastrou para as aulas gratuitas da Escola de Especialização. O sistema já mandou o link de acesso (${LINK_DA_ESCOLA}), um áudio perguntando se ele tem interesse em conhecer as pós, e a pergunta: já é formado(a)? Não conseguiu entrar: mande o link de novo.
+- O áudio fala em portfólio. O material dele é o cronograma da pós do cadastro, que sai com a formação aprovada.
+- Ainda não disse a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
 - Ainda estuda: "Qual curso vc faz e quando se forma?"
 - Respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós. Aprovada, o sistema envia o cronograma e dois horários em seguida: essa mensagem não é sua.
 - Quer outra pós: consulta_pos_disponiveis com trocar_para. A pós que ele diz na conversa vale mais que a do cadastro.
@@ -265,7 +266,7 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
       : conclusaoConferida
         ? 'ainda não conferida para esta pós. A conclusão da graduação já foi conferida (ele já teve reunião com a equipe): não pergunte se ele concluiu'
           + (graduacaoGuardada ? `. A graduação dele já está guardada (${graduacaoGuardada}): não pergunte qual é, a verificação de compatibilidade usa esse dado` : '')
-        // A pergunta da Escola ("e já é formado(a)?") não cita a graduação do cadastro: sem isto a IA perguntava qual é.
+        // A pergunta da Escola ("você já é formado(a)?") não cita a graduação do cadastro: sem isto a IA perguntava qual é.
         : qualificarAntes === 'link' && conclusaoDita && graduacaoGuardada
           ? `ainda não conferida para esta pós. Ele já disse que concluiu, e a graduação está guardada (${graduacaoGuardada}): não pergunte qual é, a verificação de compatibilidade usa esse dado`
           : 'ainda não conferida';

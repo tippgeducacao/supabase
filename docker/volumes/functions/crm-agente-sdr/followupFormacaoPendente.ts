@@ -113,8 +113,8 @@ export function formacaoPendente(o: {
 }): FormacaoPendente | null {
   const ultima = ultimaFalaSemResposta(o.historico);
   if (!ultima) return null;
-  // Lead da Escola parado na primeira pergunta (fluxoDaEscola.ts): ela junta interesse e formação, e ele ainda não
-  // disse que quer a pós. O toque repete a pergunta dela; falar em horário aqui pula o interesse.
+  // Lead da Escola parado na primeira pergunta (fluxoDaEscola.ts): ele ainda não respondeu ao áudio nem disse que quer
+  // a pós. O toque repete a pergunta; falar em horário aqui pula o interesse.
   const daEscola = perguntaDaEscolaNaFala(ultima.nossa);
   if (daEscola) return o.jaRetomada ? { situacao: 'aguardando' } : { situacao: 'perguntar', comHorario: false, fala: `${o.nome ? `${o.nome}, ` : ''}${daEscola}` };
   const frase = perguntaDeGraduacaoNaFala(ultima.nossa);

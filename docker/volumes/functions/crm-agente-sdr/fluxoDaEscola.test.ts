@@ -2,14 +2,16 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   anotarAprovacao, cabeOLink, cronogramaJaFoi, ehBotaoDoLink, ehFalaAgoraNao, entregaDepoisDaAprovacao, estadoDaEscola, FALA_AGORA_NAO, falaDoLink, lerLeva, LINK_DA_ESCOLA,
-  passoDaEscola, perguntaDaEscola, perguntaDaEscolaNaFala, retornoDaEntrega, textoDoLead, type FluxoDaEscola,
+  notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, perguntaDaEscolaNaFala, retornoDaEntrega, textoDoLead, type FluxoDaEscola,
 } from './fluxoDaEscola';
+import { TRANSCRICAO_DO_AUDIO_DA_ESCOLA } from './audioDaEscola';
+import { FALA_DEPOIS_DO_PORTFOLIO_ESCOLA } from './cadastroNaEscola';
 import { falaProntaDoRetorno } from './pedidoDeValor';
 
 const estado = { modelo_id: 'wamid.1', modelo_em: '2026-12-23T12:00:00Z' };
 const leva = (...falas: string[]) => lerLeva(falas.map((mensagem) => ({ mensagem })));
 const o = { reuniaoMarcada: false, semPos: false, recusou: false, adiou: false, portfolioJaFoi: false };
-const fluxo = (extra: Partial<FluxoDaEscola> = {}): FluxoDaEscola => ({ ...estado, pergunta: perguntaDaEscola('PÓS | SANIDADE AVÍCOLA'), ...extra });
+const fluxo = (extra: Partial<FluxoDaEscola> = {}): FluxoDaEscola => ({ ...estado, ...extra });
 
 describe('os textos aprovados em 23/12/2026', () => {
   it('o link, com e sem nome', () => {
@@ -18,10 +20,10 @@ describe('os textos aprovados em 23/12/2026', () => {
     expect(falaDoLink('GUSTAVO')).toMatch(/^Gustavo, seu/);
     expect(falaDoLink('ana')).toMatch(/^Ana, seu/);
   });
-  it('a pergunta leva a pós do cadastro, escrita como gente escreve', () => {
-    expect(perguntaDaEscola('PÓS | SANIDADE AVÍCOLA')).toBe('Me conta uma coisa: você tem interesse em fazer a pós-graduação em Sanidade Avícola? E já é formado(a)?');
-    expect(perguntaDaEscola('PÓS | REPRODUÇÃO, NUTRIÇÃO E GESTÃO DE BOVINOS (3EM1)')).toContain('em Reprodução, Nutrição e Gestão de Bovinos?');
-    expect(perguntaDaEscola(null)).toBe('Me conta uma coisa: você tem interesse em fazer uma pós-graduação? E já é formado(a)?');
+  // "O áudio já pergunta se a pessoa tem interesse, vamos perguntar duas vezes?" (Gustavo, 23/12/2026)
+  it('o áudio pergunta o interesse; por escrito vai só a formação', () => {
+    expect(TRANSCRICAO_DO_AUDIO_DA_ESCOLA).toContain('é do teu interesse conhecer?');
+    expect(PERGUNTA_DA_ESCOLA).toBe('Me conta uma coisa: você já é formado(a)?');
   });
   it('a despedida do "agora não" é reconhecida; o convite para os cursos gratuitos no meio da conversa, não', () => {
     expect(ehFalaAgoraNao(FALA_AGORA_NAO)).toBe(true);
@@ -72,12 +74,17 @@ describe('o passo da rodada', () => {
     const aberta = { ...estado, aberta_em: '2026-12-23T12:31:00Z' };
     for (const fala of ['tenho sim, sou veterinária', 'sim, mas ainda estudo', 'agora não', 'sim']) expect(passoDaEscola(aberta, leva(fala), o)).toBe('conversa');
   });
-  it('sem pós no cadastro: o portfólio, uma vez', () => {
+  it('sem pós no cadastro: o portfólio logo depois do link, uma vez', () => {
     const aberta = { ...estado, aberta_em: '2026-12-23T12:31:00Z' };
-    expect(passoDaEscola(aberta, leva('sim, sou formado'), { ...o, semPos: true })).toBe('portfolio');
+    for (const fala of ['Receber meu link', 'oi', 'as aulas são online?']) expect(passoDaEscola(estado, leva(fala), { ...o, semPos: true }), fala).toBe('portfolio');
+    expect(passoDaEscola(aberta, leva('Receber meu link'), { ...o, semPos: true, portfolioJaFoi: true })).toBe('so_o_link');
     // Adiou ou ainda estuda (a leitura da mensagem): a IA responde antes de qualquer portfólio.
     expect(passoDaEscola(aberta, leva('agora não'), { ...o, semPos: true, adiou: true })).toBe('conversa');
     expect(passoDaEscola(aberta, leva('gostei da de felinos'), { ...o, semPos: true, portfolioJaFoi: true })).toBe('conversa');
+  });
+  it('a nota da IA: responde o que ele trouxe e fecha com a fala do caminho dele', () => {
+    expect(notaDaPrimeiraResposta('ia_pergunta')).toContain(`"${PERGUNTA_DA_ESCOLA}"`);
+    expect(notaDaPrimeiraResposta('portfolio')).toContain(`"${FALA_DEPOIS_DO_PORTFOLIO_ESCOLA}"`);
   });
   it('com reunião marcada o link basta, e a conversa segue sem a pergunta', () => {
     expect(passoDaEscola(estado, leva('Receber acesso'), { ...o, reuniaoMarcada: true })).toBe('so_o_link');
@@ -141,8 +148,8 @@ describe('o estado', () => {
     expect(estadoDaEscola(null)).toBeNull();
   });
   it('a pergunta é reconhecida na fala, para o follow-up', () => {
-    expect(perguntaDaEscolaNaFala(perguntaDaEscola('PÓS | SANIDADE AVÍCOLA'))).toBe('você tem interesse em fazer a pós-graduação em Sanidade Avícola? E já é formado(a)?');
-    expect(perguntaDaEscolaNaFala('e já é formado(a)?')).toBe('');
+    expect(perguntaDaEscolaNaFala(PERGUNTA_DA_ESCOLA)).toBe('você já é formado(a)?');
+    expect(perguntaDaEscolaNaFala('vc já concluiu a graduação em medicina veterinária?')).toBe('');
   });
 });
 

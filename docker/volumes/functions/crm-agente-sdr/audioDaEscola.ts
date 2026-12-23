@@ -1,9 +1,10 @@
 // O áudio do lead da Escola de Especialização (gravações entregues pelo Gustavo: a masculina em 21/12/2026, a feminina
 // em 22/12, para o número da Flávia).
 //
-// Sai logo antes do material: do portfólio, para quem não tem pós definida (cadastroNaEscola.ts), e do cronograma, para
-// quem já escolheu a pós e teve a formação aprovada (fluxoDaEscola.ts). O áudio dá os parabéns pela inscrição, conta
-// que há pós-graduação e avisa que o portfólio vem em seguida. Falar em portfólio e mandar o cronograma é decisão do
+// Sai na primeira resposta do lead: antes do portfólio, para quem não tem pós definida (cadastroNaEscola.ts), e antes da
+// pergunta da formação, para quem já escolheu a pós (escolaNaRodada.ts). O áudio dá os parabéns pela inscrição, conta que
+// há pós-graduação, pergunta se ele tem interesse em conhecer e avisa do portfólio. Por perguntar o interesse, ele vem
+// antes da pergunta escrita, que por isso é só a da formação. Falar em portfólio e mandar o cronograma é decisão do
 // Gustavo (23/12/2026).
 //
 //   - a voz é a do número (`crm_whatsapp_accounts.voz_do_audio`). Número sem voz cadastrada segue sem áudio: o
@@ -19,8 +20,8 @@ import { gravarMensagem, type Msg } from './historico.ts';
 import { ehTelefoneDeTeste } from './limparTeste.ts';
 
 export const ARQUIVO_DO_AUDIO_DA_ESCOLA: Record<VozDoAudio, string> = { masculina: 'escola-masculina.ogg', feminina: 'escola-feminina.ogg' };
-/** Tempo entre o áudio e o material, para chegarem na ordem. */
-export const ESPERA_ANTES_DO_MATERIAL_MS = 4000;
+/** Tempo entre o áudio e o que vem depois dele, para chegarem na ordem. */
+export const ESPERA_DEPOIS_DO_AUDIO_MS = 4000;
 
 export const MARCA_DO_AUDIO_DA_ESCOLA = '[áudio da Escola de Especialização enviado ao lead]';
 /** O que o áudio diz: a IA não ouve o arquivo. As duas gravações dizem a mesma coisa. */
@@ -38,7 +39,7 @@ export function audioDaEscolaJaEnviado(historico: readonly Msg[]): boolean {
 
 export type ResultadoDoAudioDaEscola = { enviado: true } | { enviado: false; motivo: string; erro?: string };
 
-/** Manda o áudio e registra o que ele diz. Falha aqui nunca segura o material. */
+/** Manda o áudio e registra o que ele diz. Falha aqui nunca segura o que vem depois. */
 export async function enviarAudioDaEscola(o: {
   historico: readonly Msg[];
   voz: () => Promise<VozDoAudio | null>;
@@ -62,11 +63,11 @@ export async function enviarAudioDaEscola(o: {
   // O lead já tem o áudio: falha no registro não desfaz o envio.
   try { await o.registrarAudio(`${MARCA_DO_AUDIO_DA_ESCOLA} ${TRANSCRICAO_DO_AUDIO_DA_ESCOLA}`); }
   catch (e) { console.error('[crm-agente-sdr] áudio da Escola (histórico):', (e as Error)?.message ?? e); }
-  await (o.esperar ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(ESPERA_ANTES_DO_MATERIAL_MS);
+  await (o.esperar ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(ESPERA_DEPOIS_DO_AUDIO_MS);
   return { enviado: true };
 }
 
-/** O que o index.ts chama, logo antes do portfólio ou do cronograma do lead da Escola. */
+/** O que o index.ts chama na primeira resposta ao lead da Escola. */
 export async function executarAudioDaEscola(supabase: Parameters<typeof vozDoNumero>[0], o: {
   ctx: Parameters<typeof mandarAudioGravado>[0]; remotejid: string; historico: readonly Msg[]; tel: Pick<Telemetria, 'registrar'>;
 }): Promise<ResultadoDoAudioDaEscola> {

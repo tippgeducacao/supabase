@@ -75,21 +75,19 @@ describe('áudio do lead da Escola (21/12/2026)', () => {
   });
   it('na rodada: áudio, depois portfólio, depois a pergunta', () => {
     const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
-    const iAudio = fonte.indexOf('if (aberturaDaEscola) await executarAudioDaEscola(supabase, {');
+    const iAudio = fonte.indexOf('if (aberturaDaEscola) await audioDaEscola();');
     const iPortfolio = fonte.indexOf("await enviarPortfolio(ctx, aberturaDaEscola ? 'portfolio-escola'");
     const iPergunta = fonte.indexOf('falaDepoisDoPortfolioSemPos(ctx)', iPortfolio);
     expect(iAudio).toBeGreaterThan(0);
     expect(iPortfolio).toBeGreaterThan(iAudio);
     expect(iPergunta).toBeGreaterThan(iPortfolio);
   });
-  // Gustavo, 23/12/2026: quem já escolheu a pós também recebe o áudio, seguido do cronograma.
-  it('com a pós escolhida: áudio e, em seguida, o cronograma', () => {
+  // Gustavo, 23/12/2026: o áudio já pergunta o interesse. Para quem escolheu a pós ele sai antes da pergunta escrita
+  // (escolaNaEntrada.test.ts, "a rodada"), e o cronograma vai sozinho.
+  it('com a pós escolhida, o áudio não sai de novo junto do cronograma', () => {
     const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
-    const iEntrega = fonte.indexOf('if (daEscola && ctx.fluxoDaEscola) {');
-    const iAudio = fonte.indexOf('await executarAudioDaEscola(supabase, {', iEntrega);
-    const iCronograma = fonte.indexOf('await chamarEmCodigo({ id: `escola_', iEntrega);
-    expect(iEntrega).toBeGreaterThan(0);
-    expect(iAudio).toBeGreaterThan(iEntrega);
-    expect(iCronograma).toBeGreaterThan(iAudio);
+    expect(fonte.match(/executarAudioDaEscola\(/g)).toHaveLength(1);
+    const entrega = fonte.slice(fonte.indexOf('if (daEscola && ctx.fluxoDaEscola) {'));
+    expect(entrega.slice(0, entrega.indexOf('continue;'))).not.toContain('audioDaEscola');
   });
 });
