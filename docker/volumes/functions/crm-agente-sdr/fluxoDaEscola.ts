@@ -166,7 +166,7 @@ export function retornoDaEntrega(retorno: Record<string, unknown>, horarios: rea
   const base = { ...retorno, entrega_da_escola: true, ...(horarios.length ? { slots_raw: slotsDe(horarios) } : {}) };
   return comPergunta
     ? { ...base, resultado: 'O cronograma foi enviado agora. O lead ainda não recebeu a fala do envio: é você quem escreve.',
-      instrucao: `Responda em uma frase o que mais ele trouxe na mensagem. Depois diga, com estas palavras: "${fala}"` }
+      instrucao: `Se ele pediu o portfólio, envie agora com envia_informacoes (conteudo e curso_escolhido = "portfolio"). Responda em uma frase o que mais ele trouxe na mensagem. Depois diga, com estas palavras: "${fala}"` }
     : { ...base, resultado: 'O cronograma foi enviado e o sistema respondeu ao lead com a fala do envio e o convite.',
       fala_pronta: fala, instrucao: 'A fala acima já foi enviada ao lead pelo sistema: não a repita.' };
 }

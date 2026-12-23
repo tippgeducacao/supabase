@@ -224,7 +224,6 @@ const OBJETIVO_DA_QUALIFICACAO = 'saber qual pós interessou e conferir a forma�
 export const BLOCO_QUALIFICACAO_DO_LINK = `## ETAPA: QUALIFICAÇÃO
 Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado. A conversa com o monitor vem depois.
 - Ele se cadastrou para as aulas gratuitas da Escola de Especialização. O sistema já mandou o link de acesso (${LINK_DA_ESCOLA}), um áudio perguntando se ele tem interesse em conhecer as pós, e a pergunta: já é formado(a)? Não conseguiu entrar: mande o link de novo.
-- O áudio fala em portfólio. O material dele é o cronograma da pós do cadastro, que sai com a formação aprovada.
 - Ainda não disse a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
 - Ainda estuda: "Qual curso vc faz e quando se forma?"
 - Respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós. Aprovada, o sistema envia o cronograma e dois horários em seguida: essa mensagem não é sua.

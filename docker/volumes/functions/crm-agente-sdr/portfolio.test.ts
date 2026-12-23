@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { notaDoCadastroNaEscola } from './cadastroNaEscola';
 import { bloqueioCronograma, SCRIPT_ANTES_DO_PORTFOLIO, type AvaliacaoFicha } from './fichaAtendimento';
 import { AGENTE_AULA } from './prompts-aula';
 
@@ -32,6 +34,22 @@ describe('envio do portfólio', () => {
     const r = await enviarPortfolio(ctx as any, 'tu_2', enviar as any);
     expect(r).toMatchObject({ portfolio_enviado: false, status: 'falhou' });
     expect(String(r.resultado)).toContain('NÃO foi enviado');
+  });
+
+  // "Não tenho o portfólio completo para enviar agora": isso não pode (Gustavo, 23/12/2026). O áudio da Escola promete o PDF.
+  it('lead da Escola que já tem pós: o portfólio sai e a conversa segue, sem recomeçar pela escolha da pós', async () => {
+    const enviar = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+    const comPos = await enviarPortfolio({ ...ctx, leadDaEscola: true } as any, 'tu_4', enviar as any);
+    expect(comPos).toMatchObject({ portfolio_enviado: true });
+    expect(String(comPos.resultado)).toContain('siga de onde a conversa estava');
+    expect(String(comPos.resultado)).not.toContain('qual delas mais chama');
+    const semPos = await enviarPortfolio({ ...ctx, leadDaEscola: true, semPosDefinida: true } as any, 'tu_5', enviar as any);
+    expect(String(semPos.resultado)).toContain('qual delas mais chama a sua atenção?');
+  });
+  it('lead da Escola: a IA sabe que pode mandar, e a trava da graduação não segura o portfólio', () => {
+    expect(notaDoCadastroNaEscola({ persona: 'escola' })).toContain('envie na hora com envia_informacoes (conteudo e curso_escolhido = "portfolio")');
+    const fonte = readFileSync(new URL('./tools.ts', import.meta.url), 'utf8');
+    expect(fonte).toContain('if (ctx.ficha && !(ehPortfolio && (ctx.semPosDefinida || ctx.leadDaEscola))) {');
   });
 
   it('no webchat não tenta mandar PDF', async () => {

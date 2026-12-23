@@ -1723,7 +1723,8 @@ export async function executarTool(
         let valorLiberado = false;
         // Lead da Escola com a formação aprovada nesta rodada (fluxoDaEscola.ts): é a entrega do cronograma, uma vez.
         let entregaDaEscola = false;
-        if (ctx.ficha && !(ehPortfolio && ctx.semPosDefinida)) {
+        // O áudio da Escola promete o portfólio: para o lead dela, ele sai sem a trava da graduação (Gustavo, 23/12/2026).
+        if (ctx.ficha && !(ehPortfolio && (ctx.semPosDefinida || ctx.leadDaEscola))) {
           const ficha = fichaAntes = await carregarFicha(supabase, ctx);
           entregaDaEscola = Boolean(ctx.fluxoDaEscola?.aprovadaPara) && !ehPortfolio && !ctx.soInformar && ficha?.entrada.agendado !== true
             && !cronogramaJaFoi(ctx.fluxoDaEscola!, ficha?.entrada.jornada.cronograma?.enviado_em);

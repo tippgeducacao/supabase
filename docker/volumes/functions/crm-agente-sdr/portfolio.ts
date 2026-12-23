@@ -49,7 +49,15 @@ export function passoAulaSemPos(input: Record<string, unknown> | null | undefine
 }
 
 /** O retorno da tool — o mesmo texto no executor real e no simulador. */
-export function resultadoPortfolio(id: string, envio: EnvioPortfolio, fala = FALA_DEPOIS_DO_PORTFOLIO): Record<string, unknown> {
+export function resultadoPortfolio(id: string, envio: EnvioPortfolio, fala: string | null = FALA_DEPOIS_DO_PORTFOLIO): Record<string, unknown> {
+  // Lead da Escola que já tem uma pós e pediu o portfólio (23/12/2026): é um material a mais, a conversa não recomeça.
+  if (envio.ok && !fala) {
+    return {
+      id, portfolio_enviado: true,
+      resultado: 'O portfólio (PDF com todas as pós e MBAs da PPGVET) foi enviado ao lead. Diga em uma frase que ele está aqui na conversa '
+        + 'e siga de onde a conversa estava, com a mesma pós, a não ser que ele escolha outra.',
+    };
+  }
   if (envio.ok) {
     return {
       id, portfolio_enviado: true,
@@ -94,5 +102,5 @@ export async function enviarPortfolio(ctx: CtxConversa, id: string, enviar: type
     envio = { ok: false, erro: (e as Error)?.message ?? String(e) };
     console.error(`[crm-agente-sdr] portfólio não saiu para ${ctx.telefone}: ${envio.erro}`);
   }
-  return resultadoPortfolio(id, envio, ctx.semPosDefinida || ctx.leadDaEscola ? falaDepoisDoPortfolioSemPos(ctx) : FALA_DEPOIS_DO_PORTFOLIO);
+  return resultadoPortfolio(id, envio, ctx.semPosDefinida ? falaDepoisDoPortfolioSemPos(ctx) : ctx.leadDaEscola ? null : FALA_DEPOIS_DO_PORTFOLIO);
 }
