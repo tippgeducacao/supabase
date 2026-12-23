@@ -257,7 +257,7 @@ const OBJETIVO: Record<Etapa, string> = {
 const NOME_DA_ETAPA: Record<Etapa, string> = { abordagem: 'abordagem', convite: 'convite', agendamento: 'agendamento', reuniao_marcada: 'reunião marcada' };
 
 /** A SITUAÇÃO DO ATENDIMENTO: só fatos, gerados pelo código a cada volta. */
-export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false, graduacaoGuardada = '', qualificarAntes: QualificarAntes = false): string {
+export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false, graduacaoGuardada = '', qualificarAntes: QualificarAntes = false, conclusaoDita = false): string {
   const formacao = l.formacao === 'aprovada'
     ? conferidaNaReuniao ? 'aprovada para esta pós (já conferida: ele participou de uma reunião desta pós)' : 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
     : perguntaDeFormacao
@@ -265,7 +265,10 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
       : conclusaoConferida
         ? 'ainda não conferida para esta pós. A conclusão da graduação já foi conferida (ele já teve reunião com a equipe): não pergunte se ele concluiu'
           + (graduacaoGuardada ? `. A graduação dele já está guardada (${graduacaoGuardada}): não pergunte qual é, a verificação de compatibilidade usa esse dado` : '')
-        : 'ainda não conferida';
+        // A pergunta da Escola ("e já é formado(a)?") não cita a graduação do cadastro: sem isto a IA perguntava qual é.
+        : qualificarAntes === 'link' && conclusaoDita && graduacaoGuardada
+          ? `ainda não conferida para esta pós. Ele já disse que concluiu, e a graduação está guardada (${graduacaoGuardada}): não pergunte qual é, a verificação de compatibilidade usa esse dado`
+          : 'ainda não conferida';
   const reuniao = l.reuniao_marcada === true ? 'há reunião marcada' : l.reuniao_marcada === false ? 'não há reunião marcada' : 'não foi possível ler a agenda agora';
   const dados = dadosColetados && Object.keys(dadosColetados).length ? `\nDados coletados (não são um roteiro): ${JSON.stringify(dadosColetados)}` : '';
   return '[SITUAÇÃO DO ATENDIMENTO — gerada pelo sistema, não é fala do lead]\n'
@@ -372,6 +375,8 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   graduacaoGuardada?: string;
   /** Ele compareceu a uma reunião de outra pós: a conclusão não se pergunta; a compatibilidade ainda se confere. */
   conclusaoConferida?: boolean;
+  /** Ele disse, nesta conversa ou no cadastro, que concluiu a graduação (fichaAtendimento.ts, graduacaoConcluida). */
+  conclusaoDita?: boolean;
   /** Recontato no motor por etapa (recontatoPorEtapa.ts): ele já teve reunião marcada e faltou. */
   reuniaoAnterior?: boolean;
   /** O momento da rodada (áudio de abertura saindo, ou lead que recusou/adiou): muda o bloco da etapa. */
@@ -386,5 +391,5 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
   const qualificarAntes: QualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente'
     && (d.fluxoDoLink ? 'link' : 'portfolio');
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada'), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes) };
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada'), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes, d.conclusaoDita === true) };
 }

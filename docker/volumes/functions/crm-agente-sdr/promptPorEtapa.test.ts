@@ -57,8 +57,17 @@ describe('lead da Escola: qualifica antes do convite (21/12/2026)', () => {
     expect(v.checkpoint).toContain('saber se ele tem interesse na pós e se já é formado');
     expect(voltaPorEtapa(conversa, { ...escola, fluxoDoLink: true, formacaoConferida: true }).bloco).toContain('## ETAPA: ABORDAGEM');
   });
+  it('disse "já sou formado" e a graduação está no cadastro: a IA recebe a graduação e não pergunta qual é', () => {
+    const disse = { ...escola, perguntaDeFormacao: null, fluxoDoLink: true, conclusaoDita: true };
+    const s = voltaPorEtapa(conversa, { ...disse, graduacaoGuardada: 'Medicina Veterinária' }).checkpoint;
+    expect(s).toContain('a graduação está guardada (Medicina Veterinária): não pergunte qual é');
+    // Sem a graduação guardada, ou sem ele ter dito que concluiu, a pergunta segue.
+    expect(voltaPorEtapa(conversa, { ...disse, graduacaoGuardada: '' }).checkpoint).toContain('Formação: ainda não conferida\n');
+    expect(voltaPorEtapa(conversa, { ...disse, conclusaoDita: false, graduacaoGuardada: 'Medicina Veterinária' }).checkpoint).toContain('Formação: ainda não conferida\n');
+  });
   it('a rodada diz ao prompt que o lead é da Escola', () => {
     const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+    expect(fonte).toContain('conclusaoDita: ficha?.avaliacao.graduacaoConcluida === true,');
     expect(fonte).toContain('leadDaEscola: ctx.leadDaEscola === true,');
     expect(fonte).toContain('if (!ctx.leadDaEscola && await coletaFatoAntesDoConviteLigada(');
   });

@@ -1537,6 +1537,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       perguntaDeFormacao: perguntaDeFormacaoPronta ? perguntaProntaDaFicha(ficha?.avaliacao) : null,
       formacaoConferida: ficha?.avaliacao.formacaoConferidaNaReuniao === true,
       conclusaoConferida: ficha?.avaliacao.conclusaoConferidaNaReuniao === true,
+      conclusaoDita: ficha?.avaliacao.graduacaoConcluida === true,
       graduacaoGuardada: String(ficha?.entrada.jornada.coleta?.graduacao || ficha?.avaliacao.profissao || ficha?.entrada.graduacaoSalva || ''),
       reuniaoAnterior: preparo.recontatoPorEtapa,
       momento: audioDeAbertura.previsto ? 'audio' : conviteNaoCabe ? 'sem_convite' : null,
