@@ -32,4 +32,6 @@ export const EMENTA_SIGLA_TO_SLUG: Record<string, string> = {
   cbeap: "comportamento-e-bem-estar-animal-enfase-em-producao-animal",
   // Lançamento de dez/2026 (site.ppgvet.com.br/pos-mf, 22/12/2026).
   mf: "medicina-felina",
+  // Pós nova no site da PPG (site.ppgeducacao.com.br/pos-cmam, 23/12/2026).
+  cmam: "cannabis-medicinal-para-atuacao-multiprofissional",
 };
