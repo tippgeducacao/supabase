@@ -13,10 +13,10 @@ const fluxo = (extra: Partial<FluxoDaEscola> = {}): FluxoDaEscola => ({ ...estad
 
 describe('os textos aprovados em 23/12/2026', () => {
   it('o link, com e sem nome', () => {
-    expect(falaDoLink('Ana')).toBe(`Prontinho Ana, seu acesso à Escola de Especialização já está liberado, é só entrar por aqui: ${LINK_DA_ESCOLA}`);
-    expect(falaDoLink('')).toMatch(/^Prontinho, seu acesso/);
-    expect(falaDoLink('GUSTAVO')).toMatch(/^Prontinho Gustavo, /);
-    expect(falaDoLink('ana')).toMatch(/^Prontinho Ana, /);
+    expect(falaDoLink('Ana')).toBe(`Ana, seu acesso à Escola de Especialização já está liberado, é só entrar por aqui: ${LINK_DA_ESCOLA}`);
+    expect(falaDoLink('')).toMatch(/^Seu acesso/);
+    expect(falaDoLink('GUSTAVO')).toMatch(/^Gustavo, seu/);
+    expect(falaDoLink('ana')).toMatch(/^Ana, seu/);
   });
   it('a pergunta leva a pós do cadastro, escrita como gente escreve', () => {
     expect(perguntaDaEscola('PÓS | SANIDADE AVÍCOLA')).toBe('Me conta uma coisa: você tem interesse em fazer a pós-graduação em Sanidade Avícola? E já é formado(a)?');
