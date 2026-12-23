@@ -94,6 +94,27 @@ async function queryGAQL(
   return rows;
 }
 
+// ⚠️ A resposta é 200 `ok:true` mesmo quando TODAS as contas falham (o erro fica em
+// `resumo[].erro`) — por isso o cron fica "succeeded" com a sincronização parada. De 16/11 a
+// 23/12/2026 o refresh_token ficou revogado e o painel mostrou "R$ 0,00 Google" por 37 dias
+// sem aviso. Desde 23/12 cada conta grava aqui o resultado, e a tela (RPC mkt_google_ads_saude)
+// avisa quando a última busca boa tem mais de 3 h. Falha ao gravar não derruba a sincronização.
+async function registrarSituacao(
+  supabase: ReturnType<typeof createClient>,
+  contaId: string,
+  erro: string | null,
+): Promise<void> {
+  const agora = new Date().toISOString();
+  const campos: Record<string, unknown> = { sync_tentativa_em: agora, sync_erro: erro ? erro.slice(0, 1000) : null };
+  if (!erro) campos.sync_ok_em = agora;
+  try {
+    const { error } = await supabase.from("google_accounts").update(campos).eq("id", contaId);
+    if (error) console.error("sync-google-ads: não gravou a situação da conta", error.message);
+  } catch (e) {
+    console.error("sync-google-ads: não gravou a situação da conta", err(e));
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   // Só o cron (chave de serviço): troca o refresh_token do Google Ads e gasta a cota do developer token.
@@ -194,8 +215,10 @@ Deno.serve(async (req) => {
           if (error) throw error;
         }
         resumo.push({ conta: customerId, campanhas: campaigns.length, dias_x_campanha: insights.length, ok: true });
+        await registrarSituacao(supabase, acc.id, null);
       } catch (e) {
         resumo.push({ conta: customerId, ok: false, erro: err(e) });
+        await registrarSituacao(supabase, acc.id, err(e));
       }
     }
 
