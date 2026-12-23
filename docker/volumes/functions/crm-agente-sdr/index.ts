@@ -1509,7 +1509,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     // FLUXO DO LINK DA ESCOLA (fluxoDaEscola.ts): a IA conferiu a formação e ela foi aprovada nesta rodada: o código
     // manda o cronograma com os horários, uma vez.
     const daEscola = ctx.fluxoDaEscola && ficha && !falaEmCodigo && !encerrouPorTool ? entregaDepoisDaAprovacao(ctx.fluxoDaEscola, {
-      enviadoEm: ficha.entrada.jornada.cronograma?.enviado_em, reuniaoMarcada: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true }) : null;
+      enviadoEm: ficha.entrada.jornada.cronograma?.enviado_em, reuniaoMarcada: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true,
+      quebraEm: ficha.entrada.jornada.valor?.quebra_em, inicioRodada: ctx.ficha?.inicioRodada }) : null;
     if (daEscola && ctx.fluxoDaEscola) {
       const saida = await chamarEmCodigo({ id: `escola_${rodada}_${tel.rodadaId}`, ...daEscola });
       falaEmCodigo = falaProntaDoRetorno(saida) || null;

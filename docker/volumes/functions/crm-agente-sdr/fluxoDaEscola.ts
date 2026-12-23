@@ -135,18 +135,27 @@ export const notaDaPrimeiraResposta = (passo: 'ia_pergunta' | 'portfolio'): stri
   + `Responda em uma ou duas frases o que ele trouxe e termine com esta fala, do jeito que está: "${passo === 'portfolio' ? FALA_DEPOIS_DO_PORTFOLIO_ESCOLA : PERGUNTA_DA_ESCOLA}"`;
 
 // ── A entrega do cronograma ─────────────────────────────────────────────────
-/** O que a verificação de formação devolveu à IA. */
+/**
+ * O que a verificação de formação devolveu à IA. A pós é a que foi CONFERIDA (o nome do catálogo): o nome que a verificação
+ * devolve é o curto da matriz, e "Cannabis Medicinal" é também um curso livre: o envio parava para perguntar qual dos dois.
+ */
 export function anotarAprovacao(f: FluxoDaEscola, ferramenta: string, input: unknown, saida: Record<string, unknown> | null | undefined): void {
   if (ferramenta !== 'verificar_compatibilidade_curso' || saida?.output !== 'APROVADO') return;
-  f.aprovadaPara = String(saida.curso_solicitado || (input as { curso_interesse?: unknown } | null)?.curso_interesse || '').trim() || undefined;
+  f.aprovadaPara = String((input as { curso_interesse?: unknown } | null)?.curso_interesse || saida.curso_solicitado || '').trim() || undefined;
 }
 /** O cronograma já saiu depois deste cadastro? O de um atendimento antigo não conta. */
 export const cronogramaJaFoi = (f: EstadoDaEscola, enviadoEm: string | null | undefined): boolean =>
   Boolean(enviadoEm) && Date.parse(String(enviadoEm)) >= Date.parse(f.modelo_em);
 
 /** Formação aprovada nesta rodada: o envio do cronograma, que o código chama uma vez. null = a vez é da IA. */
-export function entregaDepoisDaAprovacao(f: FluxoDaEscola, o: { enviadoEm?: string | null; reuniaoMarcada: boolean }): { name: string; input: Record<string, unknown> } | null {
+export function entregaDepoisDaAprovacao(f: FluxoDaEscola, o: {
+  enviadoEm?: string | null; reuniaoMarcada: boolean;
+  /** Quando saiu a resposta ao primeiro pedido de valor (pedidoDeValor.ts), e quando esta rodada começou. */
+  quebraEm?: string | null; inicioRodada?: string;
+}): { name: string; input: Record<string, unknown> } | null {
   if (!f.aprovadaPara || f.entregue || o.reuniaoMarcada || cronogramaJaFoi(f, o.enviadoEm)) return null;
+  // Ele pediu o valor nesta mensagem: a resposta é a do primeiro pedido, que já leva os horários e não leva o cronograma.
+  if (o.quebraEm && o.inicioRodada && o.quebraEm >= o.inicioRodada) return null;
   f.entregue = true;
   return { name: 'envia_informacoes', input: { conteudo: 'cronograma', curso_escolhido: f.aprovadaPara } };
 }

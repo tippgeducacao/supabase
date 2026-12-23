@@ -6,6 +6,7 @@ import {
 } from './fluxoDaEscola';
 import { TRANSCRICAO_DO_AUDIO_DA_ESCOLA } from './audioDaEscola';
 import { FALA_DEPOIS_DO_PORTFOLIO_ESCOLA } from './cadastroNaEscola';
+import { consultarCursosLivresVenda } from './cursosLivresVenda';
 import { falaProntaDoRetorno } from './pedidoDeValor';
 
 const estado = { modelo_id: 'wamid.1', modelo_em: '2026-12-23T12:00:00Z' };
@@ -100,9 +101,20 @@ describe('formação aprovada: o cronograma com os horários', () => {
   it('envia uma vez, para a pós aprovada', () => {
     const f = fluxo();
     expect(entregaDepoisDaAprovacao(f, pos)).toBeNull();
-    anotarAprovacao(f, 'verificar_compatibilidade_curso', { curso_interesse: 'PÓS | OUTRA' }, { output: 'APROVADO', curso_solicitado: 'PÓS | SANIDADE AVÍCOLA' });
+    anotarAprovacao(f, 'verificar_compatibilidade_curso', { curso_interesse: 'PÓS | SANIDADE AVÍCOLA' }, { output: 'APROVADO', curso_solicitado: 'Sanidade Avícola' });
     expect(entregaDepoisDaAprovacao(f, pos)).toEqual({ name: 'envia_informacoes', input: { conteudo: 'cronograma', curso_escolhido: 'PÓS | SANIDADE AVÍCOLA' } });
     expect(entregaDepoisDaAprovacao(f, pos)).toBeNull();
+  });
+  it('vai o nome da pós conferida: o nome curto da matriz pode ser também o de um curso livre (Cannabis, 23/12/2026)', () => {
+    const f = fluxo();
+    anotarAprovacao(f, 'verificar_compatibilidade_curso', { curso_interesse: 'PÓS | CANNABIS MEDICINAL VETERINÁRIA' }, { output: 'APROVADO', curso_solicitado: 'Cannabis Medicinal' });
+    expect(consultarCursosLivresVenda('Cannabis Medicinal')).toMatchObject({ status: 'produto_ambiguo' });
+    expect(consultarCursosLivresVenda(entregaDepoisDaAprovacao(f, pos)?.input.curso_escolhido)).toBeNull();
+  });
+  it('pediu o valor na mesma mensagem: vale a resposta do primeiro pedido, sem o cronograma; na seguinte, ele sai', () => {
+    const rodada = { ...pos, quebraEm: '2026-12-23T18:14:36.000Z' };
+    expect(entregaDepoisDaAprovacao(fluxo({ aprovadaPara: 'PÓS | X' }), { ...rodada, inicioRodada: '2026-12-23T18:14:35.000Z' })).toBeNull();
+    expect(entregaDepoisDaAprovacao(fluxo({ aprovadaPara: 'PÓS | X' }), { ...rodada, inicioRodada: '2026-12-23T18:20:00.000Z' })).not.toBeNull();
   });
   it('reprovada, por confirmar ou outra ferramenta: não envia', () => {
     for (const [nome, output] of [['verificar_compatibilidade_curso', 'REPROVADO_PRAZO'], ['verificar_compatibilidade_curso', 'CONFIRMAR_CONCLUSAO'], ['atualizar_dados_lead', 'APROVADO']]) {
