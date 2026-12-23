@@ -149,3 +149,39 @@ describe('lead da Escola parado na primeira pergunta (23/12/2026)', () => {
     expect(formacaoPendente({ historico: h, agora: MANHA, nome: 'Ana', jaRetomada: true })).toEqual({ situacao: 'aguardando' });
   });
 });
+
+// Teste de 23/12/2026 na Escola: riu da figurinha, a IA disse "Show" e o toque ofereceu "hoje às 18h30 ou 19h".
+describe('reação com emoji não responde a pergunta da formação', () => {
+  const PERGUNTA = 'Me conta uma coisa: você já é formado(a)?';
+  const FIGURINHA = [{ role: 'user', content: '[INTERNAL_MARKER_FOLLOWUP_AUTO_IGNORE]' },
+    { role: 'assistant', content: [{ type: 'text', text: '[Figurinha enviada ao lead: "tem gente aí". É uma brincadeira perguntando se o lead ainda está por ali.]' }] }];
+  const ler = (historico: unknown[], jaRetomada = false) => formacaoPendente({ historico: historico as any, agora: MANHA, nome: 'Ana', jaRetomada });
+  const REPETE = { situacao: 'perguntar', comHorario: false, fala: 'Ana, você já é formado(a)?' };
+
+  it('riu da figurinha e a IA acenou: o toque repete a pergunta', () => {
+    const h = [{ role: 'assistant', content: PERGUNTA }, ...FIGURINHA, { role: 'user', content: '[reacao]😂' }, { role: 'assistant', content: 'Show' }];
+    expect(ler(h)).toEqual(REPETE);
+    expect(ler(h, true)).toEqual({ situacao: 'aguardando' });
+  });
+  it('reagiu direto à pergunta, com ou sem aceno da IA: a pergunta segue pendente', () => {
+    expect(ler([{ role: 'assistant', content: PERGUNTA }, { role: 'user', content: '[reacao]👍' }])).toEqual(REPETE);
+    expect(ler([{ role: 'assistant', content: PERGUNTA }, { role: 'user', content: '[reacao]👍' }, { role: 'assistant', content: 'Combinado.' }])).toEqual(REPETE);
+    expect(ler([...ESCOLHEU, { role: 'user', content: '[reacao]👍' }, { role: 'assistant', content: 'Combinado' }])).toMatchObject({ situacao: 'perguntar', comHorario: true });
+  });
+  it('escreveu junto da reação, ou depois dela: é resposta', () => {
+    expect(ler([{ role: 'assistant', content: PERGUNTA }, { role: 'user', content: '[reacao]👍\nsou sim' }, { role: 'assistant', content: 'Show' }])).toBeNull();
+    expect(ler([{ role: 'assistant', content: PERGUNTA }, { role: 'user', content: '[reacao]👍' }, { role: 'user', content: 'sou sim' }])).toBeNull();
+  });
+  it('a IA seguiu depois da reação (perguntou ou usou ferramenta): a conversa parou ali', () => {
+    expect(ler([{ role: 'assistant', content: PERGUNTA }, { role: 'user', content: '[reacao]👍' }, { role: 'assistant', content: 'Show. Vc já trabalha na área?' }])).toBeNull();
+    expect(ler([{ role: 'assistant', content: PERGUNTA }, { role: 'user', content: '[reacao]👍' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'v', name: 'envia_informacoes', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'v', content: '{}' }] },
+      { role: 'assistant', content: 'Te enviei o cronograma da pós por aqui.' }])).toBeNull();
+  });
+  it('a fala antes da reação oferecia horário: o toque segue a ordem de sempre', () => {
+    const h = [...oferta(['10:00', '14:00']).filter((_, i) => i < 2),
+      { role: 'assistant', content: 'Tenho amanhã às 10h ou 14h, qual fica melhor pra vc? E só me confirma: sua graduação está concluída?' },
+      { role: 'user', content: '[reacao]❤️' }, { role: 'assistant', content: 'Combinado' }];
+    expect(ler(h)).toBeNull();
+  });
+});

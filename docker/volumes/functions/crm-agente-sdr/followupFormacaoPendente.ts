@@ -21,6 +21,10 @@
 // Os toques não mudam onde a conversa parou: depois de um toque de carreira, a pendência continua sendo a pergunta
 // da graduação (ensaio de 11/12: sem isso o 3º e o 4º toques voltavam a perguntar da pós e a reoferecer horário).
 //
+// Reação com emoji não responde a pergunta (23/12/2026), como já valia em confirmacaoPelaConversa.ts: na Escola a pessoa
+// riu da figurinha, a IA disse "Show", e o toque leu que a conversa tinha parado no "Show": ofereceu horário a quem ainda
+// não tinha dito se é formado. O aceno da IA à reação também não muda onde a conversa parou.
+//
 // É fato lido pelo código, não leitura do modelo: a última fala é nossa, pergunta a graduação e não oferece
 // horário. O toque de horário que já leva a pergunta junto ("…qual fica melhor pra vc? e só me confirma: …")
 // fica de fora: ali o fluxo de sempre continua.
@@ -30,6 +34,7 @@ import { perguntaDeGraduacaoNaFala } from './avaliacaoPelaFicha.ts';
 import { perguntaDaEscolaNaFala } from './fluxoDaEscola.ts';
 import { falaDoHorarioEscolhido, slotEscolhidoNaFala } from './horarioEscolhido.ts';
 import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
+import { ehLevaSoReacao } from './reacaoDoLead.ts';
 
 export const CHAVE_FOLLOWUP_FORMACAO_PENDENTE = 'followup_formacao_pendente';
 /** Como o toque fica em `jornada.followup_carreira`, no escopo dos toques. */
@@ -55,7 +60,7 @@ const FOLGA_DO_HORARIO_MIN = 60;
 
 const textoDe = (m: Msg): string => typeof m?.content === 'string' ? m.content
   : Array.isArray(m?.content) ? m.content.filter((b: any) => b?.type === 'text' && typeof b.text === 'string').map((b: any) => b.text).join('\n') : '';
-const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim()) && !t.includes('AUTO_IGNORE')
+const ehFalaDoLead = (m: Msg, t: string) => m?.role === 'user' && Boolean(t.trim()) && !ehLevaSoReacao(t) && !t.includes('AUTO_IGNORE')
   && !t.startsWith('[RESPOSTA AUTOM') && !t.startsWith('[início') && !t.startsWith('[CONTEXTO DO ATENDIMENTO');
 const isoDeBrasilia = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(ms));
 
@@ -70,7 +75,21 @@ function marcadorDoToque(historico: readonly Msg[], i: number): number {
 }
 
 /**
- * A última fala nossa da conversa (os toques do follow-up não contam), quando o lead não disse nada depois dela, com o que ele tinha dito logo antes.
+ * O índice da reação que a fala `i` só acenou ("Show", "Combinado"), ou -1. Perguntou alguma coisa ou usou ferramenta
+ * depois da reação: a conversa andou, e é nessa fala que ela parou.
+ */
+function reacaoAcenada(historico: readonly Msg[], i: number): number {
+  for (let j = i; j >= 0; j--) {
+    const m = historico[j];
+    const t = textoDe(m);
+    if (m?.role === 'user') return ehLevaSoReacao(t) ? j : -1;
+    if (t.includes('?') || (Array.isArray(m?.content) && m.content.some((b: any) => b?.type === 'tool_use'))) return -1;
+  }
+  return -1;
+}
+
+/**
+ * A última fala nossa da conversa (os toques do follow-up e o aceno a uma reação não contam), quando o lead não disse nada depois dela, com o que ele tinha dito logo antes.
  * null = o lead falou por último (não há pendência nossa) ou a conversa não tem fala nossa.
  */
 export function ultimaFalaSemResposta(historico: readonly Msg[]): { nossa: string; doLead: string; indice: number } | null {
@@ -83,6 +102,8 @@ export function ultimaFalaSemResposta(historico: readonly Msg[]): { nossa: strin
     // Toque do follow-up (vem depois do marcador): não é onde a conversa parou. Vale a fala de antes dele.
     const marcador = marcadorDoToque(historico, i);
     if (marcador >= 0) { i = marcador; continue; }
+    const reacao = reacaoAcenada(historico, i);
+    if (reacao >= 0) { i = reacao; continue; }
     indice = i;
     break;
   }
@@ -118,7 +139,7 @@ export function formacaoPendente(o: {
   const daEscola = perguntaDaEscolaNaFala(ultima.nossa);
   if (daEscola) return o.jaRetomada ? { situacao: 'aguardando' } : { situacao: 'perguntar', comHorario: false, fala: `${o.nome ? `${o.nome}, ` : ''}${daEscola}` };
   const frase = perguntaDeGraduacaoNaFala(ultima.nossa);
-  if (!frase || ultimaFalaOfereceuHorario(o.historico)) return null;
+  if (!frase || ultimaFalaOfereceuHorario(o.historico) || ultimaFalaOfereceuHorario(o.historico.filter((_, i) => i <= ultima.indice))) return null;
   if (o.jaRetomada) return { situacao: 'aguardando' };
   // A pergunta como foi feita, sem a abertura que a frase de agora já traz.
   const pergunta = perguntaSemAbertura(frase.replace(/^[\s\S]*?s[óo] me confirma[,:]\s*/i, '')).replace(/^./, (c) => c.toLowerCase());

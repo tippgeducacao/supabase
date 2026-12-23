@@ -96,9 +96,7 @@ export const INSTRUCAO_POS_RETORNO = '[SISTEMA — você acabou de agendar o ret
 // ela é um SIM e o fluxo tem que seguir. Por isso a instrução ramifica.
 // ⚠️ SEM emoji nos exemplos: o prompt do João proíbe emoji fora da confirmação
 // final — sugerir "👍" aqui brigaria com a régua de voz dele.
-const RE_SO_REACAO = /^\[reacao\]/;
-export const ehLevaSoReacao = (conteudo: string) => conteudo.trim().length > 0
-  && conteudo.split('\n').map((l) => l.trim()).filter(Boolean).every((l) => RE_SO_REACAO.test(l));
+export { ehLevaSoReacao } from './reacaoDoLead.ts';
 export const INSTRUCAO_REACAO = '[SISTEMA — o lead NÃO escreveu nada: ele apenas REAGIU com um emoji '
   + 'à sua última mensagem. Isso é o "ok" dele.]\n'
   + 'Se a sua última mensagem tinha uma PERGUNTA ou pedia confirmação, trate a reação como um SIM '
