@@ -36,6 +36,8 @@ vi.mock('./saida.ts', () => ({
   humanizarTexto: fronteiras.humanizar, removerRaciocinioVazado: (t: string) => t,
 }));
 vi.mock('./followup.ts', () => ({ rodarEsteiraFollowup: vi.fn() }));
+const silencio = vi.hoisted(() => ({ ate: null as Date | null }));
+vi.mock('../_shared/silencioNoturno.ts', () => ({ silencioAte: async () => silencio.ate }));
 vi.mock('./followup-template.ts', () => ({ rodarEsteiraFollowupTemplate: vi.fn() }));
 vi.mock('./eventos.ts', () => ({
   criarTelemetria: () => ({ rodadaId: 'rodada-sintetica', registrar: fronteiras.registrar }),
@@ -77,6 +79,7 @@ afterAll(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
   vi.resetAllMocks();
+  silencio.ate = null;
   fronteiras.buffer = [];
   fronteiras.pausaNoDebounce = false;
   fronteiras.raciocinioEncadeado = false;
@@ -295,6 +298,27 @@ describe('loop HTTP do SDR: recuperação de material', () => {
     expect(fronteiras.chamarPrincipal.mock.calls[1][0].promptAgente).toContain('FALHA NO MATERIAL NÃO ENCERRA O ATENDIMENTO');
     expect(fronteiras.enviar).toHaveBeenCalledOnce();
     expect(fronteiras.enviar.mock.calls[0][1]).toBe('não estou conseguindo enviar o cronograma pelo WhatsApp agora. enquanto isso, podemos continuar com o agendamento?');
+  });
+});
+
+// 23/12/2026, pedido do Gustavo: das 22:00 às 06:30 a IA não responde; a mensagem espera na fila até de manhã.
+describe('SDR: silêncio da noite', () => {
+  beforeEach(() => {
+    fronteiras.rpc.mockImplementation(async (nome: string) => {
+      if (nome === 'crm_sdr_registrar_entrada') return { data: { estado: 'ativa', gravada: false }, error: null };
+      if (nome === 'crm_agente_sdr_lock_claim') return { data: true, error: null };
+      if (['crm_e_aluno_telefone', 'crm_agente_sdr_lock_renovar'].includes(nome)) return { data: false, error: null };
+      throw new Error(`RPC inesperada: ${nome}`);
+    });
+  });
+  it('a mensagem entra na fila e fica nela: sem modelo, sem envio e sem rodada', async () => {
+    silencio.ate = new Date('2026-12-24T09:30:00Z');
+    expect((await chamar()).status).toBe(200);
+    semResposta();
+    expect(fronteiras.buffer).toHaveLength(1);
+    expect(fronteiras.buffer[0].payload).toMatchObject({ mensagem: payload.conteudo, msg_id: payload.id });
+    expect(fronteiras.registrar).toHaveBeenCalledWith('silencio_noturno', { responde_em: '2026-12-24T09:30:00.000Z' });
+    expect(fronteiras.registrar.mock.calls.some(([tipo]) => tipo === 'rodada_fim' || tipo === 'erro')).toBe(false);
   });
 });
 

@@ -294,6 +294,11 @@ export async function processarUma(
         sendBody.fluxo_id = row.contexto_campanha.fluxo_id || row.automacao_id || undefined;
         sendBody.header_media_url = row.contexto_campanha.header_media_url || undefined;
         sendBody.header_media_format = row.contexto_campanha.header_media_format || undefined;
+      } else if (row.contexto_campanha?.origem === 'cadastro') {
+        // Primeira mensagem do cadastro feito de noite (crm-lead-webhook/primeiraMensagem.ts, 23/12/2026): o
+        // mesmo corpo do envio direto. A tela não grava contexto_campanha (crm_fila_escrita_direta).
+        sendBody.header_media_url = row.contexto_campanha.header_media_url || undefined;
+        sendBody.header_media_format = row.contexto_campanha.header_media_format || undefined;
       } else if (row.contexto_campanha?.header_media_url) {
         // Arquivo do cabeçalho DESTE envio, escolhido na ação "Template WhatsApp" da automação
         // do funil (28/11/2026 — cronograma da cadência por pós: um modelo só, o PDF muda por

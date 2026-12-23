@@ -129,6 +129,7 @@ import { blocoDaLeitura, carregarConfigLeituraJev, efeitosDaLeitura, leituraDasR
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, comNotaNoContexto, comNotaParaRouter, notaTrocaDeNumero, resumoDoSinal, sinalInerte, type SinalTrocaDeNumero } from './trocaDeNumero.ts';
 import { NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
 import { horarioDaAula } from './travasDeterministicas.ts';
+import { faladoEmOutroDia, notaDoDiaDaFala, silencioDaIa } from './mensagemDaNoite.ts';
 import {
   carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda, reunioesAgora, trocarNotaDasReunioes,
 } from './reunioesDoLead.ts';
@@ -615,6 +616,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     + notaReunioes
     + notaAnotacoes
     + await notaDoCliqueDaRodada(telefone, itens, agoraDaRodada, tel)
+    + notaDoDiaDaFala(itens, agoraDaRodada)
     + (ctx.marcadores ? notaDosMarcadores(ctx.marcadores) : '');
 
   // Persona: LEAD em modo_recontato manda (independe do número — espelha o gate de
@@ -1147,7 +1149,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   }
   // A fala fixa só sai quando a leva é só o pedido: com outra pergunta junto, a IA escreve (levaTemMaisQueOPedido).
   if (valorNaFerramenta) {
-    ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []),
+    ctx.fluxoDoValor = { pedido: preparo.pedidoDaRodada ?? null, semHoje: leadDescartouHoje(preparo.itens ?? []) && faladoEmOutroDia(preparo.itens ?? [], Date.now()) === null,
       falaFixa: Boolean(preparo.pedidoDaRodada) && !levaTemMaisQueOPedido(preparo.itens ?? []) };
   }
   // A fala que uma ferramenta devolveu pronta (`fala_pronta`): a volta seguinte a entrega sem chamar o modelo.
@@ -1609,6 +1611,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     if (ctx.ficha && !ctx.soInformar && !encerrouPorTool && !aulaPiloto && !aulaDaCampanha && iaTexto && !iaTools.length) try {
       const decisaoDoHorario = decidirFalaDoHorarioEscolhido({
         historico: messages, falaDoLead: conteudo, falaDaIa: iaTexto, agora: Date.now(),
+        faladoEm: faladoEmOutroDia(preparo.itens ?? [], Date.now()),
         reuniaoDePe: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true,
         perguntaDaFuncao: ctx.perguntaFormacaoPendente, fuso: ctx.fusoDoLead,
         perguntaDaFicha: () => ficha ? perguntaDeFormacaoQueFalta(ficha, cursoDoCadastroParaFala(lead?.curso_interesse_original)) : null,
@@ -1988,6 +1991,8 @@ async function processarInbound(payload: any): Promise<void> {
       // processar; mensagens que chegarem durante a rodada entram na próxima.
       // ▸ 3–5. espera o silêncio, confere áudio pendente e pausa, drena o lote e roda a IA.
       while (true) {
+        // Silêncio da noite (mensagemDaNoite.ts, 23/12/2026): a mensagem fica na fila e a reconciliação a devolve de manhã.
+        if (await silencioDaIa(supabase, remotejid, telPrep)) break;
         const esperouMs = await aguardarSilencio(remotejid, delaySegundos, renovar);
         const audio = await aguardarAudiosDoHistorico({
           contar: () => contarAudiosPendentes(supabase, remotejid),

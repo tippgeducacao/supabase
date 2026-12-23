@@ -42,9 +42,10 @@ const semAcento = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 
 /**
  * O horário que a fala do lead escolhe: UMA hora dita, que casa com UM horário oferecido que ainda vale.
- * "hoje" e "amanhã" na fala desempatam a mesma hora oferecida em dois dias.
+ * "hoje" e "amanhã" na fala desempatam a mesma hora oferecida em dois dias, contados de quando ele falou (`faladoEm`):
+ * a mensagem da noite é respondida no dia seguinte (mensagemDaNoite.ts).
  */
-export function slotEscolhidoNaFala(historico: readonly Msg[], fala: string, agora: number, fuso?: FusoDoLead | null): { slot: OpcaoAgenda } | { slot: null; motivo: MotivoFora } {
+export function slotEscolhidoNaFala(historico: readonly Msg[], fala: string, agora: number, fuso?: FusoDoLead | null, faladoEm: number = agora): { slot: OpcaoAgenda } | { slot: null; motivo: MotivoFora } {
   const texto = semCitacao(fala);
   const horas = horariosDoLead(texto);
   if (!horas.size) return { slot: null, motivo: 'sem_hora' };
@@ -64,7 +65,7 @@ export function slotEscolhidoNaFala(historico: readonly Msg[], fala: string, ago
   if (emBrasilia.size && deLa.size) return { slot: null, motivo: 'hora_em_dois_fusos' };
   if (opcoes.length > 1) {
     const dito = semAcento(texto);
-    const dia = /\bamanha\b/.test(dito) ? isoDeBrasilia(agora + 86_400_000) : /\b(?:hoje|hj)\b/.test(dito) ? isoDeBrasilia(agora) : '';
+    const dia = /\bamanha\b/.test(dito) ? isoDeBrasilia(faladoEm + 86_400_000) : /\b(?:hoje|hj)\b/.test(dito) ? isoDeBrasilia(faladoEm) : '';
     if (dia) opcoes = opcoes.filter((o) => o.data === dia);
   }
   return opcoes.length === 1 ? { slot: opcoes[0] } : { slot: null, motivo: 'hora_em_mais_de_um_dia' };
@@ -105,6 +106,8 @@ export function decidirFalaDoHorarioEscolhido(o: {
   falaDoLead: string;
   falaDaIa: string;
   agora: number;
+  /** Quando o lead escreveu, se foi em outro dia (mensagemDaNoite.ts). */
+  faladoEm?: number | null;
   reuniaoDePe: boolean;
   /** A pergunta que a verificação de compatibilidade devolveu nesta rodada (ctx.perguntaFormacaoPendente). */
   perguntaDaFuncao?: string | null;
@@ -112,7 +115,7 @@ export function decidirFalaDoHorarioEscolhido(o: {
   perguntaDaFicha: () => string | null;
   fuso?: FusoDoLead | null;
 }): DecisaoDoHorarioEscolhido {
-  const escolha = slotEscolhidoNaFala(o.historico, o.falaDoLead, o.agora, o.fuso);
+  const escolha = slotEscolhidoNaFala(o.historico, o.falaDoLead, o.agora, o.fuso, o.faladoEm ?? o.agora);
   if (!escolha.slot) return { cabe: false, motivo: escolha.motivo };
   const slot = escolha.slot;
   if (o.reuniaoDePe) return { cabe: false, motivo: 'reuniao_de_pe', slot };

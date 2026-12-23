@@ -77,6 +77,15 @@ describe('reenvio do cronograma na fila real, com transporte simulado', () => {
     expect(alteracoes.at(-1)?.status).toBe('erro');
     if (falha === 'incompleta') expect(mocks.fetch).not.toHaveBeenCalled();
   });
+  it('primeira mensagem do cadastro feito de noite: mesmo corpo do envio direto, com a mídia e sem marca de automação', async () => {
+    linha = { ...linha, tipo_mensagem: 'template', template_name: 'escola_boas_vindas_sa_v1', criado_por_nome: 'Cadastro feito de noite', anexo_url: null,
+      contexto_campanha: { origem: 'cadastro', header_media_url: 'https://imagem.invalid/capa.jpg', header_media_format: 'IMAGE' } };
+    expect(await chamar()).toBe('enviado');
+    const corpo = JSON.parse(mocks.fetch.mock.calls[0][1].body);
+    expect(corpo).toMatchObject({ tipo: 'template', template_name: 'escola_boas_vindas_sa_v1', wa_account_id: 'conta-1', header_media_url: 'https://imagem.invalid/capa.jpg', header_media_format: 'IMAGE' });
+    expect(corpo).not.toHaveProperty('origem');
+    expect(corpo).not.toHaveProperty('fluxo_id');
+  });
   it('envia pela conta original e registra o aceite com id', async () => {
     expect(await chamar()).toBe('enviado');
     expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toMatchObject({

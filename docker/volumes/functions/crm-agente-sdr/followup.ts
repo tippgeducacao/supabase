@@ -58,6 +58,7 @@ import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal } from './trocaDeNumero.ts';
 import { NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
 import { carregarDiasSemAtendimento, extrairPrimeiroNome, montarContextoTemporal, quandoFalarComVoce } from './contexto.ts';
+import { silencioAte } from '../_shared/silencioNoturno.ts';
 import { INSTRUCAO_MEMORIA_HUMANA } from './memoriaHumana.ts';
 import { carregarStatusMateriais } from './envioMateriais.ts';
 import {
@@ -95,18 +96,19 @@ const MAX_LEADS_POR_TICK = 10;    // teto por varredura; resto vem no próximo t
 const CONCORRENCIA = 5;           // leads processados em paralelo por tick
 
 // ── pausa noturna: NÃO reabre conversa de madrugada ─────────────────────────
-// Entre 22:00 e 06:30 (Brasília) a esteira de janela aberta fica em silêncio —
+// De noite (22:00 às 06:30 de Brasília) a esteira de janela aberta fica em silêncio —
 // não mandar follow-up no meio da noite. A varredura é curto-circuitada por
-// inteiro nesse intervalo. Quando volta às 06:30 o catch-up de proximoToqueDevido
+// inteiro nesse intervalo. Quando volta de manhã o catch-up de proximoToqueDevido
 // manda UM toque por lead que cruzou thresholds na madrugada (não uma rajada).
-const PAUSA_NOTURNA_INICIO_MIN = 22 * 60;       // 22:00 BRT
-const PAUSA_NOTURNA_FIM_MIN = 6 * 60 + 30;      // 06:30 BRT
-function dentroDaPausaNoturna(): boolean {
-  // Brasília = UTC-3 fixo (sem horário de verão desde 2019), igual ao contexto.ts.
-  const br = new Date(Date.now() - 3 * 60 * 60 * 1000);
-  const min = br.getUTCHours() * 60 + br.getUTCMinutes();
-  // Janela cruza a meia-noite: [22:00, 24:00) ∪ [00:00, 06:30).
-  return min >= PAUSA_NOTURNA_INICIO_MIN || min < PAUSA_NOTURNA_FIM_MIN;
+// O horário é o mesmo da resposta da IA e do cadastro novo (_shared/silencioNoturno.ts, 23/12/2026).
+// Não deu para ler o horário: espera o próximo ciclo, daqui a 2 minutos.
+async function dentroDaPausaNoturna(supabase: any): Promise<boolean> {
+  try {
+    return (await silencioAte(supabase, null)) !== null;
+  } catch (e) {
+    console.error('[crm-agente-sdr][followup] pausa noturna não lida, ciclo pulado:', (e as Error)?.message ?? e);
+    return true;
+  }
 }
 
 // ── estado do follow no lead (coluna follow_up, texto "follow_0N") ──────────
@@ -1022,8 +1024,8 @@ export async function rodarEsteiraFollowup(
   const telSweep = criarTelemetria(supabase, 'followup-sweep');
   const inicio = Date.now();
 
-  // Pausa noturna (22:00–06:30 BRT): não reabre conversa de madrugada.
-  if (dentroDaPausaNoturna()) {
+  // Pausa noturna: não reabre conversa de madrugada.
+  if (await dentroDaPausaNoturna(supabase)) {
     telSweep.registrar('followup_tick', { pausa_noturna: true, candidatos: 0, devidos: 0, enviados: 0 }, Date.now() - inicio);
     return { candidatos: 0, devidos: 0, enviados: 0 };
   }

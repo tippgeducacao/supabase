@@ -78,6 +78,7 @@ import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
 import { prepararPosDoCheckout, type PosDoCheckout } from "./posDoCheckout.ts";
 import { contextoDepoisDaInscricao, contextoDoProduto } from "./personaDoProduto.ts";
+import { esperaAManha, guardarPrimeiraMensagem, tituloDaMensagemGuardada } from "./primeiraMensagem.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -1728,6 +1729,8 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
   // Ligado por uma ação 'enviar_mensagem_whatsapp' com ativar_ia ≠ false → o seed de
   // cliente_ppg_leads_sdr (10a) marca iniciar_atendimento/followup p/ o agente João responder.
   let acaoAtivarIa = false;
+  // Cadastro feito de noite: a hora em que a primeira mensagem vai sair (primeiraMensagem.ts).
+  let primeiraMensagemEm: Date | null = null;
   // Insere os segmentos (upsert idempotente). O evento "Adicionado ao segmento <nome>"
   // na timeline NÃO é mais logado aqui: quem loga é o gatilho de banco
   // trg_crm_lead_segmento_atividade (AFTER INSERT em crm_lead_segmentos), que grava o
@@ -2085,13 +2088,25 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
             .map((v: unknown) => resolveWebhookVar(v, dados))
             .map((text: string) => ({ type: "text", text }));
           const components = parameters.length ? [{ type: "body", parameters }] : [];
-          try {
+          const contaDaAcao = (typeof pc.wa_account_id === "string" && pc.wa_account_id) || waAccId;
+          const midiaDaAcao = typeof pc.header_media_url === "string" ? pc.header_media_url.trim() : "";
+          const ate = await esperaAManha(admin, whatsappLead, pc.ativar_ia !== false);
+          if (ate && await guardarPrimeiraMensagem(admin, {
+            telefone: whatsappLead, leadId, waAccountId: contaDaAcao || null, templateName,
+            templateLang: pc.template_lang || "pt_BR", components,
+            headerMediaUrl: midiaDaAcao || undefined,
+            headerMediaFormat: String(pc.header_media_format ?? "").trim() || undefined,
+          }, ate)) {
+            primeiraMensagemEm = ate;
+            acoesAplicadas.push("enviar_mensagem_whatsapp");
+            await logAtividade(leadId, "acao_webhook", tituloDaMensagemGuardada(ate), acaoChip("enviar_mensagem_whatsapp"));
+          } else try {
             const resp = await fetch(`${SUPABASE_URL}/functions/v1/crm-whatsapp-send`, {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_ROLE}` },
               body: JSON.stringify({
                 // Número escolhido na ação (seletor do builder) > conta ancorada no fluxo.
-                wa_account_id: (typeof pc.wa_account_id === "string" && pc.wa_account_id) || waAccId,
+                wa_account_id: contaDaAcao,
                 telefone: whatsappLead,
                 tipo: "template",
                 template_name: templateName,
@@ -2100,9 +2115,9 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
                 // Imagem/mídia do CABEÇALHO escolhida nesta ação (opcional). Vazio = a
                 // mídia FIXA do template (crm_whatsapp_template_media). É PARÂMETRO do
                 // envio — não altera o template na Meta (sem re-aprovação).
-                ...(typeof pc.header_media_url === "string" && pc.header_media_url.trim()
+                ...(midiaDaAcao
                   ? {
-                      header_media_url: pc.header_media_url.trim(),
+                      header_media_url: midiaDaAcao,
                       header_media_format: String(pc.header_media_format ?? "").trim() || undefined,
                     }
                   : {}),
@@ -2232,7 +2247,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
       if (acoesAplicadas.includes("enviar_mensagem_whatsapp")) {
         const { error: tplErr } = await admin
           .from("cliente_ppg_leads_sdr")
-          .update({ template_inicial_em: new Date().toISOString() })
+          .update({ template_inicial_em: (primeiraMensagemEm ?? new Date()).toISOString() })
           .eq("remotejid", remoteJid)
           .is("template_inicial_em", null);
         if (tplErr) console.error("[crm-lead-webhook] carimbo template_inicial_em:", tplErr.message);
