@@ -55,7 +55,8 @@ export function falaDoLink(nome: string): string {
   const bruto = String(nome ?? '').trim();
   // "GUSTAVO" ou "ana" no cadastro: a mesma caixa que o modelo já usa ao chamar pelo nome.
   const n = bruto === bruto.toLocaleUpperCase('pt-BR') || bruto === bruto.toLocaleLowerCase('pt-BR') ? comInicial(bruto.toLocaleLowerCase('pt-BR')) : bruto;
-  return `Parabéns${n ? `, ${n}` : ''}! 🎉 Você desbloqueou seu acesso à nossa Escola de Especialização. Aqui está o seu link: ${LINK_DA_ESCOLA}`;
+  // Sem exclamação, emoji nem frase curta em série: é para parecer alguém digitando (Gustavo, 23/12/2026).
+  return `Prontinho${n ? ` ${n}` : ''}, seu acesso à Escola de Especialização já está liberado, é só entrar por aqui: ${LINK_DA_ESCOLA}`;
 }
 export const FALA_AGORA_NAO = 'Sem problema! Aproveite os cursos gratuitos e, se quiser saber da pós mais pra frente, é só me chamar aqui. 😉';
 /** A despedida do "agora não" saiu nesta fala? O follow-up para junto com ela (index.ts, suspenderEsteirasSeRetencao). */

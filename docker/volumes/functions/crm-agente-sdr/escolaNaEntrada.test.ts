@@ -25,7 +25,7 @@ describe('o link na porta de entrada', () => {
     const mandar = aceita();
     await linkDaEscolaNaEntrada(banco(MODELO_DO_LINK), payload('Receber meu link'), lead({ pausa_ia: true }), tel, mandar);
     expect(mandar).toHaveBeenCalledTimes(1);
-    expect(mandar.mock.calls[0][1].conteudo).toMatch(/^Parabéns, Ana! 🎉/);
+    expect(mandar.mock.calls[0][1].conteudo).toMatch(/^Prontinho Ana, seu acesso/);
     expect(pecas.jornada.escola).toMatchObject({ modelo_id: 'wamid.M', link_msg: 'in.1' });
     expect(pecas.historico[0]).toContain('academy.ppgvet.com.br/escola/passaporte');
   });
