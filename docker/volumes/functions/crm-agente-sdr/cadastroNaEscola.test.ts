@@ -16,6 +16,12 @@ describe('lead que se cadastrou na Escola de Especialização', () => {
     expect(nota).toContain('"cadastrou_na_escola_em":"21/12/2026"');
     expect(nota).toContain('aulas gratuitas dos cursos');
   });
+  // No teste de 23/12/2026 a IA respondeu "preciso confirmar com o time se as aulas da Escola são gravadas".
+  it('a IA sabe que as aulas da Escola são gravadas e até quando ficam na plataforma', () => {
+    const nota = notaDoCadastroNaEscola({ persona: 'escola' });
+    expect(nota).toContain('As aulas gratuitas da Escola são gravadas e ficam disponíveis na plataforma até 31/01/2027.');
+    expect(nota).toContain('não das aulas da pós');
+  });
   it('é o mesmo nome de persona que o webhook grava e que o banco aceita', () => {
     const webhook = readFileSync(new URL('../crm-lead-webhook/personaDoProduto.ts', import.meta.url), 'utf8');
     expect(webhook).toContain("'escola'");

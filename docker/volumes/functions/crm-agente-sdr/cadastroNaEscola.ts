@@ -28,6 +28,9 @@ export function ehLeadDaEscola(contextoCampanha: unknown): boolean {
   return objeto(contextoCampanha).persona === PERSONA_ESCOLA;
 }
 
+/** Como são as aulas gratuitas (Gustavo, 23/12/2026). Mudou o prazo da plataforma: é só aqui. */
+export const AULAS_DA_ESCOLA = 'As aulas gratuitas da Escola são gravadas e ficam disponíveis na plataforma até 31/01/2027.';
+
 /** A nota para o contexto; '' quando o lead não veio do cadastro na Escola. */
 export function notaDoCadastroNaEscola(contextoCampanha: unknown): string {
   if (!ehLeadDaEscola(contextoCampanha)) return '';
@@ -36,6 +39,7 @@ export function notaDoCadastroNaEscola(contextoCampanha: unknown): string {
     + '\n[FIM DO DADO DO CADASTRO]\n'
     + 'Ele se cadastrou na Escola de Especialização da PPG para assistir às aulas gratuitas dos cursos. '
     + 'Ele chegou pelas aulas, não por um pedido de informação da pós.\n'
+    + `${AULAS_DA_ESCOLA} Isso é das aulas gratuitas, não das aulas da pós.\n`
     + 'O áudio que ele recebe da gente avisa do portfólio, o PDF com todas as pós. Pediu o portfólio ou perguntou por ele: '
     + 'envie na hora com envia_informacoes (conteudo e curso_escolhido = "portfolio"), em qualquer momento da conversa, '
     + 'também com a formação por conferir ou com o cronograma já enviado.';
