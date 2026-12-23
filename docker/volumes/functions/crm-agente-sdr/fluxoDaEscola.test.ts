@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  anotarAprovacao, BOTOES_DA_PERGUNTA, cabeOLink, chamadaDaEscola, cronogramaJaFoi, ehBotaoDoLink, estadoDaEscola, falaDoLink, lerLeva, LINK_DA_ESCOLA,
-  passoDaEscola, perguntaDaEscola, perguntaDaEscolaNaFala, respostaDoBotao, retornoDaEntrega, textoDoLead, type FluxoDaEscola,
+  anotarAprovacao, cabeOLink, cronogramaJaFoi, ehBotaoDoLink, ehFalaAgoraNao, entregaDepoisDaAprovacao, estadoDaEscola, FALA_AGORA_NAO, falaDoLink, lerLeva, LINK_DA_ESCOLA,
+  passoDaEscola, perguntaDaEscola, perguntaDaEscolaNaFala, retornoDaEntrega, textoDoLead, type FluxoDaEscola,
 } from './fluxoDaEscola';
 import { falaProntaDoRetorno } from './pedidoDeValor';
 
 const estado = { modelo_id: 'wamid.1', modelo_em: '2026-12-23T12:00:00Z' };
 const leva = (...falas: string[]) => lerLeva(falas.map((mensagem) => ({ mensagem })));
-const o = { reuniaoMarcada: false, semPos: false, recusou: false, portfolioJaFoi: false };
+const o = { reuniaoMarcada: false, semPos: false, recusou: false, adiou: false, portfolioJaFoi: false };
 const fluxo = (extra: Partial<FluxoDaEscola> = {}): FluxoDaEscola => ({ ...estado, pergunta: perguntaDaEscola('PÓS | SANIDADE AVÍCOLA'), ...extra });
 
 describe('os textos aprovados em 23/12/2026', () => {
@@ -23,9 +23,10 @@ describe('os textos aprovados em 23/12/2026', () => {
     expect(perguntaDaEscola('PÓS | REPRODUÇÃO, NUTRIÇÃO E GESTÃO DE BOVINOS (3EM1)')).toContain('em Reprodução, Nutrição e Gestão de Bovinos?');
     expect(perguntaDaEscola(null)).toBe('Me conta uma coisa: você tem interesse em fazer uma pós-graduação? E já é formado(a)?');
   });
-  it('os botões cabem no limite de 20 caracteres do WhatsApp', () => {
-    expect(BOTOES_DA_PERGUNTA).toHaveLength(3);
-    for (const b of BOTOES_DA_PERGUNTA) expect(b.title.length).toBeLessThanOrEqual(20);
+  it('a despedida do "agora não" é reconhecida; o convite para os cursos gratuitos no meio da conversa, não', () => {
+    expect(ehFalaAgoraNao(FALA_AGORA_NAO)).toBe(true);
+    expect(ehFalaAgoraNao('Aproveite os cursos gratuitos! Qual curso vc faz e quando se forma?')).toBe(false);
+    expect(ehFalaAgoraNao('')).toBe(false);
   });
 });
 
@@ -33,9 +34,6 @@ describe('o botão é lido pelo texto', () => {
   it('com a citação que o WhatsApp põe na frente, e como texto comum (a mensagem da noite volta assim)', () => {
     expect(textoDoLead('[Em resposta à mensagem: "Oi, Ana!\nSeu cadastro"] Receber meu link')).toBe('Receber meu link');
     expect(ehBotaoDoLink('receber acesso')).toBe(true);
-    expect(respostaDoBotao('Sim, sou formado(a)')).toBe('formado');
-    expect(respostaDoBotao('Agora não')).toBe('agora_nao');
-    expect(respostaDoBotao('sim')).toBeNull();
   });
 });
 
@@ -58,26 +56,20 @@ describe('quando o link sai', () => {
 });
 
 describe('o passo da rodada', () => {
-  it('depois do link, a pergunta com botões; se ele trouxe uma dúvida, a IA responde e termina com ela', () => {
+  it('depois do link, a pergunta; se ele trouxe uma dúvida, a IA responde e termina com ela', () => {
     expect(passoDaEscola(estado, leva('Receber meu link'), o)).toBe('perguntar');
     expect(passoDaEscola(estado, leva('oi'), o)).toBe('perguntar');
     expect(passoDaEscola(estado, leva('Receber meu link', 'as aulas são online?'), o)).toBe('ia_pergunta');
   });
-  it('cada botão tem o seu caminho', () => {
+  it('a resposta dele é escrita, e quem lê é a IA', () => {
     const aberta = { ...estado, aberta_em: '2026-12-23T12:31:00Z' };
-    expect(passoDaEscola(aberta, leva('Sim, sou formado(a)'), o)).toBe('formado');
-    expect(passoDaEscola(aberta, leva('Sim, ainda estudo'), o)).toBe('estudante');
-    expect(passoDaEscola(aberta, leva('Agora não'), o)).toBe('agora_nao');
-  });
-  it('escreveu em vez de tocar, ou tocou e escreveu: a IA lê', () => {
-    const aberta = { ...estado, aberta_em: '2026-12-23T12:31:00Z' };
-    expect(passoDaEscola(aberta, leva('tenho sim, sou veterinária'), o)).toBe('conversa');
-    expect(passoDaEscola(aberta, leva('Sim, ainda estudo', 'zootecnia, me formo em julho'), o)).toBe('conversa');
-    expect(passoDaEscola(aberta, leva('Agora não', 'qual o valor?'), o)).toBe('conversa');
+    for (const fala of ['tenho sim, sou veterinária', 'sim, mas ainda estudo', 'agora não', 'sim']) expect(passoDaEscola(aberta, leva(fala), o)).toBe('conversa');
   });
   it('sem pós no cadastro: o portfólio, uma vez', () => {
     const aberta = { ...estado, aberta_em: '2026-12-23T12:31:00Z' };
-    expect(passoDaEscola(aberta, leva('Sim, sou formado(a)'), { ...o, semPos: true })).toBe('portfolio');
+    expect(passoDaEscola(aberta, leva('sim, sou formado'), { ...o, semPos: true })).toBe('portfolio');
+    // Adiou ou ainda estuda (a leitura da mensagem): a IA responde antes de qualquer portfólio.
+    expect(passoDaEscola(aberta, leva('agora não'), { ...o, semPos: true, adiou: true })).toBe('conversa');
     expect(passoDaEscola(aberta, leva('gostei da de felinos'), { ...o, semPos: true, portfolioJaFoi: true })).toBe('conversa');
   });
   it('com reunião marcada o link basta, e a conversa segue sem a pergunta', () => {
@@ -89,28 +81,27 @@ describe('o passo da rodada', () => {
   });
 });
 
-describe('formado: confere a formação e entrega o cronograma com os horários', () => {
-  const pos = { curso: 'PÓS | SANIDADE AVÍCOLA', reuniaoMarcada: false };
-  it('confere uma vez; aprovada, envia uma vez, para a pós aprovada', () => {
-    const f = fluxo({ conferir: true });
-    expect(chamadaDaEscola(f, pos)).toEqual({ name: 'verificar_compatibilidade_curso', input: { curso_interesse: pos.curso } });
-    expect(chamadaDaEscola(f, pos)).toBeNull();
-    anotarAprovacao(f, 'verificar_compatibilidade_curso', { curso_interesse: pos.curso }, { output: 'APROVADO', curso_solicitado: 'PÓS | SANIDADE AVÍCOLA' });
-    expect(chamadaDaEscola(f, pos)).toEqual({ name: 'envia_informacoes', input: { conteudo: 'cronograma', curso_escolhido: 'PÓS | SANIDADE AVÍCOLA' } });
-    expect(chamadaDaEscola(f, pos)).toBeNull();
+describe('formação aprovada: o cronograma com os horários', () => {
+  const pos = { reuniaoMarcada: false };
+  it('envia uma vez, para a pós aprovada', () => {
+    const f = fluxo();
+    expect(entregaDepoisDaAprovacao(f, pos)).toBeNull();
+    anotarAprovacao(f, 'verificar_compatibilidade_curso', { curso_interesse: 'PÓS | OUTRA' }, { output: 'APROVADO', curso_solicitado: 'PÓS | SANIDADE AVÍCOLA' });
+    expect(entregaDepoisDaAprovacao(f, pos)).toEqual({ name: 'envia_informacoes', input: { conteudo: 'cronograma', curso_escolhido: 'PÓS | SANIDADE AVÍCOLA' } });
+    expect(entregaDepoisDaAprovacao(f, pos)).toBeNull();
   });
   it('reprovada, por confirmar ou outra ferramenta: não envia', () => {
     for (const [nome, output] of [['verificar_compatibilidade_curso', 'REPROVADO_PRAZO'], ['verificar_compatibilidade_curso', 'CONFIRMAR_CONCLUSAO'], ['atualizar_dados_lead', 'APROVADO']]) {
       const f = fluxo();
       anotarAprovacao(f, nome, {}, { output });
-      expect(chamadaDaEscola(f, pos)).toBeNull();
+      expect(entregaDepoisDaAprovacao(f, pos)).toBeNull();
     }
   });
   it('não repete o cronograma deste cadastro nem fala por cima de reunião marcada; o de um atendimento antigo não conta', () => {
     const aprovado = () => fluxo({ aprovadaPara: 'PÓS | SANIDADE AVÍCOLA' });
-    expect(chamadaDaEscola(aprovado(), { ...pos, enviadoEm: '2026-12-23T12:40:00Z' })).toBeNull();
-    expect(chamadaDaEscola(aprovado(), { ...pos, reuniaoMarcada: true })).toBeNull();
-    expect(chamadaDaEscola(aprovado(), { ...pos, enviadoEm: '2026-11-02T12:40:00Z' })).not.toBeNull();
+    expect(entregaDepoisDaAprovacao(aprovado(), { ...pos, enviadoEm: '2026-12-23T12:40:00Z' })).toBeNull();
+    expect(entregaDepoisDaAprovacao(aprovado(), { ...pos, reuniaoMarcada: true })).toBeNull();
+    expect(entregaDepoisDaAprovacao(aprovado(), { ...pos, enviadoEm: '2026-11-02T12:40:00Z' })).not.toBeNull();
     expect(cronogramaJaFoi(estado, null)).toBe(false);
   });
   const horarios = [

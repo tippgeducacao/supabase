@@ -8,7 +8,7 @@ vi.mock('./historico.ts', async (original) => ({ ...(await original<object>()),
   atualizarLead: vi.fn(async (_s: unknown, _r: string, c: any) => { pecas.historico.push(c); }) }));
 import { linkDaEscolaNaEntrada, mandarPelaEscola } from './escolaNaEntrada';
 import { fluxoDaRodada, rodadaDaEscola } from './escolaNaRodada';
-import { FALA_AGORA_NAO, MODELO_DO_LINK, PERGUNTA_DO_ESTUDANTE } from './fluxoDaEscola';
+import { MODELO_DO_LINK, perguntaDaEscola } from './fluxoDaEscola';
 
 const banco = (template: string | null) => {
   const q: any = new Proxy({}, { get: (_a, p) => p === 'then' ? (ok: any) => ok({ data: template ? [{ wa_message_id: 'wamid.M', template_name: template, created_at: '2026-12-23T12:00:00Z' }] : [], error: null }) : () => q });
@@ -70,41 +70,25 @@ describe('o link na porta de entrada', () => {
 
 describe('a rodada', () => {
   const rodar = (falas: string[], extra: object = {}, mandar = aceita()) => {
-    const l = lead({ jornada: { escola: { modelo_id: 'wamid.M', modelo_em: '2026-12-23T12:00:00Z', link_em: '2026-12-23T12:30:00Z' } }, ...(extra as any).lead });
+    const l = lead({ jornada: { escola: { modelo_id: 'wamid.M', modelo_em: '2026-12-23T12:00:00Z', link_em: '2026-12-23T12:30:00Z' } } });
     pecas.jornada = l.jornada;
     const fluxo = fluxoDaRodada(l, 'PÓS | SANIDADE AVÍCOLA')!;
     return rodadaDaEscola({} as any, { fluxo, conversa: { telefone: '55', waAccountId: null, leadId: null, oportunidadeId: null }, remotejid: '55@s',
-      itens: falas.map((mensagem) => ({ mensagem })), semPos: false, reuniaoMarcada: false, recusou: false, portfolioJaFoi: false,
-      pausada: async () => false, tel, ...extra, lead: l }, mandar).then((r) => ({ r, fluxo, mandar }));
+      itens: falas.map((mensagem) => ({ mensagem })), semPos: false, reuniaoMarcada: false, recusou: false, adiou: false, portfolioJaFoi: false,
+      pausada: async () => false, tel, ...extra }, mandar).then((r) => ({ r, fluxo, mandar }));
   };
-  it('a pergunta sai com os três botões; se o número recusar botões, sai em texto', async () => {
-    const { r, mandar } = await rodar(['Receber meu link']);
+  it('a pergunta sai em texto puro, sem botão, e uma vez', async () => {
+    const { r, fluxo, mandar } = await rodar(['Receber meu link']);
     expect(r.fim).toEqual({ motivo: 'escola_pergunta', respondeu: true });
-    expect(mandar.mock.calls[0][1]).toMatchObject({ tipo: 'interactive', interactive_tipo: 'button' });
-    expect(mandar.mock.calls[0][1].interactive_buttons).toHaveLength(3);
-    expect(pecas.jornada.escola.aberta_em).toBeTruthy();
-    const so = vi.fn(async (_c: unknown, corpo: any) => ({ ok: corpo.tipo === 'text' })) as any;
-    expect((await rodar(['oi'], {}, so)).r.fim?.respondeu).toBe(true);
-    expect(so.mock.calls[1][1]).toMatchObject({ tipo: 'text' });
+    expect(mandar.mock.calls.map((c: any[]) => c[1])).toEqual([{ tipo: 'text', conteudo: perguntaDaEscola('PÓS | SANIDADE AVÍCOLA') }]);
+    expect(pecas.historico).toEqual([perguntaDaEscola('PÓS | SANIDADE AVÍCOLA')]);
+    expect(pecas.jornada.escola).toMatchObject({ modelo_id: 'wamid.M', link_em: '2026-12-23T12:30:00Z', aberta_em: fluxo.aberta_em });
   });
-  it('formado: guarda a conclusão e manda conferir a formação', async () => {
-    const { r, fluxo } = await rodar(['Sim, sou formado(a)']);
-    expect(r.fim).toBeUndefined();
-    expect(fluxo.conferir).toBe(true);
-    expect(pecas.jornada.escola.resposta).toBe('formado');
-    expect(JSON.stringify(pecas.jornada.coleta)).toContain('sim');
-  });
-  it('estudante: a pergunta aprovada', async () => {
-    const { mandar } = await rodar(['Sim, ainda estudo']);
-    expect(mandar.mock.calls[0][1]).toEqual({ tipo: 'text', conteudo: PERGUNTA_DO_ESTUDANTE });
-  });
-  it('agora não: despede, para o follow-up, e ele volta se a pessoa mudar de ideia', async () => {
-    const { mandar } = await rodar(['Agora não']);
-    expect(mandar.mock.calls[0][1].conteudo).toBe(FALA_AGORA_NAO);
-    expect(pecas.historico).toContainEqual({ followup_ativado: false, followup_desligado_motivo: 'escola_agora_nao' });
-    pecas.historico = [];
-    await rodar(['Sim, sou formado(a)'], { lead: { followup_desligado_motivo: 'escola_agora_nao' } });
-    expect(pecas.historico).toContainEqual({ followup_ativado: true });
+  it('a pergunta não saiu: ela não entra no histórico e a próxima mensagem tenta de novo', async () => {
+    const { r } = await rodar(['oi'], {}, vi.fn(async () => ({ ok: false, erro: 'HTTP 500' })) as any);
+    expect(r.fim).toEqual({ motivo: 'escola_pergunta_nao_saiu', respondeu: false });
+    expect(pecas.historico).toEqual([]);
+    expect(pecas.jornada.escola.aberta_em).toBeUndefined();
   });
   it('IA pausada: nada além do link', async () => {
     const { r, mandar } = await rodar(['Receber acesso'], { pausada: async () => true });

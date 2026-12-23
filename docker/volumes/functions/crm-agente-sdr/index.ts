@@ -111,7 +111,7 @@ import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
 import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, ehLeadDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, posDoCatalogo } from './cadastroNaEscola.ts';
 import { linkDaEscolaNaEntrada } from './escolaNaEntrada.ts';
 import { fluxoDaRodada, marcarAberturaDaEscola, rodadaDaEscola, type RodadaDaEscola } from './escolaNaRodada.ts';
-import { anotarAprovacao, chamadaDaEscola } from './fluxoDaEscola.ts';
+import { anotarAprovacao, ehFalaAgoraNao, entregaDepoisDaAprovacao, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
 import { corrigirLinksConhecidos } from './linksConhecidos.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { ehAcaoV9, rotaV9 } from './rotasV9.ts';
@@ -1303,10 +1303,10 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const recusouAbertura = recusaDaIndicacao(conteudo);
   const historicoDaAbertura = (ctx.semPosDefinida || ctx.leadDaEscola) ? await carregarHistorico(supabase, remotejid) : null;
   const portfolioJaFoi = historicoDaAbertura ? portfolioJaEnviado(historicoDaAbertura) : true;
-  // ▸ Fluxo do link da Escola (fluxoDaEscola.ts): a pergunta com botões e as respostas deles saem pelo código.
+  // ▸ Fluxo do link da Escola (fluxoDaEscola.ts): a pergunta sai pelo código; a resposta dele, escrita, quem lê é a IA.
   const passoDaEscola: RodadaDaEscola = ctx.fluxoDaEscola && ctx.ficha && !pediuParaParar(conteudo) ? await rodadaDaEscola(supabase, {
-    fluxo: ctx.fluxoDaEscola, conversa: ctx, remotejid, itens: preparo.itens ?? [], lead, semPos: ctx.semPosDefinida === true,
-    reuniaoMarcada: lead?.agendado === true || marcadaNaAgenda === true, recusou: recusouAbertura, portfolioJaFoi,
+    fluxo: ctx.fluxoDaEscola, conversa: ctx, remotejid, itens: preparo.itens ?? [], semPos: ctx.semPosDefinida === true,
+    reuniaoMarcada: lead?.agendado === true || marcadaNaAgenda === true, recusou: recusouAbertura, adiou: conviteNaoCabe, portfolioJaFoi,
     pausada: () => iaPausada(remotejid), tel }) : {};
   if (passoDaEscola.fim) {
     tel.registrar('rodada_fim', { voltas_llm: 0, ...passoDaEscola.fim }, Date.now() - inicioRodada);
@@ -1350,9 +1350,11 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // "próxima turma" solta — o template de abertura do disparo fala em "vagas da
   // próxima turma" e um regex frouxo desligaria a esteira de lead normal.
   const suspenderEsteirasSeRetencao = async (texto: string) => {
-    if (!RE_RETENCAO.test(texto)) return;
-    await atualizarLead(supabase, remotejid, { followup_ativado: false, followup_desligado_motivo: 'retencao_pendente' });
-    tel.registrar('esteiras_suspensas', { motivo: 'retencao_pendente' });
+    // O "agora não" do lead da Escola é o mesmo caso, com a despedida aprovada (fluxoDaEscola.ts).
+    const motivo = RE_RETENCAO.test(texto) ? 'retencao_pendente' : ctx.fluxoDaEscola && ehFalaAgoraNao(texto) ? MOTIVO_AGORA_NAO : null;
+    if (!motivo) return;
+    await atualizarLead(supabase, remotejid, { followup_ativado: false, followup_desligado_motivo: motivo });
+    tel.registrar('esteiras_suspensas', { motivo });
   };
 
   const consultasDaRodada = ctx.ficha ? new MemoriaDeConsultas() : null;
@@ -1504,17 +1506,16 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         continue;
       }
     }
-    // FLUXO DO LINK DA ESCOLA (fluxoDaEscola.ts): "sou formado" confere a formação aqui mesmo; formação aprovada
-    // nesta rodada, pela IA ou pelo código, manda o cronograma com os horários. Uma chamada de cada por rodada.
-    const daEscola = ctx.fluxoDaEscola && ficha && !falaEmCodigo && !encerrouPorTool ? chamadaDaEscola(ctx.fluxoDaEscola, {
-      curso: cursoDoCadastroParaFala(lead?.curso_interesse_original), enviadoEm: ficha.entrada.jornada.cronograma?.enviado_em,
-      reuniaoMarcada: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true }) : null;
+    // FLUXO DO LINK DA ESCOLA (fluxoDaEscola.ts): a IA conferiu a formação e ela foi aprovada nesta rodada: o código
+    // manda o cronograma com os horários, uma vez.
+    const daEscola = ctx.fluxoDaEscola && ficha && !falaEmCodigo && !encerrouPorTool ? entregaDepoisDaAprovacao(ctx.fluxoDaEscola, {
+      enviadoEm: ficha.entrada.jornada.cronograma?.enviado_em, reuniaoMarcada: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true }) : null;
     if (daEscola && ctx.fluxoDaEscola) {
       const saida = await chamarEmCodigo({ id: `escola_${rodada}_${tel.rodadaId}`, ...daEscola });
-      anotarAprovacao(ctx.fluxoDaEscola, daEscola.name, daEscola.input, saida);
-      // Falta um dado da formação: a pergunta que a verificação devolveu é a fala.
-      falaEmCodigo = falaProntaDoRetorno(saida) || (ctx.fluxoDaEscola.comPergunta ? '' : ctx.perguntaFormacaoPendente) || null;
+      falaEmCodigo = falaProntaDoRetorno(saida) || null;
       motivoDaFalaEmCodigo = 'fluxo_da_escola';
+      // Disse "agora não" e depois mudou de ideia: o follow-up que aquela resposta desligou volta com o cronograma.
+      if (lead?.followup_desligado_motivo === MOTIVO_AGORA_NAO) await atualizarLead(supabase, remotejid, { followup_ativado: true });
       continue;
     }
     // Corte do prompt: lido a cada volta, porque o assunto pode aparecer no retorno de uma ferramenta.

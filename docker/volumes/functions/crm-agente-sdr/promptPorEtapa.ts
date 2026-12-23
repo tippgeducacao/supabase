@@ -225,7 +225,7 @@ export const BLOCO_QUALIFICACAO_DO_LINK = `## ETAPA: QUALIFICAÇÃO
 Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado. A conversa com o monitor vem depois.
 - Ele se cadastrou para as aulas gratuitas da Escola de Especialização. O sistema já mandou o link de acesso (${LINK_DA_ESCOLA}) e a pergunta: tem interesse na pós do cadastro e já é formado? Não conseguiu entrar: mande o link de novo.
 - Tem interesse e ainda não disse a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
-- Ainda estuda: qual curso faz e quando se forma.
+- Ainda estuda: "Qual curso vc faz e quando se forma?"
 - Respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós. Aprovada, o sistema envia o cronograma e dois horários em seguida: essa mensagem não é sua.
 - Quer outra pós: consulta_pos_disponiveis com trocar_para. A pós que ele diz na conversa vale mais que a do cadastro.
 - Só quer as aulas gratuitas, ou agora não: fica à vontade, sem insistir. A fala é: "${FALA_AGORA_NAO}"
