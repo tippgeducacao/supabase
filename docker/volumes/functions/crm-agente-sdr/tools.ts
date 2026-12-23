@@ -34,6 +34,7 @@ import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { CHAVE_HORARIOS_DO_MESMO_DIA } from './followupToques.ts';
 import { carregarFusoDoLead, fatoDoFusoNaAgenda, horaDeLaNaLinha, type FusoDoLead } from './fusoDoLead.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
+import { cronogramaJaFoi, retornoDaEntrega } from './fluxoDaEscola.ts';
 import { retornoComHorario, type HorarioDaAgenda, type SituacaoDoEnvio } from './horarioNoEnvio.ts';
 import {
   decidirPedidoDeValor, fechoDaQuebra, horariosDaQuebra, slotsDe, type PedidoDaRodada, perguntaDeFormacaoQueFalta, registrarLiberacaoNaJornada, registrarQuebraNaJornada,
@@ -98,6 +99,8 @@ export type CtxConversa = ContextoElegibilidade & {
   cadastroProprio?: boolean;
   /** Lead que se cadastrou na Escola de Especialização (cadastroNaEscola.ts): a abertura é o portfólio e a pergunta da pós. */
   leadDaEscola?: boolean;
+  /** Lead da Escola que recebeu o modelo do link (fluxoDaEscola.ts): formação aprovada manda o cronograma com os horários. */
+  fluxoDaEscola?: import('./fluxoDaEscola.ts').FluxoDaEscola;
   /** O nome com que a IA se apresenta neste número (nomeDoAgente.ts). Ausente = João, como sempre. */
   personaDoNumero?: { nome: string; feminino: boolean };
   /** O fuso que o DDD do lead sugere, com a chave `fuso_pelo_ddd` ligada para ele (fusoDoLead.ts). */
@@ -1718,9 +1721,13 @@ export async function executarTool(
         // Pedido de valor (pedidoDeValor.ts): a ficha decide. 1º pedido = a quebra, sem envio; 2º = o cronograma sai,
         // e a formação por confirmar não o segura (a pergunta dela vai na mesma mensagem).
         let valorLiberado = false;
+        // Lead da Escola com a formação aprovada nesta rodada (fluxoDaEscola.ts): é a entrega do cronograma, uma vez.
+        let entregaDaEscola = false;
         if (ctx.ficha && !(ehPortfolio && ctx.semPosDefinida)) {
           const ficha = fichaAntes = await carregarFicha(supabase, ctx);
-          if (ficha && ctx.fluxoDoValor && !ehPortfolio && !ctx.soInformar) {
+          entregaDaEscola = Boolean(ctx.fluxoDaEscola?.aprovadaPara) && !ehPortfolio && !ctx.soInformar && ficha?.entrada.agendado !== true
+            && !cronogramaJaFoi(ctx.fluxoDaEscola!, ficha?.entrada.jornada.cronograma?.enviado_em);
+          if (ficha && ctx.fluxoDoValor && !ehPortfolio && !ctx.soInformar && !entregaDaEscola) {
             const decisao = decidirPedidoDeValor(ficha.entrada, { pedido: ctx.fluxoDoValor.pedido, conteudo: input?.conteudo, pedidoPendente: ficha.avaliacao.pedidoPendente });
             if (decisao.estado === 'quebra') {
               const quebra = await responderComAQuebra({
@@ -1737,7 +1744,7 @@ export async function executarTool(
             }
             valorLiberado = decisao.estado === 'liberado';
           }
-          if (ficha && !ficha.avaliacao.liberaCronograma && !valorLiberado) {
+          if (ficha && !ficha.avaliacao.liberaCronograma && !valorLiberado && !entregaDaEscola) {
             const jaBloqueouNestaRodada = (ficha.entrada.jornada.cronograma?.bloqueado_em ?? '') >= ctx.ficha.inicioRodada;
             if (!jaBloqueouNestaRodada) {
               try { await registrarNaJornada(supabase, ctx.telefone, (j) => registrarBloqueioNaJornada(j)); }
@@ -1771,7 +1778,16 @@ export async function executarTool(
           retorno = pergunta ? retornoLiberadoComFormacao(retorno, pergunta, pedidos, !ctx.fluxoDoValor?.falaFixa)
             : { ...retorno, pedido_de_valor: { estado: 'liberado', pedidos, falta_formacao: false } };
         }
-        if (ctx.horarioNoEnvio && !ehPortfolio && !ctx.soInformar && retorno?.cronograma_enviado === true && !retorno.fala_pronta && !fechaComAFormacao) {
+        // Entrega da Escola: o envio, o convite e DOIS horários, prontos. Agenda fora do ar = o convite sem horário.
+        if (entregaDaEscola && retorno?.cronograma_enviado === true) {
+          let horarios: Awaited<ReturnType<typeof dadosDisponibilidade>>['horarios'] = [];
+          const hojeIso = hojeBrasilia().iso;
+          try {
+            const agenda = await dadosDisponibilidade(supabase, { curso_escolhido: input?.curso_escolhido || retorno.curso || '' }, ctx);
+            if (agenda.situacao === 'ok') horarios = horariosDaQuebra(agenda.horarios, Date.now(), hojeIso, false, agenda.horarios_do_mesmo_dia === true);
+          } catch (e) { console.error('[crm-agente-sdr] entrega da Escola (agenda):', (e as Error)?.message ?? e); }
+          retorno = retornoDaEntrega(retorno, horarios, hojeIso, ctx.fluxoDaEscola?.comPergunta === true);
+        } else if (ctx.horarioNoEnvio && !ehPortfolio && !ctx.soInformar && retorno?.cronograma_enviado === true && !retorno.fala_pronta && !fechaComAFormacao) {
           const entrada = fichaAntes?.entrada;
           const situacao: SituacaoDoEnvio = {
             reuniaoMarcada: entrada?.agendado === true,

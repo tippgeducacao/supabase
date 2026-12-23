@@ -1130,6 +1130,37 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
     expect(eventos('fala_em_codigo')).toHaveLength(0);
   });
 
+  // Fluxo do link da Escola (fluxoDaEscola.ts, 23/12/2026): o botão "Sim, sou formado(a)" anda sem o modelo.
+  describe('lead da Escola tocou em "Sim, sou formado(a)"', () => {
+    const daEscola = () => {
+      jornada = { escola: { modelo_id: 'm', modelo_em: '2026-12-23T12:00:00Z', link_em: '2026-12-23T12:30:00Z', aberta_em: '2026-12-23T12:31:00Z' } };
+      preparar('Sim, sou formado(a)', { contexto_campanha: { persona: 'escola' }, jornada });
+    };
+    it('formação aprovada: confere, envia o cronograma e a fala pronta sai, sem o modelo', async () => {
+      daEscola();
+      const FALA = 'te enviei o cronograma. tenho amanhã às 9h ou 15h. qual fica melhor pra vc?';
+      fronteiras.executar.mockImplementation(async (_banco, tool) => tool.name === 'verificar_compatibilidade_curso'
+        ? { id: tool.id, output: 'APROVADO', curso_solicitado: curso } : { id: tool.id, cronograma_enviado: true, fala_pronta: FALA });
+      await rodar();
+      expect(fronteiras.executar.mock.calls.map((c) => c[1].name)).toEqual(['verificar_compatibilidade_curso', 'envia_informacoes']);
+      expect(fronteiras.executar.mock.calls[1][1].input).toEqual({ conteudo: 'cronograma', curso_escolhido: curso });
+      expect(fronteiras.chamarPrincipal).not.toHaveBeenCalled();
+      expect(fronteiras.enviar.mock.calls.map((c) => c[1])).toEqual([FALA]);
+      expect(eventos('fala_em_codigo')[0]).toMatchObject({ motivo: 'fluxo_da_escola' });
+    });
+    it('falta saber a graduação: a pergunta da verificação é a fala, e o cronograma espera', async () => {
+      daEscola();
+      fronteiras.executar.mockImplementation(async (_banco, tool, ctx) => {
+        ctx.perguntaFormacaoPendente = 'qual é a sua graduação?';
+        return { id: tool.id, output: 'CONFIRMAR_CONCLUSAO', pergunta: 'qual é a sua graduação?' };
+      });
+      await rodar();
+      expect(fronteiras.executar).toHaveBeenCalledOnce();
+      expect(fronteiras.chamarPrincipal).not.toHaveBeenCalled();
+      expect(fronteiras.enviar.mock.calls.map((c) => c[1])).toEqual(['qual é a sua graduação?']);
+    });
+  });
+
   it('a IA chamou a ferramenta por conta dela e o retorno trouxe a fala pronta: sai a fala, sem outra volta do modelo', async () => {
     preparar('Vê se está dentro do meu orçamento');
     fronteiras.executar.mockImplementation(async (_banco, tool) => ({ id: tool.id, ...retornoDaQuebra }));

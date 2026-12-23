@@ -138,3 +138,14 @@ describe('fora da pendência, a ordem de sempre', () => {
     expect(formacaoPendente({ historico: h, agora: MANHA, nome: '', jaRetomada: false })?.situacao).toBe('perguntar');
   });
 });
+
+describe('lead da Escola parado na primeira pergunta (23/12/2026)', () => {
+  const PERGUNTA = 'você tem interesse em fazer a pós-graduação em Sanidade Avícola? E já é formado(a)?';
+  const h = [{ role: 'user', content: 'Receber meu link' }, { role: 'assistant', content: 'Parabéns, Ana! 🎉 Aqui está o seu link' }, { role: 'assistant', content: `Me conta uma coisa: ${PERGUNTA}` }] as any;
+  it('o toque repete a pergunta do interesse, sem falar em horário', () => {
+    expect(formacaoPendente({ historico: h, agora: MANHA, nome: 'Ana', jaRetomada: false })).toEqual({ situacao: 'perguntar', comHorario: false, fala: `Ana, ${PERGUNTA}` });
+  });
+  it('uma vez por ciclo', () => {
+    expect(formacaoPendente({ historico: h, agora: MANHA, nome: 'Ana', jaRetomada: true })).toEqual({ situacao: 'aguardando' });
+  });
+});

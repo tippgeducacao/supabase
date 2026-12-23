@@ -41,19 +41,19 @@ export function notaDoCadastroNaEscola(contextoCampanha: unknown): string {
 type Banco = { rpc(nome: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
 
 /**
- * O cadastro do lead já traz uma pós do catálogo? Vazio, curso da Escola ou nome que o catálogo só acha por
- * semelhança = não. Falha na consulta = sim: na dúvida segue o atendimento de sempre, com o curso do cadastro.
+ * O cadastro do lead já traz uma pós do catálogo, e com que nome? Vazio, curso da Escola ou nome que o catálogo só acha
+ * por semelhança = não. Falha na consulta = sim, com o nome do cadastro: na dúvida segue o atendimento de sempre.
  */
-export async function temPosDoCatalogo(supabase: Banco, curso: unknown): Promise<boolean> {
+export async function posDoCatalogo(supabase: Banco, curso: unknown): Promise<{ definida: boolean; nome: string }> {
   const c = typeof curso === 'string' ? curso.trim() : '';
-  if (!c) return false;
+  if (!c) return { definida: false, nome: '' };
   try {
     const { data, error } = await supabase.rpc('fn_sdr_api_resolver_pos_graduacao', { p_valor: c });
-    if (error) return true;
+    if (error) return { definida: true, nome: c };
     const r = objeto(data);
-    return Boolean(r.id) && r.via !== 'fuzzy' && r.via !== 'curso_livre';
+    return { definida: Boolean(r.id) && r.via !== 'fuzzy' && r.via !== 'curso_livre', nome: String(r.nome || c) };
   } catch {
-    return true;
+    return { definida: true, nome: c };
   }
 }
 

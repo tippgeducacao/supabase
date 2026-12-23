@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarFiltrosToken, capitalizarNome, nomeDeEntrada, parseTokenWebhook, primeiroNome } from './tokenFiltros';
+import { aplicarFiltrosToken, capitalizarNome, dataDeSaoPaulo, nomeDeEntrada, parseTokenWebhook, primeiroNome } from './tokenFiltros';
 
 /** Espelha o `resolveWebhookVar` do index.ts (o resolvedor real, que depende do Deno). */
 function resolve(miolo: string, valor: string): string {
@@ -108,5 +108,24 @@ describe('o nome do lead nasce com a caixa certa (03/12/2026)', () => {
     expect(nomeDeEntrada(null)).toBeNull();
     expect(nomeDeEntrada('')).toBe('');
     expect(nomeDeEntrada('A')).toBe('A');
+  });
+});
+
+describe("filtro data (23/12/2026, modelo do link da Escola)", () => {
+  const agora = new Date("2026-12-24T01:30:00Z"); // 22h30 do dia 23 em São Paulo
+  it("texto sem fuso é UTC: o cadastro das 22h não vira o dia seguinte", () => {
+    expect(dataDeSaoPaulo("2026-12-24 01:24:34", agora)).toBe("23/12/2026");
+    expect(dataDeSaoPaulo("2026-12-23 16:24:34", agora)).toBe("23/12/2026");
+    expect(dataDeSaoPaulo("2026-12-23T22:10:00-03:00", agora)).toBe("23/12/2026");
+  });
+  it("só a data fica como veio", () => {
+    expect(dataDeSaoPaulo("2026-12-23", agora)).toBe("23/12/2026");
+    expect(dataDeSaoPaulo("23/12/2026", agora)).toBe("23/12/2026");
+  });
+  it("vazia ou ilegível vira hoje: variável vazia faz a Meta recusar a mensagem", () => {
+    for (const v of ["", "ontem", "2026-99-99 10:00:00"]) expect(dataDeSaoPaulo(v, agora)).toBe("23/12/2026");
+  });
+  it("funciona dentro do token", () => {
+    expect(resolve('Data_da_conversao|data', '2026-12-23 16:24:34')).toBe('23/12/2026');
   });
 });

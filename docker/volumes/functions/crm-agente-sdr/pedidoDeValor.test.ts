@@ -440,6 +440,24 @@ describe('ferramenta envia_informacoes com a regra do valor', () => {
     expect(estado.jornada.valor).toBeUndefined();
   });
 
+  // Lead da Escola (fluxoDaEscola.ts, 23/12/2026): formação aprovada nesta rodada = o cronograma sai com os horários.
+  it('entrega da Escola: o cronograma sai na hora, com o convite e dois horários, sem passar pela quebra do valor', async () => {
+    const escola = (extra: object = {}): CtxConversa => ({ ...ctxBase('valor'),
+      fluxoDaEscola: { modelo_id: 'm', modelo_em: '2026-12-23T12:00:00Z', pergunta: 'x', aprovadaPara: 'Sanidade Avícola', ...extra } });
+    const r = await chamar(escola(), 'cronograma');
+    expect(enviosDoPdf()).toBe(1);
+    expect(r).toMatchObject({ cronograma_enviado: true, entrega_da_escola: true });
+    expect(falaProntaDoRetorno(r)).toMatch(/tenho amanhã às 9h ou 15h\. qual fica melhor pra vc\?$/);
+    expect(estado.jornada.cronograma?.enviado_em).toBeTruthy();
+    // sem a aprovação nesta rodada, a regra de sempre
+    estado.jornada = {};
+    expect(await chamar(escola({ aprovadaPara: undefined }))).toMatchObject({ output: SAIDA_QUEBRA_DO_VALOR, cronograma_enviado: false });
+    // com reunião marcada, o convite não volta
+    estado.jornada = {};
+    estado.agendado = true;
+    expect((await chamar(escola(), 'cronograma')).entrega_da_escola).toBeUndefined();
+  });
+
   it('sem a regra ligada na rodada (chat do site, IA de aula, chave desligada), nada muda', async () => {
     const semRegra: CtxConversa = { ...ctxBase('valor'), fluxoDoValor: undefined };
     const r = await chamar(semRegra);

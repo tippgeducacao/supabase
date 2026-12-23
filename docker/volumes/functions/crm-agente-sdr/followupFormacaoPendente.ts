@@ -27,6 +27,7 @@
 import { MARCADOR_FOLLOWUP, type Msg } from './historico.ts';
 import { ultimaFalaOfereceuHorario } from './agendaEscolhida.ts';
 import { perguntaDeGraduacaoNaFala } from './avaliacaoPelaFicha.ts';
+import { perguntaDaEscolaNaFala } from './fluxoDaEscola.ts';
 import { falaDoHorarioEscolhido, slotEscolhidoNaFala } from './horarioEscolhido.ts';
 import { perguntaSemAbertura } from './perguntaDeConclusao.ts';
 
@@ -112,6 +113,10 @@ export function formacaoPendente(o: {
 }): FormacaoPendente | null {
   const ultima = ultimaFalaSemResposta(o.historico);
   if (!ultima) return null;
+  // Lead da Escola parado na primeira pergunta (fluxoDaEscola.ts): ela junta interesse e formação, e ele ainda não
+  // disse que quer a pós. O toque repete a pergunta dela; falar em horário aqui pula o interesse.
+  const daEscola = perguntaDaEscolaNaFala(ultima.nossa);
+  if (daEscola) return o.jaRetomada ? { situacao: 'aguardando' } : { situacao: 'perguntar', comHorario: false, fala: `${o.nome ? `${o.nome}, ` : ''}${daEscola}` };
   const frase = perguntaDeGraduacaoNaFala(ultima.nossa);
   if (!frase || ultimaFalaOfereceuHorario(o.historico)) return null;
   if (o.jaRetomada) return { situacao: 'aguardando' };

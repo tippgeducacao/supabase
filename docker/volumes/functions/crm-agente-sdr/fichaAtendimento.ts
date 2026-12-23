@@ -68,6 +68,8 @@ export type Jornada = {
   coleta?: ColetaJornada;
   /** Áudio de abertura (audioDeAbertura.ts): sai uma vez por lead, para sempre. */
   audio_abertura?: { enviado_em?: string; voz?: string; roteiro?: string };
+  /** Fluxo do link da Escola (fluxoDaEscola.ts): o modelo a que pertence, o link, a pergunta e a resposta dele. */
+  escola?: import('./fluxoDaEscola.ts').EstadoDaEscola;
 };
 export type EntradaFicha = {
   /** Resposta do formulário da LP (`leads.profissao`); fallback: `formacao_academica` do agente. */

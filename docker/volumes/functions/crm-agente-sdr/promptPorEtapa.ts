@@ -16,6 +16,7 @@
 // reunião exige aprovada); o cronograma é entrega e só sai com a formação conferida; a abertura da oferta só
 // existe na abordagem; até duas perguntas de carreira antes do convite.
 // Texto aprovado em docs/analises/2026-12-03-fase4-texto-dos-blocos-sdr-pos.md.
+import { FALA_AGORA_NAO, LINK_DA_ESCOLA } from './fluxoDaEscola.ts';
 import type { Msg } from './historico.ts';
 import type { AvaliacaoFicha } from './fichaAtendimento.ts';
 import { lerEtapa, type Etapa, type LeituraDaEtapa, type OrigemDoConvite } from './etapa.ts';
@@ -216,14 +217,31 @@ Objetivo desta resposta: saber qual pós interessou e conferir a formação dele
 - A abertura da oferta, o convite e os horários entram com a formação aprovada.`;
 const OBJETIVO_DA_QUALIFICACAO = 'saber qual pós interessou e conferir a formação';
 
+/**
+ * O mesmo lead no fluxo do link (fluxoDaEscola.ts, 23/12/2026). Aqui a pós vem do cadastro e a pergunta de interesse e
+ * formação já saiu pelo sistema, com botões. A IA entra quando ele escreve em vez de tocar, ou quando falta um dado.
+ */
+export const BLOCO_QUALIFICACAO_DO_LINK = `## ETAPA: QUALIFICAÇÃO
+Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado. A conversa com o monitor vem depois.
+- Ele se cadastrou para as aulas gratuitas da Escola de Especialização. O sistema já mandou o link de acesso (${LINK_DA_ESCOLA}) e a pergunta: tem interesse na pós do cadastro e já é formado? Não conseguiu entrar: mande o link de novo.
+- Tem interesse e ainda não disse a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
+- Ainda estuda: qual curso faz e quando se forma.
+- Respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós. Aprovada, o sistema envia o cronograma e dois horários em seguida: essa mensagem não é sua.
+- Quer outra pós: consulta_pos_disponiveis com trocar_para. A pós que ele diz na conversa vale mais que a do cadastro.
+- Só quer as aulas gratuitas, ou agora não: fica à vontade, sem insistir. A fala é: "${FALA_AGORA_NAO}"
+- A abertura da oferta, o convite e os horários entram com a formação aprovada.`;
+const OBJETIVO_DO_LINK = 'saber se ele tem interesse na pós e se já é formado';
+/** Qual qualificação vem antes do convite: a do portfólio, a do link, ou nenhuma. */
+export type QualificarAntes = false | 'portfolio' | 'link';
+
 export const MOMENTO_SEM_CONVITE = `## MOMENTO DO LEAD (lido pelo sistema nesta mensagem)
 Ele recusou, adiou ou disse que agora não é a hora. Objetivo desta resposta: responder isso.
 - Esta resposta não traz a abertura da oferta nem oferta de horário. Se a resposta aprovada da objeção terminar numa pergunta, é ela a pergunta desta resposta.
 - Se ele reabrir a conversa depois, o convite volta.`;
 
-export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string, momento: MomentoDaRodada = null, qualificarAntes = false, formacaoAprovada = false): string {
+export function blocoDaEtapa(etapa: Etapa, cursoComArtigo: string, momento: MomentoDaRodada = null, qualificarAntes: QualificarAntes = false, formacaoAprovada = false): string {
   if (momento === 'audio' && etapa === 'abordagem') return BLOCO_ABORDAGEM_COM_AUDIO;
-  const bloco = qualificarAntes ? BLOCO_QUALIFICACAO_DA_ESCOLA : BLOCOS[etapa].replace('%CURSO%', cursoComArtigo.trim() || 'da pós');
+  const bloco = qualificarAntes ? qualificarAntes === 'link' ? BLOCO_QUALIFICACAO_DO_LINK : BLOCO_QUALIFICACAO_DA_ESCOLA : BLOCOS[etapa].replace('%CURSO%', cursoComArtigo.trim() || 'da pós');
   if (momento === 'sem_convite' && (etapa === 'abordagem' || etapa === 'convite')) return `${bloco}\n\n${MOMENTO_SEM_CONVITE}`;
   return formacaoAprovada ? trocar(bloco, CONVITE_COM_HORARIOS[etapa] ?? []) : bloco;
 }
@@ -239,7 +257,7 @@ const OBJETIVO: Record<Etapa, string> = {
 const NOME_DA_ETAPA: Record<Etapa, string> = { abordagem: 'abordagem', convite: 'convite', agendamento: 'agendamento', reuniao_marcada: 'reunião marcada' };
 
 /** A SITUAÇÃO DO ATENDIMENTO: só fatos, gerados pelo código a cada volta. */
-export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false, graduacaoGuardada = '', qualificarAntes = false): string {
+export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, unknown> | null, perguntaDeFormacao?: PerguntaDeFormacao | null, conferidaNaReuniao = false, conclusaoConferida = false, graduacaoGuardada = '', qualificarAntes: QualificarAntes = false): string {
   const formacao = l.formacao === 'aprovada'
     ? conferidaNaReuniao ? 'aprovada para esta pós (já conferida: ele participou de uma reunião desta pós)' : 'aprovada para esta pós' : l.formacao === 'reprovada' ? 'reprovada'
     : perguntaDeFormacao
@@ -256,7 +274,7 @@ export function checkpoint(l: LeituraDaEtapa, dadosColetados?: Record<string, un
     + `Lead quer horário: ${l.lead_quer_horario ? 'sim' : 'ainda não'}\n`
     + `Formação: ${formacao}\n`
     + `Reunião: ${reuniao}${dados}\n`
-    + (qualificarAntes ? `ETAPA: qualificação. Objetivo desta resposta: ${OBJETIVO_DA_QUALIFICACAO}.`
+    + (qualificarAntes ? `ETAPA: qualificação. Objetivo desta resposta: ${qualificarAntes === 'link' ? OBJETIVO_DO_LINK : OBJETIVO_DA_QUALIFICACAO}.`
       : `ETAPA: ${NOME_DA_ETAPA[l.etapa]}. Objetivo desta resposta: ${OBJETIVO[l.etapa]}.`);
 }
 
@@ -360,10 +378,13 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   momento?: MomentoDaRodada;
   /** Lead da Escola: a formação é conferida antes do convite. */
   leadDaEscola?: boolean;
+  /** Lead da Escola no fluxo do link, com a pós do cadastro: a qualificação é a do link, não a do portfólio. */
+  fluxoDoLink?: boolean;
 }): VoltaPorEtapa {
   const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada, reuniaoAnterior: d.reuniaoAnterior === true });
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
-  const qualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente';
+  const qualificarAntes: QualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente'
+    && (d.fluxoDoLink ? 'link' : 'portfolio');
   return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada'), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes) };
 }

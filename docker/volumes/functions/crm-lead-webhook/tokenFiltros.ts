@@ -56,12 +56,30 @@ export function nomeDeEntrada(valor: string | null | undefined): string | null {
   return umaCaixaSo ? capitalizarNome(s) : s;
 }
 
+/**
+ * Data do payload como dia de São Paulo, DD/MM/AAAA (23/12/2026, modelo do link da Escola: "cadastro de {{2}}").
+ * O formulário da Academy manda `Data_da_conversao` em UTC e sem dizer que é UTC ("2026-12-23 16:24:34"): depois das
+ * 21h, lida como hora daqui, a data sairia amanhã. Texto sem fuso é UTC; só a data (sem hora) fica como veio.
+ * Vazia (24 de 208 cadastros) ou ilegível = hoje: o webhook chega no momento do cadastro, e a Meta recusa variável vazia.
+ */
+export function dataDeSaoPaulo(valor: string, agora: Date = new Date()): string {
+  const v = String(valor ?? "").trim();
+  const soData = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (soData) return `${soData[3]}/${soData[2]}/${soData[1]}`;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(v)) return v;
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*(Z|[+-]\d{2}:?\d{2})?$/i.exec(v);
+  const lida = m ? new Date(`${m[1]}T${m[2]}${m[3] ?? "Z"}`) : agora;
+  const dia = Number.isNaN(lida.getTime()) ? agora : lida;
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(dia);
+}
+
 /** Filtros disponíveis. `arg` é o texto depois do "=" (só `padrao` usa hoje). */
 const FILTROS: Record<string, (valor: string, arg: string) => string> = {
   primeiro_nome: (v) => primeiroNome(v),
   capitalizar: (v) => capitalizarNome(v),
   maiusculo: (v) => v.toLocaleUpperCase("pt-BR"),
   minusculo: (v) => v.toLocaleLowerCase("pt-BR"),
+  data: (v) => dataDeSaoPaulo(v),
   // Rede de segurança: variável de template VAZIA faz a Meta recusar o envio inteiro.
   padrao: (v, arg) => (v.trim() ? v : arg),
 };

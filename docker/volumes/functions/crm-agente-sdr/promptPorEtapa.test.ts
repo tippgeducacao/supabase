@@ -49,6 +49,14 @@ describe('lead da Escola: qualifica antes do convite (21/12/2026)', () => {
     expect(voltaPorEtapa([...conversa, ia(CONVITE), lead('pode ser às 10')], escola).bloco).toContain('## ETAPA: AGENDAMENTO');
     expect(voltaPorEtapa(conversa, { ...escola, leadDaEscola: false }).bloco).toContain('## ETAPA: ABORDAGEM');
   });
+  it('no fluxo do link (23/12/2026) a qualificação é a do interesse e da formação, sem falar em portfólio', () => {
+    const v = voltaPorEtapa([lead('Receber meu link'), ia('Me conta uma coisa: você tem interesse em fazer a pós-graduação em Sanidade Avícola? E já é formado(a)?'), lead('tenho sim')], { ...escola, fluxoDoLink: true });
+    expect(v.bloco).toContain('## ETAPA: QUALIFICAÇÃO');
+    expect(v.bloco).toContain('academy.ppgvet.com.br/escola/passaporte');
+    expect(v.bloco).not.toMatch(/portf[óo]lio/i);
+    expect(v.checkpoint).toContain('saber se ele tem interesse na pós e se já é formado');
+    expect(voltaPorEtapa(conversa, { ...escola, fluxoDoLink: true, formacaoConferida: true }).bloco).toContain('## ETAPA: ABORDAGEM');
+  });
   it('a rodada diz ao prompt que o lead é da Escola', () => {
     const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
     expect(fonte).toContain('leadDaEscola: ctx.leadDaEscola === true,');
