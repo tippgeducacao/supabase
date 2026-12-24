@@ -230,7 +230,7 @@ Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado.
 - Ainda estuda: "Qual curso vc faz e quando se forma?"
 - Respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós. Aprovada, o sistema envia o cronograma e dois horários em seguida: essa mensagem não é sua.
 - Quer outra pós: consulta_pos_disponiveis com trocar_para. A pós que ele diz na conversa vale mais que a do cadastro.
-- Só quer as aulas gratuitas, ou agora não: fica à vontade, sem insistir. A fala é: "${FALA_AGORA_NAO}"
+- Só quer as aulas gratuitas, agora não, ou só mais pra frente ("depois do recesso"): fica à vontade, sem insistir. Aqui a fala é esta, e não a de adiamento_com_prazo: "${FALA_AGORA_NAO}"
 - A abertura da oferta, o convite e os horários entram com a formação aprovada.`;
 const OBJETIVO_DO_LINK = 'saber se ele tem interesse na pós e se já é formado';
 /** Qual qualificação vem antes do convite: a do portfólio, a do link, ou nenhuma. */

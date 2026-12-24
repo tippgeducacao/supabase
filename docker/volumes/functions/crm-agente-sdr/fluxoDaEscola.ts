@@ -171,7 +171,7 @@ export const notaDaPrimeiraResposta = (passo: 'ia_pergunta' | 'portfolio'): stri
 export function notaDaConversa(faltaOLink: boolean, comToque: boolean): string {
   if (faltaOLink) return '\n\n[LINK DA ESCOLA — gerado pelo sistema]\n'
     + `Ele escreveu e ainda não recebeu o link de acesso. Responda o que ele disse e deixe nesta mesma resposta, do jeito que está: "${FRASE_DO_LINK}"\n`
-    + `Se ele só quer as aulas gratuitas, ou agora não, a resposta inteira é: "${FALA_AGORA_NAO_COM_LINK}"`;
+    + `Se ele só quer as aulas gratuitas, agora não, ou só mais pra frente, a resposta inteira é: "${FALA_AGORA_NAO_COM_LINK}"`;
   return comToque ? '\n\n[LINK DA ESCOLA — gerado pelo sistema]\n'
     + 'Ele tocou no botão da boas-vindas e o link de acesso acabou de sair, pelo sistema: não o repita. '
     + 'Siga a conversa de onde ela está, sem refazer pergunta que ele já respondeu.' : '';

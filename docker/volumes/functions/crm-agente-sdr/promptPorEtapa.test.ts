@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('Deno', { env: { get: () => '' } });
 
+import { FALA_AGORA_NAO } from './fluxoDaEscola';
 import type { Msg } from './historico';
 import {
   agenteDaEtapa, blocoDaEtapa, checkpoint, CONVITE_COM_HORARIOS, descricoesPorEtapa, LINHA_VOU_PENSAR_V2, PROMPT_FIXO, PROMPT_FIXO_VALOR_NA_FERRAMENTA, TROCAS,
@@ -56,6 +57,14 @@ describe('lead da Escola: qualifica antes do convite (21/12/2026)', () => {
     expect(v.bloco).not.toContain('já recebeu um áudio, o portfólio com todas as pós');
     expect(v.checkpoint).toContain('saber se ele tem interesse na pós e se já é formado');
     expect(voltaPorEtapa(conversa, { ...escola, fluxoDoLink: true, formacaoConferida: true }).bloco).toContain('## ETAPA: ABORDAGEM');
+  });
+  // 24/12/2026, teste no número do Gustavo: "Não, só depois do recesso" recebeu "Quer que eu te chame quando abrir a próxima
+  // turma?" (sdr_objecoes, adiamento_com_prazo) em vez da despedida que ele aprovou para a Escola.
+  it('na Escola, quem deixa para depois recebe a despedida da Escola, e não a objeção geral de adiamento', () => {
+    const { bloco } = voltaPorEtapa([lead('Não, só depois do recesso')], { ...escola, fluxoDoLink: true, fluxoContinuo: true, momento: 'sem_convite' });
+    const linha = bloco.split('\n').find((l) => l.includes(FALA_AGORA_NAO));
+    expect(linha).toContain('só mais pra frente');
+    expect(linha).toContain('não a de adiamento_com_prazo');
   });
   it('disse "já sou formado" e a graduação está no cadastro: a IA recebe a graduação e não pergunta qual é', () => {
     const disse = { ...escola, perguntaDeFormacao: null, fluxoDoLink: true, conclusaoDita: true };

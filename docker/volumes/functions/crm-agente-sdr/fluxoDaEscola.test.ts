@@ -127,7 +127,7 @@ describe('o passo da rodada', () => {
   });
   it('a nota do link: falta, a IA o deixa na resposta; acabou de sair, ela não repete; no resto da conversa, nada', () => {
     expect(notaDaConversa(true, false)).toContain(`"${FRASE_DO_LINK}"`);
-    expect(notaDaConversa(true, false)).toContain(`"${FALA_AGORA_NAO_COM_LINK}"`);
+    expect(notaDaConversa(true, false)).toContain(`agora não, ou só mais pra frente, a resposta inteira é: "${FALA_AGORA_NAO_COM_LINK}"`);
     expect(notaDaConversa(false, true)).toContain('não o repita');
     expect(notaDaConversa(false, true)).not.toContain(LINK_DA_ESCOLA);
     expect(notaDaConversa(false, false)).toBe('');
