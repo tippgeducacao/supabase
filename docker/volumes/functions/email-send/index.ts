@@ -31,7 +31,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const GOOGLE_CLIENT_ID = Deno.env.get("GOOGLE_CALENDAR_CLIENT_ID")!;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const GOOGLE_CLIENT_ID =Deno.env.get("GOOGLE_CALENDAR_CLIENT_ID")!;
 const GOOGLE_CLIENT_SECRET = Deno.env.get("GOOGLE_CALENDAR_CLIENT_SECRET")!;
 
 interface SendPayload {
@@ -219,8 +221,30 @@ Deno.serve(async (req) => {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    const { data: rem, error: remErr } = await supabaseAdmin
+    const ehCampanha = emailEhMarketing(payload.contexto_tipo, usoModelo);
+    // Aquecimento dos domínios novos (24/12/2026): o banco decide se este envio já vai pelo
+    // remetente novo (`email_rota_aquecimento`: rota, degrau do dia, faixa do lead, modo). Só
+    // marketing. Erro ou resposta estranha = remetente de sempre: o aquecimento nunca segura envio.
+    const remetenteDoPedido = remetenteId;
+    if (ehCampanha) {
+      const fluxoId = payload.contexto_tipo === "fluxo" && UUID.test(payload.contexto_id ?? "") ? payload.contexto_id : null;
+      const { data: rota, error: erroRota } = await supabaseAdmin.rpc("email_rota_aquecimento", {
+        p_email: payload.destinatario_email, p_remetente_id: remetenteId, p_fluxo_id: fluxoId,
+      });
+      if (erroRota) console.error("email-send: rota do aquecimento falhou", erroRota.message);
+      else if (typeof rota === "string" && UUID.test(rota)) remetenteId = rota;
+    }
+    let { data: rem, error: remErr } = await supabaseAdmin
       .from("email_remetentes").select("*").eq("id", remetenteId).single();
+    // O remetente novo nasce `ativo = false` (fora do rodízio por setor); a rota é quem libera.
+    // Mesma checagem de disparo de baixo, menos o `ativo`; reprovou = volta para o do pedido.
+    if (remetenteId !== remetenteDoPedido && (remErr || !rem || !["ses", "resend"].includes(rem.provider) || !rem.dominio_verificado)) {
+      console.error("email-send: remetente do aquecimento não está pronto; segue o de sempre", remetenteId);
+      remetenteId = remetenteDoPedido;
+      ({ data: rem, error: remErr } = await supabaseAdmin
+        .from("email_remetentes").select("*").eq("id", remetenteId).single());
+    }
+    const roteado = remetenteId !== remetenteDoPedido;
     if (remErr || !rem) {
       return new Response(JSON.stringify({ error: "remetente não encontrado" }), {
         status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -235,8 +259,7 @@ Deno.serve(async (req) => {
     const caixaEmail = rem.gmail_caixa_email ?? rem.email_completo;
     const fromName = rem.nome_remetente;
     const replyTo = rem.reply_to_email;
-    const ehCampanha = emailEhMarketing(payload.contexto_tipo, usoModelo);
-    if (contextoDeAutomacao(payload.contexto_tipo) && (!rem.ativo || provider === "gmail" || !rem.dominio_verificado)) {
+    if (contextoDeAutomacao(payload.contexto_tipo) && ((!rem.ativo && !roteado) || provider === "gmail" || !rem.dominio_verificado)) {
       return new Response(JSON.stringify({ error: "Selecione um remetente de disparo ativo e verificado." }), {
         status: 422, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -514,7 +537,9 @@ Deno.serve(async (req) => {
       }
 
       const cabecalhos: Record<string, string> = {};
-      if (urlDescadastro) {
+      // One-click só em marketing (conteúdo e comercial); transacional vai sem (regra do email.md,
+      // 24/12/2026). O link no corpo segue a régua de cima.
+      if (urlDescadastro && ehCampanha) {
         cabecalhos["List-Unsubscribe"] = `<${urlDescadastro}>`;
         cabecalhos["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
       }

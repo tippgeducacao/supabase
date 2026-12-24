@@ -19,6 +19,10 @@ let cargoUsuario: string;
 let cota: { data: unknown; error: { message: string } | null };
 let rpcs: Array<[string, unknown]>;
 let trava: { data: string | null; error: { message: string } | null };
+// Aquecimento (24/12/2026): resposta de `email_rota_aquecimento`; null = devolve o remetente pedido.
+let rota: { data: unknown; error: { message: string } | null } | null;
+const REM_ANTIGO = "11111111-1111-4111-8111-111111111111";
+const REM_NOVO = "22222222-2222-4222-8222-222222222222";
 
 beforeAll(async () => {
   vi.stubGlobal("Deno", { env: { get: (k: string) => env?.[k] }, serve: (handler: typeof atender) => { atender = handler; } });
@@ -34,6 +38,7 @@ beforeEach(() => {
   cota = { data: { liberado: true, uso: 64634, teto: 195000, limite_plano: 200000, reserva_externa: 5000 }, error: null };
   rpcs = [];
   trava = { data: null, error: null };
+  rota = null;
   fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ id: "resend-1" })));
   vi.stubGlobal("fetch", fetcher);
   ambiente.criarCliente.mockReturnValue({
@@ -44,6 +49,7 @@ beforeEach(() => {
       if (nome === "email_resend_cota_liberar") return cota;
       if (nome === "email_resend_cota_registrar") return { data: null, error: null };
       if (nome === "crm_nutricao_trava") return trava;
+      if (nome === "email_rota_aquecimento") return rota ?? { data: (args as { p_remetente_id?: string }).p_remetente_id, error: null };
       return nome === "email_marketing_pode_gerir"
         ? { data: usuarioAtivo && args.p_usuario === "usuario-1" && ["admin", "diretor"].includes(cargoUsuario), error: null }
         : { data: args.role_name === cargoUsuario, error: null };
@@ -58,7 +64,9 @@ beforeEach(() => {
         if (tabela === "email_campanhas") return { data: { id: "campanha-1", template_id: "tpl-1", remetente_id: "rem-1", status: "enviando" }, error: null };
         if (tabela === "email_campanhas_envios") return { data: { campanha_id: "campanha-1", contato_email: "aluno@exemplo.com", template_id: "tpl-1", status: "pendente" }, error: null };
         if (tabela === "email_templates") return { data: { id: "tpl-1", uso: "marketing", ativo: true, assunto: "Curso", corpo_html: "<html><body>Olá</body></html>", corpo_texto: "Olá", remetente_id: "rem-1" }, error: null };
-        if (tabela === "email_remetentes") return { data: { id: "rem-1", provider, ativo: true,
+        if (tabela === "email_remetentes" && filtros.id === REM_NOVO) return { data: { id: REM_NOVO, provider: "resend", ativo: false,
+          dominio_verificado: true, nome_remetente: "Mais Rúmen | PPGVET", email_completo: "maisrumen@news.exemplo.com", reply_to_email: "contato@exemplo.com" } };
+        if (tabela === "email_remetentes") return { data: { id: filtros.id, provider, ativo: true, dominio_verificado: true,
           nome_remetente: "PPG", email_completo: "cursos@mail.exemplo.com", reply_to_email: "secretaria@exemplo.com" } };
         if (tabela === "email_supressoes") return { data: suprimido };
         if (tabela === "calendar_integrations") return { data: null };
@@ -139,6 +147,18 @@ describe("email-send integrado ao Resend", () => {
     const html = JSON.parse(fetcher.mock.calls[0][1]!.body as string).html as string;
     expect(html).toContain("<p> <ul><li>Termo de Aceite</li></ul></p>");
     expect(html).toContain("Olá, &lt;b&gt;Ana&lt;/b&gt;.");
+  });
+  it("transacional sai sem List-Unsubscribe (one-click só em marketing, 24/12/2026)", async () => {
+    expect((await atender(pedidoTcc())).status).toBe(200);
+    expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).headers).toBeUndefined();
+  });
+  it("fluxo de marketing leva List-Unsubscribe e o one-click", async () => {
+    const fluxo = "33333333-3333-4333-8333-333333333333";
+    expect((await atender(requisicao({ contexto_tipo: "fluxo", contexto_id: fluxo,
+      idempotencia_key: `crm-fluxo-email/v1:${fluxo}:exec-1:1` }))).status).toBe(200);
+    const enviado = JSON.parse(fetcher.mock.calls[0][1]!.body as string);
+    expect(enviado.headers["List-Unsubscribe"]).toMatch(/email-descadastro/);
+    expect(enviado.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
   });
   it("sem a marca variaveis_html a variável continua escapada — o padrão não mudou", async () => {
     expect((await atender(pedidoTcc())).status).toBe(200);
@@ -233,6 +253,43 @@ describe("email-send integrado ao Resend", () => {
     expect(await resposta.json()).toMatchObject({ ok: true, provider_message_id: "resend-2" });
     expect(log).toMatchObject({ status: "enviado", provider_message_id: "resend-2" });
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("aquecimento dos domínios novos (24/12/2026)", () => {
+  const FLUXO = "33333333-3333-4333-8333-333333333333";
+  const pedidoFluxo = () => requisicao({ contexto_tipo: "fluxo", contexto_id: FLUXO, remetente_id: REM_ANTIGO,
+    idempotencia_key: `crm-fluxo-email/v1:${FLUXO}:exec-1:1` });
+  const enviado = () => JSON.parse(fetcher.mock.calls[0][1]!.body as string);
+
+  it("rota devolve o remetente novo: sai por ele (mesmo inativo no rodízio) e o log grava o novo", async () => {
+    rota = { data: REM_NOVO, error: null };
+    expect((await atender(pedidoFluxo())).status).toBe(200);
+    expect(rpcs).toContainEqual(["email_rota_aquecimento", { p_email: "aluno@exemplo.com", p_remetente_id: REM_ANTIGO, p_fluxo_id: FLUXO }]);
+    expect(enviado().from).toContain("maisrumen@news.exemplo.com");
+    expect(enviado().reply_to).toBe("contato@exemplo.com");
+    expect(log.remetente_id).toBe(REM_NOVO);
+  });
+
+  it("rota devolve o antigo: segue o remetente do pedido", async () => {
+    expect((await atender(pedidoFluxo())).status).toBe(200);
+    expect(enviado().from).toContain("cursos@mail.exemplo.com");
+    expect(log.remetente_id).toBe(REM_ANTIGO);
+  });
+
+  it("erro na RPC da rota: segue o remetente do pedido", async () => {
+    rota = { data: null, error: { message: "fora do ar" } };
+    expect((await atender(pedidoFluxo())).status).toBe(200);
+    expect(enviado().from).toContain("cursos@mail.exemplo.com");
+    expect(log.remetente_id).toBe(REM_ANTIGO);
+  });
+
+  it("e-mail que não é marketing nem consulta a rota", async () => {
+    rota = { data: REM_NOVO, error: null };
+    expect((await atender(requisicao({ contexto_tipo: "gt_task", contexto_id: "task-1", template_id: undefined,
+      idempotencia_key: undefined, remetente_id: REM_ANTIGO }))).status).toBe(200);
+    expect(rpcs.map(([nome]) => nome)).not.toContain("email_rota_aquecimento");
+    expect(log.remetente_id).toBe(REM_ANTIGO);
   });
 });
 
