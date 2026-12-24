@@ -108,6 +108,11 @@ export const ehBotaoDoLink = (fala: string): boolean => BOTOES_DO_LINK.some((b) 
 // é: é o interesse que o áudio pergunta, e o cronograma responde.
 const RE_TRAZ_PERGUNTA = /\?|\b(?:qual|quais|quanto|quantos|como|onde|quem|saber (?:se|quando|o que)|d[uú]vidas?|valor(?:es)?|pre[cç]os?|mensalidade|cronograma|presencial|online|ead)\b/i;
 
+// Tocou no assunto da própria formação, de qualquer jeito: "recém formada", "não tenho graduação", "esperando o diploma".
+// Se ele já se formou, quem lê é a IA; aqui basta não perguntar por cima. "Pós-graduação" é o produto, não a formação dele.
+const RE_CITA_A_FORMACAO = /(?<!p[oó]s[\s-]{0,3})\bgradua(?:d[oa]s?|[cç][aã]o|[cç][oõ]es)\b|\b(?:formad[oa]s?|formei|forma[cç][aã]o|diploma|grau|ensino m[eé]dio)\b/i;
+export const citaAFormacao = (fala: string): boolean => RE_CITA_A_FORMACAO.test(fala.normalize('NFC'));
+
 export type LevaDoLead = {
   soOLink: boolean; temPergunta: boolean; comToque: boolean;
   /** O que ele escreveu, sem os toques no botão. */

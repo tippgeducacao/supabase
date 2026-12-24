@@ -8,7 +8,7 @@ vi.mock('./historico.ts', async (original) => ({ ...(await original<object>()),
   atualizarLead: vi.fn(async (_s: unknown, _r: string, c: any) => { pecas.historico.push(c); }) }));
 import { linkDaEscolaNaEntrada, mandarPelaEscola } from './escolaNaEntrada';
 import { escolaDaRodada, fecharRodadaDaEscola, garantirOLink, rodadaDaEscola } from './escolaNaRodada';
-import { FALA_AGORA_NAO_COM_LINK, FRASE_DO_LINK, LINK_DA_ESCOLA, MODELO_DO_LINK, notaDaPrimeiraResposta, PERGUNTA_DA_ESCOLA } from './fluxoDaEscola';
+import { FALA_AGORA_NAO_COM_LINK, FRASE_DO_LINK, LINK_DA_ESCOLA, MODELO_DO_LINK, notaDaConversa, notaDaPrimeiraResposta, PERGUNTA_DA_ESCOLA } from './fluxoDaEscola';
 
 const FLAVIA = 'conta-da-flavia';
 const ANTES = '2026-12-23T12:00:00Z';
@@ -199,10 +199,20 @@ describe('a rodada', () => {
     expect(pecas.jornada.escola.aberta_em).toBeTruthy();
   });
   it('disse a formação na primeira mensagem: a IA lê, sem a pergunta que ele já respondeu', async () => {
-    for (const fala of ['Oi, sou formada em medicina veterinária', 'ainda estou na faculdade, me formo em julho']) {
+    // Falas reais de dezembro: a leitura que só aceitava "sou formada" e "me formei" deixava passar metade delas.
+    for (const fala of ['Oi, sou formada em medicina veterinária', 'ainda estou na faculdade, me formo em julho', 'Sou recém formada e gostaria de iniciar a pós.',
+      'Sou graduada em Enfermagem', 'Não tenho graduação', 'esperando emissão de diploma', 'Graduação concluída', 'sou médica veterinária']) {
       const { r, saiu } = await rodar([fala], SEM_LINK);
       expect(saiu, fala).toEqual([]);
       expect(r.nota, fala).toContain(LINK_DA_ESCOLA);
+    }
+  });
+  // A espera de 45 segundos junta as duas na mesma leitura: a pergunta sairia por cima da resposta.
+  it('tocou no botão e já disse a formação em seguida: o link do toque basta, e a IA lê a resposta', async () => {
+    for (const fala of ['sou formada já', 'sou sim, formado em 2019', 'ainda estou na faculdade']) {
+      const { r, saiu } = await rodar(['Receber meu link', fala], COM_LINK);
+      expect(saiu, fala).toEqual([]);
+      expect(r, fala).toEqual({ nota: notaDaConversa(false, true) });
     }
   });
   // Caso 0346: cadastro repetido no meio da conversa, com toque no botão novo.

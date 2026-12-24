@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 // saida.ts lê o ambiente do Deno ao ser importado.
 vi.hoisted(() => { (globalThis as { Deno?: unknown }).Deno ??= { env: { get: () => undefined } }; });
 import {
-  abertaNestaInscricao, anotarAprovacao, cabeOLink, comABoasVindas, cronogramaJaFoi, ehBotaoDoLink, ehFalaAgoraNao, entregaDepoisDaAprovacao, estadoDaEscola, FALA_AGORA_NAO,
+  abertaNestaInscricao, anotarAprovacao, cabeOLink, citaAFormacao, comABoasVindas, cronogramaJaFoi, ehBotaoDoLink, ehFalaAgoraNao, entregaDepoisDaAprovacao, estadoDaEscola, FALA_AGORA_NAO,
   FALA_AGORA_NAO_COM_LINK, falaDoLink, FRASE_DO_LINK, lerLeva, LINK_DA_ESCOLA, notaDaConversa, notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, perguntaDaEscolaNaFala,
   retornoDaEntrega, temOLink, textoDoLead, type FluxoDaEscola,
 } from './fluxoDaEscola';
@@ -62,6 +62,21 @@ describe('a mensagem traz pergunta?', () => {
   it('interesse não é pergunta; dúvida é', () => {
     expect(leva('pensando bem, queria saber da pós sim, sou veterinário formado').temPergunta).toBe(false);
     for (const fala of ['queria saber se é online', 'sou formado, qual o valor', 'as aulas são gravadas?']) expect(leva(fala).temPergunta, fala).toBe(true);
+  });
+});
+
+describe('ele tocou no assunto da formação?', () => {
+  it('sim, formado ou não, do jeito que as pessoas escrevem', () => {
+    for (const fala of ['sou sim, formado em 2019', 'Sou recém formada e gostaria de iniciar a pós.', 'Formei esse mês', 'sou graduada em Enfermagem', 'Graduação concluída',
+      'Não tenho graduação', 'Nao sou formada', 'Estou só esperando o diploma', 'só colo grau em março', 'eu só tenho o ensino médio', 'Não tenho pós, mas sou graduada em Medicina veterinária']) {
+      expect(citaAFormacao(fala), fala).toBe(true);
+    }
+  });
+  it('não: pós-graduação é o que a gente vende, e "informado" é outra palavra', () => {
+    for (const fala of ['oi', 'quero o link', 'Gostaria de informações sobre pós graduação', 'Quero saber da pós-graduação em felinos', 'Pós- graduação em docência', 'POS GRADUACAO',
+      'já fui informado', 'não abriu a plataforma', 'de qualquer forma, obrigada']) {
+      expect(citaAFormacao(fala), fala).toBe(false);
+    }
   });
 });
 

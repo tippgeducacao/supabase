@@ -10,7 +10,7 @@ import { enviarOLink, mandarPelaEscola, type Conversa } from './escolaNaEntrada.
 import type { Telemetria } from './eventos.ts';
 import { declaracaoDeConclusao, registrarNaJornada } from './fichaAtendimento.ts';
 import {
-  abertaNestaInscricao, comABoasVindas, estadoDaEscola, lerLeva, LINK_DA_ESCOLA, notaDaConversa, notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, temOLink,
+  abertaNestaInscricao, citaAFormacao, comABoasVindas, estadoDaEscola, lerLeva, LINK_DA_ESCOLA, notaDaConversa, notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, temOLink,
   type EstadoDaEscola, type FluxoDaEscola,
 } from './fluxoDaEscola.ts';
 import { gravarMensagem, type Msg } from './historico.ts';
@@ -90,7 +90,7 @@ export async function rodadaDaEscola(supabase: any, o: {
   const { fluxo, conversa, tel } = o;
   const leva = lerLeva(o.itens);
   const passo = fluxo.continuo
-    ? passoDaEscola(fluxo, leva, { ...o, falouDaFormacao: declaracaoDeConclusao(leva.falas) !== null || leva.falas.some(falaDeEstudante) })
+    ? passoDaEscola(fluxo, leva, { ...o, falouDaFormacao: declaracaoDeConclusao(leva.falas) !== null || leva.falas.some((f) => citaAFormacao(f) || falaDeEstudante(f)) })
     : passoAntes(fluxo, leva, o);
   fluxo.faltaOLink = fluxo.continuo === true && !temOLink(fluxo);
   tel.registrar('escola_passo', { passo, pergunta_no_texto: leva.temPergunta, ...(fluxo.continuo ? { continuo: true, falta_o_link: fluxo.faltaOLink } : {}) });

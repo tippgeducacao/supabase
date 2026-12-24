@@ -1248,6 +1248,17 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
       expect(saiu).toEqual([link, '(cronograma)', FALA]);
       expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
     });
+    // O toque mandou o link na porta e ficou esperando; a resposta chegou antes de a rodada começar.
+    it('tocou no botão e já disse que é formada: uma resposta só, sem o áudio nem a pergunta que ela respondeu', async () => {
+      const saiu = daEscola('sou formada já', { escola: { modelo_id: 'novo', modelo_em: HOJE, link_em: '2026-12-24T12:01:00Z', link_msg: 'toque' } });
+      fronteiras.buffer = [{ id: 0, payload: { mensagem: 'Receber meu link', msg_id: 'toque' } }];
+      diz('e a sua graduação é em medicina veterinária?');
+      await rodar();
+      expect(saiu).toEqual(['e a sua graduação é em medicina veterinária?']);
+      expect(contexto()).toContain('não o repita');
+      expect(eventos('escola_passo')).toEqual([{ passo: 'conversa', pergunta_no_texto: false, continuo: true, falta_o_link: false }]);
+      expect(jornada.escola).toMatchObject({ link_msg: 'toque', aberta_em: expect.any(String) });
+    });
     // Caso 0346: cadastro repetido no meio da conversa.
     it('cadastrou de novo e tocou no botão: recebe o link, e a IA segue de onde parou', async () => {
       const saiu = daEscola('Receber meu link', { escola: EM_ANDAMENTO });
