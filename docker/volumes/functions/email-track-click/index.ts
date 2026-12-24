@@ -14,6 +14,7 @@
 //   email_campanhas_envios.clicado_em                   → detalhe da campanha
 //   email_campanhas.clicados                             → card e teste A/B
 //   email_cliques                                        → QUAL link foi clicado
+// Desde 24/12/2026 a escrita é a RPC `email_registrar_clique` (clique de robô marcado, não somado).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { conferirCliqueEmail } from "../_shared/envioComum.ts";
 import { candidatosDeDestino } from "./destino.ts";
@@ -63,44 +64,13 @@ Deno.serve(async (req) => {
   const resposta = Response.redirect(destino, 302);
   try {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data: log } = await supabase
-      .from("emails_enviados")
-      .select("id, status, clicado_em, clicado_count, contexto_tipo, contexto_id")
-      .eq("id", envioId).maybeSingle();
-    if (!log) return resposta;
-
-    const primeiro = !log.clicado_em;
-    const agora = new Date().toISOString();
-    await supabase.from("emails_enviados").update({
-      status: "clicado", // clique é o estágio mais avançado: nunca regride.
-      clicado_em: log.clicado_em ?? agora,
-      clicado_count: (log.clicado_count ?? 0) + 1,
-    }).eq("id", log.id);
-
-    const campanhaId = log.contexto_tipo === "campanha" ? log.contexto_id : null;
-    await supabase.from("email_cliques").insert({
-      email_enviado_id: log.id, campanha_id: campanhaId, url: destino.slice(0, 2048),
-      elemento, rotulo,
+    // Tudo numa função do banco, atômica por envio (24/12/2026): a varredura de antivírus abre
+    // todos os links em paralelo e o clique de robô (até 60 s do envio ou 3+ em menos de 2 s)
+    // fica guardado em `email_cliques.robo`, fora de `clicado_*`, da campanha e do score.
+    const { error } = await supabase.rpc("email_registrar_clique", {
+      p_envio: envioId, p_url: destino, p_elemento: elemento, p_rotulo: rotulo,
     });
-
-    // Campanha: propaga para a linha da fila e para o contador do card, do mesmo
-    // jeito que a abertura faz. Só no PRIMEIRO clique — o contador é de pessoas
-    // que clicaram, não de cliques (quem clica três vezes não vira três pessoas).
-    if (primeiro && campanhaId) {
-      const { data: envio } = await supabase
-        .from("email_campanhas_envios")
-        .select("id, clicado_em")
-        .eq("email_enviado_id", log.id).maybeSingle();
-      if (envio && !envio.clicado_em) {
-        // Só o carimbo: o enum `email_campanha_envio_status` NÃO tem 'clicado'
-        // (vai até 'aberto'), e inventar valor de enum aqui derrubaria o update
-        // inteiro — junto com o contador da campanha, que vem depois.
-        await supabase.from("email_campanhas_envios")
-          .update({ clicado_em: agora }).eq("id", envio.id);
-        const { data: c } = await supabase.from("email_campanhas").select("clicados").eq("id", campanhaId).single();
-        await supabase.from("email_campanhas").update({ clicados: (c?.clicados ?? 0) + 1 }).eq("id", campanhaId);
-      }
-    }
+    if (error) console.warn("[email-track-click] clique não registrado", { envio: envioId, motivo: error.message });
   } catch { /* o clique já está a caminho do destino; registro é o que se perde */ }
 
   return resposta;

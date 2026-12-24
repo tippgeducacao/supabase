@@ -77,7 +77,12 @@ export function utmNomeDoEnvio(nome: string | null | undefined): string {
   const v = (nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   const data = v.match(DATA_NO_FIM)?.[1] ?? "";
   const resto = data ? v.slice(0, v.length - data.length) : v;
-  const limpo = resto.replace(/[0-9]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+  // Palavra com número perde o número; a letra solta que sobra dela sai junto (24/12/2026):
+  // "Cadência por pós · Bovinos · T1" virava "…-bovinos-t" e "…_v2" virava "…-v". Palavra de
+  // uma letra que já era palavra ("Nutrição e Gestão") fica.
+  const limpo = resto.split("-")
+    .flatMap((p) => (/[0-9]/.test(p) ? p.split(/[0-9]+/).filter((q) => q.length > 1) : [p]))
+    .filter(Boolean).join("-");
   return [limpo, data].filter(Boolean).join("-");
 }
 

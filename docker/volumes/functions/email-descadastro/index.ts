@@ -4,8 +4,9 @@
 // Sem estado: o token é um HMAC do próprio e-mail (_shared/envioComum.ts), então não há
 // tabela de tokens e o link só descadastra o endereço que ele assina.
 //
-// Aceita GET (clique humano) e POST (one-click do Gmail/Yahoo, que exigem
-// List-Unsubscribe-Post desde 2024 de quem manda volume).
+// GET (clique no link) só mostra a página com o botão "Confirmar descadastro" (24/12/2026:
+// antivírus abria o link e descadastrava sozinho). POST descadastra: o botão da página e o
+// one-click do Gmail/Yahoo (RFC 8058, List-Unsubscribe-Post, exigido desde 2024).
 //
 // A lógica vive em `handler.ts`, testável sem subir o Deno.serve.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";

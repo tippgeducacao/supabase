@@ -16,7 +16,8 @@ import { envolverCliquesNoHtml, marcarLinksDoEmailNoHtml, utmNomeDoEnvio } from 
 import { marcarLinksNoTexto } from "../_shared/utmEnvio.ts";
 import { urlPublicaEmail } from "../_shared/urlPublicaEmail.ts";
 import { ErroEnvio, obterProvedor, provedorEfetivo } from "../_shared/emailProviders/index.ts";
-import { buscarSupressao, supressaoSeAplica } from "../_shared/supressao.ts";
+import { buscarSupressao, supressaoBarraEnvio, supressaoSeAplica } from "../_shared/supressao.ts";
+import { situacaoMxDoEmail } from "../_shared/dominioEmail.ts";
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
 import { contextoDeAutomacao, contextoNaNutricao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
 import { resolverModeloCampanhaAB } from "./campanhaAB.ts";
@@ -275,13 +276,31 @@ Deno.serve(async (req) => {
       }), { status: 412, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    // Supressão: quem deu bounce duro/spam/descadastro não recebe mais DISPARO.
-    // Não vale para o 1:1 do Gmail (funil TCC) — lá a Secretaria decide reenviar.
+    // Supressão: quem deu bounce duro/spam não recebe mais DISPARO; descadastro só barra
+    // marketing (24/12/2026). Não vale para o 1:1 do Gmail (funil TCC) — lá a Secretaria decide reenviar.
     if (supressaoSeAplica(provider, ehCampanha)) {
       const suprimido = await buscarSupressao(supabaseAdmin, payload.destinatario_email);
-      if (suprimido) {
+      if (suprimido && supressaoBarraEnvio(suprimido.motivo, ehCampanha)) {
         return new Response(JSON.stringify({
           ok: true, suprimido: true, motivo: suprimido.motivo,
+          destinatario: payload.destinatario_email,
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
+
+    // Domínio sem MX (24/12/2026): não recebe e-mail, então o envio só daria bounce e queimaria o
+    // domínio. Não envia e suprime como bounce. MX desconhecido (DNS fora) deixa seguir.
+    if (supressaoSeAplica(provider, ehCampanha)) {
+      let mx = "desconhecido";
+      try { mx = await situacaoMxDoEmail(supabaseAdmin, payload.destinatario_email); }
+      catch (e) { console.warn("email-send: MX não conferido", e instanceof Error ? e.message : String(e)); }
+      if (mx === "sem_mx") {
+        const { error: erroSup } = await supabaseAdmin.from("email_supressoes").upsert({
+          email: payload.destinatario_email.toLowerCase().trim(), motivo: "bounce", detalhe: "dominio_sem_mx", origem_tipo: "mx",
+        }, { onConflict: "email", ignoreDuplicates: true });
+        if (erroSup) console.error("email-send: supressão do domínio sem MX falhou", erroSup.message);
+        return new Response(JSON.stringify({
+          ok: true, suprimido: true, motivo: "dominio_sem_mx",
           destinatario: payload.destinatario_email,
         }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
@@ -299,6 +318,23 @@ Deno.serve(async (req) => {
       else if (travado) {
         return new Response(JSON.stringify({
           ok: true, suprimido: true, motivo: `nutricao_${travado}`,
+          destinatario: payload.destinatario_email,
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
+
+    // Um modelo por endereço por dia nos envios automáticos (24/12/2026): lead com 2 oportunidades
+    // roda 2 execuções que chegam aqui no mesmo segundo, e a guarda `mesmo_modelo_24h` (leitura)
+    // perdia a corrida (65 pares em 14 dias). A reserva é ÚNICA no banco; a mesma chave de
+    // idempotência passa (repetição do mesmo envio). Erro na reserva deixa seguir, como a trava.
+    if (contextoDeAutomacao(payload.contexto_tipo) && templateId && payload.idempotencia_key) {
+      const { data: reservou, error: erroReserva } = await supabaseAdmin.rpc("email_reservar_modelo_dia", {
+        p_email: payload.destinatario_email, p_template_id: templateId, p_chave: payload.idempotencia_key,
+      });
+      if (erroReserva) console.error("email-send: reserva do modelo no dia falhou", erroReserva.message);
+      else if (reservou === false) {
+        return new Response(JSON.stringify({
+          ok: true, duplicado: true, motivo: "mesmo_modelo_dia",
           destinatario: payload.destinatario_email,
         }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }

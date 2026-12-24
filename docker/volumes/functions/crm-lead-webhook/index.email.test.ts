@@ -126,6 +126,14 @@ describe("envio de e-mail no entrypoint do webhook", () => {
       variaveis: { "contato.primeiro_nome": "Jose", "curso.nome": "Cannabis Medicinal na Medicina Veterinária" } });
   });
 
+  it("e-mail com erro de digitação comum: grava só a sugestão no histórico (24/12/2026)", async () => {
+    integracao.config = { acoes: { itens: [] } };
+    await captar({ nome: "Maria Silva", email: "maria@gmail.com.br" });
+    const sugestao = gravacoes.crm_lead_atividades?.find(a => String(a.titulo).startsWith("E-mail talvez digitado errado"));
+    expect(sugestao).toMatchObject({ lead_id: LEAD, detalhe: expect.stringContaining("maria@gmail.com") });
+    expect(contato?.email).not.toBe("maria@gmail.com");
+  });
+
   it("atualização com valores ausentes não apaga dados já preenchidos", async () => {
     contato = { id: LEAD, nome: "Nome preservado", email: "existente@example.com", profissao: "Veterinário" };
     integracao.config = { acoes: { itens: [{ tipo: "atualizar_lead", params: { campos: [

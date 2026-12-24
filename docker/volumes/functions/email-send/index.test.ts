@@ -21,6 +21,10 @@ let rpcs: Array<[string, unknown]>;
 let trava: { data: string | null; error: { message: string } | null };
 // Aquecimento (24/12/2026): resposta de `email_rota_aquecimento`; null = devolve o remetente pedido.
 let rota: { data: unknown; error: { message: string } | null } | null;
+// Reserva do modelo no dia (24/12/2026): resposta de `email_reservar_modelo_dia`.
+let reservaDia: { data: unknown; error: { message: string } | null };
+// MX (24/12/2026): upserts feitos (cache e supressão).
+let upserts: Array<[string, Record<string, unknown>]>;
 const REM_ANTIGO = "11111111-1111-4111-8111-111111111111";
 const REM_NOVO = "22222222-2222-4222-8222-222222222222";
 
@@ -39,6 +43,9 @@ beforeEach(() => {
   rpcs = [];
   trava = { data: null, error: null };
   rota = null;
+  reservaDia = { data: true, error: null };
+  upserts = [];
+  delete (globalThis as { Deno?: { resolveDns?: unknown } }).Deno!.resolveDns;
   fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ id: "resend-1" })));
   vi.stubGlobal("fetch", fetcher);
   ambiente.criarCliente.mockReturnValue({
@@ -49,6 +56,7 @@ beforeEach(() => {
       if (nome === "email_resend_cota_liberar") return cota;
       if (nome === "email_resend_cota_registrar") return { data: null, error: null };
       if (nome === "crm_nutricao_trava") return trava;
+      if (nome === "email_reservar_modelo_dia") return reservaDia;
       if (nome === "email_rota_aquecimento") return rota ?? { data: (args as { p_remetente_id?: string }).p_remetente_id, error: null };
       return nome === "email_marketing_pode_gerir"
         ? { data: usuarioAtivo && args.p_usuario === "usuario-1" && ["admin", "diretor"].includes(cargoUsuario), error: null }
@@ -86,6 +94,7 @@ beforeEach(() => {
         eq: (k: string, v: unknown) => { filtros[k] = v; return query; },
         gte: () => query,
         insert: (v: Record<string, unknown>) => { acao = "insert"; valores = v; return query; },
+        upsert: (v: Record<string, unknown>) => { acao = "upsert"; valores = v; upserts.push([tabela, v]); return query; },
         update: (v: Record<string, unknown>) => { acao = "update"; valores = v; return query; },
         single: async () => resolver(), maybeSingle: async () => resolver(),
         then: (resolve: (v: ReturnType<typeof resolver>) => unknown) => Promise.resolve(resolver()).then(resolve),
@@ -290,6 +299,62 @@ describe("aquecimento dos domínios novos (24/12/2026)", () => {
       idempotencia_key: undefined, remetente_id: REM_ANTIGO }))).status).toBe(200);
     expect(rpcs.map(([nome]) => nome)).not.toContain("email_rota_aquecimento");
     expect(log.remetente_id).toBe(REM_ANTIGO);
+  });
+});
+
+describe("um modelo por endereço por dia nos envios automáticos (24/12/2026)", () => {
+  const FLUXO = "33333333-3333-4333-8333-333333333333";
+  const pedido = (extra = {}) => requisicao({ contexto_tipo: "automacao_crm", contexto_id: FLUXO,
+    idempotencia_key: "crm-v2-email/v1/abc", ...extra });
+
+  it("reserva com e-mail, modelo e chave antes de enviar", async () => {
+    expect((await atender(pedido())).status).toBe(200);
+    expect(rpcs).toContainEqual(["email_reservar_modelo_dia", { p_email: "aluno@exemplo.com", p_template_id: "tpl-1", p_chave: "crm-v2-email/v1/abc" }]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("reserva já tomada por outra chave: não envia nem cria log", async () => {
+    reservaDia = { data: false, error: null };
+    expect(await (await atender(pedido())).json()).toMatchObject({ ok: true, duplicado: true, motivo: "mesmo_modelo_dia" });
+    expect(insercoes).toBe(0); expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("erro na reserva deixa seguir", async () => {
+    reservaDia = { data: null, error: { message: "fora do ar" } };
+    expect((await atender(pedido())).status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("campanha não passa pela reserva (tem fila própria por contato)", async () => {
+    await atender(requisicao());
+    expect(rpcs.map(([nome]) => nome)).not.toContain("email_reservar_modelo_dia");
+  });
+});
+
+describe("domínio sem MX (24/12/2026)", () => {
+  const dns = (f: (d: string) => Promise<Array<{ exchange: string }>>) => {
+    (globalThis as { Deno?: { resolveDns?: unknown } }).Deno!.resolveDns = f;
+  };
+
+  it("domínio que não existe: não envia, suprime como bounce e guarda no cache", async () => {
+    dns(async () => { throw Object.assign(new Error("no record"), { name: "NotFound" }); });
+    expect(await (await atender(requisicao())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "dominio_sem_mx" });
+    expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
+    expect(upserts).toContainEqual(["email_dominios_mx", expect.objectContaining({ dominio: "exemplo.com", tem_mx: false })]);
+    expect(upserts).toContainEqual(["email_supressoes", expect.objectContaining({ email: "aluno@exemplo.com", motivo: "bounce", detalhe: "dominio_sem_mx" })]);
+  });
+
+  it("com MX: envia normal", async () => {
+    dns(async () => [{ exchange: "mx.exemplo.com" }]);
+    expect((await atender(requisicao())).status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("DNS fora do ar (timeout): envia e não grava cache", async () => {
+    dns(async () => { throw Object.assign(new Error("timeout"), { name: "TimedOut" }); });
+    expect((await atender(requisicao())).status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(upserts.map(([t]) => t)).not.toContain("email_dominios_mx");
   });
 });
 

@@ -66,7 +66,8 @@ import { aplicarFiltrosToken, nomeDeEntrada, parseTokenWebhook } from "./tokenFi
 import { processarWebhookModulosPraticos } from "./modulosPraticos.ts";
 import { receberModulosPraticosHttp } from "./modulosPraticosHttp.ts";
 import { obterMotivoExclusaoModulosPraticos } from "./modulosPraticosExclusoes.ts";
-import { executarAcaoEmail, modeloEnviadoNas24h, type ResultadoAcaoEmail } from "./acaoEmail.ts";
+import { agendarToqueDaCadencia, executarAcaoEmail, modeloEnviadoNas24h, type ResultadoAcaoEmail } from "./acaoEmail.ts";
+import { sugestaoDeEmail } from "../_shared/dominioEmail.ts";
 import { aplicarCursoDaInscricao } from "./cursoDaInscricao.ts";
 import { receberComArquivos } from "./arquivosWebhook.ts";
 import { etapaPorCampo } from "./arquivosValidacao.ts";
@@ -1745,12 +1746,50 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
     );
   }
   const acaoChip = (tipo: string) => `${integration.nome ?? slug} - ${ACAO_LABELS[tipo] ?? tipo}`;
+  // E-mail com erro de digitação comum (gmail.com.br, gnail.com…), 24/12/2026: NÃO trocamos
+  // sozinhos (pode ser o endereço de verdade); a sugestão vai para o histórico do lead.
+  const sugestaoEmail = sugestaoDeEmail(email);
+  if (sugestaoEmail) {
+    await logAtividade(leadId, "acao_webhook", `E-mail talvez digitado errado: ${email}`,
+      `${integration.nome ?? slug} - Conferir e-mail`, `Sugestão: ${sugestaoEmail}. Confirme com o contato antes de trocar.`);
+  }
   // O envio respeita a ordem das ações e relê o contato salvo neste ponto.
   // Webhooks sem enviar_email não consultam modelos nem mudam o retorno.
   const acoesEmail = acoesItens.filter((a: unknown) => a && typeof a === "object" && "tipo" in a && a.tipo === "enviar_email");
   const acoesEmailResultados: ResultadoAcaoEmail[] = [];
   const integracaoEmailId = integration.id;
   async function executarEmailIntegracao(acao: { id?: unknown; params?: unknown }) {
+    // T1 da cadência por pós: 60 min depois do "Cadastro recebido", pela fila (24/12/2026).
+    const agendado = await agendarToqueDaCadencia({
+      integrationId: integracaoEmailId, acao, leadId, oportunidadeId: oportunidadeId ?? null, dados,
+    }, {
+      carregarLead: async (id) => {
+        const { data, error } = await admin.from("leads").select("id, nome, email, whatsapp, curso_interesse").eq("id", id).maybeSingle();
+        if (error) throw error;
+        return data;
+      },
+      ehToqueDaCadencia: async (templateId) => {
+        const { data, error } = await admin.from("crm_cadencia_email_modelos").select("template_id").eq("template_id", templateId).maybeSingle();
+        if (error) throw error;
+        return !!data;
+      },
+      jaReservado: async (chave) => {
+        const { data, error } = await admin.from("crm_webhook_email_envios").select("chave").eq("chave", chave).maybeSingle();
+        if (error) throw error;
+        return !!data;
+      },
+      enfileirar: async (linha) => {
+        const { error } = await admin.from("crm_fluxo_email_envios").insert(linha);
+        if (error?.code === "23505") return false;
+        if (error) throw error;
+        return true;
+      },
+      resolverVariavel: resolveWebhookVar,
+    });
+    if (agendado) {
+      acoesEmailResultados.push(agendado);
+      return;
+    }
     const resultadoEmail = await executarAcaoEmail({
       integrationId: integracaoEmailId, acao, leadId, dados,
     }, {

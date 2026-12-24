@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { FakeSupabase } from "../../../tests/helpers/fakeSupabase.ts";
-import { buscarSupressao, buscarSupressoes, normalizarEmail, supressaoSeAplica } from "./supressao.ts";
+import { buscarSupressao, buscarSupressoes, normalizarEmail, supressaoBarraEnvio, supressaoSeAplica } from "./supressao.ts";
 
 const banco = (emails: Array<{ email: string; motivo: string }> = []) =>
   new FakeSupabase({ email_supressoes: { linhas: emails, unicas: ["email"] } });
@@ -17,6 +17,20 @@ const bancoIndisponivel = () => {
   };
   return { from: vi.fn().mockReturnValue(consulta) };
 };
+
+describe("o que cada motivo barra (24/12/2026)", () => {
+  it("descadastro barra só marketing", () => {
+    expect(supressaoBarraEnvio("descadastro", true)).toBe(true);
+    expect(supressaoBarraEnvio("descadastro", false)).toBe(false);
+  });
+
+  it("bounce, spam e manual barram tudo", () => {
+    for (const motivo of ["bounce", "spam", "manual"]) {
+      expect(supressaoBarraEnvio(motivo, false)).toBe(true);
+      expect(supressaoBarraEnvio(motivo, true)).toBe(true);
+    }
+  });
+});
 
 describe("a quem a supressão se aplica", () => {
   it("vale para todo disparo por API (resend/ses)", () => {

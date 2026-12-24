@@ -5,6 +5,7 @@ const teste = vi.hoisted(() => ({
   handler: null as ((req: Request) => Promise<Response>) | null,
   enviar: vi.fn(),
   suprimido: false,
+  motivoSupressao: "descadastro",
   modelo: {} as Record<string, unknown>,
   remetente: {} as Record<string, unknown>,
   logs: [] as Record<string, unknown>[],
@@ -37,9 +38,10 @@ vi.mock("../_shared/emailProviders/index.ts", () => ({
   ErroEnvio: class extends Error {}, provedorEfetivo: () => "resend",
   obterProvedor: () => ({ send: teste.enviar }),
 }));
-vi.mock("../_shared/supressao.ts", () => ({
+vi.mock("../_shared/supressao.ts", async (original) => ({
+  ...(await original<typeof import("../_shared/supressao.ts")>()),
   supressaoSeAplica: () => true,
-  buscarSupressao: async () => teste.suprimido ? { motivo: "descadastro" } : null,
+  buscarSupressao: async () => teste.suprimido ? { motivo: teste.motivoSupressao } : null,
 }));
 vi.mock("../_shared/envioComum.ts", () => ({
   formatarFrom: (nome: string, email: string) => `${nome} <${email}>`,
@@ -71,6 +73,7 @@ beforeEach(() => {
   };
   teste.logs = [];
   teste.suprimido = false;
+  teste.motivoSupressao = "descadastro";
   teste.enviar.mockReset().mockResolvedValue({ providerMessageId: "provedor-id" });
 });
 
@@ -118,6 +121,17 @@ describe("email-send acionado pelo webhook", () => {
     expect(await (await enviar()).json()).toMatchObject({ suprimido: true });
     expect(teste.logs).toHaveLength(0);
     expect(teste.enviar).not.toHaveBeenCalled();
+  });
+
+  it("descadastro não barra modelo transacional; bounce barra (24/12/2026)", async () => {
+    teste.suprimido = true;
+    teste.modelo.uso = "transacional";
+    expect(await (await enviar()).json()).not.toMatchObject({ suprimido: true });
+    expect(teste.enviar).toHaveBeenCalledTimes(1);
+
+    teste.motivoSupressao = "bounce";
+    expect(await (await enviar()).json()).toMatchObject({ suprimido: true, motivo: "bounce" });
+    expect(teste.enviar).toHaveBeenCalledTimes(1);
   });
 
   it.each(["modelo inativo", "remetente inativo", "domínio não verificado", "Gmail"])(

@@ -5,7 +5,12 @@ import { marcarComponentsDoModelo, marcarLinksNoTexto, utmDoWhatsapp } from "./u
 describe("UTM dos links que o sistema manda sozinho (padrão v4, 17/11/2026)", () => {
   it("nome do modelo vira campanha sem número; a data do fim fica", () => {
     expect(utmNomeDoEnvio("Seletivo Professores 2026 | Pré-inscrição recebida")).toBe("seletivo-professores-pre-inscricao-recebida");
-    expect(utmNomeDoEnvio("boas_vindas_escola_v2")).toBe("boas-vindas-escola-v");
+    expect(utmNomeDoEnvio("boas_vindas_escola_v2")).toBe("boas-vindas-escola");
+    // 24/12/2026: o "T1" da cadência deixava "-t" no fim; o "e" que é palavra fica.
+    expect(utmNomeDoEnvio("Cadência por pós · Nutrição e Gestão · T1")).toBe("cadencia-por-pos-nutricao-e-gestao");
+    expect(utmNomeDoEnvio("Cadência por pós · Bovinos · T10")).toBe("cadencia-por-pos-bovinos");
+    expect(utmNomeDoEnvio("Masterclass NR01")).toBe("masterclass-nr");
+    expect(utmNomeDoEnvio("Aula 12-01-27 Bovinos nov 2026")).toBe("aula-bovinos-nov-2026");
     expect(utmNomeDoEnvio("Natal Dez 2026")).toBe("natal-dez-2026");
     expect(utmNomeDoEnvio(null)).toBe("");
   });

@@ -22,7 +22,8 @@ import {
   type ResultadoAcaoEmail,
 } from "../crm-lead-webhook/acaoEmail.ts";
 
-export type OrigemFilaEmail = "fluxo" | "crm_v2" | "sac_v2";
+/** `webhook` (24/12/2026): toque da cadência adiado pela captação — ver `agendarToqueDaCadencia`. */
+export type OrigemFilaEmail = "fluxo" | "crm_v2" | "sac_v2" | "webhook";
 
 export interface ItemFilaEmail {
   id: string;
@@ -113,6 +114,11 @@ export function ehLimitePorSegundoDoProvedor(resposta: { status: number; corpo: 
  * namespace invalidaria as reservas existentes).
  */
 export function contextoDoItem(item: ItemFilaEmail): ContextoEnvioModelo {
+  // Toque adiado da captação: o envio continua sendo "da integração" (contexto, relatório e
+  // namespace do webhook); a reserva é a própria linha da fila, cuja chave já é a do webhook.
+  if (item.origem === "webhook") {
+    return { tipo: "webhook", id: item.automacao_id ?? "", namespace: "crm-webhook-email/v1", partesChave: [item.chave ?? item.id] };
+  }
   if (item.origem === "crm_v2" || item.origem === "sac_v2") {
     const crm = item.origem === "crm_v2";
     return {

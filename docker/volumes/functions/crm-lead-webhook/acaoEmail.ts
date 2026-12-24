@@ -33,7 +33,8 @@ export interface RemetenteEmail {
 }
 export interface ResultadoAcaoEmail {
   acao_id: string | null;
-  status: "enviado" | "suprimido" | "duplicado" | "erro" | "ignorado";
+  /** `agendado` (24/12/2026): toque da cadência posto na fila para sair depois (ver agendarToqueDaCadencia). */
+  status: "enviado" | "suprimido" | "duplicado" | "erro" | "ignorado" | "agendado";
   motivo?: string;
   log_id?: string;
 }
@@ -197,10 +198,71 @@ function validarModelo(modelo: string, variaveis: Record<string, string>, permit
   return valido && !/\{\{|\}\}|\{webhook=/i.test(restante);
 }
 
-async function chaveReserva(namespace: string, partes: string[], email: string): Promise<string> {
+export async function chaveReserva(namespace: string, partes: string[], email: string): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify([namespace, ...partes, email]));
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * O toque da cadência por pós (T1) saía no MESMO segundo do "Cadastro recebido" (24/12/2026):
+ * as duas ações estão na mesma integração e o webhook manda tudo na hora. O toque agora vai para
+ * a fila dos e-mails automáticos (`crm_fluxo_email_envios`, origem `webhook`) com
+ * `disponivel_em` = agora + 60 min; o `crm-fluxo-email` manda com o mesmo núcleo do envio. O
+ * cadastro recebido (e qualquer modelo fora de `crm_cadencia_email_modelos`) segue imediato.
+ *
+ * A chave da fila é a MESMA da reserva do webhook (integração, ação, e-mail): uma vez por endereço,
+ * como antes. As variáveis do payload são resolvidas aqui, porque a fila não guarda o payload.
+ * `null` = não adia (não é toque, faltou dado ou a fila falhou): o envio imediato decide, como sempre.
+ */
+export const ATRASO_TOQUE_CADENCIA_MIN = 60;
+
+export interface DependenciasAgendarToque {
+  carregarLead(id: string): Promise<LeadEmail | null>;
+  ehToqueDaCadencia(templateId: string): Promise<boolean>;
+  /** A chave já foi reservada pelo envio imediato (`crm_webhook_email_envios`). */
+  jaReservado(chave: string): Promise<boolean>;
+  /** true = inseriu; false = a chave já estava na fila. */
+  enfileirar(linha: {
+    origem: "webhook"; automacao_id: string; chave: string; acao_ref: string; lead_id: string;
+    oportunidade_id: string | null; params: Record<string, unknown>; disponivel_em: string;
+  }): Promise<boolean>;
+  resolverVariavel(modelo: string, dados: unknown): string;
+}
+
+export async function agendarToqueDaCadencia(entrada: {
+  integrationId: string;
+  acao: { id?: unknown; params?: unknown };
+  leadId: string | null;
+  oportunidadeId: string | null;
+  dados: unknown;
+}, deps: DependenciasAgendarToque, agora: Date = new Date()): Promise<ResultadoAcaoEmail | null> {
+  const acaoId = typeof entrada.acao.id === "string" ? entrada.acao.id.trim() : "";
+  const params = entrada.acao.params;
+  if (!acaoId || !entrada.leadId || !UUID.test(entrada.leadId) || !UUID.test(entrada.integrationId)
+    || !objeto(params) || typeof params.template_id !== "string" || !UUID.test(params.template_id)) return null;
+  try {
+    if (!(await deps.ehToqueDaCadencia(params.template_id))) return null;
+    const email = normalizarDestinatarioEmail((await deps.carregarLead(entrada.leadId))?.email);
+    if (!email) return null;
+    const chave = await chaveReserva("crm-webhook-email/v1", [entrada.integrationId, acaoId], email);
+    const resultado = (status: ResultadoAcaoEmail["status"], motivo: string): ResultadoAcaoEmail => ({ acao_id: acaoId, status, motivo });
+    if (await deps.jaReservado(chave)) return resultado("duplicado", "acao_ja_reservada");
+    const variaveis: Record<string, unknown> = {};
+    if (objeto(params.variaveis)) {
+      for (const [k, modelo] of Object.entries(params.variaveis)) {
+        variaveis[k] = typeof modelo === "string" ? deps.resolverVariavel(modelo, entrada.dados) : modelo;
+      }
+    }
+    const inseriu = await deps.enfileirar({
+      origem: "webhook", automacao_id: entrada.integrationId, chave, acao_ref: acaoId, lead_id: entrada.leadId,
+      oportunidade_id: entrada.oportunidadeId, params: { ...params, variaveis },
+      disponivel_em: new Date(agora.getTime() + ATRASO_TOQUE_CADENCIA_MIN * 60_000).toISOString(),
+    });
+    return inseriu ? resultado("agendado", "toque_da_cadencia_em_60_min") : resultado("duplicado", "acao_ja_reservada");
+  } catch {
+    return null;
+  }
 }
 
 /** Falhas desta ação nunca derrubam o cadastro nem as outras ações da integração. */

@@ -25,7 +25,7 @@ describe("critério 6 — token válido suprime", () => {
     const email = "aluno@exemplo.com";
     const token = await assinarDescadastro(email);
 
-    const res = await tratarDescadastro(req(email, token), { supabase: db });
+    const res = await tratarDescadastro(req(email, token, "POST"), { supabase: db });
 
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("descadastrado");
@@ -39,7 +39,7 @@ describe("critério 6 — token válido suprime", () => {
     const email = "Aluno@Exemplo.COM";
     const token = await assinarDescadastro(email);
 
-    await tratarDescadastro(req(email, token), { supabase: db });
+    await tratarDescadastro(req(email, token, "POST"), { supabase: db });
 
     expect(db.linhas("email_supressoes")[0].email).toBe("aluno@exemplo.com");
   });
@@ -49,8 +49,8 @@ describe("critério 6 — token válido suprime", () => {
     const email = "aluno@exemplo.com";
     const token = await assinarDescadastro(email);
 
-    const r1 = await tratarDescadastro(req(email, token), { supabase: db });
-    const r2 = await tratarDescadastro(req(email, token), { supabase: db });
+    const r1 = await tratarDescadastro(req(email, token, "POST"), { supabase: db });
+    const r2 = await tratarDescadastro(req(email, token, "POST"), { supabase: db });
 
     expect(r1.status).toBe(200);
     expect(r2.status).toBe(200);
@@ -66,6 +66,54 @@ describe("critério 6 — token válido suprime", () => {
 
     expect(res.status).toBe(200);
     expect(db.linhas("email_supressoes")).toHaveLength(1);
+  });
+});
+
+describe("GET só pergunta (24/12/2026: antivírus abria o link e descadastrava)", () => {
+  it("link aberto mostra o botão Confirmar descadastro e não suprime", async () => {
+    const db = banco();
+    const email = "aluno@exemplo.com";
+    const res = await tratarDescadastro(req(email, await assinarDescadastro(email)), { supabase: db });
+    const html = await res.text();
+
+    expect(res.status).toBe(200);
+    expect(html).toContain("Confirmar descadastro");
+    expect(html).toContain('<form method="post">');
+    expect(html).toContain("#00857C");
+    expect(db.linhas("email_supressoes")).toHaveLength(0);
+  });
+
+  it("o botão (POST do formulário) descadastra", async () => {
+    const db = banco();
+    const email = "aluno@exemplo.com";
+    const token = await assinarDescadastro(email);
+    const url = `https://api.exemplo.com/functions/v1/email-descadastro?e=${encodeURIComponent(email)}&t=${token}`;
+    const res = await tratarDescadastro(new Request(url, {
+      method: "POST", body: new URLSearchParams({ confirmar: "1" }),
+    }), { supabase: db });
+
+    expect(res.status).toBe(200);
+    expect(db.linhas("email_supressoes")).toEqual([expect.objectContaining({ email, motivo: "descadastro" })]);
+  });
+
+  it("one-click RFC 8058 (List-Unsubscribe=One-Click) segue descadastrando direto", async () => {
+    const db = banco();
+    const email = "aluno@exemplo.com";
+    const token = await assinarDescadastro(email);
+    const url = `https://api.exemplo.com/functions/v1/email-descadastro?e=${encodeURIComponent(email)}&t=${token}`;
+    await tratarDescadastro(new Request(url, {
+      method: "POST", body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }),
+    }), { supabase: db });
+
+    expect(db.linhas("email_supressoes")).toHaveLength(1);
+  });
+
+  it("e-mail na página sai escapado", async () => {
+    const db = banco();
+    const email = "a<b>@exemplo.com";
+    const html = await (await tratarDescadastro(req(email, await assinarDescadastro(email)), { supabase: db })).text();
+    expect(html).toContain("a&lt;b&gt;@exemplo.com");
+    expect(html).not.toContain("a<b>@");
   });
 });
 

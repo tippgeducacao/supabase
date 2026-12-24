@@ -22,6 +22,7 @@
 // `?dry=1` devolve exatamente quem receberia, sem mandar nada e sem gravar.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.0';
+import { desdeDoPedido } from './janela.ts';
 import { exigirAcesso, respostaAcessoNegado } from '../_shared/acesso.ts';
 
 const corsHeaders = {
@@ -34,8 +35,6 @@ const corsHeaders = {
 const TEMPLATE_ID = '0aa5cfee-0082-4f95-ab7c-bfed7c16e6d8';
 /** Remetente "Secretaria Acadêmica PPG Educação" (escolha do usuário, 04/09/2026). */
 const REMETENTE_ID = '87154227-5d79-4a53-ade6-95befa2a6456';
-/** Lead mais velho que isso não recebe: a aula dele já passou. */
-const JANELA_DIAS = 3;
 /** Teto por tick. O volume real é ~22/dia, então isto é folga, não corte. */
 const LOTE = 40;
 
@@ -61,7 +60,8 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   const dry = url.searchParams.get('dry') === '1';
 
-  const desde = new Date(Date.now() - JANELA_DIAS * 86_400_000).toISOString();
+  // `?desde=AAAA-MM-DD` só para o reenvio manual (ver janela.ts); o cron não manda.
+  const desde = desdeDoPedido(url.searchParams.get('desde'));
 
   // Candidatos: lead de página de aula, com e-mail, dentro da janela. O filtro
   // de página fica em SQL (RPC) porque é a MESMA régua da migration — repetir o

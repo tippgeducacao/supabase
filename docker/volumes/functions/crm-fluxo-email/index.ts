@@ -53,6 +53,8 @@ Deno.serve(async (req) => {
     .from("crm_fluxo_email_envios")
     .select("id, origem, fluxo_id, execucao_id, passagem, no_id, automacao_id, oportunidade_id, chave, acao_ref, lead_id, params")
     .eq("status", "pendente")
+    // `disponivel_em` (24/12/2026): o toque adiado da captação só sai na hora dele.
+    .or(`disponivel_em.is.null,disponivel_em.lte.${new Date().toISOString()}`)
     .order("criado_em", { ascending: true })
     .limit(LOTE);
   if (error) return json({ ok: false, error: error.message }, 500);

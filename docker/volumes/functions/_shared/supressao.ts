@@ -31,6 +31,16 @@ export function supressaoSeAplica(provider: string, ehCampanha: boolean): boolea
 }
 
 /**
+ * Descadastro vale só para MARKETING (24/12/2026, auditoria de e-mail): quem saiu da lista de
+ * novidades continua recebendo o aviso da própria inscrição/matrícula. Bounce, reclamação
+ * (spam) e bloqueio manual valem para tudo — mandar para endereço que devolve ou reclama
+ * queima o domínio, seja qual for o assunto.
+ */
+export function supressaoBarraEnvio(motivo: string, ehMarketing: boolean): boolean {
+  return motivo !== "descadastro" || ehMarketing;
+}
+
+/**
  * Um endereço. `eq` e não `ilike`: em ILIKE o "_" é coringa, e um e-mail como
  * joao_silva@x.com casaria com joaoXsilva@x.com — bloquearia quem nunca foi suprimido.
  */

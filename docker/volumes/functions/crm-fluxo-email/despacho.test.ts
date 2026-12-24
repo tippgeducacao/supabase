@@ -145,6 +145,12 @@ describe("automações de funil (CRM V2) e do SAC 2.0 na mesma fila (02/10/2026)
     expect(deps.descartar).toHaveBeenCalled();
   });
 
+  it("toque adiado da captação (origem webhook) envia como webhook da integração (24/12/2026)", () => {
+    expect(contextoDoItem({ ...item(), origem: "webhook", automacao_id: FLUXO, chave: "abc" })).toEqual({
+      tipo: "webhook", id: FLUXO, namespace: "crm-webhook-email/v1", partesChave: ["abc"],
+    });
+  });
+
   it("linha antiga, sem a coluna origem, continua sendo de fluxo", () => {
     expect(contextoDoItem(item())).toEqual({
       tipo: "fluxo", id: FLUXO, namespace: "crm-fluxo-email/v1", partesChave: [FLUXO, EXEC, "2"],
