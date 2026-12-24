@@ -56,7 +56,7 @@ export function emailDoEmbaixador(p: { nome: string; link: string; motivo: Motiv
   return { assunto: t.assunto, html, texto: `${t.assunto}\n\n${p.link}\n\n${t.validade}` };
 }
 
-/** Remetente: `EMB_REMETENTE_ID` (secret) → caixa `comercial@` → `secretaria@` → o primeiro ativo. */
+/** Remetente: `EMB_REMETENTE_ID` (secret) → `avisos@contas.ppgvet.com.br` (avisos, conhecimento/email.md) → `comercial@` → `secretaria@` → o primeiro ativo. */
 // deno-lint-ignore no-explicit-any
 export async function remetenteDoPrograma(admin: any): Promise<string | null> {
   const fixo = Deno.env.get("EMB_REMETENTE_ID");
@@ -65,7 +65,8 @@ export async function remetenteDoPrograma(admin: any): Promise<string | null> {
     .eq("ativo", true).order("criado_em", { ascending: true });
   const lista = (data ?? []) as Array<{ id: string; email_completo: string | null }>;
   const comeca = (p: string) => lista.find((r) => (r.email_completo ?? "").toLowerCase().startsWith(p));
-  return (comeca("comercial@") ?? comeca("secretaria@") ?? lista[0])?.id ?? null;
+  const avisos = lista.find((r) => (r.email_completo ?? "").toLowerCase() === "avisos@contas.ppgvet.com.br");
+  return (avisos ?? comeca("comercial@") ?? comeca("secretaria@") ?? lista[0])?.id ?? null;
 }
 
 /** Manda o e-mail pelo email-send (chave de serviço). Devolve se foi aceito; nunca lança. */

@@ -87,9 +87,10 @@ Deno.serve(async (req) => {
     /**
      * REMETENTE do aviso, em ordem de preferência:
      *   1. `CRM_MENCAO_REMETENTE_ID` (secret) — a palavra final de quem administra;
-     *   2. um remetente de setor COMERCIAL, se existir;
-     *   3. a caixa institucional (`secretaria@`);
-     *   4. o primeiro ativo, como último recurso.
+     *   2. `avisos@contas.ppgvet.com.br` (avisos, conhecimento/email.md);
+     *   3. um remetente de setor COMERCIAL, se existir;
+     *   4. a caixa institucional (`secretaria@`);
+     *   5. o primeiro ativo, como último recurso.
      *
      * ⚠️ O "primeiro ativo" NÃO pode ser a régua principal: hoje o mais antigo é o
      * `tcc@ppgeducacao.com`, e aviso interno saindo da caixa que fala com aluno é
@@ -106,7 +107,8 @@ Deno.serve(async (req) => {
       const lista = (rems ?? []) as Array<{ id: string; setor: string | null; email_completo: string | null }>;
       const comercial = lista.find((r) => (r.setor ?? "").toLowerCase().includes("comercial"));
       const institucional = lista.find((r) => (r.email_completo ?? "").toLowerCase().startsWith("secretaria@"));
-      remetenteId = (comercial ?? institucional ?? lista[0])?.id ?? null;
+      const avisos = lista.find((r) => (r.email_completo ?? "").toLowerCase() === "avisos@contas.ppgvet.com.br");
+      remetenteId = (avisos ?? comercial ?? institucional ?? lista[0])?.id ?? null;
     }
     if (!remetenteId) return json({ error: "Nenhum remetente ativo para enviar o aviso." }, 400);
 

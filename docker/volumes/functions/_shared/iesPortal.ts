@@ -69,7 +69,7 @@ export function emailDoLink(p: { nome: string; sigla: string; link: string; moti
 }
 
 /**
- * Remetente do e-mail: `IES_PORTAL_REMETENTE_ID` (secret) → caixa `secretaria@` → o primeiro ativo.
+ * Remetente do e-mail: `IES_PORTAL_REMETENTE_ID` (secret) → `acesso@acesso.ppgvet.com.br` (login, conhecimento/email.md) → caixa `secretaria@` → o primeiro ativo.
  * Mesma ordem de crm-mencao-email, sem o "comercial": quem fala com a IES é a secretaria acadêmica.
  */
 // deno-lint-ignore no-explicit-any
@@ -83,7 +83,8 @@ export async function remetenteDoPortal(admin: any): Promise<string | null> {
     .order("criado_em", { ascending: true });
   const lista = (data ?? []) as Array<{ id: string; email_completo: string | null }>;
   const secretaria = lista.find((r) => (r.email_completo ?? "").toLowerCase().startsWith("secretaria@"));
-  return (secretaria ?? lista[0])?.id ?? null;
+  const acesso = lista.find((r) => (r.email_completo ?? "").toLowerCase() === "acesso@acesso.ppgvet.com.br");
+  return (acesso ?? secretaria ?? lista[0])?.id ?? null;
 }
 
 /** Manda o e-mail pelo email-send (chave de serviço). Devolve se foi aceito; nunca lança. */
