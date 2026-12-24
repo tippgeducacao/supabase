@@ -16,6 +16,7 @@
 // reunião exige aprovada); o cronograma é entrega e só sai com a formação conferida; a abertura da oferta só
 // existe na abordagem; até duas perguntas de carreira antes do convite.
 // Texto aprovado em docs/analises/2026-12-03-fase4-texto-dos-blocos-sdr-pos.md.
+import { BLOCO_DO_LINK_ANTES } from './escolaAntes.ts';
 import { FALA_AGORA_NAO, LINK_DA_ESCOLA } from './fluxoDaEscola.ts';
 import type { Msg } from './historico.ts';
 import type { AvaliacaoFicha } from './fichaAtendimento.ts';
@@ -218,12 +219,13 @@ Objetivo desta resposta: saber qual pós interessou e conferir a formação dele
 const OBJETIVO_DA_QUALIFICACAO = 'saber qual pós interessou e conferir a formação';
 
 /**
- * O mesmo lead no fluxo do link (fluxoDaEscola.ts, 23/12/2026). Aqui a pós vem do cadastro; o áudio, que pergunta o
- * interesse, e a pergunta da formação já saíram pelo sistema. A IA lê o que ele responde.
+ * O mesmo lead no fluxo do link (fluxoDaEscola.ts, 23/12/2026). Aqui a pós vem do cadastro; o link, o áudio, que
+ * pergunta o interesse, e a pergunta da formação saem pelo sistema. A IA lê o que ele responde. O bloco não diz o que já
+ * saiu: quem escreve em vez de tocar no botão pode chegar aqui antes do áudio, e o histórico mostra (24/12/2026).
  */
 export const BLOCO_QUALIFICACAO_DO_LINK = `## ETAPA: QUALIFICAÇÃO
 Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado. A conversa com o monitor vem depois.
-- Ele se cadastrou para as aulas gratuitas da Escola de Especialização. O sistema já mandou o link de acesso (${LINK_DA_ESCOLA}), um áudio perguntando se ele tem interesse em conhecer as pós, e a pergunta: já é formado(a)? Não conseguiu entrar: mande o link de novo.
+- Ele se cadastrou para as aulas gratuitas da Escola de Especialização. Quem manda o link de acesso (${LINK_DA_ESCOLA}), o áudio perguntando se ele tem interesse em conhecer as pós e a pergunta "já é formado(a)?" é o sistema: o histórico mostra o que já saiu. Pediu o link ou não conseguiu entrar: mande o link.
 - Ainda não disse a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
 - Ainda estuda: "Qual curso vc faz e quando se forma?"
 - Respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós. Aprovada, o sistema envia o cronograma e dois horários em seguida: essa mensagem não é sua.
@@ -385,11 +387,15 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   leadDaEscola?: boolean;
   /** Lead da Escola no fluxo do link, com a pós do cadastro: a qualificação é a do link, não a do portfólio. */
   fluxoDoLink?: boolean;
+  /** Sem a chave da conversa contínua, o bloco do link é o de antes (escolaAntes.ts). */
+  fluxoContinuo?: boolean;
 }): VoltaPorEtapa {
   const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada, reuniaoAnterior: d.reuniaoAnterior === true });
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
   const qualificarAntes: QualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente'
     && (d.fluxoDoLink ? 'link' : 'portfolio');
-  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco: blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada'), checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes, d.conclusaoDita === true) };
+  const blocoAtual = blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada');
+  const bloco = d.fluxoContinuo ? blocoAtual : blocoAtual.replace(BLOCO_QUALIFICACAO_DO_LINK, () => BLOCO_DO_LINK_ANTES);
+  return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco, checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes, d.conclusaoDita === true) };
 }

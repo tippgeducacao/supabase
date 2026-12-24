@@ -4,15 +4,21 @@
 // receberam resposta nenhuma, porque a IA não atende aluno nem conversa pausada, e de noite ela espera a manhã. O link
 // é o que a pessoa pediu: sai antes de todas essas conferências, e a conversa segue as regras de sempre.
 //
-// É também o dono do estado do fluxo (`jornada.escola`): preso ao modelo enviado. Modelo novo, estado novo; se o último
-// modelo de boas-vindas for o antigo, o estado sai e o lead segue no fluxo antigo.
+// Desde 24/12/2026 (chave escola_fluxo_continuo) só o TOQUE no botão solta o link aqui: quem escreve é lido primeiro, na
+// rodada (escolaNaRodada.ts), que manda o link junto da resposta.
+//
+// É também o dono do estado do fluxo (`jornada.escola`). Cadastro novo não o recomeça: anda só a data da boas-vindas
+// (fluxoDaEscola.ts, comABoasVindas). Se a última boas-vindas for a antiga, o estado sai e o lead segue no fluxo antigo.
+// Mensagem em outro número nosso não mexe em nada: a conversa da Escola é a do número que mandou a boas-vindas.
 // deno-lint-ignore-file no-explicit-any
-import { phoneVariants } from './conta.ts';
+import { CHAVE_FLUXO_CONTINUO, ehOutroNumero, MODELO_DO_LINK, ultimaBoasVindas } from '../_shared/boasVindasDaEscola.ts';
+import { chaveDeEnsaioLigada } from '../_shared/chaveDeEnsaio.ts';
 import { ehLeadDaEscola } from './cadastroNaEscola.ts';
 import { extrairPrimeiroNome } from './contexto.ts';
+import { cabeOLinkAntes, LINK_ANTES } from './escolaAntes.ts';
 import type { Telemetria } from './eventos.ts';
 import { registrarNaJornada } from './fichaAtendimento.ts';
-import { cabeOLink, ehBotaoDoLink, estadoDaEscola, falaDoLink, MODELO_DO_LINK, textoDoLead, type EstadoDaEscola } from './fluxoDaEscola.ts';
+import { cabeOLink, comABoasVindas, ehBotaoDoLink, estadoDaEscola, falaDoLink, LINK_DA_ESCOLA, textoDoLead, type EstadoDaEscola } from './fluxoDaEscola.ts';
 import { gravarMensagem, type Msg } from './historico.ts';
 
 export type Conversa = { telefone: string; waAccountId: string | null; leadId: string | null; oportunidadeId: string | null };
@@ -33,18 +39,26 @@ export async function mandarPelaEscola(c: Conversa, corpo: Record<string, unknow
   }
 }
 
-const VALIDADE_DO_MODELO_MS = 30 * 24 * 60 * 60_000;
-/** O último modelo de boas-vindas da Escola que este telefone recebeu: o do link ou os antigos, por curso. */
-async function ultimoModelo(supabase: any, telefone: string, agora: number): Promise<{ id: string; nome: string; em: string } | null> {
-  const { data, error } = await supabase.from('crm_whatsapp_messages')
-    .select('wa_message_id, template_name, created_at')
-    .in('telefone', phoneVariants(telefone)).eq('direcao', 'outbound').eq('tipo', 'template').neq('status_entrega', 'failed')
-    .or(`template_name.eq.${MODELO_DO_LINK},template_name.like.escola_boas_vindas_*`)
-    .gte('created_at', new Date(agora - VALIDADE_DO_MODELO_MS).toISOString())
-    .order('created_at', { ascending: false }).limit(1);
-  if (error) throw new Error(`modelo da Escola: ${error.message}`);
-  const m = data?.[0];
-  return m?.wa_message_id ? { id: String(m.wa_message_id), nome: String(m.template_name), em: String(m.created_at) } : null;
+/** Manda o link de acesso e registra: estado, histórico da IA e telemetria. true = a Meta aceitou. */
+export async function enviarOLink(supabase: any, o: {
+  conversa: Conversa; remotejid: string; nome: unknown; estado: EstadoDaEscola; tel: Pick<Telemetria, 'registrar'>;
+  /** Quem soltou o link: o toque no botão ou a rodada (ele escreveu). */
+  porque: 'toque' | 'escreveu'; msgId?: string; link?: string;
+}, mandar: typeof mandarPelaEscola = mandarPelaEscola): Promise<boolean> {
+  const { conversa, estado, tel } = o;
+  const inicio = Date.now();
+  const anotar = (mudanca: Partial<EstadoDaEscola>) => registrarNaJornada(supabase, conversa.telefone, (j) => ({ ...j, escola: { ...estado, ...estadoDaEscola(j), modelo_id: estado.modelo_id, modelo_em: estado.modelo_em, ...mudanca } }));
+  // Marcado antes de enviar: o segundo toque, que chega enquanto o link sai, já encontra a marca.
+  await anotar({ link_em: new Date(inicio).toISOString(), ...(o.msgId === undefined ? {} : { link_msg: o.msgId }) });
+  const texto = falaDoLink(extrairPrimeiroNome(o.nome as string), o.link);
+  const envio = await mandar(conversa, { tipo: 'text', conteudo: texto });
+  tel.registrar('escola_link', { enviado: envio.ok, clique: o.porque === 'toque' }, Date.now() - inicio, envio.erro);
+  if (!envio.ok) {
+    await anotar({ link_em: estado.link_em, link_msg: estado.link_msg }); // sem a marca, a próxima mensagem dele tenta de novo
+    return false;
+  }
+  await gravarMensagem(supabase, o.remotejid, { role: 'assistant', content: texto } as Msg);
+  return true;
 }
 
 /** Chamado em toda mensagem recebida, antes das conferências. Nunca derruba a entrada: falhou, fica no log e segue. */
@@ -56,28 +70,26 @@ export async function linkDaEscolaNaEntrada(supabase: any, payload: any, lead: a
   const telefone = String(payload.telefone ?? '').replace(/\D/g, '');
   const agora = Date.now();
   try {
-    const modelo = await ultimoModelo(supabase, telefone, agora);
+    const continuo = await chaveDeEnsaioLigada(supabase, CHAVE_FLUXO_CONTINUO, telefone);
+    const boasVindas = await ultimaBoasVindas(supabase, telefone);
+    if (continuo && ehOutroNumero(boasVindas, payload.wa_account_id)) return;
     const salvar = (e: EstadoDaEscola | undefined) => registrarNaJornada(supabase, telefone, (j) => ({ ...j, escola: e }));
-    if (modelo?.nome !== MODELO_DO_LINK) {
+    if (boasVindas?.nome !== MODELO_DO_LINK) {
       if (antes) await salvar(undefined);
       return;
     }
-    const estado: EstadoDaEscola = antes?.modelo_id === modelo.id ? antes : { modelo_id: modelo.id, modelo_em: modelo.em };
-    if (!cabeOLink(estado, { msgId: payload.id, fala, agora })) {
-      if (estado !== antes) await salvar(estado);
+    const mesma = antes?.modelo_id === boasVindas.id;
+    const estado = mesma ? antes! : comABoasVindas(continuo ? antes : null, boasVindas);
+    if (!(continuo ? cabeOLink : cabeOLinkAntes)(estado, { msgId: payload.id, fala, agora })) {
+      if (!mesma) await salvar(estado);
       return;
     }
-    // Marcado antes de enviar: o segundo toque, que chega enquanto o link sai, já encontra a marca.
-    await salvar({ ...estado, link_em: new Date(agora).toISOString(), link_msg: String(payload.id ?? '') });
-    const texto = falaDoLink(extrairPrimeiroNome(lead?.nome));
-    const envio = await mandar({ telefone, waAccountId: payload.wa_account_id ?? null, leadId: payload.lead_id ?? null, oportunidadeId: payload.oportunidade_id ?? null },
-      { tipo: 'text', conteudo: texto });
-    tel.registrar('escola_link', { enviado: envio.ok, clique: ehBotaoDoLink(fala) }, Date.now() - agora, envio.erro);
-    if (!envio.ok) {
-      await salvar(estado); // sem a marca, a próxima mensagem dele tenta de novo
-      return;
-    }
-    await gravarMensagem(supabase, String(lead?.remotejid ?? payload.remotejid), { role: 'assistant', content: texto } as Msg);
+    if (!mesma) await salvar(estado);
+    await enviarOLink(supabase, {
+      conversa: { telefone, waAccountId: payload.wa_account_id ?? null, leadId: payload.lead_id ?? null, oportunidadeId: payload.oportunidade_id ?? null },
+      remotejid: String(lead?.remotejid ?? payload.remotejid), nome: lead?.nome, estado, tel, porque: ehBotaoDoLink(fala) ? 'toque' : 'escreveu',
+      msgId: String(payload.id ?? ''), link: continuo ? LINK_DA_ESCOLA : LINK_ANTES,
+    }, mandar);
   } catch (e) {
     tel.registrar('erro', { onde: 'escola_link' }, undefined, (e as Error)?.message ?? String(e));
   }

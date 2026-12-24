@@ -108,10 +108,10 @@ import { cursoDoCardSeFaltar } from './cursoDoCard.ts';
 import { cliqueDoPayload, notaCliqueLigada, notaConviteLigada, notaDosCliques, type Clique } from './cliqueDeBotao.ts';
 import { leadConfirmouConclusao, simPelaConversaLigado, TRECHO_SIM_A_PERGUNTA } from './confirmacaoPelaConversa.ts';
 import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
-import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, ehLeadDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, temPosDoCatalogo } from './cadastroNaEscola.ts';
+import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, temPosDoCatalogo } from './cadastroNaEscola.ts';
 import { linkDaEscolaNaEntrada } from './escolaNaEntrada.ts';
-import { fluxoDaRodada, marcarAberturaDaEscola, rodadaDaEscola, type RodadaDaEscola } from './escolaNaRodada.ts';
-import { anotarAprovacao, ehFalaAgoraNao, entregaDepoisDaAprovacao, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
+import { escolaDaRodada, fecharRodadaDaEscola, garantirOLink, rodadaDaEscola, type RodadaDaEscola } from './escolaNaRodada.ts';
+import { anotarAprovacao, ehFalaAgoraNao, entregaDepoisDaAprovacao, LINK_DA_ESCOLA, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
 import { corrigirLinksConhecidos } from './linksConhecidos.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { ehAcaoV9, rotaV9 } from './rotasV9.ts';
@@ -532,10 +532,11 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   // origem ("Cadastrado por:Adones"). O curso sai do prompt e o material é o portfólio.
   // Lead da Escola de Especialização (cadastroNaEscola.ts, 21/12/2026): sem pós do catálogo no cadastro, segue o
   // mesmo trilho, com a fala e a nota dele. Não depende da chave: quem o marca é o produto do webhook.
-  if (ehLeadDaEscola(lead?.contexto_campanha) && ctx.canal !== 'webchat') ctx.leadDaEscola = true;
-  const escolaSemPos = ctx.leadDaEscola === true && !await temPosDoCatalogo(supabase, lead?.curso_interesse_original);
-  // Quem recebeu o modelo do link segue o fluxo novo (fluxoDaEscola.ts, 23/12/2026); o modelo antigo segue no antigo.
-  if (ctx.leadDaEscola) ctx.fluxoDaEscola = fluxoDaRodada(lead);
+  // Quem recebeu o modelo do link segue o fluxo dele (fluxoDaEscola.ts); quem escreve em outro número nosso continua a conversa de lá.
+  const escola = await escolaDaRodada(supabase, lead, { telefone, waAccountId: ctx.waAccountId, canal: ctx.canal });
+  if (escola.daEscola) ctx.leadDaEscola = true;
+  ctx.fluxoDaEscola = escola.fluxo;
+  const escolaSemPos = escola.daEscola && !await temPosDoCatalogo(supabase, lead?.curso_interesse_original);
   if (escolaSemPos || (await chaveDeEnsaioLigada(supabase, 'indicacao_portfolio', telefone)
     && !(await posDoCadastroDefinida(supabase, lead?.curso_interesse_original)))) {
     ctx.semPosDefinida = true;
@@ -616,7 +617,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
   const temporalDaRodada = montarContextoTemporal(await carregarDiasSemAtendimento(supabase));
   const contextoTemporal = (ctx.regrasV2 ? contextoTemporalV2(temporalDaRodada) : temporalDaRodada) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
     + notaDaInscricao(lead?.jornada, vars.curso_interesse_original, agoraDaRodada)
-    + notaDoCadastroNaEscola(lead?.contexto_campanha)
+    + (ctx.leadDaEscola || ctx.canal === 'webchat' ? notaDoCadastroNaEscola(lead?.contexto_campanha) : '')
     + contextoEspecialidadeCannabis(vars.curso_interesse_original)
     + notaReunioes
     + notaAnotacoes
@@ -901,7 +902,7 @@ async function definirAgente(pre: PreRouter, provedor: ProvedorIA | null, tel: T
   } catch (e) {
     tel.registrar('erro', { onde: 'crm_esta_na_escola' }, undefined, String((e as Error)?.message ?? e));
   }
-  if (!regrasSubstitutas) promptAgente = comBlocoDaEscola(promptAgente, estaNaEscola);
+  if (!regrasSubstitutas) promptAgente = comBlocoDaEscola(promptAgente, estaNaEscola, undefined, ctx.fluxoDaEscola?.continuo ? LINK_DA_ESCOLA : undefined);
   // Conversa que veio do CHAT DO SITE: o agente precisa saber que o canal mudou, senão
   // fala como se ainda estivesse lá ("já te mandei pelo whats", dito NO whats).
   promptAgente = comContinuidadeWebchat(promptAgente, lead?.veio_do_webchat_em);
@@ -981,10 +982,13 @@ async function semRoteador(pre: PreRouter): Promise<boolean> {
   return true;
 }
 
-/** O híbrido vale só para o SDR Pós (sem aula, anúncio, recontato ou lead sem pós) e com a chave ligada. */
+/**
+ * O híbrido vale só para o SDR Pós (sem aula, anúncio, recontato ou lead sem pós) e com a chave ligada. No fluxo do link
+ * da Escola vale também sem pós: é a leitura que diz se "agora não" recebe a resposta da IA ou o áudio (escolaNaRodada.ts).
+ */
 async function comRoteadorDeEtapa(pre: PreRouter): Promise<boolean> {
   if (pre.persona === 'aula' || pre.persona === 'recontato' || pre.ehCampanha || pre.aulaPiloto) return false;
-  if ((pre.lead?.modo_recontato === true && !pre.recontatoPorEtapa) || pre.ctx.semPosDefinida) return false;
+  if ((pre.lead?.modo_recontato === true && !pre.recontatoPorEtapa) || (pre.ctx.semPosDefinida && !pre.ctx.fluxoDaEscola?.continuo)) return false;
   return await chaveDeEnsaioLigada(supabase, CHAVE_ROTEADOR_DE_ETAPA, pre.telefone);
 }
 
@@ -1304,16 +1308,18 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const portfolioJaFoi = historicoDaAbertura ? portfolioJaEnviado(historicoDaAbertura) : true;
   // ▸ Fluxo do link da Escola (fluxoDaEscola.ts): o áudio e a pergunta saem pelo código; a resposta dele, escrita, quem lê é a IA.
   const audioDaEscola = () => executarAudioDaEscola(supabase, { ctx, remotejid, historico: historicoDaAbertura ?? [], tel });
+  const aberturaAntiga = aberturaDaEscolaJaFeita(historicoDaAbertura ?? []);
+  const escolaDoLead = { fluxo: ctx.fluxoDaEscola, conversa: ctx, remotejid, nome: lead?.nome, tel };
   const passoDaEscola: RodadaDaEscola = ctx.fluxoDaEscola && ctx.ficha && !pediuParaParar(conteudo) ? await rodadaDaEscola(supabase, {
-    fluxo: ctx.fluxoDaEscola, conversa: ctx, remotejid, itens: preparo.itens ?? [], semPos: ctx.semPosDefinida === true,
+    ...escolaDoLead, fluxo: ctx.fluxoDaEscola, itens: preparo.itens ?? [], semPos: ctx.semPosDefinida === true,
     reuniaoMarcada: lead?.agendado === true || marcadaNaAgenda === true, recusou: recusouAbertura, adiou: conviteNaoCabe, portfolioJaFoi,
-    pausada: () => iaPausada(remotejid), audio: audioDaEscola, tel }) : {};
+    aberturaAntiga, pausada: () => iaPausada(remotejid), audio: audioDaEscola }) : {};
   if (passoDaEscola.fim) {
     tel.registrar('rodada_fim', { voltas_llm: 0, ...passoDaEscola.fim }, Date.now() - inicioRodada);
     return;
   }
   let notaDoLink = passoDaEscola.nota;
-  const aberturaDaEscola = (!ctx.fluxoDaEscola || passoDaEscola.portfolio === true) && cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, pediuParaParar: pediuParaParar(conteudo), jaFeita: aberturaDaEscolaJaFeita(historicoDaAbertura ?? []) });
+  const aberturaDaEscola = (!ctx.fluxoDaEscola || passoDaEscola.portfolio === true) && cabeAberturaDaEscola({ leadDaEscola: ctx.leadDaEscola === true, agendado: lead?.agendado === true, pediuParaParar: pediuParaParar(conteudo), jaFeita: aberturaAntiga });
   if (aberturaDaEscola || (ctx.semPosDefinida && !ctx.leadDaEscola && !recusouAbertura && !portfolioJaFoi)) {
     // O áudio da Escola vai antes do portfólio (audioDaEscola.ts); sem áudio, o portfólio sai do mesmo jeito.
     if (aberturaDaEscola) await audioDaEscola();
@@ -1326,13 +1332,14 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       const enviada = await enviarFala(falaDaIndicacao,
         (fala) => enviarResposta(ctx, fala, renovar, tel, () => iaPausada(remotejid)));
       if (aberturaControlada && enviada.envio.aceitos) await gravarMensagem(supabase, remotejid, { role: 'assistant', content: enviada.texto });
+      if (ctx.fluxoDaEscola?.continuo && enviada.envio.aceitos) await fecharRodadaDaEscola(supabase, escolaDoLead, enviada.texto);
       tel.registrar('rodada_fim', { voltas_llm: 0, respondeu: true, motivo: aberturaDaEscola ? 'abertura_da_escola' : 'portfolio_indicacao' }, Date.now() - inicioRodada);
       return;
     }
   }
 
-  // A nota do lead sem pós manda oferecer o portfólio, e nesta resposta ele acabou de sair pelo código.
-  if (notaDoLink) contextoEfetivo = contextoEfetivo.replace(NOTA_SEM_POS_ESCOLA, () => '') + notaDoLink;
+  // A nota do lead sem pós manda oferecer o portfólio: ela sai quando ele acabou de ir pelo código.
+  if (notaDoLink) contextoEfetivo = (passoDaEscola.portfolio ? contextoEfetivo.replace(NOTA_SEM_POS_ESCOLA, () => '') : contextoEfetivo) + notaDoLink;
 
   // ── RETENÇÃO PENDENTE ⇒ DESLIGA AS ESTEIRAS (2026-07-14) ──────────────────
   // Quando o lead demonstra desinteresse, o prompt manda fazer UMA pergunta de
@@ -1512,6 +1519,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       enviadoEm: ficha.entrada.jornada.cronograma?.enviado_em, reuniaoMarcada: lead?.agendado === true || agendouNestaRodada || marcadaNaAgenda === true,
       quebraEm: ficha.entrada.jornada.valor?.quebra_em, inicioRodada: ctx.ficha?.inicioRodada }) : null;
     if (daEscola && ctx.fluxoDaEscola) {
+      // O link que faltava vai antes do cronograma: a última mensagem é a dos horários. A nota que o pedia sai do contexto.
+      await garantirOLink(supabase, escolaDoLead);
+      if (notaDoLink && ctx.fluxoDaEscola.continuo) contextoEfetivo = contextoEfetivo.replace(notaDoLink, () => '');
       const saida = await chamarEmCodigo({ id: `escola_${rodada}_${tel.rodadaId}`, ...daEscola });
       falaEmCodigo = falaProntaDoRetorno(saida) || null;
       motivoDaFalaEmCodigo = 'fluxo_da_escola';
@@ -1544,6 +1554,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       momento: audioDeAbertura.previsto ? 'audio' : conviteNaoCabe ? 'sem_convite' : null,
       leadDaEscola: ctx.leadDaEscola === true,
       fluxoDoLink: Boolean(ctx.fluxoDaEscola) && !(ctx.semPosDefinida && portfolioJaFoi),
+      fluxoContinuo: ctx.fluxoDaEscola?.continuo === true,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;
@@ -1796,6 +1807,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           if (aberturaControlada && despedidaEnviada.envio.aceitos) {
             await gravarMensagem(supabase, remotejid, { role: 'assistant', content: despedidaEnviada.texto });
           }
+          if (ctx.fluxoDaEscola?.continuo && despedidaEnviada.envio.aceitos) await fecharRodadaDaEscola(supabase, escolaDoLead, comPresente.texto);
           tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: true }, Date.now() - inicioRodada);
           return;
         }
@@ -1916,6 +1928,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         // endereço. O prompt abriu a exceção; aqui é a garantia. Só acrescenta.
         const comLink = comLinkPedido(
           comPresente.texto, conteudo, estaNaEscola || jaTemOPresente(conversaTexto(messages)),
+          ctx.fluxoDaEscola?.continuo ? LINK_DA_ESCOLA : undefined,
         );
         if (comLink.anexou) tel.registrar('link_escola_reenviado', { pedido: resumir(conteudo, 200) });
         // Certificado só depois da aula (28/09/2026): 2ª camada — o link não sai antes do fim,
@@ -1945,8 +1958,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
           tel.registrar('rodada_fim', { voltas_llm: rodada + 1, respondeu: false, motivo: envio?.estado ?? 'envio_sem_aceite' }, Date.now() - inicioRodada);
           return;
         }
-        await marcarAberturaDaEscola(supabase, telefone, ctx.fluxoDaEscola)
-          .catch((e) => console.error('[crm-agente-sdr] jornada (abertura da Escola):', (e as Error)?.message ?? e));
+        if (envio?.aceitos || !ctx.fluxoDaEscola?.continuo) await fecharRodadaDaEscola(supabase, escolaDoLead, fala.texto);
         // Ficha: o que o João acabou de perguntar vira estado — "pergunta uma vez" da coleta e a
         // pergunta da pós só contam quando a pergunta saiu de fato no texto enviado.
         if (ctx.ficha && ficha) {

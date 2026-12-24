@@ -195,12 +195,14 @@ export const NOTA_JA_ESTA_NA_ESCOLA = [
 ].join('\n');
 
 /** Apensa ao prompt o bloco certo: o convite, ou o aviso de que ela já está dentro. */
-export function comBlocoDaEscola(promptRenderizado: string, jaEstaNaEscola: boolean, ativo = PRESENTE_ESCOLA_ATIVO): string {
+export function comBlocoDaEscola(promptRenderizado: string, jaEstaNaEscola: boolean, ativo = PRESENTE_ESCOLA_ATIVO, linkDoFluxo?: string): string {
+  // Quem está no fluxo do link da Escola (fluxoDaEscola.ts) entra pela Academy: o endereço do aviso é o de lá.
+  const nota = linkDoFluxo ? NOTA_JA_ESTA_NA_ESCOLA.replaceAll(LINK_ESCOLA_GRATUITA, linkDoFluxo) : NOTA_JA_ESTA_NA_ESCOLA;
   // Sem o convite, quem não está na Escola não recebe bloco nenhum; quem está segue com o aviso
   // (não oferecer, mas mandar o link se pedir).
-  if (!ativo) return jaEstaNaEscola ? `${promptRenderizado}\n${NOTA_JA_ESTA_NA_ESCOLA}` : promptRenderizado;
+  if (!ativo) return jaEstaNaEscola ? `${promptRenderizado}\n${nota}` : promptRenderizado;
   return jaEstaNaEscola
-    ? `${promptRenderizado}\n${NOTA_JA_ESTA_NA_ESCOLA}`
+    ? `${promptRenderizado}\n${nota}`
     : comPresenteEscola(promptRenderizado);
 }
 
@@ -278,12 +280,14 @@ export function comLinkPedido(
   textoDoModelo: string,
   mensagemDoLead: string | null | undefined,
   contextoEscola: boolean,
+  /** O link de acesso de quem está no fluxo do link da Escola (fluxoDaEscola.ts): é ele que vai, não o endereço antigo. */
+  linkDoFluxo?: string,
 ): { texto: string; anexou: boolean } {
   const texto = marcarLinkEscola(textoDoModelo);
-  if (!pediuLinkDaEscola(mensagemDoLead, contextoEscola)) return { texto, anexou: false };
-  if (jaTemOPresente(texto)) return { texto, anexou: false };
+  if (!pediuLinkDaEscola(mensagemDoLead, contextoEscola || Boolean(linkDoFluxo))) return { texto, anexou: false };
+  if (linkDoFluxo ? texto.includes(linkDoFluxo) : jaTemOPresente(texto)) return { texto, anexou: false };
   if (!RE_RESPOSTA_ESCOLA.test(texto) && RE_RESPOSTA_REUNIAO.test(texto)) return { texto, anexou: false };
   const base = texto.trimEnd();
-  const link = linkEscolaWhatsapp('ia');
+  const link = linkDoFluxo ?? linkEscolaWhatsapp('ia');
   return { texto: base ? `${base}\n${link}` : link, anexou: true };
 }

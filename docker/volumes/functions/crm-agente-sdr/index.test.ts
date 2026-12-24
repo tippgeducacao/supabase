@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { limparCacheContas } from './conta';
-import { FALA_AGORA_NAO } from './fluxoDaEscola';
+import { FALA_AGORA_NAO, FALA_AGORA_NAO_COM_LINK, LINK_DA_ESCOLA, MODELO_DO_LINK, PERGUNTA_DA_ESCOLA } from './fluxoDaEscola';
 
 const fronteiras = vi.hoisted(() => ({
   from: vi.fn(), rpc: vi.fn(), buscarLead: vi.fn(), criarLead: vi.fn(), atualizarLead: vi.fn(),
@@ -10,7 +10,7 @@ const fronteiras = vi.hoisted(() => ({
   pausaNoDebounce: false,
   raciocinioEncadeado: false,
   executar: vi.fn(), tools: vi.fn(), gravar: vi.fn(), historico: vi.fn(),
-  humanizar: vi.fn(), horarios: vi.fn(), conversa: vi.fn(),
+  humanizar: vi.fn(), horarios: vi.fn(), conversa: vi.fn(), fatos: vi.fn(),
   sincronizarAudio: vi.fn(), provedorOpenai: vi.fn(), lunaTelefones: [] as string[], claudeTelefones: [] as string[], lunaDelay: 0 as number | null,
 }));
 vi.mock('https://esm.sh/@supabase/supabase-js@2.50.3', () => ({
@@ -37,6 +37,7 @@ vi.mock('./saida.ts', () => ({
   enviarResposta: fronteiras.enviar, conversaTexto: fronteiras.conversa, horariosInventados: fronteiras.horarios,
   humanizarTexto: fronteiras.humanizar, removerRaciocinioVazado: (t: string) => t,
 }));
+vi.mock('./roteadorDeEtapa.ts', async (original) => ({ ...await original<object>(), chamarFatosDaEtapa: fronteiras.fatos }));
 vi.mock('./followup.ts', () => ({ rodarEsteiraFollowup: vi.fn() }));
 const silencio = vi.hoisted(() => ({ ate: null as Date | null }));
 vi.mock('../_shared/silencioNoturno.ts', () => ({ silencioAte: async () => silencio.ate }));
@@ -1014,6 +1015,8 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
   let chaveLigada = true;
   let jornada: Record<string, unknown> = {};
   let agendado = false;
+  let chaves: Record<string, unknown> = {};
+  let boasVindas: Record<string, unknown>[] = [];
 
   function preparar(mensagem: string, lead: Record<string, unknown> = {}) {
     limparCacheContas();
@@ -1035,7 +1038,7 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
     fronteiras.from.mockImplementation((tabela: string) => {
       if (tabela === 'crm_agente_sdr_config') return {
         select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { teste_telefones: [], luna_telefones: [], luna_delay_segundos: 0,
-          quebra_do_valor: chaveLigada, quebra_do_valor_telefones: [] }, error: null }) }) }),
+          quebra_do_valor: chaveLigada, quebra_do_valor_telefones: [], ...chaves }, error: null }) }) }),
       };
       if (tabela === 'crm_whatsapp_accounts') return { select: async () => ({ data: [{ id: 'conta-sintetica', agente_ia_persona: 'qualificador' }], error: null }) };
       if (tabela === 'cliente_ppg_leads_sdr') {
@@ -1046,8 +1049,10 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
       }
       if (tabela === 'crm_whatsapp_messages') {
         const q: Record<string, unknown> = {};
-        for (const m of ['select', 'eq', 'in', 'not', 'order']) q[m] = () => q;
-        q.limit = async () => ({ data: [], error: null });
+        let daEscola = false;
+        for (const m of ['select', 'eq', 'neq', 'in', 'not', 'order']) q[m] = () => q;
+        q.or = (regra: string) => { daEscola = regra.includes(MODELO_DO_LINK); return q; };
+        q.limit = async () => ({ data: daEscola ? boasVindas : [], error: null });
         return q;
       }
       return base(tabela);
@@ -1061,6 +1066,8 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
     chaveLigada = true;
     jornada = {};
     agendado = false;
+    chaves = {};
+    boasVindas = [];
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -1170,6 +1177,110 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
       expect(eventos('esteiras_suspensas')[0]).toMatchObject({ motivo: 'escola_agora_nao' });
       const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
       expect(fonte).toContain('if (lead?.followup_desligado_motivo === MOTIVO_AGORA_NAO) await atualizarLead(supabase, remotejid, { followup_ativado: true });');
+    });
+  });
+
+  // Conversa contínua (24/12/2026, chave escola_fluxo_continuo): quem escreve é lido antes, e cadastro novo não recomeça nada.
+  describe('lead da Escola com a conversa contínua', () => {
+    const HOJE = '2026-12-24T12:00:00Z';
+    /** `lido` = o que a leitura da mensagem diz do convite; `saiu` = tudo que o lead recebeu, na ordem. */
+    const daEscola = (fala: string, o: { escola?: object; conta?: string; lido?: boolean; curso?: string } = {}) => {
+      const saiu: string[] = [];
+      jornada = o.escola ? { escola: o.escola } : {};
+      chaves = { escola_fluxo_continuo: true, roteador_de_etapa: true };
+      boasVindas = [{ wa_message_id: 'novo', template_name: MODELO_DO_LINK, created_at: HOJE, wa_account_id: o.conta ?? 'conta-sintetica' }];
+      preparar(fala);
+      const rpc = fronteiras.rpc.getMockImplementation()!;
+      fronteiras.rpc.mockImplementation(async (nome: string, p: unknown) => nome === 'fn_sdr_api_resolver_pos_graduacao'
+        ? { data: o.curso ? null : { id: 'pos', nome: curso, via: 'exato' }, error: null } : rpc(nome, p));
+      fronteiras.buscarLead.mockImplementation(async () => ({ ...leadAtivo, nome: 'Visitante', curso_interesse_original: o.curso ?? curso, contexto_campanha: { persona: 'escola' }, jornada }));
+      const banco = fronteiras.from.getMockImplementation()!;
+      fronteiras.from.mockImplementation((tabela: string) => tabela !== 'cliente_ppg_leads_sdr' ? banco(tabela)
+        : { ...banco(tabela), update: (campos: { jornada?: typeof jornada }) => { if (campos.jornada) jornada = campos.jornada; return { in: async () => ({ error: null }), eq: async () => ({ error: null }) }; } });
+      fronteiras.fatos.mockResolvedValue({ convite_feito: false, lead_quer_horario: false, cabe_convite_agora: o.lido ?? true });
+      vi.mocked(fetch).mockImplementation(async (_url, init) => {
+        const corpo = JSON.parse(String(init?.body));
+        saiu.push(corpo.tipo === 'text' ? corpo.conteudo : `(${corpo.tipo})`);
+        return new Response(JSON.stringify({ success: true }));
+      });
+      fronteiras.enviar.mockImplementation(async (_ctx, fala: string) => { saiu.push(fala); return { aceitos: 1, estado: 'aceito', canal: 'texto' }; });
+      return saiu;
+    };
+    const diz = (text: string) => fronteiras.chamarPrincipal.mockResolvedValue({ content: [{ type: 'text', text }] });
+    const contexto = () => String(fronteiras.chamarPrincipal.mock.calls[0][0].contextoTemporal);
+    const link = expect.stringMatching(/^Visitante, seu acesso .*escola#entrar$/);
+    const EM_ANDAMENTO = { modelo_id: 'velho', modelo_em: '2026-12-23T12:00:00Z', link_em: '2026-12-23T12:01:00Z', aberta_em: '2026-12-23T12:02:00Z' };
+
+    // Casos 1404 e 6898: antes, link, áudio e "você já é formado(a)?" por cima do que a pessoa disse.
+    it('escreveu "agora não" em vez de tocar: a resposta é uma só, com o link, e o follow-up para', async () => {
+      const saiu = daEscola('Não, só depois do recesso', { lido: false });
+      diz(FALA_AGORA_NAO_COM_LINK);
+      await rodar();
+      expect(saiu).toEqual([FALA_AGORA_NAO_COM_LINK]);
+      expect(contexto()).toContain('[LINK DA ESCOLA');
+      expect(eventos('esteiras_suspensas')[0]).toMatchObject({ motivo: 'escola_agora_nao' });
+      expect(eventos('escola_link')).toEqual([{ enviado: true, clique: false, na_fala: true }]);
+      expect(jornada.escola).toMatchObject({ modelo_id: 'novo', link_em: expect.any(String), aberta_em: expect.any(String) });
+    });
+    it('a resposta da IA veio sem o link: ele sai logo depois', async () => {
+      const saiu = daEscola('Vou dar uma olhada na pós e depois entro em contato', { lido: false });
+      diz('combinado, qualquer coisa me chama aqui.');
+      await rodar();
+      expect(saiu).toEqual(['combinado, qualquer coisa me chama aqui.', link]);
+    });
+    it('escreveu "oi": o link e a pergunta, sem chamar a IA', async () => {
+      const saiu = daEscola('oi');
+      await rodar();
+      expect(saiu.filter((s) => s !== '(audio)')).toEqual([link, PERGUNTA_DA_ESCOLA]);
+      expect(fronteiras.chamarPrincipal).not.toHaveBeenCalled();
+    });
+    it('já disse que é formado: o link, o cronograma e os horários, sem a pergunta e sem pedir o link de novo', async () => {
+      const FALA = 'te enviei o cronograma. tenho amanhã às 9h ou 15h. qual fica melhor pra vc?';
+      const saiu = daEscola('Sou formada em medicina veterinária');
+      fronteiras.chamarPrincipal.mockResolvedValueOnce({ stop_reason: 'tool_use', content: [
+        { type: 'tool_use', id: 'v', name: 'verificar_compatibilidade_curso', input: { curso_interesse: curso, graduacao_concluida: 'sim' } }] });
+      fronteiras.executar.mockImplementation(async (_banco, tool) => {
+        if (tool.name === 'verificar_compatibilidade_curso') return { id: tool.id, output: 'APROVADO', curso_solicitado: curso };
+        saiu.push('(cronograma)');
+        return { id: tool.id, cronograma_enviado: true, fala_pronta: FALA };
+      });
+      await rodar();
+      expect(saiu).toEqual([link, '(cronograma)', FALA]);
+      expect(fronteiras.chamarPrincipal).toHaveBeenCalledOnce();
+    });
+    // Caso 0346: cadastro repetido no meio da conversa.
+    it('cadastrou de novo e tocou no botão: recebe o link, e a IA segue de onde parou', async () => {
+      const saiu = daEscola('Receber meu link', { escola: EM_ANDAMENTO });
+      fronteiras.historico.mockResolvedValue([{ role: 'assistant', content: PERGUNTA_DA_ESCOLA }, { role: 'user', content: 'sim, sou formada' }, { role: 'user', content: 'Receber meu link' }]);
+      diz('e a sua graduação é em medicina veterinária?');
+      await chamar({ wa_account_id: 'conta-sintetica', agente_ia_persona: 'qualificador', conteudo: 'Receber meu link' });
+      expect(saiu).toEqual([link, 'e a sua graduação é em medicina veterinária?']);
+      expect(contexto()).toContain('Siga a conversa de onde ela está');
+      expect(eventos('escola_passo')[0]).toMatchObject({ passo: 'conversa', falta_o_link: false });
+    });
+    // Caso 4764: a conversa da pós estava no número da Ana, e a IA mandou por cima o áudio e o portfólio da Escola.
+    it('escreveu em outro número nosso: a conversa de lá segue, sem nada da Escola', async () => {
+      const saiu = daEscola('quero saber mais da pós', { conta: 'conta-da-flavia' });
+      diz('claro! me conta, vc já é formado?');
+      await rodar();
+      expect(saiu).toEqual(['claro! me conta, vc já é formado?']);
+      expect(contexto()).not.toContain('CADASTRO NA ESCOLA');
+      expect(eventos('escola_passo')).toHaveLength(0);
+      expect(jornada.escola).toBeUndefined();
+    });
+    it('sem pós no cadastro, "agora não": a leitura roda e a IA responde, sem áudio nem portfólio', async () => {
+      const saiu = daEscola('agora não', { lido: false, curso: 'Atendimento ao Cliente' });
+      diz(FALA_AGORA_NAO_COM_LINK);
+      await rodar();
+      expect(fronteiras.fatos).toHaveBeenCalledOnce();
+      expect(saiu).toEqual([FALA_AGORA_NAO_COM_LINK]);
+      expect(fronteiras.executar).not.toHaveBeenCalled();
+    });
+    it('pediu para parar: nem o link', async () => {
+      const saiu = daEscola('não quero mais receber mensagem', { lido: false });
+      diz('combinado, não te mando mais mensagem.');
+      await rodar();
+      expect(saiu.join(' ')).not.toContain(LINK_DA_ESCOLA);
     });
   });
 

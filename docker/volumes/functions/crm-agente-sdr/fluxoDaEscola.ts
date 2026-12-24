@@ -1,13 +1,15 @@
-// Fluxo do link da Escola de Especialização (23/12/2026, desenho aprovado pelo Gustavo).
+// Fluxo do link da Escola de Especialização (23/12/2026, desenho aprovado pelo Gustavo; conversa contínua em 24/12).
 //
 // O que havia: um modelo de boas-vindas por curso e, na primeira resposta do lead, um áudio e o portfólio com todas as
 // pós (cadastroNaEscola.ts), embora ele tivesse acabado de dizer no formulário qual curso queria.
 //
 // O que passa a ser, para quem recebeu o modelo `escola_link_de_acesso_utility_v1`:
-//   1. ele clica (ou escreve qualquer coisa) e o SISTEMA manda o link de acesso, na hora. Sai na porta de entrada
-//      (escolaNaEntrada.ts), antes das conferências de IA pausada, aluno e silêncio da noite: quem pediu o link recebe;
+//   1. ele toca no botão e o SISTEMA manda o link de acesso, na hora. Sai na porta de entrada (escolaNaEntrada.ts),
+//      antes das conferências de IA pausada, aluno e silêncio da noite: quem pediu o link recebe;
 //   2. em seguida o áudio da Escola, que pergunta se ele tem interesse em conhecer as pós (audioDaEscola.ts), e uma
-//      pergunta só, em texto: já é formado? O interesse não vai por escrito: o áudio já o perguntou (Gustavo, 23/12);
+//      pergunta só, em texto: já é formado? O interesse não vai por escrito: o áudio já o perguntou (Gustavo, 23/12).
+//      Quem escreve em vez de tocar é lido antes: cumprimento, pedido ou dúvida recebem o mesmo (link, áudio e pergunta);
+//      quem disse outra coisa ("agora não", "ainda estudo", "sou formada") recebe a resposta da IA com o link dentro;
 //   3. ele responde escrevendo e quem lê é a IA (BLOCO_QUALIFICACAO_DO_LINK, promptPorEtapa.ts). Formado: ela confere a
 //      formação e, aprovada, o código manda o cronograma com dois horários. Ainda estuda: curso e data de formatura, e
 //      segue igual se couber no prazo. Agora não: a porta fica aberta e o follow-up para.
@@ -17,22 +19,27 @@
 // Quem liga o fluxo é o MODELO enviado, não uma chave: o lead que recebeu o modelo antigo segue no fluxo antigo.
 // Voltar atrás é voltar o modelo na ação do webhook.
 //
-// O estado fica em `jornada.escola`, preso ao id do modelo enviado: cadastro novo com modelo novo recomeça.
+// Uma conversa só (24/12/2026, caso 0346). O andamento fica em `jornada.escola` e cadastro novo não o recomeça: até ali
+// ele era preso ao id do modelo enviado, e quem se cadastrava de novo no meio da conversa recebia o link e a pergunta da
+// formação outra vez, por cima do que já tinha respondido. Agora o modelo novo só muda a data de referência: o link sai de
+// novo se ele tocar no botão novo, e o que já foi perguntado não volta. Quem escreve em outro número nosso continua a
+// conversa de lá. Vale pela chave escola_fluxo_continuo; sem ela, o de antes (escolaAntes.ts).
 // Este arquivo só decide e escreve os textos. Quem fala com o banco e com o WhatsApp são escolaNaEntrada.ts e
 // escolaNaRodada.ts.
 import { FALA_CRONOGRAMA_ENVIADO, falaConviteDepoisDoCronograma } from '../_shared/resultadoEnvioMaterial.ts';
-import { FALA_DEPOIS_DO_PORTFOLIO_ESCOLA, pediuParaParar } from './cadastroNaEscola.ts';
+import { MODELO_DO_LINK } from '../_shared/boasVindasDaEscola.ts';
+import { FALA_DEPOIS_DO_PORTFOLIO_ESCOLA } from './cadastroNaEscola.ts';
 import type { HorarioDaAgenda } from './horarioNoEnvio.ts';
 import { fechoDaQuebra, slotsDe } from './pedidoDeValor.ts';
-import { ehRespostaAutomatica } from './respostaAutomatica.ts';
 
-export const MODELO_DO_LINK = 'escola_link_de_acesso_utility_v1';
-export const LINK_DA_ESCOLA = 'https://academy.ppgvet.com.br/escola/passaporte';
+export { MODELO_DO_LINK };
+/** A tela de entrar. `/escola/passaporte` levava quem não estava logado para a página de cadastro (24/12/2026). */
+export const LINK_DA_ESCOLA = 'https://academy.ppgvet.com.br/escola#entrar';
 /** Os dois botões do modelo aprovado. */
 export const BOTOES_DO_LINK = ['Receber meu link', 'Receber acesso'] as const;
 
 export type EstadoDaEscola = {
-  /** O modelo (mensagem do WhatsApp) a que este estado pertence, e quando ele saiu. */
+  /** A última boas-vindas (mensagem do WhatsApp) e quando ela saiu. Cadastro novo muda só estes dois. */
   modelo_id: string; modelo_em: string;
   link_em?: string; link_msg?: string;
   /** Quando saiu a primeira resposta depois do link (a pergunta, ou a fala da IA que a trouxe). */
@@ -46,19 +53,37 @@ export type FluxoDaEscola = EstadoDaEscola & {
   entregue?: boolean;
   /** A mensagem dele traz outra pergunta: quem escreve a entrega é a IA, para responder as duas coisas. */
   comPergunta?: boolean;
+  /** Conversa contínua (chave escola_fluxo_continuo). Sem ela, o fluxo de antes (escolaAntes.ts). */
+  continuo?: boolean;
+  /** Ele escreveu e ainda não recebeu o link desta inscrição: vai na fala da IA ou logo depois dela. */
+  faltaOLink?: boolean;
 };
+
+const depois = (quando: string | undefined, de: string) => Boolean(quando) && Date.parse(quando!) >= Date.parse(de);
+/** O link já saiu depois da última boas-vindas? */
+export const temOLink = (e: EstadoDaEscola): boolean => depois(e.link_em, e.modelo_em);
+/** Ele já teve resposta nossa depois da última boas-vindas? */
+export const abertaNestaInscricao = (e: EstadoDaEscola): boolean => depois(e.aberta_em, e.modelo_em);
+/** Cadastro novo não recomeça a conversa: só a data de referência anda. */
+export const comABoasVindas = (e: EstadoDaEscola | null, boasVindas: { id: string; em: string }): EstadoDaEscola =>
+  ({ ...e, modelo_id: boasVindas.id, modelo_em: boasVindas.em });
 
 const comInicial = (p: string) => p.replace(/(^|-)(\p{L})/gu, (_, antes: string, letra: string) => antes + letra.toLocaleUpperCase('pt-BR'));
 
 // ── Os textos (palavras aprovadas) ──────────────────────────────────────────
-export function falaDoLink(nome: string): string {
+export function falaDoLink(nome: string, link: string = LINK_DA_ESCOLA): string {
   const bruto = String(nome ?? '').trim();
   // "GUSTAVO" ou "ana" no cadastro: a mesma caixa que o modelo já usa ao chamar pelo nome.
   const n = bruto === bruto.toLocaleUpperCase('pt-BR') || bruto === bruto.toLocaleLowerCase('pt-BR') ? comInicial(bruto.toLocaleLowerCase('pt-BR')) : bruto;
   // Sem "Prontinho", exclamação, emoji nem frase curta em série: é para parecer alguém digitando (Gustavo, 23/12/2026).
-  return `${n ? `${n}, seu` : 'Seu'} acesso à Escola de Especialização já está liberado, é só entrar por aqui: ${LINK_DA_ESCOLA}`;
+  return `${n ? `${n}, seu` : 'Seu'} acesso à Escola de Especialização já está liberado, é só entrar por aqui: ${link}`;
 }
-export const FALA_AGORA_NAO = 'Sem problema! Aproveite os cursos gratuitos e, se quiser saber da pós mais pra frente, é só me chamar aqui. 😉';
+/** O link dentro da resposta da IA, para quem escreveu em vez de tocar no botão. */
+export const FRASE_DO_LINK = `Seu acesso à Escola de Especialização já está liberado, é só entrar por aqui quando puder: ${LINK_DA_ESCOLA}`;
+const ATE_LOGO = 'Aproveite os cursos gratuitos e, se quiser saber da pós mais pra frente, é só me chamar aqui. 😉';
+export const FALA_AGORA_NAO = `Sem problema! ${ATE_LOGO}`;
+/** A mesma despedida para quem ainda não recebeu o link (aprovada em 24/12/2026). */
+export const FALA_AGORA_NAO_COM_LINK = `Sem problema! ${FRASE_DO_LINK}\n\n${ATE_LOGO}`;
 /** A despedida do "agora não" saiu nesta fala? O follow-up para junto com ela (index.ts, suspenderEsteirasSeRetencao). */
 export const ehFalaAgoraNao = (fala: string): boolean => /aproveite os cursos gratuitos[^?]*[ée] s[óo] me chamar/i.test(String(fala ?? ''));
 export const MOTIVO_AGORA_NAO = 'escola_agora_nao';
@@ -83,24 +108,28 @@ export const ehBotaoDoLink = (fala: string): boolean => BOTOES_DO_LINK.some((b) 
 // é: é o interesse que o áudio pergunta, e o cronograma responde.
 const RE_TRAZ_PERGUNTA = /\?|\b(?:qual|quais|quanto|quantos|como|onde|quem|saber (?:se|quando|o que)|d[uú]vidas?|valor(?:es)?|pre[cç]os?|mensalidade|cronograma|presencial|online|ead)\b/i;
 
-export type LevaDoLead = { soOLink: boolean; temPergunta: boolean };
+export type LevaDoLead = {
+  soOLink: boolean; temPergunta: boolean; comToque: boolean;
+  /** O que ele escreveu, sem os toques no botão. */
+  falas: string[];
+};
 export function lerLeva(itens: ReadonlyArray<{ mensagem?: unknown; conteudo?: unknown }>): LevaDoLead {
-  const falas = itens.map((i) => textoDoLead(i?.mensagem ?? i?.conteudo)).filter(Boolean);
-  return { soOLink: falas.length > 0 && falas.every(ehBotaoDoLink), temPergunta: falas.some((f) => !ehBotaoDoLink(f) && RE_TRAZ_PERGUNTA.test(f)) };
+  const tudo = itens.map((i) => textoDoLead(i?.mensagem ?? i?.conteudo)).filter(Boolean);
+  const falas = tudo.filter((f) => !ehBotaoDoLink(f));
+  return { soOLink: tudo.length > 0 && !falas.length, comToque: falas.length < tudo.length, temPergunta: falas.some((f) => RE_TRAZ_PERGUNTA.test(f)), falas };
 }
 
 // ── O link, na porta de entrada ─────────────────────────────────────────────
 /** Dois botões tocados em seguida, ou o mesmo toque entregue duas vezes: um link basta. */
 const FOLGA_ENTRE_LINKS_MS = 60_000;
 /**
- * O link sai agora? No clique, sempre (perdeu, pediu de novo, recebe de novo). Escrevendo, na primeira mensagem depois
- * do modelo. Fica sem link quem pediu para parar e a mensagem pronta do WhatsApp da clínica.
+ * O link sai já, antes de qualquer leitura? Só no toque do botão, e sempre nele (perdeu, tocou de novo, recebe de novo).
+ * Quem escreve é lido primeiro: "agora não" recebia o link por cima, como se ninguém tivesse lido (24/12/2026).
  */
 export function cabeOLink(estado: EstadoDaEscola, o: { msgId?: string | null; fala: string; agora: number }): boolean {
+  if (!ehBotaoDoLink(o.fala)) return false;
   if (o.msgId && estado.link_msg === o.msgId) return false; // a mensagem da noite, devolvida de manhã
-  if (pediuParaParar(o.fala) || ehRespostaAutomatica(o.fala)) return false;
-  if (estado.link_em && o.agora - Date.parse(estado.link_em) < FOLGA_ENTRE_LINKS_MS) return false;
-  return !estado.link_em || ehBotaoDoLink(o.fala);
+  return !(estado.link_em && o.agora - Date.parse(estado.link_em) < FOLGA_ENTRE_LINKS_MS);
 }
 
 export function estadoDaEscola(jornada: unknown): EstadoDaEscola | null {
@@ -111,20 +140,24 @@ export function estadoDaEscola(jornada: unknown): EstadoDaEscola | null {
 // ── O passo da rodada ───────────────────────────────────────────────────────
 export type PassoDaEscola =
   | 'so_o_link'      // o link já respondeu o que ele pediu
-  | 'perguntar'      // o áudio e a pergunta
+  | 'perguntar'      // o link, se faltar, o áudio e a pergunta
   | 'ia_pergunta'    // ele trouxe uma pergunta: o áudio, e a IA responde e termina com a nossa
   | 'portfolio'      // sem pós no cadastro: o áudio e o portfólio
   | 'conversa';      // a IA lê o que ele respondeu e conduz
 export function passoDaEscola(estado: EstadoDaEscola, leva: LevaDoLead, o: {
   reuniaoMarcada: boolean; semPos: boolean; recusou: boolean; portfolioJaFoi: boolean;
-  /** A leitura da mensagem (Jev) disse que ele adiou ou não quer agora. */
+  /** A leitura da mensagem (roteadorDeEtapa.ts) disse que ele adiou, não quer agora ou ainda estuda. */
   adiou: boolean;
+  /** A abertura do fluxo de 21/12 (áudio, portfólio e "qual delas chama a sua atenção?") já foi feita na conversa. */
+  aberturaAntiga: boolean;
+  /** Ele já disse que se formou ou que estuda: perguntar "você já é formado(a)?" seria não ter lido. */
+  falouDaFormacao: boolean;
 }): PassoDaEscola {
-  if (o.reuniaoMarcada) return leva.soOLink ? 'so_o_link' : 'conversa';
-  if (o.recusou) return 'conversa';
-  if (o.semPos && !o.portfolioJaFoi && !o.adiou) return 'portfolio';
-  if (estado.aberta_em) return leva.soOLink ? 'so_o_link' : 'conversa';
-  if (o.semPos) return 'conversa';
+  if (leva.soOLink && (o.reuniaoMarcada || abertaNestaInscricao(estado))) return 'so_o_link';
+  if (o.reuniaoMarcada || o.recusou || (o.adiou && !leva.soOLink)) return 'conversa';
+  if (o.semPos && !o.portfolioJaFoi) return 'portfolio';
+  // A conversa já começou, nesta inscrição ou em outra: ela segue de onde parou.
+  if (estado.aberta_em || o.aberturaAntiga || o.semPos || o.falouDaFormacao) return 'conversa';
   return leva.temPergunta ? 'ia_pergunta' : 'perguntar';
 }
 
@@ -133,6 +166,16 @@ export const notaDaPrimeiraResposta = (passo: 'ia_pergunta' | 'portfolio'): stri
   `\n\n[PRIMEIRA RESPOSTA DEPOIS DO LINK DA ESCOLA — gerado pelo sistema]\n${passo === 'portfolio'
     ? 'O link de acesso e o portfólio com todas as pós acabaram de sair, pelo sistema.' : 'O link de acesso dele acabou de sair, pelo sistema.'} `
   + `Responda em uma ou duas frases o que ele trouxe e termine com esta fala, do jeito que está: "${passo === 'portfolio' ? FALA_DEPOIS_DO_PORTFOLIO_ESCOLA : PERGUNTA_DA_ESCOLA}"`;
+
+/** Quem conduz é a IA: o que ela precisa saber do link nesta rodada. '' = nada a dizer. */
+export function notaDaConversa(faltaOLink: boolean, comToque: boolean): string {
+  if (faltaOLink) return '\n\n[LINK DA ESCOLA — gerado pelo sistema]\n'
+    + `Ele escreveu e ainda não recebeu o link de acesso. Responda o que ele disse e deixe nesta mesma resposta, do jeito que está: "${FRASE_DO_LINK}"\n`
+    + `Se ele só quer as aulas gratuitas, ou agora não, a resposta inteira é: "${FALA_AGORA_NAO_COM_LINK}"`;
+  return comToque ? '\n\n[LINK DA ESCOLA — gerado pelo sistema]\n'
+    + 'Ele tocou no botão da boas-vindas e o link de acesso acabou de sair, pelo sistema: não o repita. '
+    + 'Siga a conversa de onde ela está, sem refazer pergunta que ele já respondeu.' : '';
+}
 
 // ── A entrega do cronograma ─────────────────────────────────────────────────
 /**

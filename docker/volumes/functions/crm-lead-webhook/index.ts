@@ -79,6 +79,7 @@ import { donoDoIndicado } from "./donoDoIndicado.ts";
 import { prepararPosDoCheckout, type PosDoCheckout } from "./posDoCheckout.ts";
 import { contextoDepoisDaInscricao, contextoDoProduto } from "./personaDoProduto.ts";
 import { esperaAManha, guardarPrimeiraMensagem, tituloDaMensagemGuardada } from "./primeiraMensagem.ts";
+import { repeteABoasVindas, TITULO_DA_BOAS_VINDAS_NAO_REPETIDA } from "./boasVindasRepetida.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -2082,7 +2083,11 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         }
         // Reenvio da mesma LP pelo mesmo telefone em 60 min (duplicadoLote, guard acima) não
         // repete o template: antes cada clique duplo mandava outro template pago.
-        if (templateName && telCanon && whatsappLead && !pessoaBloqueada && !duplicadoLote) {
+        // Cadastro repetido na Escola com a conversa aberta: a boas-vindas que ele já tem continua valendo.
+        const jaNaConversaDaEscola = !!whatsappLead && !pessoaBloqueada && !duplicadoLote
+          && await repeteABoasVindas(admin, templateName, whatsappLead);
+        if (jaNaConversaDaEscola) await logAtividade(leadId, "acao_webhook", TITULO_DA_BOAS_VINDAS_NAO_REPETIDA, acaoChip("enviar_mensagem_whatsapp"));
+        if (templateName && telCanon && whatsappLead && !pessoaBloqueada && !duplicadoLote && !jaNaConversaDaEscola) {
           const variaveis = Array.isArray(pc.variaveis) ? pc.variaveis : [];
           const parameters = variaveis
             .map((v: unknown) => resolveWebhookVar(v, dados))

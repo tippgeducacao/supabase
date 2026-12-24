@@ -40,6 +40,9 @@ const ALIASES_DE_CURSO_LIVRE = CURSOS_LIVRES_VENDA.flatMap((c) => c.aliases.filt
 
 const limpo = (t: string) => ` ${sem(t).replace(/[^a-z0-9]+/g, ' ')} `;
 
+/** Nesta fala o lead diz que ainda estuda, ou quando se forma? */
+export const falaDeEstudante = (fala: string): boolean => RE_ESTUDANTE.test(limpo(fala));
+
 export function situacoesDaConversa(messages: readonly Msg[], extra: { temAula: boolean }): SituacoesDoPrompt {
   const bruto = conversaTexto(messages as Msg[]);
   const tudo = limpo(bruto);
