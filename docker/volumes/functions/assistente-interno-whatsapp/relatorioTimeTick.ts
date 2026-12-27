@@ -37,6 +37,7 @@ import { toPublicUrl } from "../_shared/waMediaInbound.ts";
 import { carregarLinha, carregarLinhaDe, enviarDocumento, enviarTexto, type LinhaWa } from "./wa.ts";
 import { logMensagem } from "./db.ts";
 import { destinatarios as destinatariosDoTi } from "./alertaIaTick.ts";
+import { juntarDestinatarios } from "./relatorioTimeDestinatarios.ts";
 import {
   classificarEnvio, criadoEmDasMetas, hhmm, janelasDoDia, montarQuadro, montarSnapshot, nomeArquivoPdf, periodoAnterior, periodoValido, relatoriosDevidos, textoAlerta,
   textoWhatsapp, URL_APP_RELATORIO, type JanelaRelatorio, type PeriodoRelatorio, type ResultadoEnvio,
@@ -266,12 +267,20 @@ async function gerar(admin: Admin, l: Linha): Promise<Linha> {
   }
 }
 
+/**
+ * Donos com recebe_relatorio_time + quem só recebe (assistente_relatorio_time_destinatarios).
+ * Com `para`, só aquele telefone, esteja ele numa lista ou na outra (teste e reenvio).
+ */
 async function destinatarios(admin: Admin, para?: string | null): Promise<Dono[]> {
   let q = admin.from("assistente_donos").select("canon, nome, profile_id").eq("ativo", true);
   q = para ? q.eq("canon", para) : q.eq("recebe_relatorio_time", true);
   const { data, error } = await q;
   if (error) throw new Error(`assistente_donos: ${error.message}`);
-  return (data ?? []) as Dono[];
+  let q2 = admin.from("assistente_relatorio_time_destinatarios").select("canon, nome, profile_id").eq("ativo", true);
+  if (para) q2 = q2.eq("canon", para);
+  const { data: extras, error: e2 } = await q2;
+  if (e2) throw new Error(`assistente_relatorio_time_destinatarios: ${e2.message}`);
+  return juntarDestinatarios((data ?? []) as Dono[], (extras ?? []) as Dono[]);
 }
 
 async function linkPdf(admin: Admin, caminho: string): Promise<string> {
@@ -410,7 +419,7 @@ async function enviarA(admin: Admin, l: Linha, dono: Dono, teste: boolean): Prom
 /** Envio de verdade: um por dono, com estado. */
 async function enviar(admin: Admin, l: Linha, j: JanelaRelatorio): Promise<Record<string, unknown>> {
   const donos = await destinatarios(admin);
-  if (!donos.length) return { aviso: "envio desligado (ninguém com recebe_relatorio_time)" };
+  if (!donos.length) return { aviso: "envio desligado (ninguém marcado para receber)" };
   const { data: envs, error } = await admin.from(ENVIOS).select("canon, nome, estado, tentativas, erro, atualizado_em").eq("relatorio_id", l.id);
   if (error) throw new Error(`${ENVIOS}: ${error.message}`);
   const mapa = new Map(((envs ?? []) as Envio[]).map((e) => [e.canon, e]));
@@ -500,11 +509,11 @@ export async function processarRelatorioTime(
   }
 
   if (opts.teste || opts.reenviar) {
-    if (!opts.id || !opts.para) return { erro: "pede &id=<relatório>&para=<canon do dono>" };
+    if (!opts.id || !opts.para) return { erro: "pede &id=<relatório>&para=<canon de quem recebe>" };
     const { data: l, error } = await admin.from(TABELA).select(COLS).eq("id", opts.id).maybeSingle();
     if (error || !l) return { erro: "relatório não encontrado" };
     const donos = await destinatarios(admin, opts.para);
-    if (!donos.length) return { erro: "o número não é de um dono ativo do assistente" };
+    if (!donos.length) return { erro: "o número não está entre quem recebe o relatório (dono ativo ou lista de quem só recebe)" };
     const rel = l as Linha;
     if (opts.teste) {
       const r = await enviarA(admin, rel, donos[0], true);
