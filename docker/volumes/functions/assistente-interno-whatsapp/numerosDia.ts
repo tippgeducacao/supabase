@@ -219,8 +219,9 @@ export function textoPorPessoa(p: Periodo, d: Numeros): string {
     ...(ia && ia.reativadas + ia.novas > 0
       ? ["", `*Automação*`, `• IA SDR: marcou ${pl(ia.reativadas + ia.novas, "reunião", "reuniões")}, ${ia.reativadas} de reativação.`]
       : []),
-    ...(parados.length ? ["", `Sem atividade registrada: ${parados.join(", ")}.`] : []),
-    ...(!comAtividade.length && !parados.length ? ["", "Ninguém com atividade registrada no período."] : []),
+    // Fim de semana e feriado: ninguém trabalhou, então não lista o time inteiro como parado.
+    ...(comAtividade.length && parados.length ? ["", `Sem atividade registrada: ${parados.join(", ")}.`] : []),
+    ...(!comAtividade.length ? ["", "Ninguém do time com atividade registrada no período."] : []),
     "",
     "_Reativou = marcou reunião com lead de mais de 60 dias. Captação e conversa: planilha de SDRs. A função de cada pessoa é definida em Gestão Comercial › Funções dos SDRs._",
   ];

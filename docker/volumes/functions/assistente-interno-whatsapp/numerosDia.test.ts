@@ -115,6 +115,12 @@ describe("números do comercial: por pessoa", () => {
     expect(i("*Função a definir*")).toBeLessThan(i("*Automação*"));
   });
   it("período sem ninguém avisa", () => {
-    expect(textoPorPessoa(P, lerNumeros({}))).toContain("Ninguém com atividade registrada no período.");
+    expect(textoPorPessoa(P, lerNumeros({}))).toContain("Ninguém do time com atividade registrada no período.");
+  });
+  it("fim de semana: o time inteiro parado não vira lista de nomes", () => {
+    const parado = { ...DIA_22, reunioes_por_sdr: [], sdrs: DIA_22.sdrs.map((x) => ({ sdr_id: x.sdr_id, nome: x.nome, ativo: x.ativo })) };
+    const fds = textoPorPessoa({ ini: "2026-12-26", fim: "2026-12-27" }, lerNumeros(parado));
+    expect(fds).toContain("Ninguém do time com atividade registrada no período.");
+    expect(fds).not.toContain("Sem atividade registrada:");
   });
 });
