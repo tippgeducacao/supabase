@@ -18,6 +18,7 @@ import { processarAlertaInstagram } from "./alertaInstagramTick.ts";
 import { processarRoteiroConteudo } from "./roteiroConteudoTick.ts";
 import { processarRelatoriosGrupo } from "./relatoriosGrupoTick.ts";
 import { processarRelatorioTime } from "./relatorioTimeTick.ts";
+import { processarNumerosDia } from "./numerosDiaTick.ts";
 import { processarAvisosTarefas, sugerirParaTarefa } from "./avisosTarefasTick.ts";
 import { previaAvisosPessoais, processarAvisosPessoais } from "./avisosPessoaisTick.ts";
 import { previaBotTarefas, processarBotTarefas } from "./botTarefasTick.ts";
@@ -58,18 +59,28 @@ Deno.serve(async (req) => {
   // avisos_pessoais = menção/canal/DM do Gestor → WhatsApp da pessoa (gatilho + a cada 5 min);
   // bot_comandos = cria tarefa pela conversa com a linha-bot (gatilho da fila + a cada 2 min);
   // relatorio_time = Relatório do time comercial (diário 8h, semanal quarta 12h) → WhatsApp dos donos.
+  // numeros_dia = Números do comercial: geral do dia (8h) e da semana (quarta 12h) → grupo; por pessoa de
+  //   captação/reativação (8h) → privado de quem cuida da área (numerosDiaTick.ts).
   // resumo_email = resumo dos e-mails da manhã (7h) das caixas do dono → WhatsApp dele (resumoEmailTick.ts).
   const cron = url.searchParams.get("cron");
   if (
     cron === "transcricao" || cron === "entrevistas" || cron === "alerta_ia" || cron === "roteiro"
     || cron === "relatorios_grupo" || cron === "avisos_tarefas" || cron === "bot_comandos"
     || cron === "avisos_pessoais" || cron === "relatorio_time" || cron === "resumo_email"
+    || cron === "numeros_dia"
   ) {
     const { data: cfg } = await admin.from("assistente_config").select("cron_secret").eq("id", 1).maybeSingle();
     if (!cfg?.cron_secret || req.headers.get("x-assist-cron") !== cfg.cron_secret) return json({ error: "não autorizado" }, 401);
     try {
       const r = cron === "entrevistas" ? await processarAgendaEntrevistas(admin)
         // Resumo dos e-mails da manhã (7h): previa=1 monta sem enviar; agora=1 ignora o horário.
+        : cron === "numeros_dia" ? await processarNumerosDia(admin, {
+          previa: url.searchParams.get("previa"),
+          teste: url.searchParams.get("teste"),
+          para: url.searchParams.get("para"),
+          hoje: url.searchParams.get("hoje"),
+          hora: url.searchParams.get("hora"),
+        })
         : cron === "resumo_email" ? await processarResumoEmail(admin, {
           previa: url.searchParams.get("previa"),
           agora: url.searchParams.get("agora"),
@@ -123,7 +134,7 @@ Deno.serve(async (req) => {
 
   // ⚠️ BUMPE esta string a cada deploy: é o ÚNICO jeito de confirmar, de fora, que a versão
   // nova já está servindo (o edge-runtime serve o worker antigo por ~1 min após o push).
-  if (req.method === "GET") return new Response("assistente-interno ok · build 20261227a", { headers: cors });
+  if (req.method === "GET") return new Response("assistente-interno ok · build 20261227b", { headers: cors });
 
   // Autenticação do webhook (anti-spoofing): se ASSIST_WEBHOOK_SECRET estiver setado, exige ?k igual.
   // O número declarado no payload NÃO é autenticação (quem POSTa controla msg.fromDigits).

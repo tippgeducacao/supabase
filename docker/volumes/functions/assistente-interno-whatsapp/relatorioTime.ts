@@ -879,7 +879,12 @@ export function textoWhatsapp(s: SnapshotRelatorio, ia: TextosIa | null, relator
     `Leads dos vendedores: *${fmtInt(g.leadsVendedores)}* · captações dos SDRs: *${fmtInt(g.captacoesSdrs)}*`,
   ];
   const leitura = ia?.leituraFunil ? ["", ia.leituraFunil] : [];
-  const fim = ["", `Tabelas e raio-x de cada pessoa no PDF. Na tela: ${URL_APP_RELATORIO}/${relatorioId}`];
+  const fim = [
+    "",
+    `Tabelas e raio-x de cada pessoa no PDF. Na tela: ${URL_APP_RELATORIO}/${relatorioId}`,
+    // 27/12/2026 (Welinton): o semanal pede as ações; a resposta vai no plano de ação, não no WhatsApp.
+    ...(s.tipo === "semanal" ? ["Quais ações cada pessoa vai fazer? Lance no plano de ação semanal, com o gestor."] : []),
+  ];
   const montar = (nomes: string[], resto: number) => {
     if (!nomes.length) return [];
     const lista = resto > 0 ? `${nomes.join(", ")} e mais ${resto}` : nomes.join(", ");

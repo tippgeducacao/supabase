@@ -120,7 +120,7 @@ async function reivindicar(admin: Admin, l: Linha): Promise<boolean> {
 }
 
 /** Um diretor ativo entre os donos do assistente: é "como" quem as funções da planilha rodam. */
-async function diretorDono(admin: Admin): Promise<string> {
+export async function diretorDono(admin: Admin): Promise<string> {
   const { data: donos, error } = await admin.from("assistente_donos").select("profile_id")
     .eq("ativo", true).not("profile_id", "is", null).order("criado_em");
   if (error) throw new Error(`assistente_donos: ${error.message}`);
@@ -270,14 +270,17 @@ async function gerar(admin: Admin, l: Linha): Promise<Linha> {
 /**
  * Donos com recebe_relatorio_time + quem só recebe (assistente_relatorio_time_destinatarios).
  * Com `para`, só aquele telefone, esteja ele numa lista ou na outra (teste e reenvio).
+ * Com `tipo`, quem só recebe é filtrado por recebe_diario / recebe_semanal (27/12/2026: há quem
+ * receba só o semanal). O dono com recebe_relatorio_time recebe os dois.
  */
-async function destinatarios(admin: Admin, para?: string | null): Promise<Dono[]> {
+async function destinatarios(admin: Admin, para?: string | null, tipo?: TipoRelatorio | null): Promise<Dono[]> {
   let q = admin.from("assistente_donos").select("canon, nome, profile_id").eq("ativo", true);
   q = para ? q.eq("canon", para) : q.eq("recebe_relatorio_time", true);
   const { data, error } = await q;
   if (error) throw new Error(`assistente_donos: ${error.message}`);
   let q2 = admin.from("assistente_relatorio_time_destinatarios").select("canon, nome, profile_id").eq("ativo", true);
   if (para) q2 = q2.eq("canon", para);
+  else if (tipo) q2 = q2.eq(tipo === "semanal" ? "recebe_semanal" : "recebe_diario", true);
   const { data: extras, error: e2 } = await q2;
   if (e2) throw new Error(`assistente_relatorio_time_destinatarios: ${e2.message}`);
   return juntarDestinatarios((data ?? []) as Dono[], (extras ?? []) as Dono[]);
@@ -418,7 +421,7 @@ async function enviarA(admin: Admin, l: Linha, dono: Dono, teste: boolean): Prom
 
 /** Envio de verdade: um por dono, com estado. */
 async function enviar(admin: Admin, l: Linha, j: JanelaRelatorio): Promise<Record<string, unknown>> {
-  const donos = await destinatarios(admin);
+  const donos = await destinatarios(admin, null, l.tipo);
   if (!donos.length) return { aviso: "envio desligado (ninguém marcado para receber)" };
   const { data: envs, error } = await admin.from(ENVIOS).select("canon, nome, estado, tentativas, erro, atualizado_em").eq("relatorio_id", l.id);
   if (error) throw new Error(`${ENVIOS}: ${error.message}`);
@@ -466,7 +469,7 @@ async function enviar(admin: Admin, l: Linha, j: JanelaRelatorio): Promise<Recor
  * tentativa de envio (ligado depois da janela) não gera aviso.
  */
 async function conferirFimDaJanela(admin: Admin, j: JanelaRelatorio): Promise<string | null> {
-  const donos = await destinatarios(admin);
+  const donos = await destinatarios(admin, null, j.tipo);
   if (!donos.length) return null; // envio desligado
   const { data: l } = await admin.from(TABELA).select(COLS)
     .eq("tipo", j.tipo).eq("periodo_de", j.de).eq("periodo_ate", j.ate).maybeSingle();
@@ -504,8 +507,11 @@ export async function processarRelatorioTime(
   if (opts.previa) {
     const hoje = opts.hoje && /^\d{4}-\d{2}-\d{2}$/.test(opts.hoje) ? opts.hoje : agora.hoje;
     const minuto = opts.minuto != null && opts.minuto !== "" ? Number(opts.minuto) : agora.minuto;
-    const donos = await destinatarios(admin);
-    return { hoje, agora: hhmm(minuto), janelas: janelasDoDia(hoje), devidos: relatoriosDevidos(hoje, minuto), recebem: donos.map((d) => d.nome ?? d.canon) };
+    const [diario, semanal] = await Promise.all([destinatarios(admin, null, "diario"), destinatarios(admin, null, "semanal")]);
+    return {
+      hoje, agora: hhmm(minuto), janelas: janelasDoDia(hoje), devidos: relatoriosDevidos(hoje, minuto),
+      recebem: diario.map((d) => d.nome ?? d.canon), recebem_semanal: semanal.map((d) => d.nome ?? d.canon),
+    };
   }
 
   if (opts.teste || opts.reenviar) {
