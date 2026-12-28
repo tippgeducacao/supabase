@@ -12,7 +12,7 @@ import { modeloOpenaiEnsaioPermitido, modeloOpenaiPermitido } from '../crm-agent
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from '../crm-agente-sdr/contextoAulaPiloto.ts';
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao } from '../crm-agente-sdr/evidenciaFormacao.ts';
 import { bloquearPausaSemVinculoPpg } from '../crm-agente-sdr/evidenciaAlunoPpg.ts';
-import { encerramentoDeclarado, respostaDoEncerramento, toolConcluida, type Encerramento } from '../crm-agente-sdr/encerramento.ts';
+import { encerramentoDeclarado, INSTRUCAO_POS_PASSAGEM, respostaDoEncerramento, toolConcluida, type Encerramento } from '../crm-agente-sdr/encerramento.ts';
 import { comPresenteNaDespedida } from '../crm-agente-sdr/escolaGratuita.ts';
 import { AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, textoConfirmacaoAgendamento } from '../crm-agente-sdr/confirmacaoAgendamento.ts';
 import { AVISO_CONSULTA_REPETIDA, MemoriaDeConsultas } from '../crm-agente-sdr/consultaRepetida.ts';
@@ -469,6 +469,8 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
     const rodada = await deps.prepararRodada(messages, turno);
     agente = rodada.agente;
     let encerrou = false;
+    // Espelho do index.ts: depois de passar para o time (pausa tipo "pausa") sem frase pronta, a IA recebe a ordem de responder.
+    let passouParaOTime = false;
     // Espelho do index.ts (confirmacaoAgendamento.ts): reunião criada ou remarcada → a confirmação sai em código
     // e o modelo tem a vez dele para o resto. Entra no histórico antes da fala seguinte do modelo.
     let confirmacoesPorGravar: string[] = [];
@@ -479,6 +481,7 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       const contextoFicha = deps.fichaDaVolta?.(sanitizarHistorico(messages));
       const resp = await deps.chamarPrincipal({
         ...rodada, tools: encerrou ? [] : rodada.tools, messages: sanitizarHistorico(messages),
+        ...(passouParaOTime ? { contextoTemporal: `${rodada.contextoTemporal}\n\n${INSTRUCAO_POS_PASSAGEM}` } : {}),
         ...(contextoFicha ? { contextoFicha } : {}),
       });
       chamadas.push({ turno, volta: volta + 1, agente, modelo: resp.model ?? null, usage: extrairUso(resp.usage), stop_reason: resp.stop_reason ?? null,
@@ -563,6 +566,7 @@ export async function executarSimulacao(entrada: EntradaSimulacao, deps: Depende
       }
       messages.push({ role: 'user', content: results });
       encerrou ||= toolsConcluidas.some((tu) => ['pausa_ia', 'temporizador_proxima_turma', 'agendar_retorno'].includes(tu.tool));
+      passouParaOTime ||= toolsConcluidas.some((tu) => tu.tool === 'pausa_ia' && tu.input.tipo === 'pausa');
       // A despedida conhecida vem da mesma régua pura de produção, nunca do texto
       // intermediário do modelo. Motivo desconhecido ganha outra volta para responder.
       const encerramento = toolsConcluidas.find((tu) => respostaDoEncerramento(tu));

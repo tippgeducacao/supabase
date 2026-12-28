@@ -55,7 +55,7 @@ import { aulaV2Ligada, contextoAulaV2, toolsDaAulaV2 } from './aulaV2.ts';
 import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente, LINK_ESCOLA_GRATUITA } from './escolaGratuita.ts';
 import { CHAVE_DESPEDIDA_COM_PLATAFORMAS, comPlataformasNaDespedida } from './despedidaComPlataformas.ts';
 import { CHAVE_FORA_DO_ASSUNTO, comForaDoAssunto } from './foraDoAssunto.ts';
-import { encerramentoDeclarado, incompativelSemFato, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
+import { encerramentoDeclarado, incompativelSemFato, INSTRUCAO_POS_PASSAGEM, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, textoHorarioTravado, type ConfirmacaoAgendamento,
 } from './confirmacaoAgendamento.ts';
@@ -137,7 +137,7 @@ import {
   carregarReunioesDoLead, notaDasReunioes, reuniaoMarcadaNaAgenda, reunioesAgora, trocarNotaDasReunioes,
 } from './reunioesDoLead.ts';
 import {
-  CORRECAO_SILENCIO, CORRECAO_VAZIO, ehLevaSoReacao, instrucaoPosPausa, INSTRUCAO_POS_PASSAGEM, INSTRUCAO_POS_RETORNO, INSTRUCAO_REACAO, RE_RETENCAO,
+  CORRECAO_SILENCIO, CORRECAO_VAZIO, ehLevaSoReacao, instrucaoPosPausa, INSTRUCAO_POS_RETORNO, INSTRUCAO_REACAO, RE_RETENCAO,
   semRaciocinioNoTexto, TOOLS_QUE_ENCERRAM, TOOLS_QUE_PAUSAM,
 } from './regrasDaRodada.ts';
 

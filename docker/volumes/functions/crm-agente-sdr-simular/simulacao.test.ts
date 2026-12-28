@@ -10,7 +10,7 @@ import { chamarAnthropic } from '../crm-agente-sdr/agente';
 import { enviarResposta } from '../crm-agente-sdr/saida';
 import { gerarFollowup } from '../crm-agente-sdr/followup';
 import { LINK_ESCOLA_GRATUITA } from '../crm-agente-sdr/escolaGratuita';
-import { respostaDoEncerramento } from '../crm-agente-sdr/encerramento';
+import { INSTRUCAO_POS_PASSAGEM, respostaDoEncerramento } from '../crm-agente-sdr/encerramento';
 
 const humano = { role: 'assistant', content: '[ATENDIMENTO_HUMANO] Renata\nEnviei o PDF.' };
 const respostaPausa = { role: 'user', content: '[MENSAGEM_LEAD_PAUSA]\nSou veterinária formada desde 2021.' };
@@ -247,6 +247,20 @@ describe('replay sem envio e diagnóstico sem thinking', () => {
       respostaDoEncerramento({ tool: nome, input }),
     ]);
     expect(JSON.stringify(resultado)).not.toContain('Isso conta como retenção');
+  });
+
+  // 28/12/2026: sem a ordem de responder, o ensaio mostrava silêncio onde a produção responde.
+  it('pedido de ligação: a volta depois da pausa leva a ordem de responder, como na produção', async () => {
+    const deps = dependencias();
+    vi.mocked(deps.chamarPrincipal)
+      .mockResolvedValueOnce({ content: [{ type: 'tool_use', id: 'p1', name: 'pausa_ia', input: { tipo: 'pausa', motivo: 'Lead pediu ligação às 19h30' } }] })
+      .mockResolvedValueOnce({ content: [{ type: 'text', text: 'combinado, passei pro time.' }] });
+    const resultado = await executarSimulacao(validarEntradaSimulacao({ mensagens: ['Liga 19:30'] }), deps);
+    const [primeira, segunda] = vi.mocked(deps.chamarPrincipal).mock.calls.map(([o]) => o);
+    expect(primeira.contextoTemporal).not.toContain(INSTRUCAO_POS_PASSAGEM);
+    expect(segunda.contextoTemporal).toContain(INSTRUCAO_POS_PASSAGEM);
+    expect(segunda.tools).toEqual([]);
+    expect(resultado.transcript.filter((t) => t.quem === 'joao').map((t) => t.texto)).toEqual(['combinado, passei pro time.']);
   });
 
   // 07/12/2026: espelho do motor. A verificação que constata "sem graduação" já encerrou em código.
