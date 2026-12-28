@@ -5,6 +5,7 @@
 
 // deno-lint-ignore-file no-explicit-any
 import { contemBastidorEditorial } from './bastidorEditorial.ts';
+import { semCarimboDeModelo } from '../_shared/falaDeModelo.ts';
 
 export type Msg = { role: 'user' | 'assistant'; content: string | any[] };
 
@@ -129,7 +130,7 @@ export async function carregarHistorico(supabase: any, remotejid: string): Promi
     const linhas = data ?? [];
     for (const linha of linhas) {
       const mensagem = linha.conversation_history;
-      if (mensagem?.role) historico.push(mensagem);
+      if (mensagem?.role) historico.push(semCarimboDeModelo(mensagem));
     }
     if (linhas.length < tamanhoPagina) return filtrarBastidorDoHistorico(historico);
     ultimoId = linhas[linhas.length - 1].id;

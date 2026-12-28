@@ -278,21 +278,29 @@ export const PREFIXO_CONSULTA_DO_TOQUE = 'toolu_followup_';
 /** Hoje e os dois dias seguintes, como a consulta do agente principal. */
 const DIAS_A_CONFERIR = 3;
 
-export type RestricaoDoLead = { aPartirDe: string } | { periodo: 'manha' | 'tarde' | 'noite' };
+/** `dia` (28/12/2026): o dia que o lead pediu, quando ainda está por vir. O toque não oferece nada antes dele. */
+export type RestricaoDoLead = { aPartirDe?: string; periodo?: 'manha' | 'tarde' | 'noite'; dia?: string };
 export type PedidoDeAgenda = { data_desejada?: string; horario_inicio_desejado?: string; periodo_desejado?: string };
 
-/** O recorte que a IA passou à agenda na última consulta dela (o que o lead pediu). null = sem recorte. */
-export function restricaoDoLead(historico: readonly Msg[]): RestricaoDoLead | null {
+/**
+ * O recorte que a IA passou à agenda na última consulta dela (o que o lead pediu). null = sem recorte.
+ * Com `hojeIso`, lê também o dia: o lead dizia "amanhã", a IA oferecia amanhã e o toque voltava com "tenho hoje".
+ * Dia de hoje ou passado não restringe nada. Consultou mais de um dia de uma vez: vale o mais próximo.
+ */
+export function restricaoDoLead(historico: readonly Msg[], hojeIso?: string): RestricaoDoLead | null {
   for (let i = historico.length - 1; i >= 0; i--) {
     const m = historico[i];
     if (m?.role !== 'assistant' || !Array.isArray(m.content)) continue;
-    const consulta = m.content.filter((b: any) => b?.type === 'tool_use' && b.name === 'consulta_disponibilidade'
-      && !String(b.id ?? '').startsWith(PREFIXO_CONSULTA_DO_TOQUE)).at(-1);
+    const consultas = m.content.filter((b: any) => b?.type === 'tool_use' && b.name === 'consulta_disponibilidade'
+      && !String(b.id ?? '').startsWith(PREFIXO_CONSULTA_DO_TOQUE));
+    const consulta = consultas.at(-1);
     if (!consulta) continue;
+    const primeiroDia = consultas.map((b: any) => String(b.input?.data_desejada ?? '').trim()).filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()[0];
+    const dia = hojeIso && primeiroDia > hojeIso ? { dia: primeiroDia } : null;
     const hora = /^(\d{1,2}):(\d{2})/.exec(String(consulta.input?.horario_inicio_desejado ?? '').trim());
-    if (hora && Number(hora[1]) < 24 && Number(hora[2]) < 60) return { aPartirDe: `${hora[1].padStart(2, '0')}:${hora[2]}` };
+    if (hora && Number(hora[1]) < 24 && Number(hora[2]) < 60) return { aPartirDe: `${hora[1].padStart(2, '0')}:${hora[2]}`, ...dia };
     const periodo = String(consulta.input?.periodo_desejado ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return periodo === 'manha' || periodo === 'tarde' || periodo === 'noite' ? { periodo } : null;
+    return periodo === 'manha' || periodo === 'tarde' || periodo === 'noite' ? { periodo, ...dia } : dia;
   }
   return null;
 }
@@ -303,14 +311,15 @@ const minutosDe = (horario: string) => { const [h, m] = horario.split(':').map(N
 export function cabeNaRestricao(horario: string, r: RestricaoDoLead | null): boolean {
   if (!r) return true;
   const t = minutosDe(horario);
-  if ('aPartirDe' in r) return t >= minutosDe(r.aPartirDe);
-  return cabeNoPeriodo(t, r.periodo);
+  if (r.aPartirDe) return t >= minutosDe(r.aPartirDe);
+  return r.periodo ? cabeNoPeriodo(t, r.periodo) : true;
 }
 
 /**
  * Prepara o toque de horário consultando a agenda agora. Com restrição do lead, confere dia a dia e fica com o
  * primeiro dia que tem horário dentro dela; horário fora dela nunca é oferecido. null = sem pós, agenda fora,
- * nada que caiba, ou a mesma oferta já saiu duas vezes neste ciclo (a da IA conta).
+ * nada que caiba, ou a mesma oferta já saiu duas vezes neste ciclo (a da IA conta). Quando o lead pediu um dia, a
+ * busca começa nele.
  */
 export async function prepararToqueNaAgenda(o: {
   historico: readonly Msg[];
@@ -324,15 +333,16 @@ export async function prepararToqueNaAgenda(o: {
   if (!o.temPos) return null;
   const hojeIso = isoDeBrasilia(o.agora);
   let escolhidos: HorarioDaAgenda[] = [];
-  if (!o.restricao) {
-    const agenda = await o.consultar({});
+  const inicio = o.restricao?.dia ?? hojeIso;
+  if (!o.restricao?.aPartirDe && !o.restricao?.periodo) {
+    const agenda = await o.consultar(o.restricao?.dia ? { data_desejada: inicio } : {});
     if (!agenda || agenda.situacao !== 'ok') return null;
-    escolhidos = escolherHorarios(agenda.horarios, o.agora, 60, agenda.horarios_do_mesmo_dia === true);
+    escolhidos = escolherHorarios(agenda.horarios.filter((h) => h.data >= inicio), o.agora, 60, agenda.horarios_do_mesmo_dia === true);
   } else {
     const r = o.restricao;
-    const recorte: PedidoDeAgenda = 'aPartirDe' in r ? { horario_inicio_desejado: r.aPartirDe } : { periodo_desejado: r.periodo };
+    const recorte: PedidoDeAgenda = r.aPartirDe ? { horario_inicio_desejado: r.aPartirDe } : { periodo_desejado: r.periodo };
     for (let d = 0; d < DIAS_A_CONFERIR && !escolhidos.length; d++) {
-      const dia = isoMaisDias(hojeIso, d);
+      const dia = isoMaisDias(inicio, d);
       const agenda = await o.consultar({ data_desejada: dia, ...recorte });
       if (!agenda) return null;
       if (agenda.situacao !== 'ok') continue;

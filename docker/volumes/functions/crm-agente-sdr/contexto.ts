@@ -300,7 +300,7 @@ type Agora = { dia: number; hora: number; minuto: number; iso?: string };
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const isoDe = (d: Date) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-const hojeIsoBrasilia = () => isoDe(new Date(Date.now() - 3 * 60 * 60 * 1000));
+export const hojeIsoBrasilia = () => isoDe(new Date(Date.now() - 3 * 60 * 60 * 1000));
 const dataDoIso = (iso: string) => { const [a, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d)); };
 export const isoMaisDias = (iso: string, n: number) => { const d = dataDoIso(iso); d.setUTCDate(d.getUTCDate() + n); return isoDe(d); };
 const ddmmaaaa = (iso: string) => { const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; };

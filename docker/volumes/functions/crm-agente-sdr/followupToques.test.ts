@@ -362,6 +362,40 @@ describe('toque de horário pela agenda', () => {
     expect(restricaoDoLead([...comToque, ...consultaDaIa({ data_desejada: HOJE }, [], 'toolu_ia2')])).toBeNull();
   });
 
+  // 28/12/2026: o lead pediu "amanhã", a IA consultou e ofereceu amanhã às 15h, e o toque voltou com "tenho hoje às
+  // 17h30 ou 18h". O dia estava na consulta da IA e o toque só lia a hora e o período.
+  it('com a data de hoje, lê o dia que o lead pediu; hoje ou passado não restringe', () => {
+    const AMANHA = '2026-12-05';
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: AMANHA, periodo_desejado: 'qualquer' }, []), HOJE)).toEqual({ dia: AMANHA });
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: AMANHA, horario_inicio_desejado: '11:30' }, []), HOJE)).toEqual({ aPartirDe: '11:30', dia: AMANHA });
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: AMANHA, periodo_desejado: 'noite' }, []), HOJE)).toEqual({ periodo: 'noite', dia: AMANHA });
+    // No dia seguinte, o "amanhã" virou hoje.
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: AMANHA }, []), AMANHA)).toBeNull();
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: HOJE }, []), HOJE)).toBeNull();
+    // Dois dias consultados na mesma mensagem: vale o mais próximo.
+    const dois = [{ role: 'assistant', content: ['2026-12-08', '2026-12-07'].map((data_desejada, i) => (
+      { type: 'tool_use', id: `toolu_${i}`, name: 'consulta_disponibilidade', input: { data_desejada } })) }] as any;
+    expect(restricaoDoLead(dois, HOJE)).toEqual({ dia: '2026-12-07' });
+    // Sem a chave (sem a data de hoje), como era.
+    expect(restricaoDoLead(consultaDaIa({ data_desejada: AMANHA }, []))).toBeNull();
+  });
+
+  it('quem pediu amanhã não recebe horário de hoje', async () => {
+    const AMANHA = '2026-12-05';
+    const pedidos: PedidoDeAgenda[] = [];
+    const consultar = async (pedido: PedidoDeAgenda) => {
+      pedidos.push(pedido);
+      return { situacao: 'ok', horarios: [slot(HOJE, '17:30'), slot(HOJE, '18:00'), slot(AMANHA, '15:00'), slot(AMANHA, '15:30')] };
+    };
+    const so = await prepararToqueNaAgenda({ ...base, historico: [], restricao: { dia: AMANHA }, consultar });
+    expect(pedidos).toEqual([{ data_desejada: AMANHA }]);
+    expect(so?.horarios.map((h) => `${h.data} ${h.horario}`)).toEqual([`${AMANHA} 15:00`, `${AMANHA} 15:30`]);
+    expect(so?.fala).not.toContain('hoje');
+    const comHora = await prepararToqueNaAgenda({ ...base, historico: [], restricao: { dia: AMANHA, aPartirDe: '15:30' }, consultar });
+    expect(pedidos[1]).toEqual({ data_desejada: AMANHA, horario_inicio_desejado: '15:30' });
+    expect(comHora?.horarios.map((h) => `${h.data} ${h.horario}`)).toEqual([`${AMANHA} 15:30`]);
+  });
+
   it('o horário cabe ou não cabe no que o lead pediu', () => {
     expect(cabeNaRestricao('14:30', { aPartirDe: '17:00' })).toBe(false);
     expect(cabeNaRestricao('17:00', { aPartirDe: '17:00' })).toBe(true);

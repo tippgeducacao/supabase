@@ -52,12 +52,12 @@ import {
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
 import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, notaDoNomeDoAgente, PERSONA_PADRAO } from './nomeDoAgente.ts';
 import { CHAVE_FORMACAO_DONO_UNICO, situacaoDaFormacao } from './situacaoDaFormacao.ts';
-import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
+import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, CHAVE_FOLLOWUP_ONDE_PAROU, conversaDaIa, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal } from './trocaDeNumero.ts';
 import { NOTA_ABERTURA_CONTROLADA } from './aberturaTrocaNumero.ts';
-import { carregarDiasSemAtendimento, extrairPrimeiroNome, montarContextoTemporal, quandoFalarComVoce } from './contexto.ts';
+import { carregarDiasSemAtendimento, extrairPrimeiroNome, hojeIsoBrasilia, montarContextoTemporal, quandoFalarComVoce } from './contexto.ts';
 import { silencioAte } from '../_shared/silencioNoturno.ts';
 import { INSTRUCAO_MEMORIA_HUMANA } from './memoriaHumana.ts';
 import { carregarStatusMateriais } from './envioMateriais.ts';
@@ -435,7 +435,8 @@ export async function gerarFollowup(...args: Parameters<typeof gerarFollowupDaVe
   if (formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_CHAMADA)) return gerado;
   if (!formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_FORMACAO)) return gerado;
   if (!(await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FORMACAO_PENDENTE, lead.numero_formatado ?? lead.remotejid))) return gerado;
-  const pendente = formacaoPendente({ historico: history, agora: Date.now(), nome: '', jaRetomada: true });
+  const ondeParou = await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_ONDE_PAROU, lead.numero_formatado ?? lead.remotejid);
+  const pendente = formacaoPendente({ historico: ondeParou ? conversaDaIa(history) : history, agora: Date.now(), nome: '', jaRetomada: true });
   const fala = pendente?.situacao === 'aguardando' ? falaDaChamada(extrairPrimeiroNome(lead.nome)) : '';
   if (!fala) return gerado;
   tel.registrar('followup_toque', { tipo: 'chamada', enviar: true, motivo: 'ok', no_lugar_de: gerado.final_answer });
@@ -527,10 +528,13 @@ async function gerarFollowupDaVez(
     }
     const ciclo = lead.timestamp_mensagem;
     const mapaDaPos = planoCarreira && lead.jornada?.coleta?.atua_na_area !== 'nao' ? await mapaDoLead(supabase, curso) : null;
+    // O disparo em massa e a fala do atendente não são onde a conversa da IA parou (followupFormacaoPendente.ts, 28/12).
+    const ondeParou = await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_ONDE_PAROU, lead.numero_formatado ?? remotejid);
+    const conversa = ondeParou ? conversaDaIa(history) : history;
     // A conversa parou numa pergunta nossa sobre a graduação (followupFormacaoPendente.ts): o toque é essa
     // pergunta, uma vez; enquanto ela segue sem resposta, não sai horário nem a pergunta da pós.
     const pendente = await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FORMACAO_PENDENTE, lead.numero_formatado ?? remotejid)
-      ? formacaoPendente({ historico: history, agora: Date.now(), nome,
+      ? formacaoPendente({ historico: conversa, agora: Date.now(), nome,
         jaRetomada: formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_FORMACAO) })
       : null;
     if (pendente?.situacao === 'perguntar') {
@@ -567,13 +571,13 @@ async function gerarFollowupDaVez(
         // Toque de horário pela agenda (followupToques.ts, 10/12/2026): consulta sempre, respeita o recorte que o
         // lead pediu e conta a oferta da IA como oferta.
         const naAgenda = await chaveDeEnsaioLigada(supabase, CHAVE_TOQUE_HORARIO_NA_AGENDA, lead.numero_formatado ?? remotejid);
-        const iaOfereceu = naAgenda && ultimaFalaOfereceuHorario(history);
+        const iaOfereceu = naAgenda && ultimaFalaOfereceuHorario(conversa);
         if (iaOfereceu && Date.now() - Date.parse(String(ciclo ?? '')) < ESPERA_APOS_OFERTA_MIN * 60_000) {
           // A IA acabou de oferecer horário e o lead ainda não respondeu: nenhum toque repete a pergunta agora.
           tel.registrar('followup_toque', { tipo, tentativa: tentativaAtual, enviar: false, motivo: 'oferta_recente' });
           return { message: '', final_answer: 'toque_horario_retido:oferta_recente', provedorResposta };
         }
-        const restricao = naAgenda ? restricaoDoLead(history) : null;
+        const restricao = naAgenda ? restricaoDoLead(history, ondeParou ? hojeIsoBrasilia() : undefined) : null;
         const consultarAgenda = async (pedido: PedidoDeAgenda = {}) => {
           // Agenda fora do ar não derruba o toque: o tipo seguinte assume.
           try { agenda = await (await import('./tools.ts')).dadosDisponibilidade(supabase, { curso_escolhido: curso, ...pedido }, ctxAgenda); return agenda; }

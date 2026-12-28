@@ -12,6 +12,7 @@
 // Zerar `agendado` dispara o trigger que move o card do lead no funil (é o lead de teste).
 import { jidsDoTelefone } from './historico.ts';
 import { phoneVariants } from './conta.ts';
+import { falaDeModelo } from '../_shared/falaDeModelo.ts';
 import { TABELA_DA_TRAVA, telefoneDaTrava } from './audioDeAberturaTrava.ts';
 
 export const COMANDO_LIMPAR = '/limpar';
@@ -79,7 +80,7 @@ export async function limparConversaDeTeste(
     ['mensagens', supabase.from('cliente_ppg_mensagens_sdr').delete().in('remotejid', jids)],
     // A abertura do teste: o template volta como 1ª fala (a memória é lida pelo remotejid da conversa).
     ...(template ? [['template', supabase.from('cliente_ppg_mensagens_sdr').insert({
-      remotejid, conversation_history: { role: 'assistant', content: template }, timestamp: agora,
+      remotejid, conversation_history: falaDeModelo(template), timestamp: agora,
     })] as [string, PromiseLike<{ error: { message: string } | null }>]] : []),
     ['lead', supabase.from('cliente_ppg_leads_sdr').update(estadoZerado(agora)).in('remotejid', jids)],
     ['elegibilidade', supabase.from('crm_agente_elegibilidade').delete().in('telefone_canonico', phoneVariants(telefone))],

@@ -4,6 +4,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { exigirAcesso, respostaAcessoNegado, AcessoNegado, type Chamador } from "../_shared/acesso.ts";
 import { getWaProvider } from "../_shared/waProviders.ts";
+import { falaDeModelo } from "../_shared/falaDeModelo.ts";
 import { telefoneEnviavel, digitosParaEnvio } from "../_shared/telefone.ts";
 import { phoneVariants, canonicalConversationPhone } from "./telefoneConversa.ts";
 import { autorDaMensagemAgendada, confirmarAutoriaAposEco } from "./autoria.ts";
@@ -674,7 +675,7 @@ Deno.serve(async (req) => {
           const remoteJidSil = `${canonicalConversationPhone(telefone)}@s.whatsapp.net`;
           await admin.from("cliente_ppg_mensagens_sdr").insert({
             remotejid: remoteJidSil,
-            conversation_history: { role: "assistant", content: conteudoSil },
+            conversation_history: falaDeModelo(conteudoSil),
             timestamp: nowSil,
           });
         }
@@ -1402,7 +1403,7 @@ Deno.serve(async (req) => {
       const conteudoSeed = templateTexto ?? `[template] ${template_name}`;
       const { error: histErr } = await admin.from("cliente_ppg_mensagens_sdr").insert({
         remotejid: remoteJid,
-        conversation_history: { role: "assistant", content: conteudoSeed },
+        conversation_history: falaDeModelo(conteudoSeed),
         timestamp: nowIso,
       });
       if (histErr) console.error("[crm-whatsapp-send] hist sdr erro:", histErr.message);

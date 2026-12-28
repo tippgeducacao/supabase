@@ -28,7 +28,8 @@
 // É fato lido pelo código, não leitura do modelo: a última fala é nossa, pergunta a graduação e não oferece
 // horário. O toque de horário que já leva a pergunta junto ("…qual fica melhor pra vc? e só me confirma: …")
 // fica de fora: ali o fluxo de sempre continua.
-import { MARCADOR_FOLLOWUP, type Msg } from './historico.ts';
+import { MARCADOR_ATENDIMENTO_HUMANO, MARCADOR_FOLLOWUP, type Msg } from './historico.ts';
+import { ehFalaDeModelo } from '../_shared/falaDeModelo.ts';
 import { ultimaFalaOfereceuHorario } from './agendaEscolhida.ts';
 import { perguntaDeGraduacaoNaFala } from './avaliacaoPelaFicha.ts';
 import { perguntaDaEscolaNaFala } from './fluxoDaEscola.ts';
@@ -116,6 +117,24 @@ export function ultimaFalaSemResposta(historico: readonly Msg[]): { nossa: strin
     else if (m?.role === 'assistant' && t.trim()) break;
   }
   return { nossa: textoDe(historico[indice]), doLead: falas.join('\n'), indice };
+}
+
+/** Chave de ensaio (28/12/2026): o toque parte da conversa entre a IA e o lead, sem o disparo e a fala do atendente. */
+export const CHAVE_FOLLOWUP_ONDE_PAROU = 'followup_onde_parou';
+
+/**
+ * Onde a conversa entre a IA e o lead parou. Depois da última fala do lead entram na memória duas falas que não são
+ * da IA, e o toque lia a mais recente como se fosse a pergunta dela (28/12/2026):
+ *  - a do atendente: "queria saber qual é a tua graduação, né", dita num áudio, voltava como pergunta do sistema;
+ *  - o template de um disparo em massa: encobria a pergunta ou o horário que a IA tinha acabado de mandar.
+ * Só o que veio DEPOIS da última fala do lead sai. Horário oferecido pelo atendente fica: é a oferta que está de pé.
+ */
+export function conversaDaIa(historico: readonly Msg[]): Msg[] {
+  let ultimaDoLead = historico.length - 1;
+  while (ultimaDoLead >= 0 && !ehFalaDoLead(historico[ultimaDoLead], textoDe(historico[ultimaDoLead]))) ultimaDoLead--;
+  const semModelo = historico.filter((m, i) => i <= ultimaDoLead || !ehFalaDeModelo(m));
+  if (ultimaFalaOfereceuHorario(semModelo)) return semModelo;
+  return semModelo.filter((m, i) => i <= ultimaDoLead || !textoDe(m).trimStart().startsWith(MARCADOR_ATENDIMENTO_HUMANO));
 }
 
 export type FormacaoPendente =

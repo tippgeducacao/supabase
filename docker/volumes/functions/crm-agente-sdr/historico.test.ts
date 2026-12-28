@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ehFalaDeModelo, falaDeModelo } from '../_shared/falaDeModelo';
 import {
   buscarLead,
   carregarHistorico,
@@ -276,6 +279,19 @@ describe('carregarHistorico paginado', () => {
     const historico = await carregarHistorico(client, remoto);
     expect(historico).toHaveLength(1000);
     expect(historico.at(-1)).toEqual(linhas[1000].conversation_history);
+  });
+
+  it('o template sai da memória sem o carimbo, e continua reconhecível como template', async () => {
+    const linhas = criarLinhas(2);
+    linhas[1].conversation_history = falaDeModelo('Já conhece o programa?');
+    const { client } = historicoPaginadoFake(linhas);
+    const historico = await carregarHistorico(client, remoto);
+    expect(historico[1]).toEqual({ role: 'assistant', content: 'Já conhece o programa?' });
+    expect(historico.map(ehFalaDeModelo)).toEqual([false, true]);
+    // Todo template que o envio grava na memória leva o carimbo.
+    const envio = readFileSync(join(__dirname, '../crm-whatsapp-send/index.ts'), 'utf8');
+    expect(envio.match(/conversation_history: falaDeModelo\(/g)).toHaveLength(2);
+    expect(envio).not.toMatch(/conversation_history: \{ role: "assistant", content: conteudoSe/);
   });
 
   it('encerra no fim de uma página cheia sem duplicar os turnos', async () => {

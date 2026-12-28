@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { falaDaChamada, formacaoPendente, ID_TOQUE_FORMACAO, silencioViraChamada, ultimaFalaSemResposta } from './followupFormacaoPendente';
+import { falaDeModelo, semCarimboDeModelo } from '../_shared/falaDeModelo';
+import { ultimaFalaOfereceuHorario } from './agendaEscolhida';
+import { conversaDaIa, falaDaChamada, formacaoPendente, ID_TOQUE_FORMACAO, silencioViraChamada, ultimaFalaSemResposta } from './followupFormacaoPendente';
 import { formacaoRetomadaNoCiclo, ESCOPO_TOQUE } from './followupToques';
 
 // O toque parte de onde a conversa parou (11/12/2026). Caso real de 10/12: o lead escolheu "10h", a IA pediu a
@@ -88,6 +90,48 @@ describe('os toques não mudam onde a conversa parou', () => {
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_followup_1', content: '{}' }] },
       { role: 'assistant', content: [{ type: 'text', text: 'Ana, ainda tenho hoje às 14h pra sua conversa com o monitor. Consegue nesse horário?' }] }] as any;
     expect(ultimaFalaSemResposta(h)?.nossa).toMatch(/^Pra eu fechar o agendamento/);
+  });
+});
+
+// 28/12/2026, três casos do dia: o toque repetiu a frase de um áudio do atendente ("queria saber qual é a tua graduação,
+// né") como se fosse a pergunta da IA, e um disparo em massa que saiu depois da IA escondeu a pergunta e o horário dela.
+describe('o atendente e o disparo em massa não são onde a conversa da IA parou', () => {
+  const PERGUNTA = { role: 'assistant', content: 'Show! Sua graduação em Medicina Veterinária está concluída?' };
+  const ATENDENTE = { role: 'assistant', content: '[ATENDIMENTO_HUMANO] Vendedor · 2026-12-10T20:00:00Z\n[Transcrição do áudio enviado pelo atendente] Oi, queria saber qual é a tua graduação, né? Me fala aí.' };
+  const DISPARO = semCarimboDeModelo(falaDeModelo('Oi! Já conhece o nosso programa de embaixadores? Toca no botão e participa.'));
+  const lead = { role: 'user', content: 'Tenho interesse' };
+  const pergunta = (h: unknown[]) => formacaoPendente({ historico: conversaDaIa(h as any), agora: MANHA, nome: 'Ana', jaRetomada: false });
+  const RETOMADA = { situacao: 'perguntar', comHorario: false, fala: 'Ana, pra eu ver um horário com o monitor, só me confirma: sua graduação em Medicina Veterinária está concluída?' };
+
+  it('atendente falou depois da pergunta da IA: o toque é a pergunta da IA', () => {
+    expect(pergunta([lead, PERGUNTA, ATENDENTE])).toEqual(RETOMADA);
+  });
+
+  it('só o atendente falou: a frase dele não vira pergunta do sistema', () => {
+    expect(pergunta([lead, ATENDENTE])).toBeNull();
+  });
+
+  it('disparo em massa depois da pergunta: ela continua pendente', () => {
+    expect(pergunta([lead, PERGUNTA, DISPARO])).toEqual(RETOMADA);
+  });
+
+  it('disparo em massa depois da oferta de horário: a oferta continua de pé', () => {
+    const h = [...oferta(['10:00', '14:00']), DISPARO] as any;
+    expect(ultimaFalaOfereceuHorario(h)).toBe(false);
+    expect(ultimaFalaOfereceuHorario(conversaDaIa(h))).toBe(true);
+  });
+
+  it('horário oferecido pelo atendente fica de pé, e o que veio antes da fala do lead não muda', () => {
+    const doAtendente = { role: 'assistant', content: '[ATENDIMENTO_HUMANO] Vendedor · 2026-12-10T20:00:00Z\nTenho 15h ou 16h, qual fica melhor?' };
+    expect(pergunta([lead, PERGUNTA, doAtendente])).toBeNull();
+    const antes = [DISPARO, ATENDENTE, lead, PERGUNTA] as any;
+    expect(conversaDaIa(antes)).toEqual(antes);
+  });
+
+  it('o toque e a chamada leem a conversa assim, com a chave', () => {
+    const fonte = readFileSync(join(__dirname, 'followup.ts'), 'utf8');
+    expect(fonte.match(/ondeParou \? conversaDaIa\(history\) : history/g)).toHaveLength(2);
+    expect(fonte).toMatch(/ultimaFalaOfereceuHorario\(conversa\)/);
   });
 });
 
