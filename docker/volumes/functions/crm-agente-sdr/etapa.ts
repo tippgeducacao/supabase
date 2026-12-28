@@ -22,6 +22,7 @@ import type { Msg } from './historico.ts';
 import { MARCADOR_ATENDIMENTO_HUMANO } from './historico.ts';
 import { RE_CONVITE } from './followupPendencia.ts';
 import { horariosDoLead, resultadosDeFerramenta } from './travasDeterministicas.ts';
+import { querAgora } from './ligacaoViraReuniao.ts';
 
 export type Etapa = 'abordagem' | 'convite' | 'agendamento' | 'reuniao_marcada';
 export type Formacao = 'pendente' | 'aprovada' | 'reprovada';
@@ -61,6 +62,12 @@ const criouReuniao = (m: Msg): boolean => resultadosDeFerramenta([m])
 
 const tentouCriar = (m: Msg): boolean => m?.role === 'assistant' && Array.isArray(m.content)
   && m.content.some((b: any) => b?.type === 'tool_use' && b.name === 'confirmar_agendamento');
+
+// "Pode me ligar agora?" não tem hora nem período escrito, e a etapa ficava em convite: com a formação aprovada a IA
+// respondia que não conseguiu agendar (simulador, 28/12/2026). Quem já leu o pedido foi a IA, ao consultar a agenda
+// com periodo_desejado=agora: a etapa usa esse fato em vez de mais uma expressão regular.
+const procurouAgora = (m: Msg): boolean => m?.role === 'assistant' && Array.isArray(m.content)
+  && m.content.some((b: any) => b?.type === 'tool_use' && b.name === 'consulta_disponibilidade' && querAgora(b.input));
 
 function origemDoConvite(historico: readonly Msg[], i: number): OrigemDoConvite {
   if (textoDe(historico[i]).trimStart().startsWith(MARCADOR_ATENDIMENTO_HUMANO)) return 'vendedor';
@@ -138,7 +145,7 @@ export function lerEtapa(
         const origem = origemDoConvite(doCiclo, i);
         if (!origens.includes(origem)) origens.push(origem);
       }
-      if (tentouCriar(m)) querHorario = true;
+      if (tentouCriar(m) || procurouAgora(m)) querHorario = true;
       return;
     }
     if (!ehFalaDoLead(m, t)) return;

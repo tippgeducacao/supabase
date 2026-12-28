@@ -26,6 +26,15 @@ describe('etapa = primeiro fato que falta', () => {
 });
 
 describe('leitura da etapa no histórico', () => {
+  it('"me liga agora": a consulta de agenda com periodo_desejado=agora já é querer horário (28/12/2026)', () => {
+    const consulta = (input: Record<string, unknown>): Msg => ({ role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'consulta_disponibilidade', input }] });
+    const conversa = (input: Record<string, unknown>) => [lead('oi'), ia(CONVITE), lead('Pode me ligar agora?'), consulta(input),
+      ferramenta({ resultado: '- 11h30 de segunda-feira' }), ia('O mais próximo é hoje às 11h30. Qual é a sua graduação?'), lead('Veterinária, formado em 2020')];
+    expect(lerEtapa(conversa({ periodo_desejado: 'agora' }), semReuniao)).toMatchObject({ etapa: 'agendamento', lead_quer_horario: true });
+    // A IA consultar a agenda por conta própria (para oferecer) não é pedido do lead.
+    expect(lerEtapa(conversa({ periodo_desejado: 'qualquer' }), semReuniao).etapa).toBe('convite');
+  });
+
   it('abordagem: conversa sem convite', () => {
     const r = lerEtapa([lead('oi, quero saber da pós'), ia('legal, vc já é formado em quê?'), lead('veterinária')], semReuniao);
     expect(r).toMatchObject({ etapa: 'abordagem', convite: false, convite_de: [], lead_quer_horario: false, ciclo: 1 });
