@@ -184,6 +184,7 @@ describe("página de preferências (28/12/2026)", () => {
     expect(html).toMatch(/value="suinocast" checked/);
     expect(html).toMatch(/value="aulas">/);
     expect(html).not.toContain("Pet Food");
+    expect(html).toContain("Parar de receber tudo");
     expect(html).toContain('name="tipos" value="suinocast,aulas,consultor"');
     expect(chamadas).toEqual([["email_preferencias_ler", { p_email: email }]]);
     expect(db.linhas("email_supressoes")).toHaveLength(0);
@@ -202,6 +203,7 @@ describe("página de preferências (28/12/2026)", () => {
     const html = await (await enviar(db, [["tipos", "suinocast"], ["recebe", "suinocast"], ["acao", "sair"]])).text();
     expect(db.linhas("email_supressoes")).toEqual([expect.objectContaining({ email, motivo: "descadastro" })]);
     expect(html).toContain("Para voltar");
+    expect(html).not.toContain("Parar de receber tudo");
     expect(html).not.toContain(" checked");
   });
 

@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-/** Mesmo e-mail em 2+ leads: a trava usa a faixa mais baixa entre eles (24/12/2026). */
+/** Mesmo e-mail em 2+ leads: vale a faixa do que interagiu por último (28/12/2026; antes, a mais baixa). */
 const sql = () => readFileSync("supabase/migrations/20261224210900_crm_nutricao_trava_faixa_mais_baixa.sql", "utf-8");
 
 describe("crm_nutricao_trava por e-mail", () => {
-  it("escolhe o lead de faixa mais baixa (parado < frio < morno < quente), não o mais novo", () => {
-    const s = sql();
-    expect(s).toContain("case coalesce(g.faixa_engajamento, 'quente') when 'parado' then 0 when 'frio' then 1 when 'morno' then 2 else 3 end");
-    expect(s).toMatch(/order by g\.recebe_nutricao desc,\s+case coalesce/);
-    expect(s).toContain("select array_agg(l.id) into v_leads from public.leads l");
+  it("troca a faixa mais baixa pelo lead que interagiu por último, com âncora conferida", () => {
+    const s = readFileSync("supabase/migrations/20261228231000_trava_cadastro_que_interagiu_por_ultimo.sql", "utf-8");
+    expect(s).toContain("g.ultimo_engajamento_em desc nulls last,");
+    expect(s).toContain("raise exception 'âncora % não encontrada uma única vez'");
+    expect(sql()).toContain("select array_agg(l.id) into v_leads from public.leads l");
   });
 
   it("voltou por qualquer lead do e-mail continua quente", () => {
