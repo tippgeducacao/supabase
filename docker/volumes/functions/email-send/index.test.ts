@@ -23,6 +23,8 @@ let cargoUsuario: string;
 let cota: { data: unknown; error: { message: string } | null };
 let rpcs: Array<[string, unknown]>;
 let trava: { data: string | null; error: { message: string } | null };
+// Página de preferências (28/12/2026): resposta de `email_preferencia_do_envio`.
+let preferencia: { data: unknown; error: { message: string } | null };
 // Aquecimento (24/12/2026): resposta de `email_rota_aquecimento`; null = devolve o remetente pedido.
 let rota: { data: unknown; error: { message: string } | null } | null;
 // Reserva do modelo no dia (24/12/2026): resposta de `email_reservar_modelo_dia`.
@@ -46,6 +48,7 @@ beforeEach(() => {
   cota = { data: { liberado: true, uso: 64634, teto: 195000, limite_plano: 200000, reserva_externa: 5000 }, error: null };
   rpcs = [];
   trava = { data: null, error: null };
+  preferencia = { data: { ativo: false }, error: null };
   rota = null;
   reservaDia = { data: true, error: null };
   upserts = [];
@@ -59,6 +62,7 @@ beforeEach(() => {
       if (nome === "email_resend_cota_liberar") return cota;
       if (nome === "email_resend_cota_registrar") return { data: null, error: null };
       if (nome === "crm_nutricao_trava") return trava;
+      if (nome === "email_preferencia_do_envio") return preferencia;
       if (nome === "email_reservar_modelo_dia") return reservaDia;
       if (nome === "email_rota_aquecimento") return rota ?? { data: (args as { p_remetente_id?: string }).p_remetente_id, error: null };
       return nome === "email_marketing_pode_gerir"
@@ -204,6 +208,44 @@ describe("email-send integrado ao Resend", () => {
       expect((await atender(automatico("webhook"))).status).toBe(200);
       expect(rpcs.map(([nome]) => nome)).not.toContain("crm_nutricao_trava");
       expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("página de preferências (28/12/2026)", () => {
+    const FLUXO = "33333333-3333-4333-8333-333333333333";
+    const doFluxo = () => requisicao({ contexto_tipo: "fluxo", contexto_id: FLUXO, idempotencia_key: "fluxo:pref" });
+    const htmlEnviado = () => JSON.parse(fetcher.mock.calls[0][1]!.body as string).html as string;
+
+    it("quem desligou o tipo não recebe, e a trava nem é consultada", async () => {
+      preferencia = { data: { ativo: true, tipo: "suinocast", recebe: false }, error: null };
+      expect(await (await atender(doFluxo())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "preferencia" });
+      expect(rpcs).toContainEqual(["email_preferencia_do_envio", { p_email: "aluno@exemplo.com", p_contexto: "fluxo", p_template_id: "tpl-1", p_fluxo_id: FLUXO }]);
+      expect(rpcs.map(([nome]) => nome)).not.toContain("crm_nutricao_trava");
+      expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
+    });
+
+    it("quem ligou o tipo avisa a trava, e o rodapé diz o que o link faz", async () => {
+      preferencia = { data: { ativo: true, tipo: "suinocast", recebe: true }, error: null };
+      corpoModelo = '<html><body>Olá <a href="{{descadastro_url}}" target="_blank" style="color:#fff">Não quero mais receber</a></body></html>';
+      expect((await atender(doFluxo())).status).toBe(200);
+      expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_escolheu: true })]);
+      expect(htmlEnviado()).toMatch(/email-descadastro\?e=[^"]+"[^>]*>Escolher o que receber ou sair<\/a>/);
+    });
+
+    it("página desligada: rodapé e trava como antes", async () => {
+      corpoModelo = '<html><body>Olá <a href="{{descadastro_url}}">Não quero mais receber</a></body></html>';
+      expect((await atender(doFluxo())).status).toBe(200);
+      expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_escolheu: false })]);
+      expect(htmlEnviado()).toContain(">Não quero mais receber</a>");
+    });
+
+    it("consulta com erro segura o envio (é consentimento); transacional nem consulta", async () => {
+      preferencia = { data: null, error: { message: "fora" } };
+      expect((await atender(doFluxo())).status).toBeGreaterThanOrEqual(500);
+      expect(fetcher).not.toHaveBeenCalled();
+      usoModelo = "transacional"; rpcs = [];
+      expect((await atender(requisicao({ contexto_tipo: "webhook", contexto_id: FLUXO, idempotencia_key: "webhook:pref" }))).status).toBe(200);
+      expect(rpcs.map(([nome]) => nome)).not.toContain("email_preferencia_do_envio");
     });
   });
 

@@ -16,7 +16,7 @@ import { envolverCliquesNoHtml, marcarLinksDoEmailNoHtml, utmNomeDoEnvio } from 
 import { marcarLinksNoTexto } from "../_shared/utmEnvio.ts";
 import { imagensPeloDominioPublico, urlPublicaEmail } from "../_shared/urlPublicaEmail.ts";
 import { ErroEnvio, obterProvedor, provedorEfetivo } from "../_shared/emailProviders/index.ts";
-import { buscarSupressao, supressaoBarraEnvio, supressaoSeAplica } from "../_shared/supressao.ts";
+import { buscarPreferencia, buscarSupressao, supressaoBarraEnvio, supressaoSeAplica, TEXTO_PREFERENCIAS, textoDoLinkDePreferencias } from "../_shared/supressao.ts";
 import { appleRecusaRemetente, corrigirEmail, dominioDigitadoErrado, situacaoMxDoEmail } from "../_shared/dominioEmail.ts";
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
 import { contextoDeAutomacao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
@@ -227,8 +227,8 @@ Deno.serve(async (req) => {
     // remetente novo (`email_rota_aquecimento`: rota, degrau do dia, faixa do lead, modo). Só
     // marketing. Erro ou resposta estranha = remetente de sempre: o aquecimento nunca segura envio.
     const remetenteDoPedido = remetenteId;
+    const fluxoId = payload.contexto_tipo === "fluxo" && UUID.test(payload.contexto_id ?? "") ? payload.contexto_id! : null;
     if (ehCampanha) {
-      const fluxoId = payload.contexto_tipo === "fluxo" && UUID.test(payload.contexto_id ?? "") ? payload.contexto_id : null;
       const { data: rota, error: erroRota } = await supabaseAdmin.rpc("email_rota_aquecimento", {
         p_email: payload.destinatario_email, p_remetente_id: remetenteId, p_fluxo_id: fluxoId,
       });
@@ -304,6 +304,19 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Página de preferências (28/12/2026): desligou este tipo, não recebe.
+    const preferencia = ehCampanha
+      ? await buscarPreferencia(supabaseAdmin, {
+        email: payload.destinatario_email, contexto: payload.contexto_tipo ?? null, templateId: modeloCampanha?.id ?? templateId, fluxoId,
+      })
+      : null;
+    if (preferencia?.recebe === false) {
+      return new Response(JSON.stringify({
+        ok: true, suprimido: true, motivo: "preferencia",
+        destinatario: payload.destinatario_email,
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     // Domínio que não recebe e-mail (24/12/2026): não existe ou MX nulo; o envio só daria bounce e
     // queimaria o domínio. Não envia e suprime como bounce. DNS fora ou sem MX mas com A deixa seguir.
     if (supressaoSeAplica(provider, ehCampanha)) {
@@ -338,7 +351,7 @@ Deno.serve(async (req) => {
     if (ehCampanha) {
       const { data: travado, error: erroTrava } = await supabaseAdmin.rpc("crm_nutricao_trava", {
         p_canal: "email", p_lead_id: null, p_email: payload.destinatario_email,
-        p_telefone: null, p_contexto: payload.contexto_tipo, p_template_id: templateId,
+        p_telefone: null, p_contexto: payload.contexto_tipo, p_template_id: templateId, p_escolheu: preferencia?.recebe === true,
       });
       if (erroTrava) console.error("email-send: trava da nutrição falhou", erroTrava.message);
       else if (travado) {
@@ -545,6 +558,7 @@ Deno.serve(async (req) => {
       // {{descadastro_url}} é substituída aqui, num segundo passe.
       const usaVariavel = /\{\{\s*descadastro_url\s*\}\}/.test(corpoHtml);
       if (usaVariavel) {
+        if (preferencia?.ativo) corpoHtml = textoDoLinkDePreferencias(corpoHtml);
         corpoHtml = corpoHtml.replace(/\{\{\s*descadastro_url\s*\}\}/g, urlDescadastro);
       } else if (ehCampanha) {
         // Se o template não posiciona o link, pendura um rodapé discreto —
@@ -552,7 +566,7 @@ Deno.serve(async (req) => {
         const rodape =
           `<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e5e7eb;` +
           `font-size:12px;color:#6b7280;text-align:center">` +
-          `<a href="${urlDescadastro}" style="color:#6b7280">Descadastrar deste tipo de e-mail</a>` +
+          `<a href="${urlDescadastro}" style="color:#6b7280">${preferencia?.ativo ? TEXTO_PREFERENCIAS : "Descadastrar deste tipo de e-mail"}</a>` +
           `</div>`;
         if (/<\/body>/i.test(corpoHtml)) {
           corpoHtml = corpoHtml.replace(/<\/body>/i, `${rodape}</body>`);

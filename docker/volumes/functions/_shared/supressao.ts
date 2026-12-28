@@ -78,3 +78,36 @@ export async function buscarSupressoes(
 
   return new Set(((data ?? []) as Array<{ email: string }>).map((s) => normalizarEmail(s.email)));
 }
+
+export interface PreferenciaDoEnvio {
+  /** A página de preferências vale para este endereço (`crm_disparos_config.email_preferencias_modo`). */
+  ativo: boolean;
+  tipo?: string;
+  /** true = ligou este tipo; false = desligou; null/ausente = nunca escolheu. */
+  recebe?: boolean | null;
+}
+
+/**
+ * O que a pessoa escolheu na página de preferências (28/12/2026) para o tipo deste e-mail.
+ * É consentimento, como a supressão: se a consulta falha, o envio para.
+ */
+export async function buscarPreferencia(
+  supabase: ClienteSupabase,
+  envio: { email: string; contexto: string | null; templateId: string | null; fluxoId: string | null },
+): Promise<PreferenciaDoEnvio> {
+  const { data, error } = await supabase.rpc("email_preferencia_do_envio", {
+    p_email: envio.email, p_contexto: envio.contexto, p_template_id: envio.templateId, p_fluxo_id: envio.fluxoId,
+  });
+  if (error) throw new Error("Não foi possível consultar as preferências de e-mail. O envio foi interrompido.");
+  return (data as PreferenciaDoEnvio | null) ?? { ativo: false };
+}
+
+export const TEXTO_PREFERENCIAS = "Escolher o que receber ou sair";
+
+/** Com a página ligada, o link do rodapé diz o que ela faz. Os modelos ficam guardados com o texto antigo. */
+export function textoDoLinkDePreferencias(html: string): string {
+  return html.replace(
+    /(<a\b[^>]*href="\{\{\s*descadastro_url\s*\}\}"[^>]*>)\s*(?:Não quero mais receber|Descadastrar)\s*(<\/a>)/gi,
+    `$1${TEXTO_PREFERENCIAS}$2`,
+  );
+}

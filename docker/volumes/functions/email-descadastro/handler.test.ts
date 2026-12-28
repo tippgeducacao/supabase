@@ -158,3 +158,64 @@ describe("critério 6 — token inválido devolve 400", () => {
     expect(html.toLowerCase()).not.toContain("hmac");
   });
 });
+
+describe("página de preferências (28/12/2026)", () => {
+  const email = "aluno@exemplo.com";
+  const TIPOS = [{ tipo: "suinocast", recebe: true }, { tipo: "aulas", recebe: false }, { tipo: "consultor", recebe: true }];
+  /** Banco com as RPCs da página; `resposta` nula imita a RPC desligada. */
+  function comPreferencias(resposta: unknown, erro: { message: string } | null = null) {
+    const db = banco();
+    const chamadas: Array<[string, Record<string, unknown>]> = [];
+    db.rpc = async (nome: string, args: Record<string, unknown> = {}) => {
+      chamadas.push([nome, args]);
+      return { data: erro ? null : resposta, error: erro };
+    };
+    return { db, chamadas };
+  }
+  const enviar = async (db: unknown, campos?: [string, string][]) =>
+    await tratarDescadastro(new Request(
+      `https://api.exemplo.com/functions/v1/email-descadastro?e=${encodeURIComponent(email)}&t=${await assinarDescadastro(email)}`,
+      campos ? { method: "POST", body: new URLSearchParams(campos) } : {},
+    ), { supabase: db });
+
+  it("GET mostra uma chave por tipo, na situação de agora, e não grava nada", async () => {
+    const { db, chamadas } = comPreferencias({ ativo: true, bloqueio: null, tipos: TIPOS });
+    const html = await (await enviar(db)).text();
+    expect(html).toMatch(/value="suinocast" checked/);
+    expect(html).toMatch(/value="aulas">/);
+    expect(html).not.toContain("Pet Food");
+    expect(html).toContain('name="tipos" value="suinocast,aulas,consultor"');
+    expect(chamadas).toEqual([["email_preferencias_ler", { p_email: email }]]);
+    expect(db.linhas("email_supressoes")).toHaveLength(0);
+  });
+
+  it("salvar manda ligado e desligado só do que a página mostrou", async () => {
+    const { db, chamadas } = comPreferencias({ ativo: true, bloqueio: null, tipos: TIPOS });
+    const html = await (await enviar(db, [["tipos", "suinocast,aulas,consultor,inventado"], ["recebe", "aulas"], ["recebe", "petfood"], ["acao", "salvar"]])).text();
+    expect(chamadas).toEqual([["email_preferencias_salvar", { p_email: email, p_escolhas: { suinocast: false, aulas: true, consultor: false } }]]);
+    expect(html).toContain("suas escolhas foram salvas");
+    expect(db.linhas("email_supressoes")).toHaveLength(0);
+  });
+
+  it("Parar de receber tudo descadastra e oferece a volta", async () => {
+    const { db } = comPreferencias({ ativo: true, bloqueio: "descadastro", tipos: TIPOS.map((t) => ({ ...t, recebe: false })) });
+    const html = await (await enviar(db, [["tipos", "suinocast"], ["recebe", "suinocast"], ["acao", "sair"]])).text();
+    expect(db.linhas("email_supressoes")).toEqual([expect.objectContaining({ email, motivo: "descadastro" })]);
+    expect(html).toContain("Para voltar");
+    expect(html).not.toContain(" checked");
+  });
+
+  it("one-click do Gmail continua tirando de tudo, mesmo com a página ligada", async () => {
+    const { db, chamadas } = comPreferencias({ ativo: true, bloqueio: null, tipos: TIPOS });
+    await enviar(db, [["List-Unsubscribe", "One-Click"]]);
+    expect(db.linhas("email_supressoes")).toHaveLength(1);
+    expect(chamadas).toEqual([]);
+  });
+
+  it("chave desligada ou leitura com erro mostra a página antiga; salvar com erro não finge que salvou", async () => {
+    expect(await (await enviar(comPreferencias({ ativo: false }).db)).text()).toContain("Confirmar descadastro");
+    const quebrado = comPreferencias(null, { message: "fora" }).db;
+    expect(await (await enviar(quebrado)).text()).toContain("Confirmar descadastro");
+    await expect(enviar(quebrado, [["tipos", "aulas"], ["acao", "salvar"]])).rejects.toThrow("não salvas");
+  });
+});

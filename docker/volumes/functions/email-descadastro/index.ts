@@ -8,6 +8,9 @@
 // antivírus abria o link e descadastrava sozinho). POST descadastra: o botão da página e o
 // one-click do Gmail/Yahoo (RFC 8058, List-Unsubscribe-Post, exigido desde 2024).
 //
+// Com `crm_disparos_config.email_preferencias_modo` ligado, o GET abre a página de preferências (uma chave
+// por tipo) e o POST dela traz `acao` = salvar | sair. O one-click não traz `acao` e segue tirando de tudo.
+//
 // A lógica vive em `handler.ts`, testável sem subir o Deno.serve.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { corsHeaders, pagina, tratarDescadastro } from "./handler.ts";

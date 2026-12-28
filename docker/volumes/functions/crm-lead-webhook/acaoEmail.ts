@@ -39,7 +39,7 @@ export interface ResultadoAcaoEmail {
   log_id?: string;
 }
 /** Bloqueios do `email-send` que não são a lista de supressão: vão para o registro com o próprio motivo. */
-const MOTIVOS_PROPRIOS = ["caixa_cheia", "apple_recusa_dominio", "dominio_digitado_errado"];
+const MOTIVOS_PROPRIOS = ["caixa_cheia", "preferencia", "apple_recusa_dominio", "dominio_digitado_errado"];
 export interface ReservaEmail {
   chave: string;
   integration_id: string;
