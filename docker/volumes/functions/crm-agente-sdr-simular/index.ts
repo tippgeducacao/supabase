@@ -663,7 +663,7 @@ Deno.serve(async (req) => {
           const volta = voltaPorEtapa(messages, {
             reuniaoMarcada: JSON.stringify(messages).includes('agendamento_id'), cursoComArtigo: cursoDaConversa(entrada.curso) });
           etapasDaSimulacao.push(volta.leitura.etapa);
-          opts = { ...opts, promptAgente: volta.promptAgente, porEtapa: { bloco: volta.bloco }, tools: descricoesPorEtapa(opts.tools),
+          opts = { ...opts, promptAgente: volta.promptAgente, porEtapa: { bloco: volta.bloco }, tools: descricoesPorEtapa(opts.tools, { ligacaoViraReuniao: entrada.ligacao_vira_reuniao }),
             contextoFicha: [volta.checkpoint, opts.contextoFicha?.includes('[PERGUNTAS') ? opts.contextoFicha.slice(opts.contextoFicha.indexOf('[PERGUNTAS')) : ''].filter(Boolean).join('\n\n') };
         }
         return chamarAgentePrincipal({ ...opts, provedor: provedorAlternativo, conjunto: entrada.prompt,

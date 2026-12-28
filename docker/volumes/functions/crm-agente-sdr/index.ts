@@ -41,6 +41,7 @@ import { blocosDoPrompt, type ConjuntoPrompt } from './conjuntoPrompt.ts';
 import { conjuntoDaRodada, contextoTemporalV2, entradaSemParcela, semReguaDeFormatura, textoDaMensagem } from './regrasV2.ts';
 import { blocosCortados, CHAVE_PROMPT_ENXUTO, situacoesDaConversa } from './corteDoPrompt.ts';
 import { CHAVE_HORARIO_NO_ENVIO } from './horarioNoEnvio.ts';
+import { CHAVE_LIGACAO_VIRA_REUNIAO } from './ligacaoViraReuniao.ts';
 import { executarAudioDeAbertura, MOTIVO_CONVITE_NAO_CABE, prepararAudioDeAbertura } from './audioDeAbertura.ts';
 import { executarAudioDaEscola } from './audioDaEscola.ts';
 import { CHAVE_QUEBRA_DO_VALOR, classificarPedidoDaRodada, decidirPedidoDeValor, falaProntaDoRetorno, leadDescartouHoje, levaTemMaisQueOPedido, type PedidoDaRodada, perguntaDeFormacaoQueFalta } from './pedidoDeValor.ts';
@@ -1128,7 +1129,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const valorNaFerramenta = Boolean(preparo.quebraDoValor && ctx.ficha && !aulaPiloto && !aulaDaCampanha && !regrasSubstitutas
     && !ctx.semPosDefinida && !foraPorRecontato && (agenteEfetivo === 'agente_validacao' || agenteEfetivo === 'agente_qualificador'));
   const toolsPorEtapa = porEtapa
-    ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt), { valorNaFerramenta }) : null;
+    ? descricoesPorEtapa(await toolsDoAgente('agente_qualificador', provedor, conjuntoPrompt), { valorNaFerramenta,
+      ligacaoViraReuniao: await chaveDeEnsaioLigada(supabase, CHAVE_LIGACAO_VIRA_REUNIAO, telefone) }) : null;
   // Horário no envio (horarioNoEnvio.ts, chave horario_no_envio): só no SDR Pós. Depois de mandar o cronograma,
   // a ferramenta consulta a agenda e devolve um horário com a pergunta pronta, no lugar da explicação da condição.
   if (promptEnxuto && !foraPorRecontato && !ctx.semPosDefinida && !aulaDaCampanha

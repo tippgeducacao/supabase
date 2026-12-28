@@ -44,6 +44,7 @@ import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
 import { marcarSegmentoDaPosEscolhida, portfolioJaEnviado } from './indicacaoPortfolio.ts';
 import { janelaDoPeriodo, periodoDe } from './periodosDaAgenda.ts';
+import { janelaDeAgora, querAgora, textoDeAgora } from './ligacaoViraReuniao.ts';
 import { CHAVE_CATALOGO_PELO_ASSUNTO, CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda, ultimoCursoLivreDeclarado } from './cursosLivresVenda.ts';
@@ -235,6 +236,8 @@ export type DadosDisponibilidade = {
   /** Os horários oferecidos de uma vez saem do mesmo dia (chave `horarios_do_mesmo_dia`). */
   horarios_do_mesmo_dia?: boolean;
   avanco?: AvancoDisponibilidade;
+  /** O lead pediu para falar agora (ligacaoViraReuniao.ts): há vaga na próxima hora? */
+  vaga_agora?: boolean;
   /** O avanço não pôde ser conferido (a consulta dos dias seguintes falhou): "sem horário" vale só para o pedido. */
   avanco_falhou?: boolean;
   /** A agenda respondeu que nenhum vendedor atende esta pós (fn_sdr_api_disponibilidade, escopo sem_vendedor). */
@@ -282,8 +285,10 @@ function horariosMaisProximos(slots: any[], janela: [number, number], n = 6): an
     .map((x) => x.s);
 }
 
-export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxConversa): Promise<DadosDisponibilidade> {
+export async function dadosDisponibilidade(supabase: any, pedido: any, ctx: CtxConversa): Promise<DadosDisponibilidade> {
   const hoje = hojeBrasilia();
+  const agora = querAgora(pedido);
+  const input = agora ? { ...pedido, data_desejada: hoje.iso, periodo_desejado: undefined } : pedido;
   const base = { hoje: { iso: hoje.iso, display: hoje.display }, data_pedida: String(input.data_desejada ?? '').trim(), horarios: [], formacao_checada: true };
 
   // Data PASSADA nunca chega à agenda: devolve correção explícita com o HOJE real.
@@ -324,7 +329,16 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
   if (input.data_desejada) qs.set('data', input.data_desejada);
   if (input.periodo_desejado) qs.set('periodo', input.periodo_desejado);
   if (input.horario_inicio_desejado) qs.set('horario_inicio', input.horario_inicio_desejado);
-  const pedida = await consultar(qs);
+  // "Agora": primeiro a próxima hora (o dono do contato e, sem vaga dele, os colegas); sem vaga, o dia de hoje.
+  let vagaAgora = false;
+  let pedida: Awaited<ReturnType<typeof consultar>> | null = null;
+  if (agora) {
+    const q = novaConsulta('2');
+    for (const [chave, valor] of Object.entries(janelaDeAgora(new Date()))) q.set(chave, valor);
+    const r = await consultar(q);
+    if (!r.erro && r.slots.length) { pedida = r; vagaAgora = true; }
+  }
+  pedida ??= await consultar(qs);
   if (pedida.erro) return { ...base, situacao: 'erro_tecnico', erro: pedida.erro };
   const cursoNome = pedida.curso ? { curso_nome: pedida.curso } : {};
   // Nenhum vendedor atende a pós: não há dia seguinte a conferir.
@@ -422,6 +436,7 @@ export async function dadosDisponibilidade(supabase: any, input: any, ctx: CtxCo
     ...base, ...cursoNome, situacao: horarios.length ? 'ok' : 'sem_horario', horarios, formacao_checada: formacaoChecada,
     ...(mesmoDia ? { horarios_do_mesmo_dia: true } : {}),
     ...(avanco && horarios.length ? { avanco } : {}),
+    ...(agora && horarios.length ? { vaga_agora: vagaAgora } : {}),
     ...(avancoFalhou && !horarios.length ? { avanco_falhou: true } : {}),
   };
 }
@@ -481,7 +496,8 @@ export function textoDisponibilidade(d: DadosDisponibilidade, v2 = false): strin
     conteudo = (avanco ? `${avanco}\n` : '') +
       `Horários disponíveis para a conversa com o monitor (Brasília):\n${formatted.join('\n')}\n` +
       `(O dia da semana informado acima é o correto — use-o exatamente, não recalcule.)\n` +
-      `Ao apresentar as opções, diga que são para a conversa com o monitor. Não são horários de aula ou evento e não alteram a programação do convite. ${v2 ? FRASE_AGENDA_V2 : FRASE_AGENDA_V1}`;
+      `Ao apresentar as opções, diga que são para a conversa com o monitor. Não são horários de aula ou evento e não alteram a programação do convite. ${d.vaga_agora ? textoDeAgora(true) : v2 ? FRASE_AGENDA_V2 : FRASE_AGENDA_V1}`;
+    if (d.vaga_agora === false) conteudo += textoDeAgora(false);
     if (avanco) {
       conteudo += d.avanco?.tipo === 'outro_dia'
         ? '\nOfereça estes horários AGORA, na mesma resposta: em uma frase curta diga que no dia pedido não tem horário' +

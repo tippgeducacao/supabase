@@ -21,6 +21,7 @@ import { FALA_AGORA_NAO, LINK_DA_ESCOLA } from './fluxoDaEscola.ts';
 import type { Msg } from './historico.ts';
 import type { AvaliacaoFicha } from './fichaAtendimento.ts';
 import { lerEtapa, type Etapa, type LeituraDaEtapa, type OrigemDoConvite } from './etapa.ts';
+import { comLigacaoViraReuniao } from './ligacaoViraReuniao.ts';
 import { V2_ELEGIBILIDADE, V2_ENVIO_MATERIAIS, V2_SAIDAS } from './prompts-luna-v2.ts';
 
 export const CHAVE_PROMPT_POR_ETAPA = 'prompt_por_etapa';
@@ -351,8 +352,8 @@ const ACRESCIMO: Record<string, string> = {
 };
 
 /** As mesmas ferramentas, com a parte do prompt que era função de cada uma acrescentada à descrição. */
-export function descricoesPorEtapa<T extends { name: string; description?: string }>(tools: readonly T[], o: { valorNaFerramenta?: boolean } = {}): T[] {
-  return tools.map((original) => {
+export function descricoesPorEtapa<T extends { name: string; description?: string }>(tools: readonly T[], o: { valorNaFerramenta?: boolean; ligacaoViraReuniao?: boolean } = {}): T[] {
+  const prontas = tools.map((original) => {
     const pares = TROCAS[original.name];
     const t = pares ? comTrocas(original, pares) : original;
     let description = t.description ?? '';
@@ -360,6 +361,7 @@ export function descricoesPorEtapa<T extends { name: string; description?: strin
     const extra = ACRESCIMO[t.name];
     return extra ? { ...t, description: `${description}\n\n${extra}` } : { ...t, description };
   });
+  return o.ligacaoViraReuniao ? comLigacaoViraReuniao(prontas) : prontas;
 }
 
 export type VoltaPorEtapa = { leitura: LeituraDaEtapa; promptAgente: string; bloco: string; checkpoint: string };
