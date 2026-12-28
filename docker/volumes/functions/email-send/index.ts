@@ -230,7 +230,7 @@ Deno.serve(async (req) => {
     const fluxoId = payload.contexto_tipo === "fluxo" && UUID.test(payload.contexto_id ?? "") ? payload.contexto_id! : null;
     if (ehCampanha) {
       const { data: rota, error: erroRota } = await supabaseAdmin.rpc("email_rota_aquecimento", {
-        p_email: payload.destinatario_email, p_remetente_id: remetenteId, p_fluxo_id: fluxoId,
+        p_email: payload.destinatario_email, p_remetente_id: remetenteId, p_fluxo_id: fluxoId, p_template_id: modeloCampanha?.id ?? templateId,
       });
       if (erroRota) console.error("email-send: rota do aquecimento falhou", erroRota.message);
       else if (typeof rota === "string" && UUID.test(rota)) remetenteId = rota;

@@ -341,7 +341,7 @@ describe("aquecimento dos domínios novos (24/12/2026)", () => {
   it("rota devolve o remetente novo: sai por ele (mesmo inativo no rodízio) e o log grava o novo", async () => {
     rota = { data: REM_NOVO, error: null };
     expect((await atender(pedidoFluxo())).status).toBe(200);
-    expect(rpcs).toContainEqual(["email_rota_aquecimento", { p_email: "aluno@exemplo.com", p_remetente_id: REM_ANTIGO, p_fluxo_id: FLUXO }]);
+    expect(rpcs).toContainEqual(["email_rota_aquecimento", { p_email: "aluno@exemplo.com", p_remetente_id: REM_ANTIGO, p_fluxo_id: FLUXO, p_template_id: "tpl-1" }]);
     expect(enviado().from).toContain("maisrumen@news.exemplo.com");
     expect(enviado().reply_to).toBe("contato@exemplo.com");
     expect(log.remetente_id).toBe(REM_NOVO);
