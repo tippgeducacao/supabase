@@ -44,7 +44,7 @@ import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
 import { marcarSegmentoDaPosEscolhida, portfolioJaEnviado } from './indicacaoPortfolio.ts';
 import { janelaDoPeriodo, periodoDe } from './periodosDaAgenda.ts';
-import { janelaDeAgora, querAgora, textoDeAgora } from './ligacaoViraReuniao.ts';
+import { agendaDaEquipe, janelaDeAgora, querAgora, textoDeAgora } from './ligacaoViraReuniao.ts';
 import { CHAVE_CATALOGO_PELO_ASSUNTO, CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
 import { consultarCattleClinic } from './cattleClinic.ts';
 import { consultarCursosLivresVenda, ultimoCursoLivreDeclarado } from './cursosLivresVenda.ts';
@@ -329,7 +329,7 @@ export async function dadosDisponibilidade(supabase: any, pedido: any, ctx: CtxC
   if (input.data_desejada) qs.set('data', input.data_desejada);
   if (input.periodo_desejado) qs.set('periodo', input.periodo_desejado);
   if (input.horario_inicio_desejado) qs.set('horario_inicio', input.horario_inicio_desejado);
-  // "Agora": primeiro a próxima hora (o dono do contato e, sem vaga dele, os colegas); sem vaga, o dia de hoje.
+  // "Agora": primeiro a próxima hora (o dono do contato e, sem vaga dele, os colegas); sem vaga, o dia de hoje da equipe.
   let vagaAgora = false;
   let pedida: Awaited<ReturnType<typeof consultar>> | null = null;
   if (agora) {
@@ -337,6 +337,11 @@ export async function dadosDisponibilidade(supabase: any, pedido: any, ctx: CtxC
     for (const [chave, valor] of Object.entries(janelaDeAgora(new Date()))) q.set(chave, valor);
     const r = await consultar(q);
     if (!r.erro && r.slots.length) { pedida = r; vagaAgora = true; }
+    else if (temDono) {
+      const daEquipe = novaConsulta('6', false);
+      daEquipe.set('data', hoje.iso);
+      pedida = agendaDaEquipe(...await Promise.all([consultar(qs), consultar(daEquipe)]));
+    }
   }
   pedida ??= await consultar(qs);
   if (pedida.erro) return { ...base, situacao: 'erro_tecnico', erro: pedida.erro };

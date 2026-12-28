@@ -51,6 +51,19 @@ export function janelaDeAgora(agora: Date): { de: string; ate: string } {
   return { de: agora.toISOString(), ate: new Date(agora.getTime() + JANELA_DE_AGORA_MIN * 60_000).toISOString() };
 }
 
+type Consulta = { slots: { inicio: string }[]; erro: string | null };
+/**
+ * Sem vaga na próxima hora, o dia de hoje da EQUIPE: os horários do dono do lead e os dos colegas numa lista só, do mais
+ * cedo para o mais tarde. No mesmo horário fica o dono. Uma das duas consultas falhou: vale a outra.
+ */
+export function agendaDaEquipe<T extends Consulta>(dono: T, equipe: T, limite = 6): T {
+  if (equipe.erro) return dono;
+  if (dono.erro) return equipe;
+  const porHora = new Map([...equipe.slots, ...dono.slots].map((s) => [Date.parse(s.inicio), s]));
+  const slots = [...porHora].sort(([a], [b]) => a - b).map(([, s]) => s).filter((_, i) => i < limite);
+  return { ...dono, slots };
+}
+
 /** O que a agenda diz para quem quer falar agora. `achou` = há vaga na próxima hora. */
 export function textoDeAgora(achou: boolean): string {
   return achou
