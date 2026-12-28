@@ -39,13 +39,16 @@ import { resultadoToolMockado, toolDeveSerMockada } from "./modoTeste.ts";
 // Guardas determinísticas da saída (despedida por motivo, canal, nome inventado, link
 // do meet). Régua de o que mora lá: vale SEMPRE e violar custa caro — ver guardas.ts.
 import {
+  alguemDoTimeAssume,
   blocoConfirmacao,
   corrigirCanal,
   DESPEDIDA_GENERICA,
   despedidaDe,
   ehDespedidaDeVerdade,
   type Encerramento,
+  INSTRUCAO_POS_PASSAGEM,
   notaDoNome,
+  PASSAGEM_PARA_O_TIME,
   temLinkDeMeet,
   tirarNomeInventado,
 } from "./guardas.ts";
@@ -613,7 +616,10 @@ export async function responderWebchat(
   for (let rodada = 0; rodada < MAX_RODADAS; rodada++) {
     const resp = await chamarAgentePrincipal({
       promptAgente,
-      contextoTemporal: encerramento ? `${contextoTemporal}\n\n${instrucaoPosPausa(produto)}` : contextoTemporal,
+      // Quem o time vai assumir (pediu ligação) não está indo embora: nada de "agradeço sua preferência".
+      contextoTemporal: encerramento
+        ? `${contextoTemporal}\n\n${alguemDoTimeAssume(encerramento) ? INSTRUCAO_POS_PASSAGEM : instrucaoPosPausa(produto)}`
+        : contextoTemporal,
       messages,
       tools: encerramento ? [] : tools,
     });
@@ -625,7 +631,9 @@ export async function responderWebchat(
       // situação (chamando a tool com o tipo/motivo certo); a frase quem escolhe é a
       // guarda. Foi assim que a despedida de quem desistiu foi parar em lead sem
       // graduação, em quem já era aluno e em quem pediu humano (q-01/q-04/q-05).
-      const despedida = despedidaDe(encerramento);
+      // Pedido de ligação não tem frase nossa: a fala é da IA, e só se ela não escrever nada sai a passagem ao time.
+      const despedida = despedidaDe(encerramento)
+        ?? (alguemDoTimeAssume(encerramento) && !textoDe(blocos) ? PASSAGEM_PARA_O_TIME : null);
       // O canal estruturado diferencia ausência de resposta de falha de conteúdo.
       // Em ambos os casos, vazio não autoriza inventar uma pergunta ao visitante.
       // A despedida de uma ação já concluída continua determinística.

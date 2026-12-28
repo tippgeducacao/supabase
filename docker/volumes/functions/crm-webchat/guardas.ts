@@ -10,7 +10,9 @@
 // ../crm-agente-sdr/ (mesmo padrão do escolaGratuita.ts, que este agente já importa de lá).
 // Reexportados aqui pra que o resto do webchat continue enxergando um lugar só.
 export type { Encerramento } from '../crm-agente-sdr/encerramento.ts';
-export { ehDespedidaDeVerdade, motivoDoEncerramento, despedidaDe, DESPEDIDA_GENERICA } from '../crm-agente-sdr/encerramento.ts';
+export {
+  alguemDoTimeAssume, ehDespedidaDeVerdade, motivoDoEncerramento, despedidaDe, DESPEDIDA_GENERICA, INSTRUCAO_POS_PASSAGEM, PASSAGEM_PARA_O_TIME,
+} from '../crm-agente-sdr/encerramento.ts';
 export { notaDoNome } from '../crm-agente-sdr/nomeDoLead.ts';
 
 // ── 1. Despedida por MOTIVO ────────────────────────────────────────────────────

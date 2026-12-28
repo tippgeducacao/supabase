@@ -9,6 +9,7 @@ import {
   temLinkDeMeet,
   tirarNomeInventado,
 } from './guardas';
+import * as PROMPTS from './prompts-webchat';
 
 // Cada teste aqui aponta pra um cenário real da rodada de 20/08/2026.
 
@@ -29,9 +30,9 @@ describe('despedida por motivo', () => {
     expect(d).toContain('desculpa a confusão');
   });
 
-  it('pedido de ligação tem texto próprio', () => {
-    expect(despedidaDe({ tool: 'pausa_ia', input: { motivo: 'Lead pediu ligação telefônica' } }))
-      .toBe('beleza, já vou te ligar.');
+  it('pedido de ligação não tem frase pronta, nem na despedida nem no prompt', () => {
+    expect(despedidaDe({ tool: 'pausa_ia', input: { motivo: 'Lead pediu ligação telefônica' } })).toBeNull();
+    for (const [nome, texto] of Object.entries(PROMPTS)) if (typeof texto === 'string') expect(texto, nome).not.toMatch(/vou te ligar/i);
   });
 
   it('desinteresse de verdade mantém a despedida antiga (q-07 passou)', () => {
@@ -68,7 +69,6 @@ describe('despedida por motivo', () => {
 
 describe('nem toda pausa é adeus', () => {
   // Medido no WhatsApp em 20/08: o convite da Escola grudou em 6 de 7 pedidos de ligação.
-  // "beleza já vou te ligar" seguido de "antes de te deixar ir" se contradiz.
   it('quem pediu ligação NÃO está indo embora', () => {
     expect(ehDespedidaDeVerdade({ tool: 'pausa_ia', input: { motivo: 'Lead pediu ligação telefônica' } })).toBe(false);
   });

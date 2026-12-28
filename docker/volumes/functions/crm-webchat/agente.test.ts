@@ -229,6 +229,17 @@ describe('responderWebchat: encerramento completo', () => {
     expect(mocks.principal).toHaveBeenCalledTimes(2);
   });
 
+  it('pedido de ligação: a IA responde ao que a pessoa disse, sem despedida; sem texto dela, passa para o time', async () => {
+    const resposta = await rodar('pausa_ia', { motivo: 'Lead pediu ligação às 19h30' });
+    expect(resposta.chunks).toEqual(['seguimos por aqui.']);
+    const contexto = mocks.principal.mock.calls[1][0].contextoTemporal;
+    expect(contexto).toContain('Isto NÃO é despedida');
+    expect(contexto).not.toContain(LINK_ESCOLA_GRATUITA);
+
+    mocks.principal.mockResolvedValue({ content: [], stop_reason: 'end_turn', canal_resposta: { motivo: 'silencio_explicito' } });
+    expect((await rodar('pausa_ia', { motivo: 'Lead pediu ligação' })).chunks).toEqual(['claro, já te passo pra alguém do time aqui.']);
+  });
+
   it('desinteresse na pós recebe despedida e biblioteca gratuita', async () => {
     const resposta = await rodar('pausa_ia', { motivo: 'Lead demonstrou desinteresse' });
     expect(resposta.chunks[0]).toContain('agradeço sua preferência');
