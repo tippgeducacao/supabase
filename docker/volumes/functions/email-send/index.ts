@@ -338,7 +338,7 @@ Deno.serve(async (req) => {
     if (ehCampanha) {
       const { data: travado, error: erroTrava } = await supabaseAdmin.rpc("crm_nutricao_trava", {
         p_canal: "email", p_lead_id: null, p_email: payload.destinatario_email,
-        p_telefone: null, p_contexto: payload.contexto_tipo,
+        p_telefone: null, p_contexto: payload.contexto_tipo, p_template_id: templateId,
       });
       if (erroTrava) console.error("email-send: trava da nutrição falhou", erroTrava.message);
       else if (travado) {

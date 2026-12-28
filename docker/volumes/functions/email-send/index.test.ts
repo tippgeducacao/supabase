@@ -181,7 +181,8 @@ describe("email-send integrado ao Resend", () => {
   it("trava da nutrição ligada impede o envio de campanha (17/12/2026)", async () => {
     trava = { data: "parado", error: null };
     expect(await (await atender(requisicao())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "nutricao_parado" });
-    expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_canal: "email", p_email: "aluno@exemplo.com" })]);
+    // O modelo vai junto: o lembrete de pagamento da matrícula fica fora do teto (28/12/2026).
+    expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_canal: "email", p_email: "aluno@exemplo.com", p_template_id: "tpl-1" })]);
     expect(fetcher).not.toHaveBeenCalled();
     expect(insercoes).toBe(0);
   });
