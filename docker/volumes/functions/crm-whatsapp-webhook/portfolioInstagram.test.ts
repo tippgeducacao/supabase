@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ehRecusaDoRecibo, IG_AVISO_FORA_DO_PRAZO, IG_PORTFOLIO_URL, IG_WA_ACCOUNT_ID } from '../_shared/igWhatsapp';
+import { ehRecusaDoRecibo, IG_AVISO_FORA_DO_PRAZO, IG_WA_ACCOUNT_ID } from '../_shared/igWhatsapp';
 import { jidsDoLead, prepararPortfolioInstagram } from './portfolioInstagram';
 
 // Banco simulado: só o que o módulo toca (a RPC, a memória do agente e a devolução).
+const URL_DO_PORTFOLIO = 'https://exemplo.test/portfolio.pdf';
 function banco(pendencia: Record<string, unknown> | null, erroRpc: string | null = null, jaNoAgente = false) {
   const escritas: { tabela: string; op: string; payload: any; filtros: Record<string, unknown> }[] = [];
   const admin = {
@@ -15,8 +16,10 @@ function banco(pendencia: Record<string, unknown> | null, erroRpc: string | null
       q.in = (k: string, v: unknown) => { q.filtros[k] = v; return q; };
       q.select = () => { q.op = 'select'; return q; };
       q.limit = () => q;
+      q.order = () => q;
       q.maybeSingle = async () => ({
-        data: tabela === 'leads' ? { nome: 'Jucileia Sousa' } : tabela === 'ig_conversa_ia' ? { area: 'agronomia' } : null,
+        data: tabela === 'leads' ? { nome: 'Jucileia Sousa' } : tabela === 'ig_conversa_ia' ? { area: 'agronomia' }
+          : tabela === 'crm_materiais_pos' ? { url: URL_DO_PORTFOLIO } : null,
         error: null,
       });
       q.upsert = async (payload: any, opcoes: any) => { escritas.push({ tabela, op: 'upsert', payload, filtros: opcoes }); return { error: null }; };
@@ -167,7 +170,7 @@ describe('portfólio do Instagram: a 1ª resposta no WhatsApp leva o PDF', () =>
     await envio;
     expect(enviar).toHaveBeenCalledWith(expect.objectContaining({
       wa_account_id: IG_WA_ACCOUNT_ID, telefone: '5546999882268', tipo: 'document',
-      anexo_url: IG_PORTFOLIO_URL, mime_type: 'application/pdf', lead_id: 'lead-1', oportunidade_id: 'op-1',
+      anexo_url: URL_DO_PORTFOLIO, mime_type: 'application/pdf', lead_id: 'lead-1', oportunidade_id: 'op-1',
     }));
     expect(escritas.filter((w) => w.tabela === 'ig_conversa_ia')).toEqual([]);
   });

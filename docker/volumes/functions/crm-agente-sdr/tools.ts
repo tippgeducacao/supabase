@@ -1776,7 +1776,7 @@ export async function executarTool(
           }
         }
         let retorno: Record<string, unknown>;
-        if (ehPortfolio) retorno = await enviarPortfolio(ctx, id);
+        if (ehPortfolio) retorno = await enviarPortfolio(supabase, ctx, id);
         else {
           try { retorno = await enviaInformacoes(supabase, input ?? {}, ctx, id); }
           catch {

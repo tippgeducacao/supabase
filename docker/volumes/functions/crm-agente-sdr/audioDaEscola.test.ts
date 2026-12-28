@@ -76,7 +76,7 @@ describe('áudio do lead da Escola (21/12/2026)', () => {
   it('na rodada: áudio, depois portfólio, depois a pergunta', () => {
     const fonte = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
     const iAudio = fonte.indexOf('if (aberturaDaEscola) await audioDaEscola();');
-    const iPortfolio = fonte.indexOf("await enviarPortfolio(ctx, aberturaDaEscola ? 'portfolio-escola'");
+    const iPortfolio = fonte.indexOf("await enviarPortfolio(supabase, ctx, aberturaDaEscola ? 'portfolio-escola'");
     const iPergunta = fonte.indexOf('falaDepoisDoPortfolioSemPos(ctx)', iPortfolio);
     expect(iAudio).toBeGreaterThan(0);
     expect(iPortfolio).toBeGreaterThan(iAudio);

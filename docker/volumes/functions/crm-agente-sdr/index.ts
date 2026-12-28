@@ -1325,7 +1325,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   if (aberturaDaEscola || (ctx.semPosDefinida && !ctx.leadDaEscola && !recusouAbertura && !portfolioJaFoi)) {
     // O áudio da Escola vai antes do portfólio (audioDaEscola.ts); sem áudio, o portfólio sai do mesmo jeito.
     if (aberturaDaEscola) await audioDaEscola();
-    const envio = await enviarPortfolio(ctx, aberturaDaEscola ? 'portfolio-escola' : 'portfolio-indicacao');
+    const envio = await enviarPortfolio(supabase, ctx, aberturaDaEscola ? 'portfolio-escola' : 'portfolio-indicacao');
     tel.registrar(aberturaDaEscola ? 'abertura_da_escola' : 'portfolio_indicacao', { enviado: envio.portfolio_enviado === true });
     if (envio.portfolio_enviado !== true) notaDoLink = undefined;
     else if (!notaDoLink) {

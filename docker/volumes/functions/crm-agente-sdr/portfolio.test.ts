@@ -18,20 +18,51 @@ beforeAll(async () => {
 // Aula MVP (28/09/2026): o portfólio sai de verdade pelo WhatsApp e a formação vem antes.
 const ctx = { remotejid: '5546988166051@s.whatsapp.net', telefone: '5546988166051', waAccountId: 'conta-1', leadId: 'lead-1', oportunidadeId: null };
 
+const URL_CADASTRADA = 'https://exemplo.test/materiais-comerciais/Portfolio_do_mes.pdf';
+/** O cadastro de materiais: a linha do portfólio, ou nenhuma. */
+function banco(url: string | null = URL_CADASTRADA) {
+  const filtros: Record<string, unknown> = {};
+  const q: any = { filtros };
+  for (const m of ['select', 'order', 'limit']) q[m] = () => q;
+  q.eq = (k: string, v: unknown) => { filtros[k] = v; return q; };
+  q.maybeSingle = async () => ({ data: url ? { url } : null, error: null });
+  return { filtros, from: vi.fn(() => q) };
+}
+
 describe('envio do portfólio', () => {
+  // 17/12 e 24/12/2026: o PDF trocou de nome no bucket e o endereço fixo no código ficou morto.
+  it('o endereço vem do cadastro de materiais, nunca do código', async () => {
+    const enviar = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+    const db = banco('https://exemplo.test/outro.pdf');
+    await enviarPortfolio(db as any, ctx as any, 'tu_6', enviar as any);
+    expect(db.from).toHaveBeenCalledWith('crm_materiais_pos');
+    expect(db.filtros).toEqual({ tipo: 'portfolio', ativo: true });
+    expect(JSON.parse((enviar.mock.calls[0] as any[])[1].body).anexo_url).toBe('https://exemplo.test/outro.pdf');
+    for (const arquivo of ['../_shared/igWhatsapp.ts', './portfolio.ts', '../crm-whatsapp-webhook/portfolioInstagram.ts']) {
+      expect(readFileSync(new URL(arquivo, import.meta.url), 'utf8')).not.toMatch(/materiais-comerciais\/[^`\s]*\.pdf/i);
+    }
+  });
+
+  it('sem portfólio cadastrado não manda nada nem diz que mandou', async () => {
+    const enviar = vi.fn();
+    const r = await enviarPortfolio(banco(null) as any, ctx as any, 'tu_7', enviar as any);
+    expect(enviar).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ portfolio_enviado: false, status: 'falhou' });
+  });
+
   it('manda o PDF como documento pela conta da conversa e devolve a frase exata', async () => {
     const enviar = vi.fn(async () => new Response(JSON.stringify({ success: true, wa_message_id: 'wamid.1' }), { status: 200 }));
-    const r = await enviarPortfolio(ctx as any, 'tu_1', enviar as any);
+    const r = await enviarPortfolio(banco() as any, ctx as any, 'tu_1', enviar as any);
     const corpo = JSON.parse((enviar.mock.calls[0] as any[])[1].body);
     expect(corpo).toMatchObject({ telefone: '5546988166051', tipo: 'document', mime_type: 'application/pdf', wa_account_id: 'conta-1' });
-    expect(String(corpo.anexo_url)).toMatch(/PORTIFOLIO_ATUALIZADO\.pdf$/);
+    expect(corpo.anexo_url).toBe(URL_CADASTRADA);
     expect(r).toMatchObject({ id: 'tu_1', portfolio_enviado: true });
     expect(String(r.resultado)).toContain(FALA_DEPOIS_DO_PORTFOLIO);
   });
 
   it('falha no envio não vira "te enviei"', async () => {
     const enviar = vi.fn(async () => new Response('erro', { status: 500 }));
-    const r = await enviarPortfolio(ctx as any, 'tu_2', enviar as any);
+    const r = await enviarPortfolio(banco() as any, ctx as any, 'tu_2', enviar as any);
     expect(r).toMatchObject({ portfolio_enviado: false, status: 'falhou' });
     expect(String(r.resultado)).toContain('NÃO foi enviado');
   });
@@ -39,11 +70,11 @@ describe('envio do portfólio', () => {
   // "Não tenho o portfólio completo para enviar agora": isso não pode (Gustavo, 23/12/2026). O áudio da Escola promete o PDF.
   it('lead da Escola que já tem pós: o portfólio sai e a conversa segue, sem recomeçar pela escolha da pós', async () => {
     const enviar = vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
-    const comPos = await enviarPortfolio({ ...ctx, leadDaEscola: true } as any, 'tu_4', enviar as any);
+    const comPos = await enviarPortfolio(banco() as any, { ...ctx, leadDaEscola: true } as any, 'tu_4', enviar as any);
     expect(comPos).toMatchObject({ portfolio_enviado: true });
     expect(String(comPos.resultado)).toContain('siga de onde a conversa estava');
     expect(String(comPos.resultado)).not.toContain('qual delas mais chama');
-    const semPos = await enviarPortfolio({ ...ctx, leadDaEscola: true, semPosDefinida: true } as any, 'tu_5', enviar as any);
+    const semPos = await enviarPortfolio(banco() as any, { ...ctx, leadDaEscola: true, semPosDefinida: true } as any, 'tu_5', enviar as any);
     expect(String(semPos.resultado)).toContain('qual delas mais chama a sua atenção?');
   });
   it('lead da Escola: a IA sabe que pode mandar, e a trava da graduação não segura o portfólio', () => {
@@ -54,7 +85,7 @@ describe('envio do portfólio', () => {
 
   it('no webchat não tenta mandar PDF', async () => {
     const enviar = vi.fn();
-    const r = await enviarPortfolio({ ...ctx, canal: 'webchat' } as any, 'tu_3', enviar as any);
+    const r = await enviarPortfolio(banco() as any, { ...ctx, canal: 'webchat' } as any, 'tu_3', enviar as any);
     expect(enviar).not.toHaveBeenCalled();
     expect(r.portfolio_enviado).toBe(false);
   });

@@ -3,11 +3,12 @@
 // O roteiro da aula sempre mandou chamar envia_informacoes com conteudo="portfolio", mas o
 // executor real não tinha esse conteúdo (só o simulador fingia o envio) e o enum da tool nem
 // aceitava o valor. Agora o PDF sai de verdade, pela conta da conversa, como documento — o
-// MESMO arquivo que o Instagram já manda (_shared/igWhatsapp.ts). A formação é confirmada
+// MESMO arquivo que o Instagram já manda (_shared/materialPortfolio.ts). A formação é confirmada
 // antes (regra do Gustavo): no canário pela trava da ficha, como o cronograma; no Claude pelo
 // roteiro ("a troca" da seção CRONOGRAMA).
 
-import { IG_PORTFOLIO_ARQUIVO, IG_PORTFOLIO_URL } from '../_shared/igWhatsapp.ts';
+import { IG_PORTFOLIO_ARQUIVO } from '../_shared/igWhatsapp.ts';
+import { urlDoPortfolio } from '../_shared/materialPortfolio.ts';
 import type { CtxConversa } from './tools.ts';
 import { FALA_DEPOIS_DO_PORTFOLIO_CADASTRO, FALA_DEPOIS_DO_PORTFOLIO_INDICACAO } from './indicacaoPortfolio.ts';
 import { falaComQuemIndicou } from './quemIndicou.ts';
@@ -73,12 +74,13 @@ export function resultadoPortfolio(id: string, envio: EnvioPortfolio, fala: stri
   };
 }
 
-export async function enviarPortfolio(ctx: CtxConversa, id: string, enviar: typeof fetch = fetch): Promise<Record<string, unknown>> {
+export async function enviarPortfolio(supabase: any, ctx: CtxConversa, id: string, enviar: typeof fetch = fetch): Promise<Record<string, unknown>> {
   if (ctx.canal === 'webchat') {
     return { id, portfolio_enviado: false, resultado: 'O portfólio em PDF só sai pelo WhatsApp. Pergunte em qual área ele gostaria de se especializar.' };
   }
   let envio: EnvioPortfolio;
   try {
+    const anexoUrl = await urlDoPortfolio(supabase);
     const res = await enviar(SEND_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${SERVICE_ROLE}`, 'Content-Type': 'application/json' },
@@ -86,7 +88,7 @@ export async function enviarPortfolio(ctx: CtxConversa, id: string, enviar: type
         telefone: ctx.telefone,
         tipo: 'document',
         origem: 'ia',
-        anexo_url: IG_PORTFOLIO_URL,
+        anexo_url: anexoUrl,
         filename: IG_PORTFOLIO_ARQUIVO,
         mime_type: 'application/pdf',
         conteudo: LEGENDA_PORTFOLIO,

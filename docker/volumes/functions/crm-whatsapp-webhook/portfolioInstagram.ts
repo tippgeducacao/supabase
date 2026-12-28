@@ -19,12 +19,12 @@ import {
   IG_AVISO_FORA_DO_PRAZO,
   IG_PORTFOLIO_ARQUIVO,
   IG_PORTFOLIO_LEGENDA,
-  IG_PORTFOLIO_URL,
   IG_WA_CONTAS_PORTFOLIO,
   ehRecusaDoRecibo,
   mesesAteFormatura,
   notaParaOAgente,
 } from "../_shared/igWhatsapp.ts";
+import { urlDoPortfolio } from "../_shared/materialPortfolio.ts";
 
 export type Pendencia = {
   conta_id: string;
@@ -157,7 +157,7 @@ export async function prepararPortfolioInstagram(admin: any, e: Entrada): Promis
         wa_account_id: e.accountId,
         telefone: e.telefone,
         tipo: "document",
-        anexo_url: IG_PORTFOLIO_URL,
+        anexo_url: await urlDoPortfolio(admin),
         filename: IG_PORTFOLIO_ARQUIVO,
         mime_type: "application/pdf",
         conteudo: IG_PORTFOLIO_LEGENDA,
