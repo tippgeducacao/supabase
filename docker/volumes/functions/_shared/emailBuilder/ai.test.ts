@@ -95,7 +95,8 @@ describe("documentos de IA seguros para o construtor de e-mails", () => {
     const { html } = compilarDocumento(doc, { dados: { contato: { nome: ataque } } });
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<script>");
-    const imagens = html.match(/<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi) ?? [];
+    // As logos da moldura (classe logo-*) não são do documento.
+    const imagens = (html.match(/<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi) ?? []).filter((i) => !/class="logo-/.test(i));
     expect(imagens).toHaveLength(1);
     // O texto do ataque dentro do alt escapado não é um atributo executável.
     expect(imagens[0].replace(/"[^"]*"|'[^']*'/g, '""')).not.toMatch(/\sonerror=/i);

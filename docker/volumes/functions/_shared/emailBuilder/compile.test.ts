@@ -7,7 +7,7 @@
  * senão a próxima refatoração a desfaz sem ninguém perceber.
  */
 import { describe, expect, it } from "vitest";
-import { compilarDocumento, gerarTextoSimples } from "./compile.ts";
+import { compilarDocumento as compilarComMoldura, gerarTextoSimples, type OpcoesCompilacao } from "./compile.ts";
 import { docVazio, type Bloco, type DocumentoEmail, type Linha } from "./types.ts";
 
 function linha(blocos: Bloco[], extra: Partial<Linha> = {}): Linha {
@@ -17,6 +17,16 @@ function doc(blocos: Bloco[], extra: Partial<DocumentoEmail> = {}): DocumentoEma
   return { ...docVazio("Teste"), linhas: [linha(blocos)], ...extra };
 }
 const TEXTO: Bloco = { id: "b1", tipo: "texto", props: { texto: "Olá mundo" } };
+
+/**
+ * Esta suíte confere os BLOCOS. As logos da moldura (24/12/2026) vêm antes de qualquer
+ * imagem de bloco e confundiriam os `match(/<img…/)`; aqui elas saem. A moldura tem a
+ * suíte própria em `moldura.test.ts`.
+ */
+function compilarDocumento(d: DocumentoEmail, o?: OpcoesCompilacao) {
+  const r = compilarComMoldura(d, o);
+  return { ...r, html: r.html.replace(/<img[^>]*class="logo-(?:marca|produto|branca)"[^>]*\/>/g, "") };
+}
 
 describe("estrutura do documento HTML", () => {
   it("usa tabela em vez de flex/grid — Outlook renderiza com o motor do Word", () => {
@@ -121,7 +131,7 @@ describe("overrides de mobile", () => {
 
   it("documento sem override não polui a media query", () => {
     const { html } = compilarDocumento(doc([TEXTO]));
-    expect(html).not.toContain("!important;padding");
+    expect(html).not.toMatch(/\.bl-[\w-]+[^{]*\{[^}]*!important/);
     expect(html).not.toMatch(/\.bl-b1\{/);
   });
 });
@@ -329,7 +339,8 @@ describe("descadastro e conformidade", () => {
       descadastroUrl: "https://api.exemplo.com/sair?t=abc",
     });
     expect(html).toContain("https://api.exemplo.com/sair?t=abc");
-    expect(html).toContain("Descadastrar");
+    // Desde a moldura A (24/12/2026) o link mora no rodapé dela, com o texto da marca.
+    expect(html).toContain("Não quero mais receber");
   });
 
   it("AVISA quando o documento sai sem descadastro — exigência de LGPD/CAN-SPAM", () => {

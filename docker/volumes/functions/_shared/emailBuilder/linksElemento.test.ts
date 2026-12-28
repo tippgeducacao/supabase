@@ -118,7 +118,8 @@ describe("o compilador marca cada <a> com o tipo do elemento", () => {
     ]));
     const { chamadas, rastrear } = espiao();
     await envolverCliquesNoHtml(html, rastrear);
-    expect(chamadas.map((c) => `${c.info.elemento}:${c.info.rotulo}`).sort()).toEqual(
+    // Os links da moldura (logo do topo, Política, descadastro) não são elemento de bloco.
+    expect(chamadas.filter((c) => c.href.startsWith("https://x.com/")).map((c) => `${c.info.elemento}:${c.info.rotulo}`).sort()).toEqual(
       ["botao:Matricule-se", "imagem:Banner", "link:Regulamento"]);
   });
 });

@@ -34,6 +34,8 @@ import {
 } from "./types.ts";
 import { escaparHtml, renderizarTags } from "./mergeTags.ts";
 import { type OpcoesLink, prepararHref } from "./links.ts";
+import { COR_BOTAO_MOLDURA, CSS_MOBILE_MOLDURA, ehModeloPodcast, type OpcoesMoldura, rodapeMoldura, rodapeTextoMoldura, topoMoldura } from "./moldura.ts";
+import { ID_LINHA_LOGO_TOPO_EMAIL, PREFIXO_LOGO_TOPO_EMAIL } from "./logoTopo.ts";
 
 export interface OpcoesCompilacao extends OpcoesLink {
   /** Dados para resolver as merge tags. Ausente = mantém as tags (modo template). */
@@ -46,6 +48,11 @@ export interface OpcoesCompilacao extends OpcoesLink {
   descadastroTexto?: string;
   /** Minificar o HTML final. */
   minificar?: boolean;
+  /** `email_templates.uso`: "marketing" põe o descadastro (`{{descadastro_url}}`) no
+   *  rodapé da moldura; transacional sai sem (regra de `conhecimento/email.md`). */
+  uso?: string | null;
+  /** Nome da pasta do modelo (tela de Templates). Pasta "Podcast" = sem moldura. */
+  pasta?: string | null;
 }
 
 // ------------------------------------------------------------------ utilidades
@@ -161,11 +168,13 @@ function compilarTexto(b: Bloco, g: GlobaisDoc, o: OpcoesCompilacao): string {
   return `<div style="${estilo}">${conteudo}</div>`;
 }
 
-function compilarBotao(b: Bloco, g: GlobaisDoc, o: OpcoesCompilacao): string {
+function compilarBotao(b: Bloco, g: GlobaisDoc, o: OpcoesInternas): string {
   const e = b.estilo ?? {};
   const href = prepararHref(txt(b.props.href, o, false), o);
-  const corFundo = e.corFundo ?? g.corLink;
-  const raio = e.raio ?? 6;
+  // Botão sem cor escolhida segue a moldura: teal, canto 12px (24/12/2026). Podcast
+  // ainda fora da moldura mantém o botão de antes (cor do link, canto 6px).
+  const corFundo = e.corFundo ?? (o.semMoldura ? g.corLink : COR_BOTAO_MOLDURA);
+  const raio = e.raio ?? (o.semMoldura ? 6 : 12);
   const p = e.padding ?? { topo: 12, direita: 24, baixo: 12, esquerda: 24 };
 
   // O botão é uma TABELA: padding em <a> é ignorado pelo Outlook, e <button> não
@@ -623,6 +632,7 @@ function estiloCabecalho(g: GlobaisDoc, doc: DocumentoEmail): string {
       /* Empilha as colunas: display:block numa <td> só funciona com width forçada.
          Só as colunas de linha que optam por empilhar recebem a classe. */
       .coluna{display:block!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important}
+      ${CSS_MOBILE_MOLDURA}
       /* Overrides por bloco vindos do modo mobile do construtor. */
       ${regrasMobile(doc)}
     }
@@ -710,9 +720,10 @@ function conferir(doc: DocumentoEmail, o: OpcoesCompilacao, bytes: number): stri
 
 export function compilarDocumento(
   doc: DocumentoEmail,
-  opcoes: OpcoesCompilacao = {},
+  opcoesEntrada: OpcoesCompilacao = {},
 ): ResultadoCompilacao {
   const g = { ...GLOBAIS_PADRAO, ...(doc.globais ?? {}) };
+  const opcoes = comSemMoldura(doc, opcoesEntrada);
 
   // Linha com fundo sangrado sai FORA do container central (ela é o container dela),
   // mas NA ORDEM em que foi escrita. Antes as sangradas eram acumuladas numa lista à
@@ -732,6 +743,7 @@ export function compilarDocumento(
     acumulado = [];
   };
   for (const l of doc.linhas ?? []) {
+    if (!opcoes.semMoldura && ehFaixaLogoAntiga(l)) continue;
     const out = compilarLinha(l, g, opcoes);
     if (!out) continue;
     if (l.corFundoExterna) { fecharContainer(); partes.push(out); continue; }
@@ -751,18 +763,12 @@ export function compilarDocumento(
     ? `<img${attr("src", opcoes.pixelUrl)} width="1" height="1" alt="" style="display:none;border:0" />`
     : "";
 
-  // Descadastro é OBRIGATÓRIO no disparo em massa (LGPD/CAN-SPAM e exigência de
-  // Gmail/Yahoo para remetente de volume). Fica no rodapé, dentro do container.
-  const rodape = opcoes.descadastroUrl
-    ? `<table role="presentation" border="0" cellpadding="0" cellspacing="0" class="container" width="${g.larguraContainer}" style="${css([["width", px(g.larguraContainer)], ["max-width", px(g.larguraContainer)]])}"><tr><td style="${css([
-      ["padding", "16px 24px"],
-      ["font-family", g.fonte],
-      ["font-size", "12px"],
-      ["line-height", "1.5"],
-      ["color", "#71717a"],
-      ["text-align", "center"],
-    ])}"><a${attr("href", opcoes.descadastroUrl)} style="${css([["color", "#71717a"], ["text-decoration", "underline"]])}">${esc(opcoes.descadastroTexto ?? "Descadastrar deste tipo de e-mail")}</a></td></tr></table>`
-    : "";
+  // Moldura variante A (24/12/2026): topo e rodapé fixos em volta dos blocos. O
+  // descadastro (obrigatório no disparo em massa: LGPD/CAN-SPAM, Gmail/Yahoo) agora mora
+  // no rodapé dela, e só em marketing; aviso transacional vai sem.
+  const molde = opcoesMoldura(doc, opcoes);
+  const topo = opcoes.semMoldura ? "" : topoMoldura(g);
+  const rodape = opcoes.semMoldura ? rodapeSemMoldura(g, opcoes) : rodapeMoldura(g, molde);
 
   const html = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" lang="pt-BR">
@@ -789,6 +795,7 @@ ${preheader}
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="${css([["background-color", g.corFundoPagina]])}">
 <tr><td align="center" style="${css([["padding", "24px 8px"]])}">
 <!--[if mso]><table role="presentation" border="0" cellpadding="0" cellspacing="0" width="${g.larguraContainer}"><tr><td><![endif]-->
+${topo}
 ${corpoContainer}
 ${rodape}
 <!--[if mso]></td></tr></table><![endif]-->
@@ -806,6 +813,43 @@ ${pixel}
     avisos: conferir(doc, opcoes, bytes),
     bytes,
   };
+}
+
+/**
+ * A faixa do logo que o construtor punha no topo desde 22/09/2026 (`logoTopo.ts`). Com a
+ * moldura a PPGVET já abre o e-mail; manter a faixa mostraria o logo duas vezes.
+ * Reconhece pelo id da linha ou por uma linha cujo único bloco é aquele logo.
+ */
+function ehFaixaLogoAntiga(l: Linha): boolean {
+  if (l.id === ID_LINHA_LOGO_TOPO_EMAIL) return true;
+  const blocos = l.colunas.flatMap((c) => c.blocos);
+  return blocos.length === 1 && String(blocos[0].props.src ?? "").includes(PREFIXO_LOGO_TOPO_EMAIL);
+}
+
+type OpcoesInternas = OpcoesCompilacao & { semMoldura?: boolean };
+
+function comSemMoldura(doc: DocumentoEmail, o: OpcoesCompilacao): OpcoesInternas {
+  return { ...o, semMoldura: ehModeloPodcast(doc.nome, o.pasta) };
+}
+
+/** Rodapé de antes da moldura (só o descadastro, quando há): o dos podcasts por enquanto. */
+function rodapeSemMoldura(g: GlobaisDoc, o: OpcoesCompilacao): string {
+  return o.descadastroUrl
+    ? `<table role="presentation" border="0" cellpadding="0" cellspacing="0" class="container" width="${g.larguraContainer}" style="${css([["width", px(g.larguraContainer)], ["max-width", px(g.larguraContainer)]])}"><tr><td style="${css([
+      ["padding", "16px 24px"],
+      ["font-family", g.fonte],
+      ["font-size", "12px"],
+      ["line-height", "1.5"],
+      ["color", "#71717a"],
+      ["text-align", "center"],
+    ])}"><a${attr("href", o.descadastroUrl)} style="${css([["color", "#71717a"], ["text-decoration", "underline"]])}">${esc(o.descadastroTexto ?? "Descadastrar deste tipo de e-mail")}</a></td></tr></table>`
+    : "";
+}
+
+/** O documento já põe `{{descadastro_url}}` num bloco? Então o rodapé não repete o link. */
+function opcoesMoldura(doc: DocumentoEmail, o: OpcoesCompilacao): OpcoesMoldura {
+  const docJaTemDescadastro = /\{\{\s*descadastro_url\s*\}\}/.test(JSON.stringify(doc.linhas ?? []));
+  return { descadastroUrl: o.descadastroUrl, descadastroTexto: o.descadastroTexto, uso: o.uso, docJaTemDescadastro };
 }
 
 /** Minificação conservadora: NÃO mexe dentro de condicional do Outlook. */
@@ -870,8 +914,10 @@ export function gerarTextoSimples(doc: DocumentoEmail, opcoes: OpcoesCompilacao 
     }
   }
 
-  if (opcoes.descadastroUrl) {
-    partes.push("", `${opcoes.descadastroTexto ?? "Descadastrar"}: ${opcoes.descadastroUrl}`);
+  if (comSemMoldura(doc, opcoes).semMoldura) {
+    if (opcoes.descadastroUrl) partes.push("", `${opcoes.descadastroTexto ?? "Descadastrar"}: ${opcoes.descadastroUrl}`);
+  } else {
+    partes.push("", rodapeTextoMoldura({ ...GLOBAIS_PADRAO, ...(doc.globais ?? {}) }, opcoesMoldura(doc, opcoes)));
   }
   return partes.filter((p) => p !== undefined).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

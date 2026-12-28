@@ -170,3 +170,12 @@ describe("links: rastreamento de clique", () => {
     expect(r).toContain('href="mailto:a@b.com"');
   });
 });
+
+import { ajustarSaudacaoSemNome } from "./mergeTags.ts";
+describe("ajustarSaudacaoSemNome", () => {
+  it("tira a vírgula órfã quando o nome vem vazio", () => {
+    expect(ajustarSaudacaoSemNome("Olá, !")).toBe("Olá!");
+    expect(ajustarSaudacaoSemNome("Oi, , tudo bem?")).toBe("Oi, tudo bem?");
+    expect(ajustarSaudacaoSemNome("Olá, Maria!")).toBe("Olá, Maria!");
+  });
+});

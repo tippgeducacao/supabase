@@ -154,16 +154,27 @@ export interface GlobaisDoc {
   alturaLinha: number | string;
   paddingPadrao: Espacamento;
   breakpointMobile: number;
+  /** Moldura variante A (24/12/2026, `moldura.ts`). Ausente = PPGVET, sem produto e o
+   *  motivo padrão. Opcionais de propósito: documento salvo antes continua válido. */
+  marca?: MarcaEmail;
+  /** Logo do produto no canto direito do topo (podcast, Escola, Academy). */
+  produto?: ProdutoEmail | "";
+  /** "Você recebeu porque…" do rodapé. Vazio = o texto padrão do produto/marca. */
+  motivo?: string;
 }
 
 export const GLOBAIS_PADRAO: GlobaisDoc = {
   // 600px é o consenso histórico: cabe no painel de leitura do Outlook sem cortar.
   larguraContainer: 600,
+  // Cores da moldura variante A (24/12/2026). Só valem para documento NOVO: o salvo
+  // carrega os globais dele inteiros, então os modelos existentes não mudam de cor.
+  // A fonte fica Arial: é a reserva da Montserrat da moldura (cliente de e-mail não
+  // baixa webfont) e é a que o catálogo fechado da IA e do construtor aceita.
   fonte: "Arial, Helvetica, sans-serif",
   corFundo: "#ffffff",
-  corFundoPagina: "#f4f4f5",
-  corTexto: "#18181b",
-  corLink: "#7c3aed",
+  corFundoPagina: "#f4f1f5",
+  corTexto: "#3d3541",
+  corLink: "#c2459b",
   tamanhoFonte: 16,
   alturaLinha: 1.5,
   paddingPadrao: { topo: 12, direita: 24, baixo: 12, esquerda: 24 },
@@ -171,6 +182,7 @@ export const GLOBAIS_PADRAO: GlobaisDoc = {
 };
 
 import type { SnapshotFontesEmailIA } from "./aiFontes.ts";
+import type { MarcaEmail, ProdutoEmail } from "./moldura.ts";
 
 export interface DocumentoEmail {
   versao: number;

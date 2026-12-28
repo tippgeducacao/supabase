@@ -3,6 +3,7 @@
 // senha). Token, hash e origem são os mesmos do Portal da IES (iesPortal.ts). Ver docs/Embaixadores.md.
 export { emailValido, hashToken, novoToken, origemDoPortal } from "./iesPortal.ts";
 import { emailDoPagamento } from "./embNotaFiscal.ts";
+import { emailCurtoNaMoldura } from "./emailBuilder/naMoldura.ts";
 
 /** Convite pessoal 7 dias; nova senha 1 hora; confirmar e-mail 7 dias. */
 export const VALIDADE_CONVITE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -25,35 +26,42 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function emailDoEmbaixador(p: { nome: string; link: string; motivo: MotivoEmail }) {
-  const textos: Record<MotivoEmail, { assunto: string; corpo: string; botao: string; validade: string }> = {
+  // Texto revisado e moldura A em 24/12/2026 (assunto até ~50 caracteres, sem travessão).
+  const textos: Record<MotivoEmail, { assunto: string; titulo: string; corpo: string; botao: string; validade: string; motivo: string }> = {
     convite: {
       assunto: "Seu convite para o Programa de Embaixadores PPGVET",
-      corpo: "A PPGVET Educação convidou você para o <strong>Programa de Embaixadores</strong>. Pelo link abaixo você preenche o seu cadastro, com a foto e a história que vão para a sua página, e cria a senha do seu painel.",
+      titulo: "Seu convite para o Programa de Embaixadores",
+      corpo: "A PPGVET Educação convidou você para o <strong>Programa de Embaixadores</strong>. Pelo link abaixo, você preenche o seu cadastro, com a foto e a história que vão para a sua página, e cria a senha do seu painel.",
       botao: "Fazer meu cadastro",
       validade: "O link vale por 7 dias.",
+      motivo: "Você recebeu porque a PPGVET convidou você para o Programa de Embaixadores.",
     },
     nova_senha: {
       assunto: "Crie uma nova senha do Painel do Embaixador",
+      titulo: "Crie uma nova senha",
       corpo: "Recebemos um pedido para criar uma nova senha do Painel do Embaixador PPGVET.",
       botao: "Criar nova senha",
       validade: "O link vale por 1 hora.",
+      motivo: "Você recebeu porque pediram uma nova senha do Painel do Embaixador para este e-mail.",
     },
     confirmar_email: {
-      assunto: "Confirme o seu e-mail — Programa de Embaixadores PPGVET",
-      corpo: "Recebemos o seu cadastro no <strong>Programa de Embaixadores PPGVET</strong>. Confirme o seu e-mail pelo link abaixo. Depois a equipe do programa segue com o contrato e a sua página.",
+      assunto: "Confirme o seu e-mail de embaixador PPGVET",
+      titulo: "Confirme o seu e-mail",
+      corpo: "Recebemos o seu cadastro no <strong>Programa de Embaixadores PPGVET</strong>. Confirme o seu e-mail pelo link abaixo. Depois disso, a equipe do programa segue com o contrato e a sua página.",
       botao: "Confirmar meu e-mail",
       validade: "O link vale por 7 dias.",
+      motivo: "Você recebeu porque se cadastrou no Programa de Embaixadores PPGVET.",
     },
   };
   const t = textos[p.motivo];
-  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;color:#1f2937;line-height:1.55;max-width:520px">
-  <p style="margin:0 0 12px">Olá, ${esc(p.nome)}.</p>
-  <p style="margin:0 0 12px">${t.corpo}</p>
-  <p style="margin:0 0 18px"><a href="${esc(p.link)}" style="display:inline-block;padding:10px 18px;background:#7B2D7E;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">${t.botao}</a></p>
-  <p style="margin:0 0 6px;font-size:13px;color:#4b5563">${t.validade} Se não foi você, ignore este e-mail.</p>
-  <p style="margin:0;font-size:12px;color:#6b7280">PPGVET Educação · Programa de Embaixadores</p>
-</div>`;
-  return { assunto: t.assunto, html, texto: `${t.assunto}\n\n${p.link}\n\n${t.validade}` };
+  const { html, texto } = emailCurtoNaMoldura({
+    nome: t.assunto, preheader: t.validade, motivo: t.motivo,
+    rotulo: "Programa de Embaixadores", titulo: t.titulo,
+    paragrafos: [`Olá, ${esc(p.nome)}.`, t.corpo],
+    botao: { texto: t.botao, href: p.link },
+    nota: `${t.validade} Se não foi você, ignore este e-mail.`,
+  });
+  return { assunto: t.assunto, html, texto };
 }
 
 /** Remetente: `EMB_REMETENTE_ID` (secret) → `avisos@contas.ppgvet.com.br` (avisos, conhecimento/email.md) → `comercial@` → `secretaria@` → o primeiro ativo. */

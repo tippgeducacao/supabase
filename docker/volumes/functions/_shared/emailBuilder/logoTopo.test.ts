@@ -60,16 +60,14 @@ describe("faixa do logo institucional no topo do e-mail", () => {
     expect(DESTINO_LOGO_TOPO_EMAIL).not.toContain("utm_");
   });
 
-  it("compila a 180px, centralizado e com fundo branco mesmo em e-mail de fundo escuro", () => {
+  it("a faixa NÃO sai no HTML desde a moldura A: o topo dela já mostra a PPGVET (24/12/2026)", () => {
     const doc = garantirLogoTopoEmail({ ...comCabecalho(), globais: { ...docVazio().globais, corFundo: "#0f2e1f" } }, LOGO);
     const html = compilarDocumento(doc).html;
-    const img = html.slice(html.indexOf("<img"), html.indexOf(">", html.indexOf("<img")) + 1);
-    expect(img).toContain(`src="${LOGO}"`);
-    expect(img).toContain('width="180"');
-    expect(img).toContain('alt="PPGVET Educação"');
-    expect(img).toContain("margin:0 auto");
-    expect(html).toContain("background-color:#ffffff");
-    expect(html).toContain(`href="${DESTINO_LOGO_TOPO_EMAIL}"`);
+    expect(html).not.toContain(LOGO);
+    expect(html.match(/alt="PPGVET"/g)).toHaveLength(2); // a colorida do topo e a branca do rodapé
+    // Logo de versão anterior, numa linha de id qualquer, também não duplica.
+    const antigo = { ...comCabecalho(), linhas: [{ ...linhaLogoTopoEmail("https://x.test/storage/v1/object/public/email-imagens/institucional/logo-ppgvet-200.png"), id: "outra" }] };
+    expect(compilarDocumento(antigo).html).not.toContain("logo-ppgvet-200");
     // A faixa fica dentro do container: nada de sangrar na largura total da página.
     expect(linhaLogoTopoEmail(LOGO).corFundoExterna).toBeUndefined();
   });

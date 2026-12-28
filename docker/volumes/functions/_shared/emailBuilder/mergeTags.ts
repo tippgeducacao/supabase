@@ -221,7 +221,7 @@ export function renderizarTags(
   const { escapar = true, naoResolvida = "literal", variaveisHtml = [] } = opcoes;
   if (!texto) return texto;
 
-  return texto.replace(RE_TAG, (bruto, conteudo: string) => {
+  const saida = texto.replace(RE_TAG, (bruto, conteudo: string) => {
     const tag = analisarTag(conteudo, bruto);
     const cru = buscarCaminho(dados, tag.caminho);
     const { valor, usouFallback } = aplicarFiltros(cru, tag.filtros);
@@ -232,6 +232,17 @@ export function renderizarTags(
     const texto2 = String(valor ?? "");
     return escapar && !variaveisHtml.includes(tag.caminho) ? escaparHtml(texto2) : texto2;
   });
+  return ajustarSaudacaoSemNome(saida);
+}
+
+/**
+ * Lead sem nome: "Olá, {{nome}}!" virava "Olá, !". Tira a vírgula órfã da saudação
+ * ("Olá!", "Oi, tudo bem?"). Decisão do dono, 24/12/2026 (conhecimento/email.md).
+ */
+export function ajustarSaudacaoSemNome(texto: string): string {
+  return texto
+    .replace(/\b(Olá|Oi)(?:,[ \t\u00a0]*)+([!?.])/g, "$1$2")
+    .replace(/\b(Olá|Oi),[ \t\u00a0]*,/g, "$1,");
 }
 
 // ------------------------------------------------------------------ validação

@@ -4,6 +4,7 @@
 //
 // O link é nosso (token de uso único com hash no banco), não o "recovery" do Auth: não depende de
 // lista de redirecionamento nem do e-mail do Auth, e o token vale só para AQUELA conta da IES.
+import { emailCurtoNaMoldura } from "./emailBuilder/naMoldura.ts";
 
 /** Site do sistema quando a origem do pedido não é conhecida. */
 export const SITE_PADRAO = "https://sistemappgvet.ppgeducacao.site";
@@ -48,23 +49,27 @@ export type PapelIes = (typeof PAPEIS_IES)[number];
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Corpo do e-mail com o link (convite ou nova senha). */
+/** Corpo do e-mail com o link (convite ou nova senha), na moldura A (24/12/2026). */
 export function emailDoLink(p: { nome: string; sigla: string; link: string; motivo: "convite" | "nova_senha" }) {
   const convite = p.motivo === "convite";
+  // Assunto até ~50 caracteres: a sigla da unidade fica no corpo.
   const assunto = convite
-    ? `Seu acesso ao Portal da Unidade Certificadora (${p.sigla} · PPGVET)`
-    : "Crie uma nova senha do Portal da Unidade Certificadora";
+    ? "Seu acesso ao Portal da Unidade Certificadora"
+    : "Nova senha do Portal da Unidade Certificadora";
   const validade = convite ? "O link vale por 7 dias." : "O link vale por 1 hora.";
-  const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px;color:#1f2937;line-height:1.55;max-width:520px">
-  <p style="margin:0 0 12px">Olá, ${esc(p.nome)}.</p>
-  <p style="margin:0 0 12px">${convite
-    ? `A PPGVET Educação liberou o seu acesso ao <strong>Portal da Unidade Certificadora</strong>, onde a ${esc(p.sigla)} acompanha os alunos que certifica: turma, aulas, TCC e documentos.`
-    : "Recebemos um pedido para criar uma nova senha do Portal da Unidade Certificadora."}</p>
-  <p style="margin:0 0 18px"><a href="${esc(p.link)}" style="display:inline-block;padding:10px 18px;background:#9C56B8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">${convite ? "Criar minha senha" : "Criar nova senha"}</a></p>
-  <p style="margin:0 0 6px;font-size:13px;color:#4b5563">${validade} Se não foi você, ignore este e-mail.</p>
-  <p style="margin:0;font-size:12px;color:#6b7280">PPGVET Educação · Portal da Unidade Certificadora</p>
-</div>`;
-  const texto = `${convite ? "Seu acesso ao Portal da Unidade Certificadora" : "Nova senha do Portal da Unidade Certificadora"}\n\n${p.link}\n\n${validade}`;
+  const { html, texto } = emailCurtoNaMoldura({
+    nome: assunto, preheader: validade,
+    motivo: convite
+      ? "Você recebeu porque a PPGVET liberou o seu acesso ao Portal da Unidade Certificadora."
+      : "Você recebeu porque pediram uma nova senha do Portal da Unidade Certificadora para este e-mail.",
+    rotulo: "Portal da Unidade Certificadora",
+    titulo: convite ? "Seu acesso ao portal" : "Crie uma nova senha",
+    paragrafos: [`Olá, ${esc(p.nome)}.`, convite
+      ? `A PPGVET Educação liberou o seu acesso ao <strong>Portal da Unidade Certificadora</strong>, onde a ${esc(p.sigla)} acompanha os alunos que certifica: turma, aulas, TCC e documentos.`
+      : "Recebemos um pedido para criar uma nova senha do Portal da Unidade Certificadora."],
+    botao: { texto: convite ? "Criar minha senha" : "Criar nova senha", href: p.link },
+    nota: `${validade} Se não foi você, ignore este e-mail.`,
+  });
   return { assunto, html, texto };
 }
 
