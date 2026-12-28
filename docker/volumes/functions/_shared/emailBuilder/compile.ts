@@ -617,11 +617,13 @@ function regrasMobile(doc: DocumentoEmail): string {
 }
 
 /** CSS progressivo: só o que PODE ser perdido sem estragar o e-mail. */
-function estiloCabecalho(g: GlobaisDoc, doc: DocumentoEmail): string {
+function estiloCabecalho(g: GlobaisDoc, doc: DocumentoEmail, semMoldura?: boolean): string {
+  // `collapse` deixa quadrado, no Gmail, o canto da tabela com borda. Podcast fica como estava até a fase dele.
+  const tabela = semMoldura ? "border-collapse:collapse!important" : "border-collapse:separate!important;border-spacing:0";
   return `
     /* Reset mínimo — cada regra existe por um cliente específico. */
     body{margin:0;padding:0;width:100%!important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}
-    table{border-collapse:collapse!important;mso-table-lspace:0pt;mso-table-rspace:0pt}
+    table{${tabela};mso-table-lspace:0pt;mso-table-rspace:0pt}
     img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic}
     /* Impede o iOS/Gmail de transformar data, telefone e endereço em link azul. */
     a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important}
@@ -782,7 +784,7 @@ export function compilarDocumento(
 <!--[if mso]>
 <noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
 <![endif]-->
-<style type="text/css">${estiloCabecalho(g, doc)}</style>
+<style type="text/css">${estiloCabecalho(g, doc, opcoes.semMoldura)}</style>
 </head>
 <body id="corpo" class="forcar-fundo" style="${css([
     ["margin", "0"],

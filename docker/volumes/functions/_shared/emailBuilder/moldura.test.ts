@@ -114,3 +114,11 @@ describe("moldura A: modelos existentes", () => {
     expect(html).toContain("background-color:#f4f4f5");
   });
 });
+
+describe("canto redondo no Gmail (28/12/2026)", () => {
+  it("tabela separada na moldura; podcast fica como estava", () => {
+    expect(compilarDocumento(doc()).html).toContain("table{border-collapse:separate!important;border-spacing:0;");
+    const podcast = compilarDocumento(doc(), { pasta: "Podcast" }).html;
+    expect(podcast).toContain("table{border-collapse:collapse!important;");
+  });
+});
