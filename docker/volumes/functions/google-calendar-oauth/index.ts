@@ -54,18 +54,20 @@ const SCOPE_GROUPS = {
 
 // 'drive' → Drive da conta da casa para o Tráfego Pago: só a diretoria inicia, não usa linha de
 // `calendar_integrations` e o token vai para `trafego_drive_conexao` (migration 20261204160000).
-type OAuthMode = 'email' | 'calendar' | 'full' | 'drive';
+// 'drive_gravacoes' → Drive da secretaria, dona da pasta GRAVAÇÕES CURSOS (gravação EAD): mesmas
+// regras, token em `ped_gravacao_drive_conexao` (migration 20261228115219).
+type OAuthMode = 'email' | 'calendar' | 'full' | 'drive' | 'drive_gravacoes';
 
 function buildScopes(mode: OAuthMode): string {
   const list = [...SCOPE_GROUPS.base];
-  if (mode === 'drive') return [...list, ...SCOPE_GROUPS.drive].join(' ');
+  if (mode === 'drive' || mode === 'drive_gravacoes') return [...list, ...SCOPE_GROUPS.drive].join(' ');
   if (mode === 'email' || mode === 'full') list.push(...SCOPE_GROUPS.email);
   if (mode === 'calendar' || mode === 'full') list.push(...SCOPE_GROUPS.calendar);
   return list.join(' ');
 }
 
 function parseMode(raw: string | null): OAuthMode {
-  if (raw === 'email' || raw === 'calendar' || raw === 'drive') return raw;
+  if (raw === 'email' || raw === 'calendar' || raw === 'drive' || raw === 'drive_gravacoes') return raw;
   return 'full';
 }
 
@@ -170,7 +172,7 @@ Deno.serve(async (req) => {
 
       const mode = parseMode(url.searchParams.get('mode'));
       let integrationId = url.searchParams.get('integration_id');
-      if (mode === 'drive') {
+      if (mode === 'drive' || mode === 'drive_gravacoes') {
         // Só a diretoria liga o Drive da casa (pergunta ao banco COM O TOKEN do usuário).
         const pode = await fetch(`${SUPABASE_URL}/rest/v1/rpc/trafego_pode_conectar_drive`, {
           method: 'POST',
@@ -178,7 +180,7 @@ Deno.serve(async (req) => {
           body: '{}',
         }).then((r) => (r.ok ? r.json() : false)).catch(() => false);
         if (pode !== true) return jsonResponse({ error: 'Só a diretoria conecta o Google Drive.' }, 403);
-        integrationId = 'trafego-drive';
+        integrationId = mode === 'drive' ? 'trafego-drive' : 'gravacoes-drive';
       }
       if (!integrationId) return jsonResponse({ error: 'missing integration_id' }, 400);
 
@@ -196,7 +198,7 @@ Deno.serve(async (req) => {
       authUrl.searchParams.set('access_type', 'offline');
       authUrl.searchParams.set('prompt', 'consent');
       // No Drive, o token fica só com o Drive: sem somar escopos que a conta já deu (Gmail, agenda).
-      if (mode !== 'drive') authUrl.searchParams.set('include_granted_scopes', 'true');
+      if (mode !== 'drive' && mode !== 'drive_gravacoes') authUrl.searchParams.set('include_granted_scopes', 'true');
       authUrl.searchParams.set('state', state);
 
       console.log('[oauth-start]', {
@@ -261,8 +263,8 @@ Deno.serve(async (req) => {
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
 
-    // === MODE = drive: Drive da conta da casa (Tráfego Pago), fora de calendar_integrations ===
-    if (mode === 'drive') {
+    // === MODE = drive / drive_gravacoes: Drive de uma conta da casa, fora de calendar_integrations ===
+    if (mode === 'drive' || mode === 'drive_gravacoes') {
       const concedidos = String(grantedScope ?? '');
       if (!concedidos.split(' ').includes(ESCOPO_DRIVE)) {
         return htmlResponse(closePopupHtml(false, 'A permissão do Google Drive não foi marcada. Conecte de novo e marque o Drive.'), 400);
@@ -273,7 +275,8 @@ Deno.serve(async (req) => {
       if (!accountEmail) {
         return htmlResponse(closePopupHtml(false, 'Não deu para saber qual conta do Google foi usada. Conecte de novo.'), 400);
       }
-      const { error: driveErr } = await admin.from('trafego_drive_conexao').upsert({
+      const tabela = mode === 'drive' ? 'trafego_drive_conexao' : 'ped_gravacao_drive_conexao';
+      const { error: driveErr } = await admin.from(tabela).upsert({
         id: 1,
         conta_email: accountEmail,
         refresh_token,

@@ -16,8 +16,10 @@
 // Sem import por URL: carrega no vitest (crypto.subtle existe no Deno e no Node).
 
 /** `drive` (04/12/2026): Drive da conta da casa para o Tráfego Pago; o token vai para
- *  `trafego_drive_conexao`, não para `calendar_integrations`. */
-export type ModoOAuthGoogle = "email" | "calendar" | "full" | "drive";
+ *  `trafego_drive_conexao`, não para `calendar_integrations`.
+ *  `drive_gravacoes` (24/12/2026): Drive da secretaria, dona da pasta GRAVAÇÕES CURSOS; o token vai
+ *  para `ped_gravacao_drive_conexao`. */
+export type ModoOAuthGoogle = "email" | "calendar" | "full" | "drive" | "drive_gravacoes";
 
 export interface StateGoogle {
   /** id da linha em calendar_integrations */
@@ -106,6 +108,7 @@ export async function conferirStateGoogle(
   }
   // O prazo só é lido DEPOIS da assinatura: antes disso o número é de quem montou o link.
   if (!(st.e > agoraMs)) return { ok: false, motivo: "vencido" };
-  const m: ModoOAuthGoogle = st.m === "email" || st.m === "calendar" || st.m === "drive" ? st.m : "full";
+  const m: ModoOAuthGoogle =
+    st.m === "email" || st.m === "calendar" || st.m === "drive" || st.m === "drive_gravacoes" ? st.m : "full";
   return { ok: true, state: { ...st, m } };
 }

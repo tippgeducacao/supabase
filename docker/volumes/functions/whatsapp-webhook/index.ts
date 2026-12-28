@@ -462,9 +462,24 @@ Deno.serve(async (req) => {
               }
               console.log("[whatsapp-webhook] prof match", prof?.id || "none", "from", from);
 
+              // Gravação EAD (23/12/2026): o clique num botão das mensagens da gravação chega citando
+              // a mensagem que tinha o botão (context.id). Se ela é da régua da gravação, quem trata é
+              // o banco (ped_gravacao_resposta_botao: confirma, ou para os lembretes e avisa a equipe)
+              // e o convite de AULA AO VIVO do mesmo professor não é tocado. A conversa segue para o
+              // SAC como qualquer resposta.
+              let tratadoGravacaoEad = false;
+              if (tipoEvento === "inbound_button" && replyToWaMessageId) {
+                const rotulo = msg?.button?.text || msg?.interactive?.button_reply?.title || buttonRaw;
+                const { data: rg, error: rgErr } = await supabase.rpc("ped_gravacao_resposta_botao", {
+                  p_wamid_citado: replyToWaMessageId, p_rotulo: rotulo, p_wamid_resposta: msg?.id ?? null,
+                });
+                if (rgErr) console.log("[whatsapp-webhook] gravação EAD, botão erro:", rgErr.message);
+                tratadoGravacaoEad = (rg as any)?.tratado === true;
+              }
+
               // busca convite ativo (apenas se botão; texto não atualiza convite)
               let convite: any = null;
-              if (prof && tipoEvento === "inbound_button") {
+              if (prof && tipoEvento === "inbound_button" && !tratadoGravacaoEad) {
                 const { data: convites, error: convErr } = await supabase
                   .from("ped_convites")
                   .select("id, aula_id, status")
