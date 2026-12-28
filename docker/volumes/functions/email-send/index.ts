@@ -16,6 +16,7 @@ import { envolverCliquesNoHtml, marcarLinksDoEmailNoHtml, utmNomeDoEnvio } from 
 import { marcarLinksNoTexto } from "../_shared/utmEnvio.ts";
 import { imagensPeloDominioPublico, urlPublicaEmail } from "../_shared/urlPublicaEmail.ts";
 import { ErroEnvio, obterProvedor, provedorEfetivo } from "../_shared/emailProviders/index.ts";
+import { acessibilidadeDoEmail } from "../_shared/acessibilidadeDoEmail.ts";
 import { buscarPreferencia, buscarSupressao, supressaoBarraEnvio, supressaoSeAplica, TEXTO_PREFERENCIAS, textoDoLinkDePreferencias } from "../_shared/supressao.ts";
 import { appleRecusaRemetente, corrigirEmail, dominioDigitadoErrado, situacaoMxDoEmail } from "../_shared/dominioEmail.ts";
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
@@ -214,6 +215,8 @@ Deno.serve(async (req) => {
     // UTM em TODO e-mail, não só no de campanha, e também na parte em texto (17/11/2026, padrão v4 de
     // src/lib/marketing/utmPadrao.ts): só link de site nosso, e o que o autor já marcou fica como está.
     corpoHtml = marcarLinksDoEmailNoHtml(corpoHtml, nomeModelo);
+    // Descrição de imagem e idioma para leitor de tela e para quem abre sem imagens (29/12/2026).
+    corpoHtml = acessibilidadeDoEmail(corpoHtml, assunto);
     if (corpoTexto) corpoTexto = marcarLinksNoTexto(corpoTexto, { source: "email", medium: "email", campaign: utmNomeDoEnvio(nomeModelo) || null });
 
     // Resolve remetente -> caixa Gmail
