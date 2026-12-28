@@ -177,11 +177,13 @@ async function bufferTemMensagem(supabase: any, remotejid: string): Promise<bool
 export async function selecionarCandidatos(supabase: any): Promise<any[]> {
   const agora = Date.now();
   const maisNovoQue = new Date(agora - JANELA_ABERTA_MIN * 60_000).toISOString();   // < 24h
-  const maisVelhoQue = new Date(agora - CADENCIA_MIN[0] * 60_000).toISOString();    // >= 15min
+  // 28/12/2026: o corte de cada toque vai junto, e o banco devolve só quem já está na hora do próximo. Antes vinham os
+  // 300 parados há mais tempo, quase todos esperando, e com mais de 300 quem parou há pouco ficava de fora.
+  const cortes = CADENCIA_MIN.map((min) => new Date(agora - min * 60_000).toISOString());
   // 10/10/2026: a RPC deixou de excluir contato com oportunidade em funil V2 (a regra
   // segurava 83% dos leads). O V2 segue valendo só para a esteira de template.
   const { data, error } = await supabase.rpc('crm_sdr_followup_candidatos', {
-    p_mais_novo_que: maisNovoQue, p_mais_velho_que: maisVelhoQue, p_limite: 300,
+    p_mais_novo_que: maisNovoQue, p_cortes: cortes, p_limite: 300,
   });
   if (error) throw new Error(`selecionarCandidatos: ${error.message}`);
   return data ?? [];
