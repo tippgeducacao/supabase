@@ -33,6 +33,7 @@ const DESPEDIDAS: Record<MotivoEncerramento, string> = {
   // quem declara é a consulta de agenda (tools.ts, consultaDisponibilidade).
   sem_agenda: 'só um momento, por favor.',
   humano: 'claro, já te passo pra alguém do time aqui.',
+  // Só o chat do site usa (despedidaDe). No WhatsApp a fala é da IA: ver respostaDoEncerramento.
   ligacao: 'beleza, já vou te ligar.',
   aluno: 'esse convite era pra quem ainda não é aluno, desculpa a confusão. '
     + 'vou te direcionar pra alguém do suporte, que cuida da sua turma.',
@@ -124,6 +125,9 @@ const DESPEDIDA_V2 = 'tranquilo, agradeço sua preferência pelo Grupo PPG.';
 export function respostaDoEncerramento(e: Encerramento | null,
   opcoes: { posExclusiva?: string | null; posReprovada?: string | null; regrasV2?: boolean; formacao?: 'pendente' | 'aprovada' | 'reprovada' } = {}): string | null {
   if (e && incompativelSemFato(e, opcoes.formacao)) return null;
+  // 28/12/2026 (pedido do Gustavo): sem frase pronta para ligação. Ela saía para quem marcou hora ("Liga 19:30"), para quem
+  // pediu outro dia e até para quem pediu para NÃO ligarem: 9 de 15 em 14 dias. A IA responde ao que a pessoa disse.
+  if (e && motivoDoEncerramento(e) === 'ligacao') return null;
   const r = respostaV1DoEncerramento(e, opcoes);
   return opcoes.regrasV2 && r === DESPEDIDAS.desinteresse ? DESPEDIDA_V2 : r;
 }

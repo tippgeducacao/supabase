@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as PROMPTS from './prompts';
 import { encerramentoDeclarado, incompativelSemFato, respostaDoEncerramento, toolConcluida } from './encerramento';
 
 describe('resposta do encerramento confirmado', () => {
@@ -6,11 +7,17 @@ describe('resposta do encerramento confirmado', () => {
     ['nao_perturbe', '', 'agradeço sua preferência'],
     ['sem_graduacao', '', 'graduação completa'],
     ['pausa', 'pediu atendimento humano', 'alguém do time'],
-    ['pausa', 'pediu ligação', 'já vou te ligar'],
     ['pausa', 'já é aluno', 'alguém do suporte'],
     ['pausa', 'quer remarcar a reunião', 'verificar isso'],
   ])('despedida específica de %s/%s', (tipo, motivo, trecho) => {
     expect(respostaDoEncerramento({ tool: 'pausa_ia', input: { tipo, motivo } })).toContain(trecho);
+  });
+  // 28/12/2026: "Liga 19:30" recebeu "já vou te ligar" às 15:16; quem pediu para não ligarem recebeu a mesma frase.
+  it('ligação não tem frase pronta: a IA responde ao que a pessoa disse', () => {
+    for (const motivo of ['Lead pediu ligação às 19h30', 'Lead pediu ligação', 'Lead não consegue atender telefone hoje e não quer ligações insistentes.']) {
+      expect(respostaDoEncerramento({ tool: 'pausa_ia', input: { tipo: 'pausa', motivo } })).toBeNull();
+    }
+    for (const [nome, texto] of Object.entries(PROMPTS)) if (typeof texto === 'string') expect(texto, nome).not.toMatch(/vou te ligar/i);
   });
   // 07/12/2026: sem graduação e trabalha na área. A IA para, alguém do time assume e nada de outro curso.
   it('sem graduação que trabalha na área: passa para o time, sem oferecer outro curso nem dizer adeus', () => {
