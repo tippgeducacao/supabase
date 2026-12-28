@@ -79,9 +79,7 @@ import type { CtxConversa, DadosDisponibilidade } from './tools.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
 import { contaDoLead, dadosDaConta } from './conta.ts';
 import { chaveJanelaAberta, enfileirarAteTeto } from './fila.ts';
-import { conferirEsperaDoFollowup, conferirVezDaEquipe, equipeEmConversa, MOTIVO_EQUIPE_POR_ULTIMO, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
-// O worker da fila entra no agente por este arquivo (vizinhos.test.ts).
-export { conferirEsperaDoFollowup, MOTIVO_EQUIPE_POR_ULTIMO } from './vendedorNaConversa.ts';
+import { conferirVezDaEquipe, equipeEmConversa, MOTIVO_VEZ_DA_EQUIPE, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa.ts';
 
 // Cadência da JANELA ABERTA — 7 toques, em minutos desde a última msg do lead.
 const CADENCIA_MIN = [15, 60, 120, 240, 420, 720, 1380];
@@ -825,14 +823,6 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
       }
     }
 
-    // A equipe falou por último e o lead ainda não respondeu: o toque espera 2 h (28/12/2026). O worker da fila
-    // reagenda o job para o fim da espera.
-    const esperaAte = await conferirEsperaDoFollowup(supabase, lead.numero_formatado ?? remotejid);
-    if (esperaAte !== null) {
-      tel.registrar('followup_pulado', { motivo: MOTIVO_EQUIPE_POR_ULTIMO, stage, espera_ate: new Date(esperaAte).toISOString() });
-      return false;
-    }
-
     tel.registrar('followup_avaliacao', { stage, elapsed_min: Math.round(elapsedMin), ja_enviado: stageDoFollowUp(lead.follow_up) });
 
     // GUARDA DE DESINTERESSE (ver retencaoPendente): o João ofereceu a próxima
@@ -936,9 +926,7 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
         || atual.atendimento_finalizado === true || atual.iniciar_atendimento !== true
         || atual.followup_ativado !== true || atual.modo_recontato === true
         || Date.parse(atual.timestamp_mensagem ?? '') !== ts
-        || await bufferTemMensagem(supabase, remotejid)
-        // A equipe falou enquanto o toque era escrito.
-        || await conferirEsperaDoFollowup(supabase, lead.numero_formatado ?? remotejid) !== null;
+        || await bufferTemMensagem(supabase, remotejid);
     };
     if (await interrompido()) {
       tel.registrar('followup_pulado', { motivo: 'estado_mudou_durante_geracao', stage });

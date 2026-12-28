@@ -102,20 +102,6 @@ describe('follow-up do piloto chega ao mesmo pipeline de envio', () => {
     expect(await processarFollowupLead(banco, lead, 1)).toBe(false);
     expect(registrarNaJornada).not.toHaveBeenCalled();
   });
-  it('a equipe falou por último há 13 min: não gera nem envia o toque (28/12/2026)', async () => {
-    const ha = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
-    const comEquipe = { ...banco, from: (tabela: string) => {
-      const data = tabela === 'crm_whatsapp_messages'
-        ? [{ direcao: 'outbound', metadata: { origem: 'humano' }, created_at: ha(13) }, { direcao: 'inbound', created_at: ha(15) }] : [];
-      const q: any = { then: (ok: any) => Promise.resolve({ data, error: null }).then(ok), maybeSingle: async () => ({
-        data: { vez_da_equipe: true, vez_da_equipe_telefones: [], vez_da_equipe_minutos: 10 }, error: null }) };
-      for (const m of ['select', 'eq', 'in', 'gte', 'order', 'limit', 'delete']) q[m] = () => q;
-      return q;
-    } };
-    expect(await processarFollowupLead(comEquipe, lead, 1)).toBe(false);
-    expect(chamarAnthropic).not.toHaveBeenCalled();
-    expect(enviarResposta).not.toHaveBeenCalled();
-  });
   it('usa Luna no piloto', async () => {
     expect(await processarFollowupLead(banco, lead, 1)).toBe(true);
     expect(chamarAnthropic).toHaveBeenCalledWith(expect.objectContaining({ system: expect.arrayContaining([{ type: 'text', text: FOLLOWUP_PILOTO_SYSTEM }]) }), {}, provedor);

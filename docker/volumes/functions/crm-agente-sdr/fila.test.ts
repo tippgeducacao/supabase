@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  adiarJob,
   chaveJanelaAberta,
   chaveResgateTemplate,
   chaveTemplate,
@@ -67,18 +66,5 @@ describe('política da fila de follow-up', () => {
     expect(limiteWorker('template', 200)).toBe(10);
     expect(concorrenciaWorker('janela_aberta', 5)).toBe(5);
     expect(concorrenciaWorker('template', 10)).toBe(3);
-  });
-});
-
-describe('job adiado (espera da equipe ou silêncio da noite)', () => {
-  it('volta à fila para a hora certa, sem gastar tentativa, e só se ainda for deste worker', async () => {
-    const filtros: Record<string, unknown> = {};
-    let gravado: Record<string, unknown> = {};
-    const q = { eq: (c: string, v: unknown) => { filtros[c] = v; return q; }, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) };
-    const banco = { from: () => ({ update: (v: Record<string, unknown>) => { gravado = v; return q; } }) };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await adiarJob(banco, { id: 7, tentativas: 1 } as any, 'w1', new Date('2026-12-28T19:36:00Z'), 'equipe_falou_por_ultimo');
-    expect(gravado).toMatchObject({ status: 'pending', disponivel_em: '2026-12-28T19:36:00.000Z', tentativas: 0, worker_id: null, lease_ate: null });
-    expect(filtros).toEqual({ id: 7, status: 'processing', worker_id: 'w1' });
   });
 });
