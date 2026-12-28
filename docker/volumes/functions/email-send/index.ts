@@ -14,7 +14,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { formatarFrom, linkCliqueEmail, linkDescadastro, tagSegura } from "../_shared/envioComum.ts";
 import { envolverCliquesNoHtml, marcarLinksDoEmailNoHtml, utmNomeDoEnvio } from "../_shared/emailBuilder/links.ts";
 import { marcarLinksNoTexto } from "../_shared/utmEnvio.ts";
-import { urlPublicaEmail } from "../_shared/urlPublicaEmail.ts";
+import { imagensPeloDominioPublico, urlPublicaEmail } from "../_shared/urlPublicaEmail.ts";
 import { ErroEnvio, obterProvedor, provedorEfetivo } from "../_shared/emailProviders/index.ts";
 import { buscarSupressao, supressaoBarraEnvio, supressaoSeAplica } from "../_shared/supressao.ts";
 import { appleRecusaRemetente, corrigirEmail, dominioDigitadoErrado, situacaoMxDoEmail } from "../_shared/dominioEmail.ts";
@@ -508,6 +508,7 @@ Deno.serve(async (req) => {
     // que nenhum cliente de e-mail alcança — o pixel apontou pra lá por muito tempo
     // e por isso NENHUMA abertura foi registrada. Mesmo motivo vale pro descadastro.
     const basePublicaEmail = urlPublicaEmail((chave) => Deno.env.get(chave));
+    corpoHtml = imagensPeloDominioPublico(corpoHtml, (chave) => Deno.env.get(chave));
 
     // Cliques: embrulha os links ANTES do pixel e do descadastro, que não são
     // conteúdo do e-mail e têm rastreio próprio.

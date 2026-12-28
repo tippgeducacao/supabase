@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { urlPublicaEmail } from "./urlPublicaEmail.ts";
+import { imagensPeloDominioPublico, urlPublicaEmail } from "./urlPublicaEmail.ts";
 
 describe("URL pública exclusiva de e-mail", () => {
   it("prioriza o domínio de e-mail e remove barras finais sem alterar o ambiente Supabase", () => {
@@ -23,5 +23,17 @@ describe("URL pública exclusiva de e-mail", () => {
 
   it("identifica ambiente sem URL em vez de produzir um link incompleto", () => {
     expect(() => urlPublicaEmail(() => undefined)).toThrow("URL pública de e-mail não configurada.");
+  });
+
+  it("imagem do modelo sai pelo domínio de e-mail; sem ele, ou fora do bucket, fica como está (28/12/2026)", () => {
+    const env = (chave: string) => ({ EMAIL_PUBLIC_URL: "https://midia.exemplo.com/" })[chave];
+    const st = "https://api.ppgeducacao.site/storage/v1/object/public";
+    const html = `<img src="${st}/email-imagens/cadencia-pos-v2/foto-joao.jpg"><td style="background:url('${st}/email-imagens/a.png')"><a href="${st}/ementas/x.pdf">`;
+    expect(imagensPeloDominioPublico(html, env)).toBe(
+      `<img src="https://midia.exemplo.com/imagens/cadencia-pos-v2/foto-joao.jpg"><td style="background:url('https://midia.exemplo.com/imagens/a.png')"><a href="${st}/ementas/x.pdf">`,
+    );
+    expect(imagensPeloDominioPublico(html, () => undefined)).toBe(html);
+    const estranho = `<img src="${st}/email-imagens/foto do joão.jpg">`;
+    expect(imagensPeloDominioPublico(estranho, env)).toBe(estranho);
   });
 });

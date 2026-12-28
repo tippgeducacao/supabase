@@ -33,8 +33,11 @@ const corsHeaders = {
 
 /** Template "Escola de Especialização · Apresentação a quem se inscreveu na aula". */
 const TEMPLATE_ID = '0aa5cfee-0082-4f95-ab7c-bfed7c16e6d8';
-/** Remetente "Secretaria Acadêmica PPG Educação" (escolha do usuário, 04/09/2026). */
-const REMETENTE_ID = '87154227-5d79-4a53-ade6-95befa2a6456';
+/**
+ * `escola@news.ppgvet.com.br` (28/12/2026). É marketing, então sai pelo domínio de conteúdo e com descadastro;
+ * até aqui saía pelo Gmail da Secretaria, que é para conversa 1:1. A resposta continua indo para a Secretaria.
+ */
+const REMETENTE_ID = 'e5c01a00-28de-4c12-9a26-0e5c01a9e501';
 /** Teto por tick. O volume real é ~22/dia, então isto é folga, não corte. */
 const LOTE = 40;
 
@@ -101,17 +104,25 @@ Deno.serve(async (req) => {
           template_id: TEMPLATE_ID,
           remetente_id: REMETENTE_ID,
           destinatario_email: c.email,
-          contexto_tipo: 'lead',
+          // 'webhook' = resposta automática a um cadastro: rastreio, descadastro, supressão e caixa cheia valem.
+          contexto_tipo: 'webhook',
           contexto_id: c.lead_id,
           idempotencia_key: `escola-boasvindas-${c.email_norm}`,
-          variaveis: { nome: primeiroNome(c.nome) },
+          // Sem nome: "Olá, boas-vindas!" (o envio automático recusa variável vazia).
+          variaveis: { nome: primeiroNome(c.nome) || 'boas-vindas' },
         }),
       });
       const corpo = await resp.json().catch(() => ({}));
-      if (resp.ok) {
+      if (resp.ok && (corpo?.suprimido || corpo?.duplicado)) {
+        // 200 sem envio: descadastrado, endereço que não recebe ou repetido. Não é enviado nem erro.
+        pulados++;
+        await db.from('escola_boasvindas_envios')
+          .update({ status: 'pulado', erro: String(corpo?.motivo ?? 'duplicado').slice(0, 400) })
+          .eq('email_norm', c.email_norm);
+      } else if (resp.ok) {
         enviados++;
         await db.from('escola_boasvindas_envios')
-          .update({ status: 'enviado', email_enviado_id: corpo?.email_enviado_id ?? null })
+          .update({ status: 'enviado', email_enviado_id: corpo?.log_id ?? null })
           .eq('email_norm', c.email_norm);
       } else {
         erros++;
