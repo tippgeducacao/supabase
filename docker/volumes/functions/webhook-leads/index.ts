@@ -4,6 +4,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { createLogger } from '../_shared/logger.ts'
 import { complementarPrimeiraAtribuicao, extrairRastreamento, podeComplementarAtribuicao } from '../_shared/utmCaptura.ts'
 import { gaClientIdDe } from '../_shared/gaClientId.ts'
+import { corrigirEmail, registrarEmailCorrigido } from '../_shared/dominioEmail.ts'
 
 const logger = createLogger('webhook-leads');
 
@@ -616,6 +617,9 @@ serve(async (req) => {
     if (leadData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(leadData.email)) {
       leadData.email = null;
     }
+    // Domínio digitado errado (gmail.con, gnail.com…) entra corrigido, como no crm-lead-webhook (28/12/2026).
+    const emailDigitado = leadData.email;
+    leadData.email = corrigirEmail(emailDigitado) ?? emailDigitado;
 
     console.log('📋 DADOS DO LEAD VALIDADOS');
 
@@ -685,7 +689,7 @@ serve(async (req) => {
 
       // Atualizar dados do lead principal se houver dados novos/melhores
       const updates: Record<string, any> = {};
-      if (leadData.email && !existingLead.email) updates.email = leadData.email;
+      if (leadData.email && (!existingLead.email || corrigirEmail(existingLead.email) === leadData.email)) updates.email = leadData.email;
       if (leadData.profissao && !existingLead.profissao) updates.profissao = leadData.profissao;
       if (leadData.area_interesse && !existingLead.area_interesse) updates.area_interesse = leadData.area_interesse;
       if (leadData.curso_interesse && !existingLead.curso_interesse) updates.curso_interesse = leadData.curso_interesse;
@@ -759,6 +763,8 @@ serve(async (req) => {
       leadId = newLead.id;
       console.log(`🆕 Novo lead criado: ${leadId}`);
     }
+
+    await registrarEmailCorrigido(supabase, leadId, emailDigitado, 'Captação de leads (site)');
 
     // 4. Sempre salvar o JSON completo em lead_entries
     const { data: entryData, error: entryError } = await supabase

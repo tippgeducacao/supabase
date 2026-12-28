@@ -94,7 +94,7 @@ export async function processarCampanha(cliente: ClienteCampanhas, campanha: Cam
       }
       const logId = resultado.log_id ?? resultado.id;
       if (resposta.ok && resultado.suprimido) {
-        await atualizar({ status: "pulado", erro: "suprimido na conferência final do envio" });
+        await atualizar({ status: "pulado", erro: `suprimido na conferência final do envio${resultado.motivo ? ` (${resultado.motivo})` : ""}` });
       } else if (resposta.ok && resultado.ok !== false && typeof logId === "string") {
         await atualizar({ status: "enviado", enviado_em: new Date().toISOString(), email_enviado_id: logId });
       } else {

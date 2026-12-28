@@ -106,9 +106,9 @@ describe("worker A/B sem disparos reais", () => {
     expect(a.chamadas.at(-1)).toBe("email_campanha_liberar");
   });
   it("supressão na conferência final também não conta como envio", async () => {
-    const a = ambiente(); a.enviar.mockImplementation(async () => Response.json({ ok: true, suprimido: true }));
+    const a = ambiente(); a.enviar.mockImplementation(async () => Response.json({ ok: true, suprimido: true, motivo: "caixa_cheia" }));
     await processarCampanha(a.cliente, campanha, a.deps);
-    expect(a.tabelas.email_campanhas_envios.every(e => e.status === "pulado" && !e.enviado_em)).toBe(true);
+    expect(a.tabelas.email_campanhas_envios.every(e => e.status === "pulado" && !e.enviado_em && String(e.erro).endsWith("(caixa_cheia)"))).toBe(true);
   });
   it("duplicado confirmado usa o ID existente e duplicado incerto continua falho", async () => {
     const a = ambiente(); a.enviar.mockResolvedValueOnce(Response.json({ ok: true, duplicado: true, id: "existente" }))

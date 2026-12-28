@@ -14,6 +14,7 @@ let contato: Registro | null;
 let gravacoes: Record<string, Registro[]>;
 let reservas: Map<string, Registro>;
 let saidas: Registro[];
+let buscasPorEmail: string[];
 let respostaEnvio: Registro;
 let falhaEnvio: boolean;
 
@@ -32,6 +33,7 @@ beforeEach(() => {
   gravacoes = {};
   reservas = new Map();
   saidas = [];
+  buscasPorEmail = [];
   respostaEnvio = { ok: true, log_id: LOG };
   falhaEnvio = false;
   integracao = { id: INTEGRACAO, slug: "teste", nome: "Integração sintética", secret: "segredo-sintetico", ativa: true,
@@ -59,7 +61,7 @@ beforeEach(() => {
       return { data: operacao === "insert" ? { id: LEAD } : unico ? null : [], error: null };
     };
     const consulta = {
-      select: () => consulta, eq: () => consulta, gt: () => consulta, gte: () => consulta, neq: () => consulta, ilike: () => consulta, order: () => consulta, in: () => consulta, limit: () => consulta,
+      select: () => consulta, eq: () => consulta, gt: () => consulta, gte: () => consulta, neq: () => consulta, ilike: (_c: string, v: string) => { if (tabela === "leads") buscasPorEmail.push(v); return consulta; }, order: () => consulta, in: () => consulta, limit: () => consulta,
       upsert: () => consulta,
       insert: (valor: Registro) => {
         operacao = "insert";
@@ -126,12 +128,36 @@ describe("envio de e-mail no entrypoint do webhook", () => {
       variaveis: { "contato.primeiro_nome": "Jose", "curso.nome": "Cannabis Medicinal na Medicina Veterinária" } });
   });
 
-  it("e-mail com erro de digitação comum: grava só a sugestão no histórico (24/12/2026)", async () => {
-    integracao.config = { acoes: { itens: [] } };
-    await captar({ nome: "Maria Silva", email: "maria@gmail.com.br" });
-    const sugestao = gravacoes.crm_lead_atividades?.find(a => String(a.titulo).startsWith("E-mail talvez digitado errado"));
-    expect(sugestao).toMatchObject({ lead_id: LEAD, detalhe: expect.stringContaining("maria@gmail.com") });
-    expect(contato?.email).not.toBe("maria@gmail.com");
+  describe("domínio digitado errado entra corrigido (28/12/2026)", () => {
+    const corrigido = () => gravacoes.crm_lead_atividades?.filter(a => String(a.titulo).startsWith("E-mail corrigido"));
+
+    it("antes do dedup: procura e grava o e-mail certo, envia para ele e guarda o que foi digitado", async () => {
+      await captar({ nome: "Maria Silva", email: "Maria@Gmail.con" });
+      expect(buscasPorEmail).toEqual(["maria@gmail.com"]);
+      expect(contato?.email).toBe("maria@gmail.com");
+      expect(saidas[0].destinatario_email).toBe("maria@gmail.com");
+      expect(corrigido()).toEqual([expect.objectContaining({ lead_id: LEAD, titulo: "E-mail corrigido de maria@gmail.con para maria@gmail.com" })]);
+    });
+
+    it("recadastro pelo telefone conserta o lead antigo gravado com o mesmo erro", async () => {
+      contato = { id: LEAD, nome: "Maria", email: "maria@gnail.com" };
+      integracao.config = { acoes: { itens: [] } };
+      await captar({ nome: "Maria Silva", email: "maria@gnail.com" });
+      expect(contato?.email).toBe("maria@gmail.com");
+    });
+
+    it("e-mail que chega só pela ação Atualizar contato também é corrigido", async () => {
+      integracao.config = { acoes: { itens: [atualizar("lead.email", "maria@hotmal.com")] } };
+      await captar();
+      expect(contato?.email).toBe("maria@hotmail.com");
+      expect(corrigido()).toHaveLength(1);
+    });
+
+    it("e-mail certo não gera registro", async () => {
+      await captar({ nome: "Maria Silva", email: "maria@outlook.com.br" });
+      expect(contato?.email).toBe("maria@outlook.com.br");
+      expect(corrigido() ?? []).toEqual([]);
+    });
   });
 
   it("atualização com valores ausentes não apaga dados já preenchidos", async () => {
@@ -170,6 +196,12 @@ describe("envio de e-mail no entrypoint do webhook", () => {
     expect(corpo.acoes_email_resultados).toEqual([{ acao_id: "acao-email", status: "suprimido", motivo: "destinatario_suprimido" }]);
     expect(contato?.nome).toBe("Nome corrigido");
     expect(gravacoes.crm_lead_atividades.filter(a => a.titulo === "E-mail da integração enviado")).toHaveLength(0);
+  });
+
+  it("bloqueio com motivo próprio (caixa cheia) vai para o registro com ele (28/12/2026)", async () => {
+    respostaEnvio = { ok: true, suprimido: true, motivo: "caixa_cheia" };
+    integracao.config = { acoes: { itens: [email()] } };
+    expect((await captar()).acoes_email_resultados).toEqual([{ acao_id: "acao-email", status: "suprimido", motivo: "caixa_cheia" }]);
   });
 
   it("timeout preserva a captação, executa a próxima ação e bloqueia repetição", async () => {

@@ -9,6 +9,10 @@ let log: Record<string, unknown>;
 let existente: Record<string, unknown> | null;
 let suprimido: Record<string, unknown> | null;
 let provider: string;
+let usoModelo: string;
+let corpoModelo: string;
+let deRemetente: string;
+let mxNoCache: { tem_mx: boolean } | null;
 let fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
 let tabelas: string[];
 let insercoes: number;
@@ -37,7 +41,7 @@ afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
   env = { SUPABASE_URL: "http://kong:8000", SUPABASE_PUBLIC_URL: "https://api.exemplo.com",
     SUPABASE_SERVICE_ROLE_KEY: "service-teste", RESEND_API_KEY: "resend-teste", RESEND_WEBHOOK_SECRET: "whsec_teste" };
-  log = {}; existente = null; suprimido = null; provider = "resend"; tabelas = []; insercoes = 0;
+  log = {}; existente = null; suprimido = null; provider = "resend"; usoModelo = "marketing"; corpoModelo = "<html><body>Olá</body></html>"; deRemetente = "cursos@mail.exemplo.com"; mxNoCache = { tem_mx: true }; tabelas = []; insercoes = 0;
   usuarioAtivo = true; usuarioValido = true; cargoUsuario = "admin";
   cota = { data: { liberado: true, uso: 64634, teto: 195000, limite_plano: 200000, reserva_externa: 5000 }, error: null };
   rpcs = [];
@@ -45,7 +49,6 @@ beforeEach(() => {
   rota = null;
   reservaDia = { data: true, error: null };
   upserts = [];
-  delete (globalThis as { Deno?: { resolveDns?: unknown } }).Deno!.resolveDns;
   fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ id: "resend-1" })));
   vi.stubGlobal("fetch", fetcher);
   ambiente.criarCliente.mockReturnValue({
@@ -71,12 +74,13 @@ beforeEach(() => {
         if (tabela === "profiles") return { data: { ativo: usuarioAtivo }, error: null };
         if (tabela === "email_campanhas") return { data: { id: "campanha-1", template_id: "tpl-1", remetente_id: "rem-1", status: "enviando" }, error: null };
         if (tabela === "email_campanhas_envios") return { data: { campanha_id: "campanha-1", contato_email: "aluno@exemplo.com", template_id: "tpl-1", status: "pendente" }, error: null };
-        if (tabela === "email_templates") return { data: { id: "tpl-1", uso: "marketing", ativo: true, assunto: "Curso", corpo_html: "<html><body>Olá</body></html>", corpo_texto: "Olá", remetente_id: "rem-1" }, error: null };
+        if (tabela === "email_templates") return { data: { id: "tpl-1", uso: usoModelo, ativo: true, assunto: "Curso", corpo_html: corpoModelo, corpo_texto: "Olá", remetente_id: "rem-1" }, error: null };
         if (tabela === "email_remetentes" && filtros.id === REM_NOVO) return { data: { id: REM_NOVO, provider: "resend", ativo: false,
           dominio_verificado: true, nome_remetente: "Mais Rúmen | PPGVET", email_completo: "maisrumen@news.exemplo.com", reply_to_email: "contato@exemplo.com" } };
         if (tabela === "email_remetentes") return { data: { id: filtros.id, provider, ativo: true, dominio_verificado: true,
-          nome_remetente: "PPG", email_completo: "cursos@mail.exemplo.com", reply_to_email: "secretaria@exemplo.com" } };
+          nome_remetente: "PPG", email_completo: deRemetente, reply_to_email: "secretaria@exemplo.com" } };
         if (tabela === "email_supressoes") return { data: suprimido };
+        if (tabela === "email_dominios_mx") return { data: mxNoCache };
         if (tabela === "calendar_integrations") return { data: null };
         if (tabela === "emails_enviados" && acao === "insert") {
           insercoes++;
@@ -180,6 +184,26 @@ describe("email-send integrado ao Resend", () => {
     expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_canal: "email", p_email: "aluno@exemplo.com" })]);
     expect(fetcher).not.toHaveBeenCalled();
     expect(insercoes).toBe(0);
+  });
+
+  describe("caixa cheia (28/12/2026)", () => {
+    const FLUXO = "33333333-3333-4333-8333-333333333333";
+    const automatico = (contexto_tipo: string) => requisicao({ contexto_tipo, contexto_id: FLUXO, idempotencia_key: `${contexto_tipo}:1` });
+
+    it.each(["campanha", "fluxo", "automacao_crm", "webhook", "automacao_sac"])("barra marketing de %s com motivo próprio", async (contexto) => {
+      trava = { data: "caixa_cheia", error: null };
+      const pedido = contexto === "campanha" ? requisicao() : automatico(contexto);
+      expect(await (await atender(pedido)).json()).toMatchObject({ ok: true, suprimido: true, motivo: "caixa_cheia" });
+      expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_contexto: contexto })]);
+      expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
+    });
+
+    it("transacional nem consulta a trava e sai", async () => {
+      trava = { data: "caixa_cheia", error: null }; usoModelo = "transacional";
+      expect((await atender(automatico("webhook"))).status).toBe(200);
+      expect(rpcs.map(([nome]) => nome)).not.toContain("crm_nutricao_trava");
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("erro na trava da nutrição deixa o envio seguir (economia, não consentimento)", async () => {
@@ -331,30 +355,113 @@ describe("um modelo por endereço por dia nos envios automáticos (24/12/2026)",
   });
 });
 
-describe("domínio sem MX (24/12/2026)", () => {
-  const dns = (f: (d: string) => Promise<Array<{ exchange: string }>>) => {
-    (globalThis as { Deno?: { resolveDns?: unknown } }).Deno!.resolveDns = f;
+describe("Apple pelo domínio na Spamhaus (28/12/2026)", () => {
+  const FLUXO = "33333333-3333-4333-8333-333333333333";
+  const pedido = () => requisicao({ contexto_tipo: "fluxo", contexto_id: FLUXO, remetente_id: REM_ANTIGO,
+    destinatario_email: "ana@icloud.com", idempotencia_key: `crm-fluxo-email/v1:${FLUXO}:exec-1:1` });
+  beforeEach(() => { deRemetente = "contato@email.ppgeducacao.com"; });
+
+  it("marketing: não envia, com motivo próprio, e não suprime o endereço", async () => {
+    expect(await (await atender(pedido())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "apple_recusa_dominio" });
+    expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
+    expect(upserts.map(([t]) => t)).not.toContain("email_supressoes");
+  });
+
+  it("o roteador trocou para o domínio novo: sai normal", async () => {
+    rota = { data: REM_NOVO, error: null };
+    expect((await atender(pedido())).status).toBe(200);
+    expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).from).toContain("maisrumen@news.exemplo.com");
+  });
+
+  it("transacional continua saindo", async () => {
+    usoModelo = "transacional";
+    expect((await atender(pedido())).status).toBe(200);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("domínio que não recebe e-mail (24/12/2026; NXDOMAIN ou MX nulo desde 28/12/2026)", () => {
+  // O DNS vai por HTTPS (dns.google) pelo mesmo `fetch` do Resend.
+  const dns = (respostas: Record<string, unknown>) => {
+    mxNoCache = null;
+    fetcher.mockImplementation(async (url) => {
+      const u = new URL(String(url));
+      if (u.host !== "dns.google") return new Response(JSON.stringify({ id: "resend-1" }));
+      const r = respostas[u.searchParams.get("type")!];
+      if (r instanceof Error) throw r;
+      return new Response(JSON.stringify(r ?? { Status: 0 }));
+    });
   };
+  const idasAoResend = () => fetcher.mock.calls.filter(([url]) => String(url).startsWith("https://api.resend.com")).length;
 
   it("domínio que não existe: não envia, suprime como bounce e guarda no cache", async () => {
-    dns(async () => { throw Object.assign(new Error("no record"), { name: "NotFound" }); });
+    dns({ MX: { Status: 3 } });
     expect(await (await atender(requisicao())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "dominio_sem_mx" });
-    expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
+    expect(idasAoResend()).toBe(0); expect(insercoes).toBe(0);
     expect(upserts).toContainEqual(["email_dominios_mx", expect.objectContaining({ dominio: "exemplo.com", tem_mx: false })]);
     expect(upserts).toContainEqual(["email_supressoes", expect.objectContaining({ email: "aluno@exemplo.com", motivo: "bounce", detalhe: "dominio_sem_mx" })]);
   });
 
-  it("com MX: envia normal", async () => {
-    dns(async () => [{ exchange: "mx.exemplo.com" }]);
+  it.each([
+    ["com MX", { MX: { Status: 0, Answer: [{ type: 15, data: "10 mx.exemplo.com." }] } }],
+    ["sem MX mas com A (metachem.com.br)", { A: { Status: 0, Answer: [{ type: 1, data: "104.21.14.235" }] } }],
+  ])("%s: envia normal", async (_caso, respostas) => {
+    dns(respostas);
     expect((await atender(requisicao())).status).toBe(200);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(idasAoResend()).toBe(1);
   });
 
-  it("DNS fora do ar (timeout): envia e não grava cache", async () => {
-    dns(async () => { throw Object.assign(new Error("timeout"), { name: "TimedOut" }); });
+  it.each([["falhou (SERVFAIL)", { Status: 2 }], ["não respondeu", new Error("timeout")]])("DNS %s: envia, sem cache e sem supressão", async (_caso, MX) => {
+    dns({ MX });
     expect((await atender(requisicao())).status).toBe(200);
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(upserts.map(([t]) => t)).not.toContain("email_dominios_mx");
+    expect(idasAoResend()).toBe(1);
+    expect(upserts).toEqual([]);
+  });
+});
+
+describe("domínio digitado errado que é de um estranho (28/12/2026)", () => {
+  const para = (extra = {}) => requisicao({ destinatario_email: "ana@gnail.com", ...extra });
+
+  it("marketing e transacional: nada sai, com motivo próprio e sem supressão", async () => {
+    const transacional = { contexto_tipo: "emb_reuniao", contexto_id: undefined, template_id: undefined, idempotencia_key: undefined };
+    for (const pedido of [para({ contexto_tipo: "automacao_crm", contexto_id: "auto-1", idempotencia_key: "crm-v2-email/v1/abc" }), para(transacional)]) {
+      expect(await (await atender(pedido)).json()).toMatchObject({ ok: true, suprimido: true, motivo: "dominio_digitado_errado" });
+    }
+    expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0); expect(upserts).toEqual([]);
+  });
+
+  it("1:1 do Gmail: volta erro com o endereço provável, para quem mandou saber que não foi", async () => {
+    provider = "gmail";
+    const r = await atender(para({ contexto_tipo: "gt_task", contexto_id: "task-1", template_id: undefined, idempotencia_key: undefined }));
+    expect(r.status).toBe(422);
+    expect(await r.json()).toMatchObject({ codigo: "dominio_digitado_errado", error: expect.stringContaining("ana@gmail.com") });
+    expect(insercoes).toBe(0);
+  });
+});
+
+describe("rastreio só em marketing (28/12/2026)", () => {
+  const LINK = '<html><body><a href="https://outro.exemplo.com/aula">Aula</a></body></html>';
+  const html = async (extra: Record<string, unknown>) => {
+    corpoModelo = LINK;
+    expect((await atender(requisicao({ corpo_html: LINK, ...extra }))).status).toBe(200);
+    return JSON.parse(fetcher.mock.calls[0][1]!.body as string).html as string;
+  };
+  const webhook = { contexto_tipo: "webhook", contexto_id: "int-1", idempotencia_key: "crm-webhook-email/v1/abc" };
+
+  it("marketing leva o pixel e o link rastreado", async () => {
+    const h = await html(webhook);
+    expect(h).toContain("/functions/v1/email-track-open?id=log-1");
+    expect(h).toContain("/functions/v1/email-track-click?");
+  });
+
+  it.each([
+    ["automático com modelo transacional", webhook],
+    ["aviso avulso", { contexto_tipo: "emb_reuniao", contexto_id: undefined, template_id: undefined, idempotencia_key: undefined }],
+  ])("%s sai sem pixel e com o link cru", async (_caso, extra) => {
+    usoModelo = "transacional";
+    const h = await html(extra);
+    expect(h).not.toContain("email-track-");
+    expect(h).toContain('href="https://outro.exemplo.com/aula"');
   });
 });
 

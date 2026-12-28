@@ -98,3 +98,28 @@ describe("webhook do sistema: rastreamento no entrypoint real", () => {
     expect(gravacoes["leads:update"][0]).not.toHaveProperty("utm_source");
   });
 });
+
+describe("webhook do sistema: domínio digitado errado entra corrigido (28/12/2026)", () => {
+  const historico = () => (gravacoes.crm_lead_atividades ?? []).map((a) => a.titulo);
+
+  it("lead novo grava o e-mail certo e o histórico guarda o digitado", async () => {
+    await enviar({ email: "ana@gnail.com" });
+    expect(gravacoes.leads[0]).toMatchObject({ email: "ana@gmail.com" });
+    expect(historico()).toEqual(["E-mail corrigido de ana@gnail.com para ana@gmail.com"]);
+  });
+
+  it("lead antigo com o mesmo erro fica com o certo; e-mail diferente não é trocado", async () => {
+    existente = { id: "lead-antigo", email: "ana@gmail.con" };
+    await enviar({ email: "ana@gmail.con" });
+    expect(gravacoes["leads:update"][0]).toMatchObject({ email: "ana@gmail.com" });
+    gravacoes = {}; existente = { id: "lead-antigo", email: "outra@gmail.com" };
+    await enviar({ email: "ana@gmail.con" });
+    expect(gravacoes["leads:update"]).toBeUndefined();
+  });
+
+  it("e-mail certo não muda nem gera histórico", async () => {
+    await enviar({ email: "ana@hotmail.com.br" });
+    expect(gravacoes.leads[0]).toMatchObject({ email: "ana@hotmail.com.br" });
+    expect(historico()).toEqual([]);
+  });
+});

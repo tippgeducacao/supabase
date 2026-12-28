@@ -67,7 +67,7 @@ import { processarWebhookModulosPraticos } from "./modulosPraticos.ts";
 import { receberModulosPraticosHttp } from "./modulosPraticosHttp.ts";
 import { obterMotivoExclusaoModulosPraticos } from "./modulosPraticosExclusoes.ts";
 import { agendarToqueDaCadencia, executarAcaoEmail, modeloEnviadoNas24h, type ResultadoAcaoEmail } from "./acaoEmail.ts";
-import { sugestaoDeEmail } from "../_shared/dominioEmail.ts";
+import { corrigirEmail, registrarEmailCorrigido } from "../_shared/dominioEmail.ts";
 import { aplicarCursoDaInscricao } from "./cursoDaInscricao.ts";
 import { receberComArquivos } from "./arquivosWebhook.ts";
 import { etapaPorCampo } from "./arquivosValidacao.ts";
@@ -674,7 +674,16 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
   // (4) extrai campos do lead via mapping
   // O nome nasce aqui: caixa única (tudo maiúsculo ou tudo minúsculo) é corrigida na entrada (tokenFiltros.ts).
   const nome     = nomeDeEntrada(asString(pickByMapping(dados, mapping, "lead.nome"), 200));
-  const email    = normalizeEmail(pickByMapping(dados, mapping, "lead.email"));
+  // Domínio digitado errado (gmail.con, gnail.com…) entra corrigido, ANTES do dedup, para o lead cair no
+  // cadastro certo (28/12/2026). O que a pessoa digitou vai para o histórico no fim (`emailsDigitados`).
+  const emailsDigitados = new Set<string>();
+  const lerEmail = (v: unknown): string | null => {
+    const digitado = normalizeEmail(v);
+    const certo = corrigirEmail(digitado);
+    if (digitado && certo) emailsDigitados.add(digitado);
+    return certo ?? digitado;
+  };
+  const email    = lerEmail(pickByMapping(dados, mapping, "lead.email"));
   const whatsapp = normalizeWhatsapp(pickByMapping(dados, mapping, "lead.whatsapp"));
 
   // ⚠️ Guarda de formato — MARCA, não descarta (2026-08-18). Até aqui o número
@@ -911,7 +920,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         if (!col) continue;
         const val = resolveWebhookVar(c?.valor, dados).trim();
         if (!val) continue;
-        if (col === "email") { const e = normalizeEmail(val); if (e) criacaoDefaults.email = e; }
+        if (col === "email") { const e = lerEmail(val); if (e) criacaoDefaults.email = e; }
         else if (col === "whatsapp") {
           // Grava igual ao identificador — inclusive o impossível. O bloqueio de envio
           // é downstream; aqui só interessa não perder o que a pessoa digitou.
@@ -1093,7 +1102,8 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         const nomeMarcado = nomeComPrefixo(nomeVazio(existing.nome) ? nomeNovo : existing.nome, config.prefixoNome);
         if (nomeMarcado && nomeMarcado !== existing.nome) patch.nome = nomeMarcado;
       }
-      if (!existing.email && emailLead)                                           patch.email = emailLead;
+      // Lead antigo gravado com o mesmo erro (achado pelo telefone) também fica com o e-mail certo.
+      if (emailLead && (!existing.email || corrigirEmail(existing.email) === emailLead)) patch.email = emailLead;
       if (!existing.whatsapp && whatsappLead)                                     patch.whatsapp = whatsappLead;
       if (!existing.curso_interesse && (inCurso ?? criacaoDefaults.curso_interesse))   patch.curso_interesse = (inCurso ?? criacaoDefaults.curso_interesse)!;
       // A profissão é a exceção ao "só preenche vazio": vale a do cadastro mais recente (profissaoDoCadastro.ts).
@@ -1746,13 +1756,6 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
     );
   }
   const acaoChip = (tipo: string) => `${integration.nome ?? slug} - ${ACAO_LABELS[tipo] ?? tipo}`;
-  // E-mail com erro de digitação comum (gmail.com.br, gnail.com…), 24/12/2026: NÃO trocamos
-  // sozinhos (pode ser o endereço de verdade); a sugestão vai para o histórico do lead.
-  const sugestaoEmail = sugestaoDeEmail(email);
-  if (sugestaoEmail) {
-    await logAtividade(leadId, "acao_webhook", `E-mail talvez digitado errado: ${email}`,
-      `${integration.nome ?? slug} - Conferir e-mail`, `Sugestão: ${sugestaoEmail}. Confirme com o contato antes de trocar.`);
-  }
   // O envio respeita a ordem das ações e relê o contato salvo neste ponto.
   // Webhooks sem enviar_email não consultam modelos nem mudam o retorno.
   const acoesEmail = acoesItens.filter((a: unknown) => a && typeof a === "object" && "tipo" in a && a.tipo === "enviar_email");
@@ -2022,7 +2025,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
               else eavMeta = { id: meta.id, tipo: meta.tipo };
             }
           }
-          if (col === "email") { const e = normalizeEmail(val); if (e) leadPatch.email = e; }
+          if (col === "email") { const e = lerEmail(val); if (e) leadPatch.email = e; }
           else if (col === "whatsapp") { const w = normalizeWhatsapp(val); if (w) leadPatch.whatsapp = w; }
           else if (col && LEAD_COLS_WL.has(col)) leadPatch[col] = val;
           else if (eavMeta) eavOverwrite.push({ campo_id: eavMeta.id, tipo: eavMeta.tipo, valor: val });
@@ -2374,6 +2377,8 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
       console.error("[crm-lead-webhook] marcar telefone inválido erro:", e?.message);
     }
   }
+
+  for (const digitado of emailsDigitados) await registrarEmailCorrigido(admin, leadId, digitado, integration.nome ?? slug);
 
   // (11) log
   // Recibo: sem card do contato, o negócio da empresa é "a oportunidade" desta chegada.

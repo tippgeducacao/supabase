@@ -1,12 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
-import { consultarMx, dominioDoEmail, situacaoMxDoEmail, sugestaoDeEmail } from "./dominioEmail.ts";
+import { appleRecusaRemetente, consultarMx, corrigirEmail, dominioDigitadoErrado, dominioDoEmail, registrarEmailCorrigido, situacaoMxDoEmail, type ConsultaDns, type RespostaDns } from "./dominioEmail.ts";
 
-describe("consultarMx", () => {
-  it("MX válido = tem; NotFound ou MX nulo (RFC 7505) = sem; outro erro = desconhecido", async () => {
-    expect(await consultarMx("x.com", async () => [{ exchange: "mx.x.com" }])).toBe("tem_mx");
-    expect(await consultarMx("x.com", async () => [{ exchange: "." }])).toBe("sem_mx");
-    expect(await consultarMx("x.com", async () => { throw Object.assign(new Error(), { name: "NotFound" }); })).toBe("sem_mx");
-    expect(await consultarMx("x.com", async () => { throw new TypeError("resolveDns indisponível"); })).toBe("desconhecido");
+/** DNS falso: por tipo, a resposta do dns.google. Sem resposta = respondeu vazio (Status 0). */
+const dns = (respostas: Partial<Record<"MX" | "A" | "AAAA", RespostaDns>>): ConsultaDns => async (_d, tipo) => respostas[tipo] ?? { Status: 0 };
+const MX = (data: string): RespostaDns => ({ Status: 0, Answer: [{ type: 15, data }] });
+
+describe("consultarMx: só diz que não recebe quando é certeza", () => {
+  it.each<[string, ConsultaDns, string]>([
+    ["MX válido", dns({ MX: MX("10 mx.x.com.") }), "tem_mx"],
+    ["sem MX mas com A (RFC 5321)", dns({ A: { Status: 0, Answer: [{ type: 1, data: "104.21.14.235" }] } }), "tem_mx"],
+    ["sem MX mas com AAAA", dns({ AAAA: { Status: 0, Answer: [{ type: 28, data: "2606:4700::1" }] } }), "tem_mx"],
+    ["domínio não existe (NXDOMAIN)", dns({ MX: { Status: 3 } }), "sem_mx"],
+    ["MX nulo (RFC 7505), mesmo com A", dns({ MX: MX("0 ."), A: { Status: 0, Answer: [{ type: 1, data: "1.1.1.1" }] } }), "sem_mx"],
+    ["existe sem MX, A nem AAAA", dns({}), "sem_mx"],
+    ["DNS falhou no MX (SERVFAIL)", dns({ MX: { Status: 2 } }), "desconhecido"],
+    ["DNS falhou no A", dns({ A: { Status: 2 } }), "desconhecido"],
+    ["sem resposta", async () => { throw new Error("timeout"); }, "desconhecido"],
+  ])("%s", async (_caso, consultar, esperado) => {
+    expect(await consultarMx("x.com", consultar)).toBe(esperado);
   });
 });
 
@@ -33,24 +44,79 @@ describe("situacaoMxDoEmail (cache de 7 dias)", () => {
 
   it("sem cache: consulta e grava", async () => {
     const { cliente, upsert } = banco(null);
-    expect(await situacaoMxDoEmail(cliente, "a@novo.com.br", async () => [{ exchange: "mx" }])).toBe("tem_mx");
+    expect(await situacaoMxDoEmail(cliente, "a@novo.com.br", dns({ MX: MX("10 mx.") }))).toBe("tem_mx");
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ dominio: "novo.com.br", tem_mx: true }), { onConflict: "dominio" });
   });
 });
 
-describe("sugestaoDeEmail (só sugere, não troca)", () => {
-  it("erros comuns viram sugestão; domínio certo ou desconhecido não", () => {
-    expect(sugestaoDeEmail("Maria@GMAIL.COM.BR")).toBe("maria@gmail.com");
-    expect(sugestaoDeEmail("joao@gnail.com")).toBe("joao@gmail.com");
-    expect(sugestaoDeEmail("ana@hotmial.com")).toBe("ana@hotmail.com");
-    expect(sugestaoDeEmail("ana@outllok.com")).toBe("ana@outlook.com");
-    expect(sugestaoDeEmail("ana@gmail.com")).toBeNull();
-    expect(sugestaoDeEmail("ana@empresa.com.br")).toBeNull();
-    expect(sugestaoDeEmail(null)).toBeNull();
+/** Provedores de verdade parecidos com os da lista: nunca mudam e nunca são barrados. */
+const REAIS = ["gmail.com", "hotmail.com", "outlook.com", "icloud.com", "yahoo.com", "yahoo.com.br", "outlook.com.br", "hotmail.com.br",
+  "ymail.com", "outlook.pt", "outlook.es", "hotmail.fr", "hotmail.es", "hotmail.it", "yahoo.com.mx", "yahoo.com.ar", "yahoo.es", "yahoo.de",
+  "yahoo.ca", "yahoo.co.uk", "live.com.pt", "live.com.br", "mail.com", "hmail.com", "email.com", "googlemail.com", "rocketmail.com",
+  "protonmail.com", "empresa.com.br", "ourofino.com"];
+
+describe("corrigirEmail: lista fixa, nunca por semelhança (28/12/2026)", () => {
+  it.each([
+    ["gmail.com", "gmail.con gmail.com.br gmail.com.com gmail.coma gmail.comj gmail.coml gmail.vom gmail.cim gmail.co gmail.combr gmail.com1989 "
+      + "gnail.com gamil.com gmal.com gmil.com gmai.com gemail.com gemil.com gamail.com gmaill.com gmael.com gmial.com gimail.com gmali.com gmaim.com gmeil.com gmai.con gemail.com.br"],
+    ["hotmail.com", "hotmail.con hotmail.com.com hotmail.comm hotmail.co hormail.com homail.com hotmal.com hotmai.com hotnail.com hitmail.com gotmail.com hotmial.com hotmil.com"],
+    ["hotmail.com.br", "hormail.com.br hotmal.com.br hotmail.com.com.br hotmail.combr"],
+    ["outlook.com", "outlook.con outlook.xom outllok.com outook.com outloo.com"],
+    ["outlook.com.br", "outlook.com.brl"],
+    ["icloud.com", "icloud.con icloud.com.br iclod.com"],
+    ["yahoo.com.br", "yahoo.combr yahoo.con.br yahoo.vom.br yahoo.com.brr yaho.com.br"],
+  ])("vira %s", (certo, errados) => {
+    for (const d of errados.split(" ")) expect(corrigirEmail(` Ana.S@${d.toUpperCase()} `), d).toBe(`ana.s@${certo}`);
+  });
+  it.each(REAIS)("%s não muda", (d) => expect(corrigirEmail(`ana@${d}`)).toBeNull());
+  it("sem e-mail ou sem domínio: nada", () => {
+    for (const v of [null, undefined, "", "ana", "ana@gmail", "a@b@gmail.con"]) expect(corrigirEmail(v)).toBeNull();
   });
   it("dominioDoEmail", () => {
     expect(dominioDoEmail(" A@B.Com ")).toBe("b.com");
     expect(dominioDoEmail("sem-arroba")).toBeNull();
+  });
+});
+
+describe("registrarEmailCorrigido: o que a pessoa digitou, uma vez só", () => {
+  const banco = (jaTem: unknown[]) => {
+    const insert = vi.fn(async (_linha: Record<string, unknown>) => ({ error: null }));
+    const q = { select: () => q, eq: () => q, limit: async () => ({ data: jaTem }), insert };
+    return { cliente: { from: () => q }, insert };
+  };
+  it("grava de X para Y", async () => {
+    const { cliente, insert } = banco([]);
+    await registrarEmailCorrigido(cliente, "lead-1", "ana@gmail.con", "LP");
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ lead_id: "lead-1", titulo: "E-mail corrigido de ana@gmail.con para ana@gmail.com" }));
+  });
+  it("já registrado, e-mail certo ou sem lead: não grava", async () => {
+    const { cliente, insert } = banco([{ id: 1 }]);
+    await registrarEmailCorrigido(cliente, "lead-1", "ana@gmail.con", "LP");
+    await registrarEmailCorrigido(banco([]).cliente, "lead-1", "ana@gmail.com", "LP");
+    await registrarEmailCorrigido(cliente, null, "ana@gmail.con", "LP");
+    expect(insert).not.toHaveBeenCalled();
+  });
+});
+
+describe("dominioDigitadoErrado: lista fixa, nunca por semelhança", () => {
+  it.each(["gnail.com", "gamil.com", "hotmial.com", "gmai.com", "gmil.com", "gemil.com", "outllok.com", "outook.com", "gmaim.com",
+    "gmail.com.com", "gmeil.com", "hotmil.com", "outloo.com"])("%s barra e tem correção", (d) => {
+    expect(dominioDigitadoErrado(`Ana@${d.toUpperCase()} `)).toBe(true);
+    expect(corrigirEmail(`ana@${d}`)).toMatch(/^ana@(gmail|hotmail|outlook)\.com$/);
+  });
+  it.each(REAIS)("%s passa", (d) => expect(dominioDigitadoErrado(`ana@${d}`)).toBe(false));
+});
+
+describe("appleRecusaRemetente (28/12/2026)", () => {
+  it.each(["ana@icloud.com", "ANA@Me.com ", "ana@mac.com"])("%s: só o domínio listado e os subdomínios dele", (para) => {
+    expect(appleRecusaRemetente(para, "contato@email.ppgeducacao.com")).toBe(true);
+    expect(appleRecusaRemetente(para, "tcc@ppgeducacao.com")).toBe(true);
+    expect(appleRecusaRemetente(para, "amanda@comercial.ppgeducacao.com.br")).toBe(false);
+    expect(appleRecusaRemetente(para, "maisrumen@news.ppgvet.com.br")).toBe(false);
+    expect(appleRecusaRemetente(para, "x@outroppgeducacao.com")).toBe(false);
+  });
+  it("outros provedores não mudam", () => {
+    expect(appleRecusaRemetente("ana@gmail.com", "contato@email.ppgeducacao.com")).toBe(false);
   });
 });
 

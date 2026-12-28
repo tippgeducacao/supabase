@@ -38,6 +38,8 @@ export interface ResultadoAcaoEmail {
   motivo?: string;
   log_id?: string;
 }
+/** Bloqueios do `email-send` que não são a lista de supressão: vão para o registro com o próprio motivo. */
+const MOTIVOS_PROPRIOS = ["caixa_cheia", "apple_recusa_dominio", "dominio_digitado_errado"];
 export interface ReservaEmail {
   chave: string;
   integration_id: string;
@@ -430,7 +432,9 @@ export async function executarEnvioModeloEmail(entrada: {
     const resposta = await deps.enviar(payload);
     const corpo = objeto(resposta.corpo) ? resposta.corpo : {};
     // HTTP 200 pode significar supressão ou dedup; só aceitação expressa é envio.
-    if (resposta.ok && corpo.suprimido === true) final = resultado("suprimido", "destinatario_suprimido");
+    if (resposta.ok && corpo.suprimido === true) {
+      final = resultado("suprimido", MOTIVOS_PROPRIOS.find((m) => m === corpo.motivo) ?? "destinatario_suprimido");
+    }
     else if (corpo.duplicado === true) final = resultado("duplicado", "envio_ja_registrado");
     else if (resposta.ok && corpo.ok === true && typeof corpo.log_id === "string" && UUID.test(corpo.log_id)) {
       final = { ...resultado("enviado"), log_id: corpo.log_id };

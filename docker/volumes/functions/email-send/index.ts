@@ -17,9 +17,9 @@ import { marcarLinksNoTexto } from "../_shared/utmEnvio.ts";
 import { urlPublicaEmail } from "../_shared/urlPublicaEmail.ts";
 import { ErroEnvio, obterProvedor, provedorEfetivo } from "../_shared/emailProviders/index.ts";
 import { buscarSupressao, supressaoBarraEnvio, supressaoSeAplica } from "../_shared/supressao.ts";
-import { situacaoMxDoEmail } from "../_shared/dominioEmail.ts";
+import { appleRecusaRemetente, corrigirEmail, dominioDigitadoErrado, situacaoMxDoEmail } from "../_shared/dominioEmail.ts";
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
-import { contextoDeAutomacao, contextoNaNutricao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
+import { contextoDeAutomacao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
 import { resolverModeloCampanhaAB } from "./campanhaAB.ts";
 import { anexosParaLog, buildRFC2822, enviarRfcAoGmail, LIMITE_ANEXOS_BYTES, totalAnexosBytes } from "./gmail.ts";
 import { expandirVariaveis, renderizarTags } from "../_shared/emailBuilder/mergeTags.ts";
@@ -276,6 +276,22 @@ Deno.serve(async (req) => {
       }), { status: 412, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
+    // Domínio digitado errado que é de um estranho (28/12/2026): nenhum e-mail sai, nem o transacional.
+    // No 1:1 do Gmail (TCC, Secretaria) volta ERRO com o endereço provável: quem mandou precisa saber
+    // que não foi, e esses chamadores tratam qualquer 200 como enviado.
+    if (dominioDigitadoErrado(payload.destinatario_email)) {
+      if (!supressaoSeAplica(provider, ehCampanha)) {
+        return new Response(JSON.stringify({
+          error: `O e-mail ${payload.destinatario_email} parece digitado errado (o certo deve ser ${corrigirEmail(payload.destinatario_email)}). Corrija no cadastro e envie de novo.`,
+          codigo: "dominio_digitado_errado",
+        }), { status: 422, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({
+        ok: true, suprimido: true, motivo: "dominio_digitado_errado",
+        destinatario: payload.destinatario_email,
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     // Supressão: quem deu bounce duro/spam não recebe mais DISPARO; descadastro só barra
     // marketing (24/12/2026). Não vale para o 1:1 do Gmail (funil TCC) — lá a Secretaria decide reenviar.
     if (supressaoSeAplica(provider, ehCampanha)) {
@@ -288,8 +304,8 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Domínio sem MX (24/12/2026): não recebe e-mail, então o envio só daria bounce e queimaria o
-    // domínio. Não envia e suprime como bounce. MX desconhecido (DNS fora) deixa seguir.
+    // Domínio que não recebe e-mail (24/12/2026): não existe ou MX nulo; o envio só daria bounce e
+    // queimaria o domínio. Não envia e suprime como bounce. DNS fora ou sem MX mas com A deixa seguir.
     if (supressaoSeAplica(provider, ehCampanha)) {
       let mx = "desconhecido";
       try { mx = await situacaoMxDoEmail(supabaseAdmin, payload.destinatario_email); }
@@ -306,10 +322,20 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Apple pelo domínio listado (28/12/2026): só daria bounce. Olha o remetente DEPOIS da rota do
+    // aquecimento, então quem já foi para o domínio novo sai normal. Não suprime o endereço.
+    if (ehCampanha && appleRecusaRemetente(payload.destinatario_email, rem.email_completo)) {
+      return new Response(JSON.stringify({
+        ok: true, suprimido: true, motivo: "apple_recusa_dominio",
+        destinatario: payload.destinatario_email,
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
     // Nutrição (17/12/2026): lead parado, mensal que já recebeu no mês ou no teto não recebe
-    // e-mail de marketing. A regra e o modo (simulação/ligado) moram em `crm_nutricao_trava`.
+    // e-mail de marketing. A regra e o modo (simulação/ligado) moram em `crm_nutricao_trava`, que
+    // também barra caixa cheia há menos de 30 dias (28/12/2026) — a única que vale para captação e SAC.
     // Erro na trava deixa o envio seguir: é economia, não consentimento (esse é a supressão acima).
-    if (ehCampanha && contextoNaNutricao(payload.contexto_tipo)) {
+    if (ehCampanha) {
       const { data: travado, error: erroTrava } = await supabaseAdmin.rpc("crm_nutricao_trava", {
         p_canal: "email", p_lead_id: null, p_email: payload.destinatario_email,
         p_telefone: null, p_contexto: payload.contexto_tipo,
@@ -317,7 +343,7 @@ Deno.serve(async (req) => {
       if (erroTrava) console.error("email-send: trava da nutrição falhou", erroTrava.message);
       else if (travado) {
         return new Response(JSON.stringify({
-          ok: true, suprimido: true, motivo: `nutricao_${travado}`,
+          ok: true, suprimido: true, motivo: travado === "caixa_cheia" ? travado : `nutricao_${travado}`,
           destinatario: payload.destinatario_email,
         }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
@@ -476,18 +502,16 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Injeta pixel de tracking de abertura antes de </body> (ou no fim).
+    // Rastreio de clique e abertura só em marketing (email.md, 28/12/2026): transacional sai com o link
+    // cru e sem pixel. Exceção: o 1:1 do Gmail mantém o pixel, que alimenta o selo "aberto" do TCC.
     // ⚠️ Tem que ser a URL PÚBLICA: no self-hosted, SUPABASE_URL é http://kong:8000,
     // que nenhum cliente de e-mail alcança — o pixel apontou pra lá por muito tempo
     // e por isso NENHUMA abertura foi registrada. Mesmo motivo vale pro descadastro.
     const basePublicaEmail = urlPublicaEmail((chave) => Deno.env.get(chave));
 
     // Cliques: embrulha os links ANTES do pixel e do descadastro, que não são
-    // conteúdo do e-mail e têm rastreio próprio. Vale para disparo de massa e
-    // webhook — a mesma régua do descadastro logo abaixo. Notificação pessoal
-    // (tarefa, menção, lead) continua com o link cru: ali o número não é métrica
-    // de campanha, e link redirecionado em aviso interno só atrapalha.
-    if (ehCampanha || contextoDeAutomacao(payload.contexto_tipo)) {
+    // conteúdo do e-mail e têm rastreio próprio.
+    if (ehCampanha) {
       try {
         corpoHtml = await envolverCliquesNoHtml(
           corpoHtml,
@@ -501,12 +525,13 @@ Deno.serve(async (req) => {
         console.warn("[email-send] cliques não rastreados", { envio: log.id, motivo: e instanceof Error ? e.message : "desconhecido" });
       }
     }
-
-    const pixelTag = `<img src="${basePublicaEmail}/functions/v1/email-track-open?id=${log.id}" width="1" height="1" alt="" style="display:none" />`;
-    if (/<\/body>/i.test(corpoHtml)) {
-      corpoHtml = corpoHtml.replace(/<\/body>/i, `${pixelTag}</body>`);
-    } else {
-      corpoHtml = `${corpoHtml}\n${pixelTag}`;
+    if (ehCampanha || provider === "gmail") {
+      const pixelTag = `<img src="${basePublicaEmail}/functions/v1/email-track-open?id=${log.id}" width="1" height="1" alt="" style="display:none" />`;
+      if (/<\/body>/i.test(corpoHtml)) {
+        corpoHtml = corpoHtml.replace(/<\/body>/i, `${pixelTag}</body>`);
+      } else {
+        corpoHtml = `${corpoHtml}\n${pixelTag}`;
+      }
     }
 
     // Descadastro: obrigatório em disparo de massa (Gmail/Yahoo exigem one-click
