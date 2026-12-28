@@ -68,6 +68,17 @@ export const SAMPLES: Record<string, string> = {
   // palavra ("1 episódio", "3 episódios"), como o modelo pede.
   valor_pagamento: "540,00",
   quantidade_episodios: "3 episódios",
+  // Gravação EAD (modelos gravacao_ead_*_v1, 28/12/2026), no formato que o envio real monta
+  // (ped_gravacao_ctx: ped_gv_quando_extenso, ped_data_extenso_pt, ped_fmt_brl). Sem estas
+  // chaves o exemplo ia com o nome cru da variável ("quando", "link_transcricao"...).
+  quando: "segunda-feira, 1 de fevereiro de 2027, às 14h",
+  local: "on-line, pelo Google Meet: https://meet.google.com/abc-defg-hij",
+  data_slides: "quarta-feira, 27 de janeiro de 2027",
+  horario_hoje: "14h",
+  roteiro_resumo: "3 aulas, 6 partes, cerca de 2h30 de aula",
+  link_transcricao: "https://docs.google.com/document/d/exemplo",
+  prazo_entregas: "sexta-feira, 12 de fevereiro de 2027",
+  valor_combinado: "R$ 1.500,00",
 };
 
 export const SAMPLES_URL: Record<string, string> = {

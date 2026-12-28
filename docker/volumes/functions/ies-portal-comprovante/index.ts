@@ -6,8 +6,10 @@
 // termo, confere que o mês pago é da unidade e registra "abriu_comprovante". Só depois esta edge
 // gera o link de 5 minutos com a service_role — o papel ies_portal continua sem ler Storage.
 //
-// Chamadores: o Financeiro do portal (conta ies_portal) e a visão da PPGVET (colaborador que opera o
-// portal, pelo ies_admin_ver_como da unidade). Mesmo desenho de ies-portal-documento.
+// Chamadores: o Financeiro do portal (conta ies_portal), a visão da PPGVET (colaborador que opera o
+// portal, pelo ies_admin_ver_como da unidade) e a aba Financeiro da tela Unidades certificadoras
+// (origem "ppgvet": ies_admin_repasse_comprovante_abrir, mesmo portão, sem o "entrou no portal" da
+// visão). Mesmo desenho de ies-portal-documento.
 // Ver docs/Portal da IES.md.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
@@ -29,8 +31,10 @@ const urlPublica = (u: string) => u.replace(/^https?:\/\/(?:supabase-)?kong:8000
 interface Corpo {
   /** O mês de referência, AAAA-MM-01. */
   mes?: string;
-  /** Só na visão da PPGVET: a unidade. A conta da IES não manda (é a dela). */
+  /** Só na visão da PPGVET e na tela da PPGVET: a unidade. A conta da IES não manda (é a dela). */
   unidade_id?: string;
+  /** "ppgvet" = a tela Unidades certificadoras (não é a visão do portal). */
+  origem?: string;
   baixar?: boolean;
 }
 
@@ -62,8 +66,13 @@ Deno.serve(async (req) => {
       args = { p_mes: mes };
     } else {
       if (!corpo.unidade_id || !UUID.test(corpo.unidade_id)) return json({ error: "Unidade inválida." }, 400);
-      rpc = "ies_admin_ver_como";
-      args = { p_cert: corpo.unidade_id, p_rpc: "ies_portal_repasse_comprovante_abrir", p_args: { p_mes: mes } };
+      if (corpo.origem === "ppgvet") {
+        rpc = "ies_admin_repasse_comprovante_abrir";
+        args = { p_cert: corpo.unidade_id, p_mes: mes };
+      } else {
+        rpc = "ies_admin_ver_como";
+        args = { p_cert: corpo.unidade_id, p_rpc: "ies_portal_repasse_comprovante_abrir", p_args: { p_mes: mes } };
+      }
     }
 
     const url = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "");
