@@ -87,9 +87,9 @@ export interface Preferencias {
 // "Falta salvar" sem script: `:default` é como a chave veio do servidor; diferente dela, a pessoa mexeu.
 const CSS_PREFERENCIAS = `*{box-sizing:border-box}
 :root{color-scheme:light;accent-color:#A8327F}::selection{background:#F6D9EC}
-body{margin:0;background:#F2ECF1;color:#4A424E;font:400 16px/1.5 Montserrat,"Segoe UI",Arial,Helvetica,sans-serif;padding:32px 16px 48px}
+body{margin:0;background:#F2ECF1;color:#4A424E;font:400 16px/1.5 Montserrat,"Segoe UI",Arial,Helvetica,sans-serif;padding:36px 16px 48px}
 main{max-width:560px;margin:0 auto}
-.logo{display:block;width:172px;height:auto;margin:0 auto 24px}
+.logo{display:block;width:232px;height:auto;margin:0 auto 28px}
 .cartao{background:#fff;border-radius:20px;box-shadow:0 14px 40px rgba(43,17,41,.1)}
 .topo{padding:32px 28px 0}
 h1{margin:0;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.015em;color:#241A26;text-wrap:balance}
@@ -119,6 +119,7 @@ button:hover{background:#00726A}button:active{background:#005F58}
 .sair button{background:#fff;color:#4A424E;border-color:#B4A6B3}.sair button:hover{background:#F8F3F7}.sair button:active{background:#EFE6ED}
 .sair p{margin-top:12px;font-size:14px;color:#6A606E;text-wrap:balance}
 footer{padding:24px 20px 0;text-align:center;font-size:14px;color:#5E5563;text-wrap:balance}
+footer span{display:inline-block}
 a{color:#8A2968;font-weight:600;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
 @media (max-width:420px){.topo,section,.salvar,.sair{padding-left:20px;padding-right:20px}label{gap:12px}h1{font-size:24px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -152,7 +153,7 @@ export function paginaPreferencias(email: string, p: Preferencias, aviso?: "salv
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap">
 <style>${CSS_PREFERENCIAS}</style></head>
 <body><main>
-<img class="logo" src="${MARCA}/ppgvet-cor.png" alt="PPGVET" width="172" height="34">
+<img class="logo" src="${MARCA}/ppgvet-cor.png" alt="PPGVET" width="232" height="46">
 <div class="cartao">
 <div class="topo">
 <h1>Escolha o que você quer receber</h1>
@@ -165,10 +166,10 @@ ${grupo("Podcasts", "Um e-mail a cada episódio novo.", tipos.filter((t) => TIPO
 ${grupo("Aulas e pós-graduação", "", tipos.filter((t) => !TIPOS[t.tipo].logo))}
 <div class="salvar"><p class="falta">Falta salvar as mudanças.</p><button type="submit" name="acao" value="salvar">Salvar escolhas</button></div>
 <div class="sair">${fora ? "" : '<button type="submit" name="acao" value="sair">Parar de receber tudo</button>'}
-<p>Avisos de conta, matrícula, pagamento e TCC continuam chegando.</p></div>
+<p>Avisos da sua conta continuam chegando.</p></div>
 </form>
 </div>
-<footer>Tem conta na <a href="https://centraldetalentos.ppgvet.com.br/plataforma?aba=config">Central de Talentos</a> ou na <a href="https://academy.ppgvet.com.br/conta?aba=notificacoes">Academy</a>? Os avisos de lá você escolhe na sua conta.</footer>
+<footer>Avisos de outras contas: <span><a href="https://centraldetalentos.ppgvet.com.br/plataforma?aba=config">Central de Talentos</a> · <a href="https://academy.ppgvet.com.br/conta?aba=notificacoes">Academy</a></span></footer>
 </main></body></html>`,
     { status: 200, headers: CABECALHOS_HTML },
   );

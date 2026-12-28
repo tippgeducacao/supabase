@@ -102,7 +102,7 @@ export async function buscarPreferencia(
   return (data as PreferenciaDoEnvio | null) ?? { ativo: false };
 }
 
-export const TEXTO_PREFERENCIAS = "Escolher o que receber ou sair";
+export const TEXTO_PREFERENCIAS = "Preferências de e-mail ou descadastro";
 
 /** Com a página ligada, o link do rodapé diz o que ela faz. Os modelos ficam guardados com o texto antigo. */
 export function textoDoLinkDePreferencias(html: string): string {

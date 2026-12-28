@@ -229,7 +229,7 @@ describe("email-send integrado ao Resend", () => {
       corpoModelo = '<html><body>Olá <a href="{{descadastro_url}}" target="_blank" style="color:#fff">Não quero mais receber</a></body></html>';
       expect((await atender(doFluxo())).status).toBe(200);
       expect(rpcs).toContainEqual(["crm_nutricao_trava", expect.objectContaining({ p_escolheu: true })]);
-      expect(htmlEnviado()).toMatch(/email-descadastro\?e=[^"]+"[^>]*>Escolher o que receber ou sair<\/a>/);
+      expect(htmlEnviado()).toMatch(/email-descadastro\?e=[^"]+"[^>]*>Preferências de e-mail ou descadastro<\/a>/);
     });
 
     it("página desligada: rodapé e trava como antes", async () => {
