@@ -65,6 +65,18 @@ describe('reprovado numa pós, aceito em outra: a ferramenta oferece em vez de e
     expect(T.alternativasPelaTabela(semCurso, TABELA)).toBe(semCurso);
   });
 
+  it('Bem-Estar Animal (28/12): pós de qualquer graduação que lista o nome aprova, mesmo com a matriz recusando', () => {
+    const pos = 'Comportamento e Bem-Estar de Animais de Companhia e Silvestres';
+    const lista = 'Qualquer formação de NÍVEL SUPERIOR completa pode fazer: bacharelado, licenciatura ou tecnólogo. Curso TÉCNICO não vale'
+      + '; Bem-Estar Animal; Bem Estar Animal; (Bem-Estar Animal é curso superior de tecnologia: vale como graduação completa)';
+    const COM_LISTA = [...TABELA, { pos_graduacao: pos, pode_fazer: lista, parcialmente_aceitas: null }];
+    for (const nome of ['Bem-Estar Animal', 'Bem-estar animal', 'Bem Estar Animal']) {
+      expect(T.alternativasPelaTabela(reprovado(nome, pos), COM_LISTA)).toMatchObject({ pode_cursar: true, output: 'APROVADO', aprovado_pela_tabela: true });
+    }
+    const tecnico = reprovado('Técnico em Agropecuária', pos);
+    expect(T.alternativasPelaTabela(tecnico, COM_LISTA)).toBe(tecnico);
+  });
+
   it('caso Gustavo (21/10): nome do catálogo ≠ nome da tabela não reprova veterinário nem oferece a própria pós', () => {
     const COM_COMPORTAMENTO = [...TABELA, { pos_graduacao: 'Comportamento e Bem-Estar Animal', pode_fazer: 'Medicina Veterinária; Zootecnia; Biologia', parcialmente_aceitas: '—' }];
     const vet = reprovado('Medicina Veterinária', 'PÓS | PRODUÇÃO DE SUÍNOS');
