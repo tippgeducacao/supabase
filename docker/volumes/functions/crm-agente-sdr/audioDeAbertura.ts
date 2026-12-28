@@ -23,6 +23,7 @@ import { carregarHistorico, gravarMensagem, type Msg } from './historico.ts';
 import { registrarNaJornada } from './fichaAtendimento.ts';
 import { parDaConsulta } from './followupToques.ts';
 import { opcoesDeAgenda } from './travasDeterministicas.ts';
+import { pediuAgoraNestaRodada } from './etapa.ts';
 import { audioJaReservado, confirmarAudio, reservarAudio, soltarAudio } from './audioDeAberturaTrava.ts';
 import { registroDoAudioNoHistorico } from './audioDeAberturaFicha.ts';
 
@@ -238,6 +239,22 @@ export async function mandarAudioGravado(ctx: {
 }
 
 // ── o envio ──────────────────────────────────────────────────────────────────
+type AgendaDoAudio = { situacao: string; horarios: HorarioDaAgenda[]; hoje?: { iso: string }; horarios_do_mesmo_dia?: boolean };
+
+/**
+ * A agenda dos horários que seguem o áudio. "Pode me ligar agora?" na primeira mensagem (28/12/2026): a consulta da IA
+ * é adiada para depois do áudio, e a daqui não sabia do "agora": saíram 17h30 e 18h às 11h13. O pedido que a IA leu
+ * vem junto; sem vaga na próxima hora que ainda dê tempo de oferecer, vale a consulta de sempre.
+ */
+export async function agendaDoAudio<T extends AgendaDoAudio>(consultar: (pedido: { periodo_desejado?: 'agora' }) => Promise<T>, querAgora: boolean, agora: number): Promise<T> {
+  if (querAgora) {
+    const d = await consultar({ periodo_desejado: 'agora' });
+    const hojeIso = d.hoje?.iso ?? new Date(agora - 3 * 3_600_000).toISOString().split('T')[0];
+    if (d.situacao === 'ok' && horariosDaQuebra(d.horarios, agora, hojeIso, false, d.horarios_do_mesmo_dia === true).length) return d;
+  }
+  return consultar({});
+}
+
 export type ResultadoDoAudio =
   | { enviado: false; motivo: string; erro?: string }
   | { enviado: true; horarios: HorarioDaAgenda[]; fala: string; voz: VozDoAudio; roteiro: RoteiroDoAudio; horariosEnviados: boolean };
@@ -326,7 +343,8 @@ export async function executarAudioDeAbertura(supabase: Banco, o: {
     const r = await enviarAudioDeAbertura({
       previsto: o.previsto, agora: Date.now(), horariosJaNaResposta,
       consultarAgenda: async () => {
-        consultada = await ferramentas.dadosDisponibilidade(supabase, { curso_escolhido: o.curso }, o.ctx as never);
+        consultada = await agendaDoAudio((pedido) => ferramentas.dadosDisponibilidade(supabase, { curso_escolhido: o.curso, ...pedido }, o.ctx as never),
+          pediuAgoraNestaRodada(o.historico), Date.now());
         return consultada as never;
       },
       url: urlDoAudioGravado,

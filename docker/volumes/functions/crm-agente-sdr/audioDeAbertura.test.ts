@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-  ARQUIVO_DO_AUDIO, AUDIO_DE_ABERTURA_VALE_ATE, bytesDoAudio, cabeAudioDeAbertura, enviarAudioDeAbertura, linhaDoAudioDeAbertura, roteiroDoLead, temHorarioEmAberto,
+  agendaDoAudio, ARQUIVO_DO_AUDIO, AUDIO_DE_ABERTURA_VALE_ATE, bytesDoAudio, cabeAudioDeAbertura, enviarAudioDeAbertura, linhaDoAudioDeAbertura, roteiroDoLead, temHorarioEmAberto,
   urlDoAudio, type SituacaoDoAudio,
 } from './audioDeAbertura.ts';
+import { pediuAgoraNestaRodada } from './etapa.ts';
 import { avaliarFicha, montarBlocoFicha } from './fichaAtendimento.ts';
 
 const AGORA = Date.parse('2026-12-11T15:00:00.000Z');
@@ -124,6 +125,36 @@ describe('áudio de abertura: a ordem do envio', () => {
     expect(o.registrarAudio).not.toHaveBeenCalled();
     expect(o.marcar).not.toHaveBeenCalled();
     expect(o.enviarFala).not.toHaveBeenCalled();
+  });
+});
+
+describe('áudio de abertura: quem pediu "me liga agora" (28/12/2026)', () => {
+  const agora = Date.parse('2026-12-28T14:13:00Z'); // 11h13 em Brasília
+  const vaga = (horario: string) => ({ data: '2026-12-28', dia_semana: 'segunda-feira', horario, display: horario.replace(':', 'h'), vendedor_id: 'v', vendedor_nome: 'M' });
+  const agenda = (...h: string[]) => ({ situacao: h.length ? 'ok' : 'sem_horario', horarios: h.map(vaga), hoje: { iso: '2026-12-28' }, horarios_do_mesmo_dia: true });
+  const consulta = (daProximaHora: string[]) => {
+    const pedidos: unknown[] = [];
+    return { pedidos, fn: (p: { periodo_desejado?: 'agora' }) => { pedidos.push(p); return Promise.resolve(p.periodo_desejado ? agenda(...daProximaHora) : agenda('17:30', '18:00')); } };
+  };
+  it('leva o "agora" para a agenda e fica com o horário mais cedo', async () => {
+    const c = consulta(['12:00']);
+    expect((await agendaDoAudio(c.fn, true, agora)).horarios.map((h) => h.horario)).toEqual(['12:00']);
+    expect(c.pedidos).toEqual([{ periodo_desejado: 'agora' }]);
+  });
+  it('sem vaga na próxima hora, ou só com uma que não dá mais tempo de oferecer, vale a consulta de sempre', async () => {
+    for (const h of [[], ['11:15']]) expect((await agendaDoAudio(consulta(h).fn, true, agora)).horarios[0].horario).toBe('17:30');
+  });
+  it('quem não pediu agora segue como sempre, com uma consulta só', async () => {
+    const c = consulta(['12:00']);
+    expect((await agendaDoAudio(c.fn, false, agora)).horarios[0].horario).toBe('17:30');
+    expect(c.pedidos).toEqual([{}]);
+  });
+  it('o "agora" vale só para a rodada em que foi pedido', () => {
+    const consultou = { role: 'assistant' as const, content: [{ type: 'tool_use', id: 'a', name: 'consulta_disponibilidade', input: { periodo_desejado: 'agora' } }] };
+    const retorno = { role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: 'a', content: 'ok' }] };
+    const historico = [{ role: 'user' as const, content: 'Pode me ligar agora?' }, consultou, retorno];
+    expect(pediuAgoraNestaRodada(historico)).toBe(true);
+    expect(pediuAgoraNestaRodada([...historico, { role: 'user', content: 'deixa pra amanhã' }])).toBe(false);
   });
 });
 

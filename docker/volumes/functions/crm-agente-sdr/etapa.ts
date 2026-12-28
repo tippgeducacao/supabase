@@ -63,11 +63,20 @@ const criouReuniao = (m: Msg): boolean => resultadosDeFerramenta([m])
 const tentouCriar = (m: Msg): boolean => m?.role === 'assistant' && Array.isArray(m.content)
   && m.content.some((b: any) => b?.type === 'tool_use' && b.name === 'confirmar_agendamento');
 
-// "Pode me ligar agora?" não tem hora nem período escrito, e a etapa ficava em convite: com a formação aprovada a IA
-// respondia que não conseguiu agendar (simulador, 28/12/2026). Quem já leu o pedido foi a IA, ao consultar a agenda
+// "Pode me ligar agora?" não tem hora nem período escrito, e a etapa ficava em convite, cujo texto não manda criar a
+// reunião (28/12/2026). Quem já leu o pedido foi a IA, ao consultar a agenda
 // com periodo_desejado=agora: a etapa usa esse fato em vez de mais uma expressão regular.
 const procurouAgora = (m: Msg): boolean => m?.role === 'assistant' && Array.isArray(m.content)
   && m.content.some((b: any) => b?.type === 'tool_use' && b.name === 'consulta_disponibilidade' && querAgora(b.input));
+
+/** A IA procurou "agora" na agenda respondendo a última fala do lead? */
+export function pediuAgoraNestaRodada(historico: readonly Msg[]): boolean {
+  for (let i = historico.length - 1; i >= 0; i--) {
+    if (procurouAgora(historico[i])) return true;
+    if (ehFalaDoLead(historico[i], textoDe(historico[i]))) return false;
+  }
+  return false;
+}
 
 function origemDoConvite(historico: readonly Msg[], i: number): OrigemDoConvite {
   if (textoDe(historico[i]).trimStart().startsWith(MARCADOR_ATENDIMENTO_HUMANO)) return 'vendedor';

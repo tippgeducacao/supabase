@@ -275,6 +275,17 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
 
 // Recusa do provedor sem o corpo cru: só status e os campos estruturados do erro
 // (ex.: `param: "input[7]"`), o bastante para achar o item mal formado no A/B.
+/**
+ * O retorno da ferramenta real como a IA o lê em produção (28/12/2026). Em modoTeste a matriz aprova e guarda a decisão
+ * na memória do ensaio, mas devolve `elegibilidade_registrada: false`: a IA só cria reunião com aprovação registrada,
+ * então respondia "não consegui concluir o agendamento" em 7 de 8 conversas. O agendar simulado confere essa memória.
+ */
+export function retornoComoEmProducao(saida: Record<string, unknown>): Record<string, unknown> {
+  if (saida.elegibilidade_simulada !== true) return saida;
+  const { elegibilidade_simulada: _simulada, ...resto } = saida;
+  return { ...resto, elegibilidade_registrada: true };
+}
+
 export function diagnosticoDoProvedor(erro: unknown): Record<string, unknown> | null {
   const m = /^(OpenAI|Anthropic|deepseek): HTTP (\d{3}): ([\s\S]*)$/.exec(String((erro as Error)?.message ?? ''));
   if (!m) return null;

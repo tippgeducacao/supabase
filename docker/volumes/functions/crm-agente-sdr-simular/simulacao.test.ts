@@ -615,6 +615,14 @@ describe('ferramentas_reais (29/09/2026)', () => {
     expect(validarEntradaSimulacao({ mensagens: ['oi'], ferramentas_reais: true }).ferramentas_reais).toBe(true);
     expect(() => validarEntradaSimulacao({ mensagens: ['oi'], ferramentas_reais: 'sim' })).toThrow('ferramentas_reais');
   });
+  it('a formação aprovada no ensaio chega à IA como em produção: registrada (28/12/2026)', async () => {
+    const { retornoComoEmProducao } = await import('./simulacao');
+    expect(retornoComoEmProducao({ output: 'APROVADO', elegibilidade_registrada: false, elegibilidade_simulada: true }))
+      .toEqual({ output: 'APROVADO', elegibilidade_registrada: true });
+    // Falha de verdade ao registrar e retorno de outra ferramenta não mudam.
+    expect(retornoComoEmProducao({ elegibilidade_registrada: false })).toEqual({ elegibilidade_registrada: false });
+    expect(retornoComoEmProducao({ resultado: '- 11h30' })).toEqual({ resultado: '- 11h30' });
+  });
   it('só ferramenta de CONSULTA vai ao executor real: nada que agenda, envia, pausa ou grava', async () => {
     const { TOOLS_REAIS_NO_TESTE } = await import('../crm-webchat/modoTeste');
     for (const gravam of ['confirmar_agendamento', 'remarcar_agendamento', 'envia_informacoes', 'pausa_ia',

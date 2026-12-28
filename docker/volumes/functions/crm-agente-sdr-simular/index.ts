@@ -72,7 +72,7 @@ import { alertaFatoSemFonte } from '../crm-agente-sdr/fatoSemFonte.ts';
 import { conferirHorarioDaFerramenta, historicoDeConsultas, type OpcaoAgenda, slotsDoTextoDeAgenda } from '../crm-agente-sdr/travasDeterministicas.ts';
 import { alertaSaudacao, garantirSaudacao } from '../crm-agente-sdr/saudacao.ts';
 import { passoAulaSemPos, pedidoDePortfolio, resultadoPortfolio } from '../crm-agente-sdr/portfolio.ts';
-import { agendaRealNoDia, diagnosticoDoProvedor, disponibilidadeSimulada, executarFollowupSimulado, executarSimulacao, extrairUso, MAX_CARACTERES_SIMULACAO, validarEntradaSimulacao, type AgenteRouter } from './simulacao.ts';
+import { agendaRealNoDia, diagnosticoDoProvedor, disponibilidadeSimulada, retornoComoEmProducao, executarFollowupSimulado, executarSimulacao, extrairUso, MAX_CARACTERES_SIMULACAO, validarEntradaSimulacao, type AgenteRouter } from './simulacao.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -483,7 +483,7 @@ Deno.serve(async (req) => {
     try {
       ctxReal!.historicoConversa = historicoDaVolta as CtxConversa['historicoConversa'];
       const { id: _id, ...saida } = await executarTool(supabase, { id: `ensaio-${++chamadaReal}`, name: nome, input: dados }, ctxReal!) as Record<string, unknown>;
-      return JSON.stringify({ ...saida, ferramenta_real: true });
+      return JSON.stringify({ ...retornoComoEmProducao(saida), ferramenta_real: true });
     } catch (e) {
       return JSON.stringify({ resultado: `Erro ao executar ${nome}: ${(e as Error).message}`, ferramenta_real: true });
     }
