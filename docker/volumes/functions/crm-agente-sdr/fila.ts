@@ -94,3 +94,22 @@ export async function enfileirarAteTeto(supabase: any, itens: ItemFilaFollowup[]
   }
   return novos;
 }
+
+/**
+ * Devolve o job à fila para rodar só a partir de `ate`, sem gastar tentativa. Sem isto o job que espera a equipe
+ * repetia até morrer, e o toque só saía no estágio seguinte da cadência (28/12/2026).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function adiarJob(supabase: any, job: JobFilaFollowup, workerId: string, ate: Date, motivo: string): Promise<void> {
+  const { error } = await supabase.from('crm_followup_fila').update({
+    status: 'pending',
+    disponivel_em: ate.toISOString(),
+    tentativas: Math.max(0, job.tentativas - 1),
+    worker_id: null,
+    lease_ate: null,
+    ultimo_erro: null,
+    resultado: { adiado: motivo },
+    atualizado_em: new Date().toISOString(),
+  }).eq('id', job.id).eq('status', 'processing').eq('worker_id', workerId);
+  if (error) throw new Error(`adiar follow-up: ${error.message}`);
+}

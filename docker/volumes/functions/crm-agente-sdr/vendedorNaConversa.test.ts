@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { equipeEmConversa, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa';
+import { equipeEmConversa, esperaDoFollowup, equipeFalouDesdeEm, ultimasMensagens, vendedorRespondeuOLead } from './vendedorNaConversa';
 
 const lead = (t: string) => ({ direcao: 'inbound', metadata: null, created_at: t });
 const equipe = (t: string, status = 'delivered') => ({ direcao: 'outbound', metadata: { origem: 'humano' }, status_entrega: status, created_at: t });
@@ -199,5 +199,37 @@ describe('retomada: o atendente falou por último e a fala do lead volta como tu
   it('sem texto do lead ou com o histórico já terminando no lead, não mexe', () => {
     expect(comEntradaAposAtendente(historico, '  ')).toHaveLength(3);
     expect(comEntradaAposAtendente([humano, { role: 'user', content: 'Só a noite' }], 'Só a noite')).toHaveLength(2);
+  });
+});
+
+describe('espera do follow-up: a equipe falou por último (28/12/2026)', () => {
+  // SDR oferece 18:30/19:30 às 14:36 (Brasília); o follow-up saiu às 14:49 com outro horário.
+  const caso = [equipe('2026-12-28T17:36:00Z'), lead('2026-12-28T17:34:00Z'), ia('2026-12-28T17:32:00Z')];
+  const fim = Date.parse('2026-12-28T19:36:00Z');
+
+  it('segura o toque das 14:49 e libera 2 h depois da fala da equipe', () => {
+    expect(esperaDoFollowup(caso, Date.parse('2026-12-28T17:49:00Z'))).toBe(fim);
+    expect(esperaDoFollowup(caso, fim - 1)).toBe(fim);
+    expect(esperaDoFollowup(caso, fim)).toBeNull();
+  });
+  it('fala nova da equipe recomeça a espera; fala da IA no meio não encerra', () => {
+    const agora = Date.parse('2026-12-28T18:10:00Z');
+    expect(esperaDoFollowup([ia('2026-12-28T18:05:00Z'), equipe('2026-12-28T18:00:00Z'), ...caso], agora)).toBe(Date.parse('2026-12-28T20:00:00Z'));
+  });
+  it('lead respondeu depois da equipe, ou só a IA falou: não espera', () => {
+    const agora = Date.parse('2026-12-28T17:49:00Z');
+    expect(esperaDoFollowup([lead('2026-12-28T17:40:00Z'), ...caso], agora)).toBeNull();
+    expect(esperaDoFollowup(caso.slice(1), agora)).toBeNull();
+    expect(esperaDoFollowup([], agora)).toBeNull();
+  });
+  it('lote, reação e envio que falhou não seguram', () => {
+    const agora = Date.parse('2026-12-28T17:49:00Z');
+    const t = '2026-12-28T17:36:00Z';
+    expect(esperaDoFollowup([{ ...equipe(t), metadata: { origem: 'humano', em_lote: true } }, caso[1]], agora)).toBeNull();
+    expect(esperaDoFollowup([{ ...equipe(t), tipo: 'reaction' }, caso[1]], agora)).toBeNull();
+    expect(esperaDoFollowup([equipe(t, 'failed'), caso[1]], agora)).toBeNull();
+  });
+  it('a mensagem do lead fora da leitura não solta o toque', () => {
+    expect(esperaDoFollowup([equipe('2026-12-28T17:36:00Z')], Date.parse('2026-12-28T19:35:00Z'))).toBe(fim);
   });
 });

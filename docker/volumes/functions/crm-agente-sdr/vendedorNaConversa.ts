@@ -9,7 +9,7 @@
 //  · equipeFalouDesde: antes de enviar, a equipe falou enquanto a IA escrevia → a fala da IA não sai.
 import { phoneVariants } from './conta.ts';
 
-type Mensagem = { direcao?: string | null; metadata?: { origem?: string | null } | null; status_entrega?: string | null; created_at?: string | null };
+type Mensagem = { direcao?: string | null; tipo?: string | null; metadata?: { origem?: string | null; em_lote?: boolean | null } | null; status_entrega?: string | null; created_at?: string | null };
 type Consulta = PromiseLike<{ data: unknown; error: unknown }> & {
   in: (coluna: string, valores: string[]) => Consulta;
   gte: (coluna: string, valor: string) => Consulta;
@@ -45,20 +45,44 @@ export function equipeEmConversa(mensagens: readonly Mensagem[], agora: number, 
 }
 
 /** Últimas mensagens do telefone (todas as conexões), da mais nova para a mais antiga. Falha → [] (a IA segue). */
-export async function ultimasMensagens(supabase: Banco, telefone: string, agora = Date.now()): Promise<Mensagem[]> {
+export async function ultimasMensagens(supabase: Banco, telefone: string, agora = Date.now(), janelaMs = JANELA_MS): Promise<Mensagem[]> {
   const telefones = phoneVariants(telefone);
   if (!telefones.length) return [];
   try {
     const { data, error } = await (supabase.from('crm_whatsapp_messages')
-      .select('direcao, metadata, status_entrega, created_at') as Consulta)
+      .select('direcao, tipo, metadata, status_entrega, created_at') as Consulta)
       .in('telefone', telefones)
-      .gte('created_at', new Date(agora - JANELA_MS).toISOString())
+      .gte('created_at', new Date(agora - janelaMs).toISOString())
       .order('created_at', { ascending: false })
       .limit(40);
     return error || !Array.isArray(data) ? [] : data as Mensagem[];
   } catch {
     return [];
   }
+}
+
+// ── Espera do follow-up (28/12/2026) ──────────────────────────────────────────────────────────────
+// Caso: a SDR ofereceu 18:30 e 19:30, o lead não respondeu em 13 min e o follow-up ofereceu 16h ou 18h por cima.
+// A vez da equipe (10 min, abaixo) serve para o lead que ficou sem resposta. Aqui é o contrário: a equipe
+// respondeu e quem está devendo é o lead. O toque espera 2 h desde a última fala da equipe.
+// Em 7 dias, 259 dos 397 toques dados com a equipe por último saíram antes de 2 h. A resposta da IA à fala do
+// lead não muda. Lote e reação não contam: não são a equipe conversando.
+export const MOTIVO_EQUIPE_POR_ULTIMO = 'equipe_falou_por_ultimo';
+export const MINUTOS_ESPERA_FOLLOWUP = 120;
+
+/** Até quando (ms) o follow-up espera. null = o lead falou por último, ou a espera acabou. */
+export function esperaDoFollowup(mensagens: readonly Mensagem[], agora: number): number | null {
+  const equipe = mensagens.find((m) => daEquipe(m) && m.metadata?.em_lote !== true && m.tipo !== 'reaction');
+  if (!equipe) return null;
+  const lead = mensagens.find((m) => m.direcao === 'inbound' && m.tipo !== 'reaction');
+  if (lead && quando(lead) >= quando(equipe)) return null;
+  const ate = quando(equipe) + MINUTOS_ESPERA_FOLLOWUP * 60_000;
+  return agora < ate ? ate : null;
+}
+
+/** Lê a conversa e aplica esperaDoFollowup. Falha na leitura → null (o follow-up segue, como nas outras regras). */
+export async function conferirEsperaDoFollowup(supabase: Banco, telefone: string, agora = Date.now()): Promise<number | null> {
+  return esperaDoFollowup(await ultimasMensagens(supabase, telefone, agora, MINUTOS_ESPERA_FOLLOWUP * 60_000), agora);
 }
 
 // ── A vez da equipe (04/12/2026) ───────────────────────────────────────────────────────────────────

@@ -6,9 +6,11 @@
 
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
-import { processarFollowupEnfileirado } from '../crm-agente-sdr/followup.ts';
+import { conferirEsperaDoFollowup, MOTIVO_EQUIPE_POR_ULTIMO, processarFollowupEnfileirado } from '../crm-agente-sdr/followup.ts';
 import { processarFollowupTemplateEnfileirado } from '../crm-agente-sdr/followup-template.ts';
+import { silencioAte } from '../_shared/silencioNoturno.ts';
 import {
+  adiarJob,
   concorrenciaWorker,
   limiteWorker,
   type JobFilaFollowup,
@@ -147,6 +149,14 @@ async function processar(job: JobFilaFollowup, workerId: string): Promise<'envia
       await concluir(job, workerId, { resultado: 'figurinha_retirada' });
       return 'pulado';
     }
+    // Job adiado pode acordar de noite: a janela aberta fica em silêncio até o horário de retomada.
+    if (job.tipo === 'janela_aberta') {
+      const noite = await silencioAte(supabase, null);
+      if (noite) {
+        await adiarJob(supabase, job, workerId, noite, 'silencio_noturno');
+        return 'pulado';
+      }
+    }
     const ok = job.tipo === 'janela_aberta'
       ? await processarFollowupEnfileirado(supabase, job.remotejid, Number(payload.stage ?? job.toque))
       : await processarFollowupTemplateEnfileirado(supabase, {
@@ -163,6 +173,13 @@ async function processar(job: JobFilaFollowup, workerId: string): Promise<'envia
     if (await jobFicouObsoleto(job)) {
       await concluir(job, workerId, { resultado: 'pulado_estado_fresco' });
       return 'pulado';
+    }
+    if (job.tipo === 'janela_aberta') {
+      const espera = await conferirEsperaDoFollowup(supabase, String(job.remotejid).split('@')[0]);
+      if (espera !== null) {
+        await adiarJob(supabase, job, workerId, new Date(espera), MOTIVO_EQUIPE_POR_ULTIMO);
+        return 'pulado';
+      }
     }
     await falhar(job, workerId, 'Processamento não confirmou envio; será revalidado no próximo retry.');
     return 'retry';
