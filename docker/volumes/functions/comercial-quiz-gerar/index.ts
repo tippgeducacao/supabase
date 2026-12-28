@@ -6,9 +6,12 @@
 // nem desliga pergunta existente, nunca mexe no `ativo` deles).
 // Cada chamada roda UM lote numa pós:
 //   1. escolhe a pós (card ativo em comercial_cursos, ou quiz já existente, + ficha em
-//      comercial_programa_data) — regras em _shared/comercialQuizGeracao.ts;
-//   2. monta o material: a ficha de venda, o script (se houver) e, do Pedagógico, as aulas e os
-//      professores da pós. Ficha curta demais = "sem_conteudo" (a IA inventaria) e espera;
+//      comercial_programa_data) — regras em _shared/comercialQuizGeracao.ts. Desde 28/12/2026 a
+//      pós SEM ficha também entra, pela apresentação aprovada pelo Pedagógico (o id do programa é
+//      o slug do card, o mesmo que a tela usa na ficha mínima);
+//   2. monta o material: a ficha de venda (com a Cola do vendedor do coordenador, se houver), o
+//      script, a apresentação aprovada, o público-alvo e a persona do Marketing e, do Pedagógico,
+//      as aulas e os professores da pós. Material curto demais = "sem_conteudo" (a IA inventaria);
 //   3. decide o tipo do lote (proximoTipo): objetivas até 35, depois as 20 descritivas, depois
 //      as objetivas até 150;
 //   4. objetivas: a IA escreve até 20 SÓ com o que está no material; conferência ÀS CEGAS
@@ -28,7 +31,8 @@ import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import {
   ALVO_DESC, ALVO_MC, CATEGORIAS, MAX_LOTES, MIN_FICHA_CHARS, TRAVA_MINUTOS,
   aprovadasNaCega, aprovadasNoJuiz, escolherPrograma, estadoDepoisDoLote, fichaSemVisual,
-  motivoParaPular, normalizarDescritivas, normalizarQuestoes, proximoTipo, tamanhoDoLote,
+  entraSemFicha, motivoParaPular, normalizarDescritivas, normalizarQuestoes, proximoTipo, tamanhoDoLote,
+  textoDaApresentacao, textoDoPerfil,
   type Candidato, type ConfigQuiz, type DescritivaIA, type DescritivaPronta, type QuestaoIA,
   type QuestaoPronta,
 } from "../_shared/comercialQuizGeracao.ts";
@@ -167,7 +171,12 @@ const REGRAS_REVISAO_11_11 =
   "- Nome de produto, upsell, módulo e professor: copie EXATAMENTE como está no material (não " +
   "troque 'MBA' por 'Pós-Graduação', não renumere módulo, não invente titulação). Não afirme " +
   "quem é coordenador nem que 'o material não traz' algo sem conferir o material inteiro.\n" +
-  "- Fique no foco DESTA pós: conteúdo que o material atribui a outra pós não entra.";
+  "- Fique no foco DESTA pós: conteúdo que o material atribui a outra pós não entra.\n" +
+  // 28/12/2026: a Cola do vendedor do coordenador traz o que NÃO dizer ao cliente.
+  "- Quando o material disser o que o vendedor NÃO deve prometer, citar ou antecipar (ex.: nome de " +
+  "professor ainda não anunciado, desconto sem aprovação, data exata), a resposta certa nunca manda " +
+  "fazer isso, e a pergunta não cobra esse dado como fala ao cliente. O que o material põe como " +
+  "orientação só para o vendedor é conduta dele, não argumento para o lead.";
 
 const SISTEMA_GERAR =
   "Você escreve o quiz de treinamento dos VENDEDORES (SDRs e closers) da PPGVet, empresa de " +
@@ -280,6 +289,7 @@ async function montarMaterial(
   cursoId: string | null,
   program: Record<string, unknown>,
   script: unknown,
+  extra: { posId: string | null; perfilId: string | null; aprovado: unknown },
 ): Promise<{ texto: string; fichaChars: number }> {
   const ficha = fichaSemVisual(program);
   const fichaTxt = JSON.stringify(ficha, null, 1);
@@ -291,9 +301,32 @@ async function montarMaterial(
     partes.push(`## Script de venda\n${s}`);
   }
 
-  if (cursoId) {
-    const { data: pos } = await db.from("ped_pos_graduacoes").select("id").eq("curso_comercial_id", cursoId);
-    const posIds = (pos ?? []).map((p: { id: string }) => p.id);
+  // Apresentação aprovada pelo Pedagógico: conta como conteúdo de venda (é o que sustenta a pós sem ficha).
+  const apresentacao = textoDaApresentacao(extra.aprovado);
+  if (apresentacao) {
+    fichaChars += apresentacao.length;
+    partes.push(`## Apresentação de venda aprovada pelo Pedagógico\n${apresentacao}`);
+  }
+
+  if (extra.perfilId) {
+    const { data: perfil } = await db
+      .from("brand_profiles")
+      .select("publico_alvo, persona_perfil_demografico, persona_dores, persona_desejos, persona_objecoes")
+      .eq("id", extra.perfilId)
+      .maybeSingle();
+    const publico = textoDoPerfil(perfil);
+    if (publico) partes.push(`## Público-alvo e persona (Perfil de Marca do Marketing)\n${publico}`);
+  }
+
+  {
+    // A pós do Pedagógico: a ligada no card (`comercial_cursos.pos_graduacao_id`, é a que a tela usa)
+    // e as que apontam para o curso comercial. Só a 2ª deixava Medicina Felina e Cannabis
+    // Multiprofissional sem aulas nem professores no material.
+    const posIds: string[] = extra.posId ? [extra.posId] : [];
+    if (cursoId) {
+      const { data: pos } = await db.from("ped_pos_graduacoes").select("id").eq("curso_comercial_id", cursoId);
+      for (const p of (pos ?? []) as { id: string }[]) if (!posIds.includes(p.id)) posIds.push(p.id);
+    }
     if (posIds.length) {
       const { data: aulas } = await db
         .from("ped_aulas")
@@ -372,9 +405,25 @@ Deno.serve(async (req) => {
     // 1. Candidatas: ficha com program.id + (card ativo OU quiz que já existe — o "bea" de 28/09
     //    tem ficha cujo slug não bate com card nenhum e mesmo assim aparece no Portal).
     const { data: cursos, error: eCursos } = await db
-      .from("comercial_cursos").select("slug, nome, curso_id").eq("ativo", true);
+      .from("comercial_cursos")
+      .select("slug, nome, curso_id, tipo_produto, pos_graduacao_id, perfil_publico_id")
+      .eq("ativo", true);
     if (eCursos) throw eCursos;
-    const porSlug = new Map((cursos ?? []).map((c: { slug: string; nome: string; curso_id: string | null }) => [c.slug, c]));
+    type Card = {
+      slug: string; nome: string; curso_id: string | null; tipo_produto: string | null;
+      pos_graduacao_id: string | null; perfil_publico_id: string | null;
+    };
+    const porSlug = new Map(((cursos ?? []) as Card[]).map((c) => [c.slug, c]));
+    const { data: aprovados, error: eApr } = await db
+      .from("ped_apresentacao_venda").select("pos_graduacao_id, aprovado, aprovado_em").not("aprovado", "is", null);
+    if (eApr) throw eApr;
+    const aprovadoPorPos = new Map(
+      ((aprovados ?? []) as { pos_graduacao_id: string; aprovado: unknown; aprovado_em: string | null }[])
+        .filter((a) => textoDaApresentacao(a.aprovado).length > 0)
+        .map((a) => [a.pos_graduacao_id, a]),
+    );
+    const maisRecente = (a: string | null | undefined, b: string | null | undefined) =>
+      !a ? (b ?? null) : !b ? a : (new Date(a) > new Date(b) ? a : b);
     const { data: configs, error: eCfg } = await db.from("comercial_quiz_config").select("*");
     if (eCfg) throw eCfg;
     const cfgPorId = new Map((configs ?? []).map((c: ConfigQuiz & { program_id: string }) => [c.program_id, c]));
@@ -399,15 +448,40 @@ Deno.serve(async (req) => {
         programId: pid,
         slug: f.slug,
         nome: porSlug.get(f.slug)?.nome ?? tituloQuiz ?? f.slug,
-        fichaAtualizadaEm: f.updated_at,
+        // Apresentação aprovada de novo também é "material mudou": destrava sem_conteudo/erro.
+        fichaAtualizadaEm: maisRecente(
+          f.updated_at, aprovadoPorPos.get(porSlug.get(f.slug)?.pos_graduacao_id ?? "")?.aprovado_em,
+        ),
         config: (cfgPorId.get(pid) as ConfigQuiz | undefined) ?? null,
+      });
+    }
+
+    // Pós sem ficha no banco: entra pela apresentação aprovada, com o slug do card como id do
+    // programa (é o id da ficha mínima que a tela monta, então a aba Quiz aparece nela).
+    const slugsComFicha = new Set(((fichasTodas ?? []) as { slug: string }[]).map((f) => f.slug));
+    for (const c of porSlug.values()) {
+      if (slugsComFicha.has(c.slug) || fichaPorId.has(c.slug)) continue;
+      const apr = aprovadoPorPos.get(c.pos_graduacao_id ?? "");
+      if (!entraSemFicha(c, !!apr)) continue;
+      fichaPorId.set(c.slug, { slug: c.slug, program: { id: c.slug }, script: null, updated_at: apr?.aprovado_em ?? null });
+      cands.push({
+        programId: c.slug,
+        slug: c.slug,
+        nome: c.nome,
+        fichaAtualizadaEm: apr?.aprovado_em ?? null,
+        config: (cfgPorId.get(c.slug) as ConfigQuiz | undefined) ?? null,
       });
     }
 
     let alvo: Candidato | null;
     if (pedido) {
       alvo = cands.find((c) => c.programId === pedido || c.slug === pedido) ?? null;
-      if (!alvo) return json({ ok: false, error: "Pós não encontrada (card ativo ou quiz existente, com ficha de venda)." }, 404);
+      if (!alvo) {
+        return json({
+          ok: false,
+          error: "Pós não encontrada (card ativo ou quiz existente, com ficha de venda ou apresentação aprovada pelo Pedagógico).",
+        }, 404);
+      }
       const motivo = motivoParaPular(alvo, agora, true);
       if (motivo) return json({ ok: true, pulado: motivo, program_id: alvo.programId });
     } else {
@@ -425,7 +499,7 @@ Deno.serve(async (req) => {
         title: `Quiz — ${alvo.nome}`,
         description:
           `Avaliação de domínio do produto, público, módulos, professores e argumentos de venda da ${alvo.nome}. ` +
-          "Perguntas escritas pela IA a partir da ficha de venda e conferidas automaticamente.",
+          "Perguntas escritas pela IA a partir do material de venda da pós e conferidas automaticamente.",
         ativo: false,
         origem: "automatico",
         geracao_status: "gerando",
@@ -452,14 +526,21 @@ Deno.serve(async (req) => {
     travado = pid;
 
     // 3. Material.
+    const card = porSlug.get(alvo.slug);
     const { texto: material, fichaChars } = await montarMaterial(
-      db, alvo.nome, porSlug.get(alvo.slug)?.curso_id ?? null, ficha.program, ficha.script,
+      db, alvo.nome, card?.curso_id ?? null, ficha.program, ficha.script,
+      {
+        posId: card?.pos_graduacao_id ?? null,
+        perfilId: card?.perfil_publico_id ?? null,
+        aprovado: aprovadoPorPos.get(card?.pos_graduacao_id ?? "")?.aprovado ?? null,
+      },
     );
     if (fichaChars < MIN_FICHA_CHARS) {
       await db.from("comercial_quiz_config").update({
         geracao_status: "sem_conteudo",
-        geracao_erro: `Ficha de venda com ${fichaChars} caracteres (mínimo ${MIN_FICHA_CHARS}). ` +
-          "Preencha módulos, público, dores e argumentos na ficha; a geração volta sozinha quando a ficha mudar.",
+        geracao_erro: `Ficha de venda e apresentação aprovada somam ${fichaChars} caracteres (mínimo ${MIN_FICHA_CHARS}). ` +
+          "Preencha a ficha (módulos, público, dores, argumentos) ou aprove a apresentação no Pedagógico; " +
+          "a geração volta sozinha quando uma das duas mudar.",
       }).eq("program_id", pid);
       travado = null;
       return json({ ok: true, program_id: pid, status: "sem_conteudo", ficha_chars: fichaChars });

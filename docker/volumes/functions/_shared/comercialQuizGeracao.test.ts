@@ -11,9 +11,14 @@ import {
   motivoParaPular,
   normalizarQuestoes,
   tamanhoDoLote,
+  SLUGS_COM_FICHA_NO_CODIGO,
+  entraSemFicha,
+  textoDaApresentacao,
+  textoDoPerfil,
   type Candidato,
   type ConfigQuiz,
 } from "./comercialQuizGeracao.ts";
+import { SISTEMA_TO_WELLINTON } from "../../../src/lib/comercialSlugMap.ts";
 
 const agora = new Date("2026-11-10T12:00:00Z");
 const minAtras = (m: number) => new Date(agora.getTime() - m * 60_000).toISOString();
@@ -191,5 +196,58 @@ describe("auxiliares", () => {
     expect(tamanhoDoLote("multiple-choice", 150, true)).toBe(3);
     expect(tamanhoDoLote("descriptive", 0, true)).toBe(6);
     expect(tamanhoDoLote("descriptive", 19, true)).toBe(3);
+  });
+});
+
+describe("pós sem ficha entra pela apresentação aprovada (28/12/2026)", () => {
+  const felina = { slug: "medicina-felina", tipo_produto: "pos_graduacao", pos_graduacao_id: "p1" };
+
+  it("pós ativa, ligada ao Pedagógico e com apresentação aprovada entra", () => {
+    expect(entraSemFicha(felina, true)).toBe(true);
+    // Card antigo sem `tipo_produto` é pós (mesmo padrão da tela).
+    expect(entraSemFicha({ slug: "medicina-felina", pos_graduacao_id: "p1" }, true)).toBe(true);
+  });
+
+  it("sem apresentação aprovada, sem pós ligada ou curso livre: fica de fora", () => {
+    expect(entraSemFicha(felina, false)).toBe(false);
+    expect(entraSemFicha({ ...felina, pos_graduacao_id: null }, true)).toBe(false);
+    expect(entraSemFicha({ ...felina, tipo_produto: "curso_livre" }, true)).toBe(false);
+  });
+
+  it("card cuja tela usa a ficha do código não ganha um segundo quiz pelo slug", () => {
+    // Sem linha no banco, a tela de Comportamento (Companhia) abre a ficha "bea" do código, que já tem quiz.
+    expect(entraSemFicha({ slug: "comportamento-bea-animal", tipo_produto: "pos_graduacao", pos_graduacao_id: "p2" }, true)).toBe(false);
+  });
+
+  it("a lista de slugs com ficha no código é espelho do mapa do front", () => {
+    expect([...SLUGS_COM_FICHA_NO_CODIGO].sort()).toEqual(Object.keys(SISTEMA_TO_WELLINTON).sort());
+  });
+
+  it("apresentação: só os dados de cada bloco viram material", () => {
+    const txt = textoDaApresentacao({
+      habilidades: { dados: { itens: ["Conduzir emergências felinas"] }, lacunas: ["falta a carga horária"], origem: "ia", em: "2026-12-23" },
+      frases: { dados: {}, lacunas: [], origem: "ia", em: "2026-12-23" },
+      bloco_desconhecido: { dados: { x: 1 } },
+    });
+    expect(txt).toContain("As 5 principais habilidades");
+    expect(txt).toContain("Conduzir emergências felinas");
+    expect(txt).not.toContain("falta a carga horária");
+    expect(txt).not.toContain("Frases essenciais");
+    expect(txt).not.toContain("bloco_desconhecido");
+    expect(textoDaApresentacao(null)).toBe("");
+    expect(textoDaApresentacao({})).toBe("");
+  });
+
+  it("perfil do Marketing: tira a pendência entre colchetes e o campo vazio", () => {
+    const txt = textoDoPerfil({
+      publico_alvo: "Clínicos de pequenos animais [validar com a base] que atendem gatos.",
+      persona_dores: "",
+      persona_objecoes: "Quanto custa? [Definir com o comercial: âncora de preço e condição de parcela]",
+    });
+    expect(txt).toContain("### Público-alvo\nClínicos de pequenos animais que atendem gatos.");
+    expect(txt).toContain("### Objeções\nQuanto custa?");
+    expect(txt).not.toContain("[");
+    expect(txt).not.toContain("Dores");
+    expect(textoDoPerfil(null)).toBe("");
   });
 });

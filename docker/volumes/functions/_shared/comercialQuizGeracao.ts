@@ -98,6 +98,99 @@ export function fichaSemVisual(program: Record<string, unknown> | null | undefin
   return out;
 }
 
+/**
+ * Pós SEM ficha de venda no banco entra na fila pela apresentação aprovada pelo Pedagógico
+ * (28/12/2026: Medicina Felina, Piscicultura e Marketing e Vendas estavam sem quiz porque a fila
+ * só olhava `comercial_programa_data`, e desde 24/11 a pós nova nasce sem Playbook).
+ * Estes cards são a exceção: sem linha no banco, a tela deles cai na ficha do CÓDIGO
+ * (`SISTEMA_TO_WELLINTON` → `programs.ts`), com outro id de programa. Gerar pelo slug criaria um
+ * quiz que a tela nunca mostra. Espelho das chaves de `src/lib/comercialSlugMap.ts` (o teste cobra).
+ */
+export const SLUGS_COM_FICHA_NO_CODIGO: ReadonlySet<string> = new Set([
+  "sanidade-avicola",
+  "gestao-producao-avicola",
+  "reproducao-nutricao-gestao-bovinos",
+  "nutricao-gestao-bovinos",
+  "clinica-medica-cirurgica-bovinos",
+  "producao-suinos",
+  "saude-unica-zoonoses",
+  "qualidade-seguranca-poa",
+  "comportamento-bea-animal",
+  "cannabis-medicinal",
+  "fitoterapia-plantas-medicinais",
+  "mba-postura-comercial",
+  "mba-gestao-pessoas-extensao-rural",
+  "mba-lideranca-ia-agronegocio",
+  "mba-gestao-pecuaria-leiteira",
+  "gestao-cooperativas-credito",
+]);
+
+export interface CardDaPos {
+  slug: string;
+  tipo_produto?: string | null;
+  pos_graduacao_id?: string | null;
+}
+
+/** Este card, sem ficha no banco, pode ter quiz gerado só com a apresentação aprovada? */
+export function entraSemFicha(card: CardDaPos, temApresentacaoAprovada: boolean): boolean {
+  if ((card.tipo_produto ?? "pos_graduacao") !== "pos_graduacao") return false;
+  if (!card.pos_graduacao_id || !temApresentacaoAprovada) return false;
+  return !SLUGS_COM_FICHA_NO_CODIGO.has(card.slug);
+}
+
+const ROTULO_BLOCO_APRESENTACAO: Record<string, string> = {
+  spin_situacao: "SPIN: perguntas de Situação",
+  spin_problema: "SPIN: perguntas de Problema",
+  spin_implicacao: "SPIN: perguntas de Implicação",
+  spin_necessidade: "SPIN: perguntas de Necessidade",
+  habilidades: "As 5 principais habilidades que a pós desenvolve",
+  tecnicas: "Conteúdo da pós, por categoria",
+  frases: "Frases essenciais do vendedor",
+};
+
+/**
+ * A apresentação aprovada (`ped_apresentacao_venda.aprovado`) em texto para o material do quiz:
+ * só os `dados` de cada bloco. `lacunas`, `origem` e `em` são controle do Pedagógico, não conteúdo.
+ */
+export function textoDaApresentacao(aprovado: unknown): string {
+  if (!aprovado || typeof aprovado !== "object") return "";
+  const partes: string[] = [];
+  for (const [bloco, rotulo] of Object.entries(ROTULO_BLOCO_APRESENTACAO)) {
+    const dados = (aprovado as Record<string, { dados?: unknown } | undefined>)[bloco]?.dados;
+    if (!dados || typeof dados !== "object" || Object.keys(dados as object).length === 0) continue;
+    partes.push(`### ${rotulo}\n${JSON.stringify(dados, null, 1)}`);
+  }
+  return partes.join("\n\n");
+}
+
+const CAMPOS_DO_PERFIL: [string, string][] = [
+  ["publico_alvo", "Público-alvo"],
+  ["persona_perfil_demografico", "Perfil demográfico"],
+  ["persona_dores", "Dores"],
+  ["persona_desejos", "Desejos"],
+  ["persona_objecoes", "Objeções"],
+];
+
+/**
+ * Público-alvo e persona do Perfil de Marca do Marketing (o que o vendedor lê no topo da aba
+ * Personas e abordagem). Trecho entre colchetes é pendência do Marketing ("[validar com a base]"),
+ * não fato: sai, para o quiz não cobrar o que ainda não foi decidido.
+ */
+export function textoDoPerfil(perfil: Record<string, unknown> | null | undefined): string {
+  if (!perfil) return "";
+  const partes: string[] = [];
+  for (const [chave, rotulo] of CAMPOS_DO_PERFIL) {
+    const bruto = perfil[chave];
+    const texto = (typeof bruto === "string" ? bruto : bruto == null ? "" : JSON.stringify(bruto))
+      .replace(/\[[^\]\n]*\]/g, "")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/ {2,}/g, " ")
+      .trim();
+    if (texto) partes.push(`### ${rotulo}\n${texto}`);
+  }
+  return partes.join("\n\n");
+}
+
 export function normalizarTexto(s: string): string {
   return s
     .toLowerCase()
