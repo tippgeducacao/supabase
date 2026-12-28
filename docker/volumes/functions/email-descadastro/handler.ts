@@ -86,7 +86,7 @@ export interface Preferencias {
 
 // "Falta salvar" sem script: `:default` é como a chave veio do servidor; diferente dela, a pessoa mexeu.
 const CSS_PREFERENCIAS = `*{box-sizing:border-box}
-:root{color-scheme:light;accent-color:#00857C}::selection{background:#F6D9EC}
+:root{color-scheme:light;accent-color:#A8327F}::selection{background:#F6D9EC}
 body{margin:0;background:#F2ECF1;color:#4A424E;font:400 16px/1.5 Montserrat,"Segoe UI",Arial,Helvetica,sans-serif;padding:32px 16px 48px}
 main{max-width:560px;margin:0 auto}
 .logo{display:block;width:172px;height:auto;margin:0 auto 24px}
@@ -107,8 +107,8 @@ label{display:flex;align-items:center;gap:16px;min-height:72px;padding:12px 0;cu
 .texto{flex:1;min-width:0}.texto b{display:block;font-weight:600;line-height:1.35;color:#241A26}.texto small{display:block;margin-top:2px;font-size:14px;line-height:1.4;color:#6A606E}
 input{appearance:none;-webkit-appearance:none;flex:none;margin:0;width:52px;height:32px;border-radius:16px;background:#85798B;position:relative;cursor:pointer;transition:background .18s ease-out}
 input::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(36,26,38,.3);transition:transform .18s cubic-bezier(.22,1,.36,1)}
-input:checked{background:#00857C}input:checked::after{transform:translateX(20px)}
-label:hover input{background:#6F6375}label:hover input:checked{background:#00726A}
+input:checked{background:#A8327F}input:checked::after{transform:translateX(20px)}
+label:hover input{background:#6F6375}label:hover input:checked{background:#8A2968}
 :focus-visible{outline:3px solid #A8327F;outline-offset:3px}
 .salvar{position:sticky;bottom:0;margin-top:12px;padding:16px 28px calc(16px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid #EDE4EB}
 .falta{display:none;margin-bottom:10px;font-size:14px;font-weight:600;color:#8A2968;text-align:center}
