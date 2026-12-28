@@ -35,7 +35,7 @@ Como escrever:
 
 O que nunca entra:
 - Comentário, conclusão ou elogio seu: "isso faz sentido com a pós", "tem tudo a ver", "conversa com a sua rotina", "isso ajuda a entender", "foi um prazer". A pessoa NÃO compareceu à reunião: ninguém conversou com ela depois.
-- Frase de fecho ou de resumo no fim ("Esse é o dia a dia que você conhece bem", "Isso foi o que mais pesou", "Esse interesse é o que você buscava"). Disse o que ela contou, acabou. Herança, carência e prazo de pagamento também ficam de fora.
+- Frase de fecho, de resumo ou rabicho inventado ("isso ficou na sua cabeça", "isso não foi um impedimento", "pelo cadastro…", "queria entender melhor…", "Esse é o dia a dia que você conhece bem", "Isso foi o que mais pesou", "Esse interesse é o que você buscava"). Disse o que ela contou, acabou. Herança, carência e prazo de pagamento também ficam de fora.
 - O nome da pós. A abertura da mensagem já cita; não repita nem diga que ela "queria se aprofundar" na pós só porque agendou.
 - Dedução. Se a anotação diz só "tem propriedade", não diga com o que ela trabalha nem o que buscava.
 - Dinheiro em qualquer forma: preço, valor, parcela, pagamento, orçamento, bolsa, desconto, salário, dívida.
