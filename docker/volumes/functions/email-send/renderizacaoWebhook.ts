@@ -16,6 +16,12 @@ type ModeloWebhook = {
  */
 export const VARIAVEL_MODELO = /\{\{\s*([\w.]+)\s*(?:\|\s*fallback:\s*(?:"([^"<>{}]*)"|&quot;((?:(?!&quot;)[^<>{}])*)&quot;))?\s*\}\}/g;
 
+/**
+ * CSS fecha `@media{.x{…}}` com "}}", que não é variável: em 28/12/2026 isso barrou a cadência inteira
+ * como "variavel_ausente". Variável dentro de `<style>` continua proibida em `renderizarEmailWebhook`.
+ */
+export const semEstilo = (html: string): string => html.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "");
+
 function escaparHtml(valor: string): string {
   return valor.replace(/[&<>"']/g, (caractere) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -61,7 +67,7 @@ export function renderizarEmailWebhook(modelo: ModeloWebhook) {
       throw new Error("O modelo contém uma variável sem valor.");
     });
     const semDescadastro = permitirDescadastro ? resultado.replaceAll("{{descadastro_url}}", "") : resultado;
-    if (/\{\{|\}\}|\{webhook=/i.test(semDescadastro)) {
+    if (/\{\{|\}\}|\{webhook=/i.test(html ? semEstilo(semDescadastro) : semDescadastro)) {
       throw new Error("O modelo contém uma variável que não foi resolvida.");
     }
     return resultado;

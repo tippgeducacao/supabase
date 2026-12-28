@@ -125,4 +125,14 @@ describe("renderização de e-mail do webhook", () => {
     expect(() => renderizarEmailWebhook({ ...cadastro, semValorEmBranco: true, assunto: "{{descadastro_url}}" })).toThrow();
     expect(() => renderizarEmailWebhook({ ...cadastro, semValorEmBranco: true, corpoHtml: "<p>{{nome | maiusculo}}</p>" })).toThrow();
   });
+
+  it("chaves coladas no CSS não são variável; variável no estilo continua proibida (28/12/2026)", () => {
+    const modelo = {
+      assunto: "Oi", corpoTexto: null, variaveis: { nome: "Ana" },
+      corpoHtml: "<style>@media(max-width:480px){.a{color:red}}</style><p>{{nome}}</p>",
+    };
+    expect(renderizarEmailWebhook(modelo).corpoHtml).toContain("{.a{color:red}}</style><p>Ana</p>");
+    expect(() => renderizarEmailWebhook({ ...modelo, corpoHtml: "<style>.a{color:{{nome}}}</style><p>Oi</p>" })).toThrow();
+    expect(() => renderizarEmailWebhook({ ...modelo, corpoHtml: "<p>{{nome}} }}</p>" })).toThrow();
+  });
 });

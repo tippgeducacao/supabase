@@ -81,6 +81,11 @@ describe("ação de e-mail da integração", () => {
     expect(deps.enviar).toHaveBeenLastCalledWith(expect.objectContaining({ variaveis: expect.objectContaining({ "contato.primeiro_nome": "Dra. Maria" }) }));
   });
 
+  it("CSS com chaves coladas no fim do @media envia (barrou a cadência inteira em 28/12/2026)", async () => {
+    template.corpo_html = "<html><head><style>@media(max-width:480px){.a{color:red}}</style></head><body><p>Olá, chegou!</p></body></html>";
+    expect((await executarAcaoEmail(entrada(), deps)).status).toBe("enviado");
+  });
+
   it("modelo com {{contato.primeiro_nome | fallback:\"Olá\"}} envia (era 'variavel_ausente' para todos — 02/10/2026)", async () => {
     template.assunto = "Seu acesso à Escola";
     template.corpo_html = '<html><body><p>{{contato.primeiro_nome | fallback:&quot;Olá&quot;}}, chegou!</p></body></html>';

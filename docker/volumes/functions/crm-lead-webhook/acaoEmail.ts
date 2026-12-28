@@ -9,7 +9,7 @@
  * `contexto` — tipo, id e o que compõe a chave única. `executarAcaoEmail` continua sendo a
  * porta do webhook e gera exatamente a mesma chave de antes.
  */
-import { renderizarEmailWebhook, VARIAVEL_MODELO, variavelSemValorSaiEmBranco } from "../email-send/renderizacaoWebhook.ts";
+import { renderizarEmailWebhook, semEstilo, VARIAVEL_MODELO, variavelSemValorSaiEmBranco } from "../email-send/renderizacaoWebhook.ts";
 export interface LeadEmail {
   id: string;
   nome: string | null;
@@ -197,7 +197,7 @@ function validarModelo(modelo: string, variaveis: Record<string, string>, permit
       && (!Object.hasOwn(variaveis, chave) || !variaveis[chave].trim())) valido = false;
     return "";
   });
-  return valido && !/\{\{|\}\}|\{webhook=/i.test(restante);
+  return valido && !/\{\{|\}\}|\{webhook=/i.test(semEstilo(restante));
 }
 
 export async function chaveReserva(namespace: string, partes: string[], email: string): Promise<string> {
