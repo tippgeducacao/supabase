@@ -43,6 +43,7 @@ import { conviteFeito, followupDaPendencia } from './followupPendencia.ts';
 import { cursoDaConversa } from './ganchoLote.ts';
 import { cursoDoCadastroParaFala, origemNoLugarDaPos } from './indicacaoPortfolio.ts';
 import { registrarNaJornada, registrarPosPerguntadaNaJornada } from './fichaAtendimento.ts';
+import { fichaDoLeadNaRodada } from './fichaDoLead.ts';
 import { cabeFigurinhaNoToque, carregarFigurinha, CHAVE_FOLLOWUP_FIGURINHA, ehRegistroDeFigurinha, enviarFigurinha, jornadaComFigurinha, registroDaFigurinhaNoHistorico } from './followupFigurinha.ts';
 import {
   cabePerguntaDaPos, candidatosDoToque, CHAVE_FOLLOWUP_TOQUES, dadosDoPortao, ESCOPO_TOQUE, falaDaPos, FOLLOWUP_TOQUE_SYSTEM, horarioJaOfertadoNoCiclo, toquesDeHorarioNoCiclo,
@@ -884,7 +885,8 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
         tel.registrar('followup_pulado', { motivo: 'sem_conta_do_inbound', stage });
         return false;
       }
-      contextoPiloto ='\n\nDADOS JÁ COLETADOS (não perguntar de novo): ' + JSON.stringify(lead.jornada?.coleta ?? {});
+      contextoPiloto ='\n\nDADOS JÁ COLETADOS (não perguntar de novo): ' + JSON.stringify(lead.jornada?.coleta ?? {})
+        + await fichaDoLeadNaRodada(supabase, { telefone }, tel);
       if (lead.contexto_campanha?.persona === 'aula') {
         const aula = await carregarAulaParaFollowup(supabase, lead);
         if (!aula) { tel.registrar('followup_pulado', { motivo: 'aula_sem_contexto' }); return false; }

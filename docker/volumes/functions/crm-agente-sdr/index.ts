@@ -77,6 +77,7 @@ import { comGanchoDoLote, cursoDaConversa, TITULO_SECAO_GANCHO } from './ganchoL
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from './prefixoFixo.ts';
 import { notaDasAnotacoes, reuniaoComAnotacao } from './anotacoesVendedor.ts';
 import { CHAVE_CONVERSA_NO_SITE, falasNoSite, notaDaConversaNoSite } from './conversaNoSite.ts';
+import { fichaDoLeadNaRodada } from './fichaDoLead.ts';
 import { aberturaDaRodada, aberturaMapaLigada } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { escolheuHorarioOfertado } from './agendaEscolhida.ts';
@@ -628,6 +629,8 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
       tel.registrar('erro', { onde: 'conversa_no_site' }, undefined, String((e as Error)?.message ?? e));
     }
   }
+  // A mesma ficha que o vendedor vê (fichaDoLead.ts, 29/12/2026, chave ficha_do_lead).
+  const notaFicha = await fichaDoLeadNaRodada(supabase, { telefone, leadId: ctx.leadId, canal: ctx.canal, agora: agoraDaRodada }, tel);
   const temporalDaRodada = montarContextoTemporal(await carregarDiasSemAtendimento(supabase));
   const contextoTemporal = (ctx.regrasV2 ? contextoTemporalV2(temporalDaRodada) : temporalDaRodada) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
     + notaDaInscricao(lead?.jornada, vars.curso_interesse_original, agoraDaRodada)
@@ -636,6 +639,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     + notaReunioes
     + notaAnotacoes
     + notaSite
+    + notaFicha
     + await notaDoCliqueDaRodada(telefone, itens, agoraDaRodada, tel)
     + notaDoDiaDaFala(itens, agoraDaRodada)
     + (ctx.marcadores ? notaDosMarcadores(ctx.marcadores) : '');
