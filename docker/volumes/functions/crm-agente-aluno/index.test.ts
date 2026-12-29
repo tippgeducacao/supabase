@@ -779,6 +779,32 @@ describe('crm-agente-aluno: o turno', () => {
     expect(eventos()).not.toContain('respondido');
   });
 
+  it('fila que barra a resposta passa para a equipe (falha não é silêncio, 29/12/2026)', async () => {
+    // Maileide: o bloqueio permanente da fase de lead cancelou três respostas, e o card ficou na
+    // coluna da IA com ela esperando. Agora a passagem leva o card para PAUSADO com o motivo.
+    estado.filaCancela = 'bloqueado: bloqueio_permanente';
+    await chamar(C);
+    const transf = estado.rpcs.filter((r) => r.nome === 'onb_agente_registrar_transferencia');
+    expect(transf).toHaveLength(1);
+    expect(transf[0].args).toMatchObject({ p_assunto: 'outro' });
+    expect(String(transf[0].args.p_motivo)).toContain('barrada na fila');
+    expect(String(transf[0].args.p_motivo)).toContain('bloqueio_permanente');
+    expect(eventos()).toContain('transferido:outro');
+    expect(eventos()).toContain('erro:fila_bloqueou');
+  });
+
+  it('fila que barra a DESPEDIDA de uma passagem não abre uma segunda', async () => {
+    estado.filaCancela = 'bloqueado: bloqueio_permanente';
+    estado.respostasModelo = [
+      { content: [{ type: 'tool_use', id: 't1', name: 'passar_para_atendente', input: { assunto: 'financeiro', motivo: 'boleto' } }] },
+      { content: [fala('Deixa eu confirmar isso certinho aqui e já te retorno.')] },
+    ];
+    await chamar(C);
+    const transf = estado.rpcs.filter((r) => r.nome === 'onb_agente_registrar_transferencia');
+    expect(transf).toHaveLength(1);
+    expect(transf[0].args).toMatchObject({ p_assunto: 'financeiro' });
+  });
+
   it('consultar_tcc com o de-para indisponível manda passar, e não diz que não achou', async () => {
     estado.tcc = { encontrados: null, rotulo: null, transferir: true };
     estado.respostasModelo = [

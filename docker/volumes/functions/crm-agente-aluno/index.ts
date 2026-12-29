@@ -1897,6 +1897,17 @@ async function processar(payload: any, conta: string, profundidade = 0): Promise
     if (envio.bloqueio) {
       // A fila cancelou na entrada: o aluno não vai receber nada, e 'respondido' seria mentira.
       // A pergunta deste turno também não conta: ninguém vai ler.
+      //
+      // ⚠️ E FALHA NÃO É SILÊNCIO, aqui também (pedido do Rafael, 29/12/2026). Antes este ramo só
+      // gravava o erro: o card ficava em "Em atendimento com IA AGENTE" com o aluno esperando e
+      // ninguém olhando (Maileide: três respostas barradas pelo bloqueio permanente, de 16/12 a
+      // 28/12). A passagem põe o card em PAUSADO com o motivo da fila, e uma pessoa decide. No
+      // turno da OFERTA o aluno não perguntou nada, então não há o que passar. Se o modelo já
+      // passou neste turno (a despedida é que foi barrada), a passagem existe e não se repete.
+      if (!ehOferta && !transferenciaDesteTurno) {
+        await passar('outro', `a resposta do assistente foi barrada na fila (${envio.bloqueio.slice(0, 160)}), ` +
+          'e ninguém respondeu o aluno ainda');
+      }
       await evento('erro:fila_bloqueou', {
         ...rastro, bloqueio: envio.bloqueio, ferramentas: usouFerramentas, manha: ehManha,
         pergunta_nao_marcada: perguntaPendente,
