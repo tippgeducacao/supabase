@@ -13,7 +13,7 @@
 //
 // A lógica vive em `handler.ts`, testável sem subir o Deno.serve.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { corsHeaders, pagina, tratarDescadastro } from "./handler.ts";
+import { corsHeaders, pagina, TENTAR_DE_NOVO, tratarDescadastro } from "./handler.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -26,6 +26,6 @@ Deno.serve(async (req) => {
     return await tratarDescadastro(req, { supabase });
   } catch (e) {
     console.error("email-descadastro", e);
-    return pagina("Não deu certo", "Tente novamente em instantes.", false);
+    return pagina("Não deu certo", "Tente novamente em instantes.", false, TENTAR_DE_NOVO);
   }
 });

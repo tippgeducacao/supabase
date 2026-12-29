@@ -13,28 +13,32 @@ export const corsHeaders = {
 
 const CABECALHOS_HTML = { ...corsHeaders, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
 
-/** Moldura das páginas do descadastro, no visual da marca (magenta, botão teal, Montserrat/Arial). */
-function moldura(titulo: string, miolo: string): string {
+/** Toda página daqui: logo, cartão e o mesmo CSS. */
+function moldura(titulo: string, cartao: string, rodape = ""): string {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${titulo}</title></head>
-<body style="margin:0;font-family:Montserrat,Arial,Helvetica,sans-serif;background:#f9fafb;color:#1f2937;
-display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box">
-<main style="background:#fff;border:1px solid #e5e7eb;border-top:4px solid #D24BA8;border-radius:12px;padding:32px 24px;
-max-width:440px;width:100%;text-align:center;box-sizing:border-box">
-${miolo}
-</main></body></html>`;
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#F2ECF1">
+<title>${titulo} | PPGVET</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap">
+<style>${CSS}</style></head>
+<body><main>
+<img class="logo" src="${MARCA}/ppgvet-cor.png" alt="PPGVET" width="232" height="46">
+<div class="cartao">
+${cartao}
+</div>
+${rodape}</main></body></html>`;
 }
 
-export function pagina(titulo: string, mensagem: string, sucesso: boolean): Response {
-  const cor = sucesso ? "#D24BA8" : "#b45309";
-  return new Response(
-    moldura(titulo, `<h1 style="margin:0 0 12px;font-size:20px;color:${cor}">${titulo}</h1>
-<p style="margin:0;font-size:15px;color:#4b5563;line-height:1.5">${mensagem}</p>`),
-    { status: sucesso ? 200 : 400, headers: CABECALHOS_HTML },
-  );
+const recado = (titulo: string, mensagem: string, acao = "") =>
+  `<div class="topo${acao ? "" : " so"}"><h1>${titulo}</h1><p>${mensagem}</p></div>${acao ? `<div class="recado">${acao}</div>` : ""}`;
+
+export function pagina(titulo: string, mensagem: string, sucesso: boolean, acao = ""): Response {
+  return new Response(moldura(titulo, recado(titulo, mensagem, acao)), { status: sucesso ? 200 : 400, headers: CABECALHOS_HTML });
 }
+
+/** Reabre o mesmo link (GET): serve para quando a gravação falhou. */
+export const TENTAR_DE_NOVO = '<a class="botao" href="">Tentar de novo</a>';
 
 /**
  * Página do clique no link (GET): só PERGUNTA. Antivírus e prévia de link abrem o GET sozinhos;
@@ -43,14 +47,15 @@ export function pagina(titulo: string, mensagem: string, sucesso: boolean): Resp
  */
 export function paginaConfirmar(email: string): Response {
   return new Response(
-    moldura("Confirmar descadastro", `<h1 style="margin:0 0 12px;font-size:20px;color:#D24BA8">Quer parar de receber nossos e-mails?</h1>
-<p style="margin:0 0 24px;font-size:15px;color:#4b5563;line-height:1.5">Você deixa de receber as nossas novidades e os nossos convites em
-<strong>${escaparHtml(email)}</strong>. Avisos sobre o que você já tem em andamento com a gente continuam chegando.</p>
-<form method="post">
-<button type="submit" name="confirmar" value="1" style="background:#00857C;color:#fff;border:0;border-radius:8px;
-padding:14px 24px;font:600 16px Montserrat,Arial,Helvetica,sans-serif;cursor:pointer;width:100%;max-width:320px">Confirmar descadastro</button>
+    moldura("Confirmar descadastro", recado(
+      "Quer parar de receber nossos e-mails?",
+      `Você deixa de receber as nossas novidades e os nossos convites em <span class="email">${escaparHtml(email)}</span>. ` +
+        "Avisos sobre o que você já tem em andamento com a gente continuam chegando.",
+      `<form method="post">
+<button type="submit" name="confirmar" value="1">Confirmar descadastro</button>
 </form>
-<p style="margin:16px 0 0;font-size:13px;color:#6b7280">Mudou de ideia? É só fechar esta página.</p>`),
+<p class="nota">Mudou de ideia? É só fechar esta página.</p>`,
+    )),
     { status: 200, headers: CABECALHOS_HTML },
   );
 }
@@ -85,7 +90,7 @@ export interface Preferencias {
 }
 
 // "Falta salvar" sem script: `:default` é como a chave veio do servidor; diferente dela, a pessoa mexeu.
-const CSS_PREFERENCIAS = `*{box-sizing:border-box}
+const CSS = `*{box-sizing:border-box}
 :root{color-scheme:light;accent-color:#A8327F}::selection{background:#F6D9EC}
 body{margin:0;background:#F2ECF1;color:#4A424E;font:400 16px/1.5 Montserrat,"Segoe UI",Arial,Helvetica,sans-serif;padding:36px 16px 48px}
 main{max-width:560px;margin:0 auto}
@@ -102,7 +107,7 @@ h2{margin:0;font-size:17px;line-height:1.35;font-weight:700;color:#241A26}
 .sub{font-size:14px;color:#6A606E}
 ul{list-style:none;margin:6px 0 0;padding:0}li+li{border-top:1px solid #EDE4EB}
 label{display:flex;align-items:center;gap:16px;min-height:72px;padding:12px 0;cursor:pointer}
-.arte{flex:none;width:60px;display:grid;place-items:center;color:#A8327F}.arte img{display:block;width:60px;height:auto}
+.arte{flex:none;color:#A8327F}.arte img{display:block;width:60px;height:auto}
 .arte i{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#FAEEF6}
 .texto{flex:1;min-width:0}.texto b{display:block;font-weight:600;line-height:1.35;color:#241A26}.texto small{display:block;margin-top:2px;font-size:14px;line-height:1.4;color:#6A606E}
 input{appearance:none;-webkit-appearance:none;flex:none;margin:0;width:52px;height:32px;border-radius:16px;background:#85798B;position:relative;cursor:pointer;transition:background .18s ease-out}
@@ -110,18 +115,21 @@ input::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24p
 input:checked{background:#A8327F}input:checked::after{transform:translateX(20px)}
 label:hover input{background:#6F6375}label:hover input:checked{background:#8A2968}
 :focus-visible{outline:3px solid #A8327F;outline-offset:3px}
-.salvar{position:sticky;bottom:0;margin-top:12px;padding:16px 28px calc(16px + env(safe-area-inset-bottom,0px));background:#fff;border-top:1px solid #EDE4EB}
+.salvar{margin-top:12px;padding:16px 28px;background:#fff;border-top:1px solid #EDE4EB}
 .falta{display:none;margin-bottom:10px;font-size:14px;font-weight:600;color:#8A2968;text-align:center}
 form:has(input:checked:not(:default),input:default:not(:checked)) .falta{display:block}
-button{display:block;width:100%;min-height:52px;padding:12px 20px;border-radius:12px;font:600 16px/1.3 Montserrat,"Segoe UI",Arial,Helvetica,sans-serif;cursor:pointer;border:1px solid #00857C;background:#00857C;color:#fff;transition:background .15s ease-out}
-button:hover{background:#00726A}button:active{background:#005F58}
+form:has(input:checked:not(:default),input:default:not(:checked)) .salvar{position:sticky;bottom:0;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 24px -12px rgba(43,17,41,.18)}
+.so{padding-bottom:32px}.recado{padding:24px 28px 32px}.nota{margin-top:12px;font-size:14px;color:#6A606E;text-align:center}
+.botao{display:grid;place-items:center;text-decoration:none}
+button,.botao{width:100%;min-height:52px;padding:12px 20px;border-radius:12px;font:600 16px/1.3 Montserrat,"Segoe UI",Arial,Helvetica,sans-serif;cursor:pointer;border:1px solid #00857C;background:#00857C;color:#fff;transition:background .15s ease-out}
+button:hover,.botao:hover{background:#00726A}button:active,.botao:active{background:#005F58}
 .sair{padding:12px 28px 32px;text-align:center}
 .sair button{background:#fff;color:#4A424E;border-color:#B4A6B3}.sair button:hover{background:#F8F3F7}.sair button:active{background:#EFE6ED}
 .sair p{margin-top:12px;font-size:14px;color:#6A606E;text-wrap:balance}
 footer{padding:24px 20px 0;text-align:center;font-size:14px;color:#5E5563;text-wrap:balance}
 footer span{display:inline-block}
-a{color:#8A2968;font-weight:600;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
-@media (max-width:420px){.topo,section,.salvar,.sair{padding-left:20px;padding-right:20px}label{gap:12px}h1{font-size:24px}}
+footer a{color:#8A2968;font-weight:600;text-underline-offset:3px}footer a:hover{text-decoration-thickness:2px}
+@media (max-width:420px){body{padding-top:24px}.logo{margin-bottom:20px}.topo,section,.salvar,.sair,.recado{padding-left:20px;padding-right:20px}.topo{padding-top:28px}label{gap:12px}h1{font-size:24px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media (forced-colors:active){input{border:2px solid ButtonText}input:checked{background:Highlight}input::after{background:ButtonText}}`;
 
@@ -145,17 +153,7 @@ export function paginaPreferencias(email: string, p: Preferencias, aviso?: "salv
     : aviso === "salvo" ? "Pronto, suas escolhas foram salvas." : "";
 
   return new Response(
-    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#F2ECF1">
-<title>Preferências de e-mail | PPGVET</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap">
-<style>${CSS_PREFERENCIAS}</style></head>
-<body><main>
-<img class="logo" src="${MARCA}/ppgvet-cor.png" alt="PPGVET" width="232" height="46">
-<div class="cartao">
-<div class="topo">
+    moldura("Preferências de e-mail", `<div class="topo">
 <h1>Escolha o que você quer receber</h1>
 <p>E-mails da PPGVET para <span class="email">${escaparHtml(email)}</span></p>
 ${texto ? `<p class="aviso${bloqueado ? " alerta" : ""}" role="status">${bloqueado ? ALERTA : CERTO}<span>${texto}</span></p>` : ""}
@@ -167,10 +165,8 @@ ${grupo("Aulas e pós-graduação", "", tipos.filter((t) => !TIPOS[t.tipo].logo)
 <div class="salvar"><p class="falta">Falta salvar as mudanças.</p><button type="submit" name="acao" value="salvar">Salvar escolhas</button></div>
 <div class="sair">${fora ? "" : '<button type="submit" name="acao" value="sair">Parar de receber tudo</button>'}
 <p>Avisos da sua conta continuam chegando.</p></div>
-</form>
-</div>
-<footer>Avisos de outras contas: <span><a href="https://centraldetalentos.ppgvet.com.br/plataforma?aba=config">Central de Talentos</a> · <a href="https://academy.ppgvet.com.br/conta?aba=notificacoes">Academy</a></span></footer>
-</main></body></html>`,
+</form>`,
+      '<footer>Avisos de outras contas: <span><a href="https://centraldetalentos.ppgvet.com.br/plataforma?aba=config">Central de Talentos</a> · <a href="https://academy.ppgvet.com.br/conta?aba=notificacoes">Academy</a></span></footer>\n'),
     { status: 200, headers: CABECALHOS_HTML },
   );
 }
@@ -212,12 +208,12 @@ export async function tratarDescadastro(req: Request, deps: DepsDescadastro): Pr
   }
 
   if (!email || !token) {
-    return pagina("Link inválido", "Faltam dados no link de descadastro.", false);
+    return pagina("Este link não vale mais", "Ele veio incompleto. Abra pelo e-mail mais recente que você recebeu.", false);
   }
   if (!(await conferir(email, token))) {
     return pagina(
-      "Link inválido",
-      "Este link de descadastro não confere. Peça um novo e-mail ou fale com a Secretaria.",
+      "Este link não vale mais",
+      "O link não confere. Abra pelo e-mail mais recente que você recebeu ou fale com a Secretaria.",
       false,
     );
   }
@@ -257,8 +253,8 @@ export async function tratarDescadastro(req: Request, deps: DepsDescadastro): Pr
   }
 
   return pagina(
-    "Pronto, você foi descadastrado",
-    `Não enviaremos mais novidades nem convites para <strong>${escaparHtml(email)}</strong>. ` +
+    "Pronto, seu e-mail foi descadastrado",
+    `Não enviaremos mais novidades nem convites para <span class="email">${escaparHtml(email)}</span>. ` +
       "Avisos sobre o que você já tem em andamento com a gente continuam chegando normalmente.",
     true,
   );
