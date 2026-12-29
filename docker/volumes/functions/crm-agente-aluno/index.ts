@@ -1434,17 +1434,28 @@ async function processar(payload: any, conta: string, profundidade = 0): Promise
     /** A pergunta que o modelo fez neste turno e que só será contada se a resposta for enviada. */
     let perguntaPendente: PerguntaDoPerfil | null = null;
 
-    const contexto = montarContexto(ctx, {
-      agora,
-      ehManha,
-      totalEmIntegracao: Number(aluno.total_em_integracao ?? 1),
-      // O mesmo horário que decidiu se ele responde agora: o prompt não crava hora nenhuma.
-      horario: horarioDaConfig(cfg),
-      tccSiteUrl: cfg.tcc_site_url,
-      mentoriaQuando: cfg.mentoria_tcc_quando,
-      mentoriaUrl: cfg.mentoria_tcc_url,
-      instrucaoAgora,
-    });
+    // O pedido da oferta, escrito uma vez só e usado nos dois lugares de onde ele pode ir para o
+    // modelo (ver "A OFERTA NA PARTE FIXA", logo abaixo). O convite vem do passo em que ele está
+    // AGORA (onb_regua_passos.oferta_convite), não de uma frase pronta: o modelo adapta às
+    // palavras da conversa. Sem ele o turno nem chega aqui: ver a porta do convite, lá em cima.
+    //
+    // A oferta que sai HORAS depois (o tick pula o horário fechado: o passo fechado às 21h é
+    // oferecido às 8h) não pode dizer "há pouco" nem proibir o bom dia: a conversa esfriou.
+    const ultimaDaConversa = conversa[conversa.length - 1];
+    const ofertaAtrasada = ehOferta && !!ultimaDaConversa &&
+      agora.getTime() - Date.parse(String(ultimaDaConversa.created_at)) > 60 * 60_000;
+    const pedidoDaOferta = !ehOferta
+      ? ''
+      : ofertaAtrasada
+      ? `ele terminou o último passo há algumas horas, e a conversa parou ali. `
+        + `Faça o convite, ${conviteDaOferta}, em UMA frase, retomando de onde a conversa parou, `
+        + `e espere. Pode abrir com um cumprimento curto pela hora de agora, sem perguntar se está `
+        + `tudo bem. Não entregue nada agora, não explique o que vem e não encerre a conversa. `
+        + `Se ele disser que sim, aí sim use entregar_proximo_passo.`
+      : `ele terminou o passo de hoje há pouco e a conversa continua aberta. `
+        + `Faça o convite, ${conviteDaOferta}, em UMA frase, continuando de onde a conversa parou, `
+        + `e espere. Não entregue nada agora, não explique o que vem, não abra com saudação e não `
+        + `encerre a conversa. Se ele disser que sim, aí sim use entregar_proximo_passo.`;
 
     const messages: any[] = conversa
       .map((m: any) => ({
@@ -1469,23 +1480,59 @@ async function processar(payload: any, conta: string, profundidade = 0): Promise
     if (messages.length && messages[0].role !== 'user') {
       messages.unshift({ role: 'user', content: '(a conversa começou com mensagens nossas, da integração, e segue abaixo)' });
     }
+    // ── A OFERTA NA PARTE FIXA ───────────────────────────────────────────────
+    // ⚠️ 29/12/2026: o pedido do convite só existia como nota no FIM da conversa, e a nota só entra
+    // quando a última mensagem é nossa. Quando a última é DELE (o "Ok, entendido" que fechou o
+    // passo, um obrigado, um toque de botão a que o assistente não respondeu de propósito), a nota
+    // não entrava, o modelo lia aquela mensagem velha como se tivesse acabado de chegar e não
+    // sabia que havia uma oferta a fazer: ou calava ("ele só confirmou, não pede resposta", 37 das
+    // 360 ofertas de nov-dez), ou respondia àquilo de novo. Agora, nesse caso, o pedido vai no
+    // AGORA do contexto, a parte que o modelo lê sempre, o mesmo lugar dos toques de botão; o
+    // botão não conta no turno da oferta (ver `botaoDaVez`), então não há duas ordens brigando.
+    // Quando a última é nossa, segue a nota no fim, sem repetir o pedido no contexto.
+    if (ehOferta && messages.length > 0 && messages[messages.length - 1].role === 'user') {
+      // Nem toda última mensagem dele é um "ok": a revisão adversarial de 29/12 cobrou o "depois
+      // eu vejo", a recusa e a reclamação, em que o convite por cima seria empurrar.
+      instrucaoAgora = 'Não há mensagem nova dele: quem abriu este turno foi a oferta do próximo passo. ' +
+        'A mensagem dele que está no fim da conversa chegou antes deste turno. Se ela é só um ok, ' +
+        'um agradecimento, uma reação ou um toque de botão, não responda a ela de novo, e ela também ' +
+        'não é motivo para ficar quieto. Se ela traz uma pergunta que ficou sem resposta, responda ' +
+        'em poucas palavras e faça o convite no fim da mesma mensagem; se for pergunta que só a ' +
+        'equipe resolve, use passar_para_atendente e não convide. Se ela diz que agora não pode ou ' +
+        'que vê depois, não convide: use nao_responder. Se ela pede para não receber mais mensagens, ' +
+        'ou fala em cancelar ou trocar de curso, não convide: faça o que vale para isso fora da ' +
+        'oferta (passar_para_atendente com nao_quer_mensagens ou cancelamento_troca). Se ela ' +
+        'reclama ou contesta alguma coisa, não convide: cuide disso como cuidaria fora da oferta. ' +
+        'Se ela é um áudio que você não consegue ouvir, use nao_responder e não passe para a ' +
+        'equipe: esse áudio é respondido no turno dele, quando a transcrição chegar. Fora esses ' +
+        'casos, o que fazer agora: ' + pedidoDaOferta;
+    }
     if (!messages.length || messages[messages.length - 1].role !== 'user') {
       messages.push({
         role: 'user',
         content: ehManha
           ? '(sem mensagem nova: é a retomada das 8h do que ele escreveu fora do horário)'
           : ehOferta
-          // O convite vem do passo em que ele está AGORA (onb_regua_passos.oferta_convite), não de
-          // uma frase pronta: o modelo adapta às palavras da conversa. Sem ele o turno nem chega
-          // aqui: ver a porta do convite, lá em cima.
-          ? `(sem mensagem nova: ele terminou o passo de hoje há pouco e a conversa continua aberta. `
-            + `Faça o convite, ${conviteDaOferta}, em UMA frase, continuando de onde a conversa parou, `
-            + `e espere. Não entregue nada agora, não explique o que vem, não abra com saudação e não `
-            + `encerre a conversa. Se ele disser que sim, aí sim use entregar_proximo_passo.)`
+          ? `(sem mensagem nova: ${pedidoDaOferta})`
           : sanearParaModelo(descreverParaModelo(tipo, conteudo, transcricaoAgora)).slice(0, 4000).trim() ||
             '(ele mandou algo sem texto)',
       });
     }
+
+    // Depois das mensagens, e não antes: é olhando a última delas que se sabe se o pedido da
+    // oferta vai aqui (no AGORA) ou na nota do fim.
+    const contexto = montarContexto(ctx, {
+      agora,
+      ehManha,
+      totalEmIntegracao: Number(aluno.total_em_integracao ?? 1),
+      // O mesmo horário que decidiu se ele responde agora: o prompt não crava hora nenhuma.
+      horario: horarioDaConfig(cfg),
+      tccSiteUrl: cfg.tcc_site_url,
+      mentoriaQuando: cfg.mentoria_tcc_quando,
+      mentoriaUrl: cfg.mentoria_tcc_url,
+      instrucaoAgora,
+      ehOferta,
+    });
 
     // ── Claude ───────────────────────────────────────────────────────────────
     // System em DOIS blocos: o prompt fixo com cache, e o contexto (que tem o relógio) fora
@@ -1592,6 +1639,21 @@ async function processar(payload: any, conta: string, profundidade = 0): Promise
 
         if (u.name === 'marcar_passo_concluido') {
           const como = String(u.input?.como_ele_disse ?? '').trim().slice(0, 200) || null;
+          // ⚠️⚠️ NO TURNO DA OFERTA o passo já está marcado: é por isso que o turno existe. Ir ao
+          // banco aqui devolvia `ja_havia_oferta_viva` (o tick grava 'oferecida' antes do POST), e o
+          // texto desse resultado, escrito para o aluno que RESPONDE a uma oferta, mandava entregar
+          // AGORA uma oferta que nem tinha saído: 43 entregas sem convite e 28 silêncios em nov-dez
+          // (29/12/2026). Aqui não há RPC; o resultado aponta para o convite.
+          if (ehOferta) {
+            await evento('acelerada:marcar_na_oferta', { ...rastro, como });
+            results.push({
+              type: 'tool_result', tool_use_id: u.id,
+              content: 'O passo já está anotado, e é por isso que este é o turno da oferta. Siga o ' +
+                'pedido deste turno: em geral é a pergunta do convite, pelo responder_ao_aluno, em ' +
+                'UMA frase, esperando a resposta dele.',
+            });
+            continue;
+          }
           const { data, error } = await supabase.rpc('onb_acelerada_agendar', {
             p_oportunidade_id: aluno.oportunidade_id, p_etapa_id: aluno.etapa_id,
           });
@@ -1623,6 +1685,21 @@ async function processar(payload: any, conta: string, profundidade = 0): Promise
         }
 
         if (u.name === 'entregar_proximo_passo') {
+          // ⚠️ NO TURNO DA OFERTA NÃO HÁ "SIM" PARA ENTREGAR. Ele não disse nada de novo: quem abriu
+          // o turno foi o tick, e a pergunta nem saiu ainda. 29/12/2026: 43 das 360 ofertas de
+          // nov-dez entregaram o passo seguinte direto, com o vídeo, sem perguntar antes (Laura,
+          // 28/12 22:52: ela só tinha pedido o link do grupo). A descrição da ferramenta já dizia
+          // "nunca use sem ter oferecido antes" e não bastou; a recusa aqui empurra para o convite.
+          if (ehOferta) {
+            await evento('acelerada:entrega_sem_convite', { ...rastro });
+            results.push({
+              type: 'tool_result', tool_use_id: u.id,
+              content: 'Ainda não. Você não ofereceu nada a ele, e ele não disse sim a nada: a entrega ' +
+                'só vem depois do sim. Siga o pedido deste turno: em geral é a pergunta do convite, ' +
+                'pelo responder_ao_aluno, em UMA frase, esperando a resposta dele.',
+            });
+            continue;
+          }
           const { data, error } = await supabase.rpc('onb_acelerada_roteiro', {
             p_oportunidade_id: aluno.oportunidade_id,
           });

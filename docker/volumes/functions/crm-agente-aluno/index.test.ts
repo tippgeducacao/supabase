@@ -52,6 +52,8 @@ const estado = vi.hoisted(() => ({
   marcasPergunta: [] as Record<string, unknown>[],
   /** O que `onb_acelerada_agendar` devolve: 'agendada', 'ja_havia_oferta_viva', etc. */
   aceleradaAgendar: 'agendada' as string,
+  /** O que `onb_acelerada_roteiro` devolve (null = nada a oferecer, como era o padrão). */
+  roteiro: null as Record<string, unknown> | null,
   tcc: null as Record<string, unknown> | null,
   /** Erro que a onb_agente_registrar_perfil devolve (null = gravou). */
   perfilErro: null as string | null,
@@ -170,6 +172,7 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.50.3', () => ({
           };
         }
         case 'onb_acelerada_agendar': return { data: estado.aceleradaAgendar, error: null };
+        case 'onb_acelerada_roteiro': return { data: estado.roteiro, error: null };
         case 'onb_agente_desmarcar_pergunta': return { data: true, error: null };
         case 'onb_agente_mensagens': {
           const direcao = (args.p_direcao ?? null) as string | null;
@@ -252,6 +255,7 @@ beforeEach(() => {
   estado.consultas = [];
   estado.rpcs = [];
   estado.aceleradaAgendar = 'agendada';
+  estado.roteiro = null;
   estado.ordem = [];
   estado.anthropic = [];
   estado.respostasModelo = [];
@@ -1516,5 +1520,127 @@ describe('crm-agente-aluno: imagem e figurinha (Gustavo, 15/10/2026)', () => {
     await chamar(C);
     const lido = JSON.stringify((estado.anthropic[0] as Linha).messages);
     expect(lido).toContain('(ele mandou uma imagem sem legenda, que você não consegue ver)');
+  });
+});
+
+describe('crm-agente-aluno: a oferta do próximo passo (29/12/2026)', () => {
+  const CONVITE = 'pergunte se ele quer já ver como entrar na plataforma';
+  const turnoDaOferta = () => {
+    estado.marcaManha = { telefone: FONE }; // a marca `acelerada:oferta_disparada` do tick
+    estado.roteiro = { ok: true, convite: CONVITE, assunto: 'Plataforma', pontos: ['o endereço'] };
+  };
+  const ofertar = () => chamar({ ...C, id: 'oferta-teste-1', motivo: 'oferta', telefone: FONE });
+  const sistemaDe = (i = 0) => String(((estado.anthropic[i] as any).system as any[])[1].text);
+  const ultimaDe = (i = 0) => {
+    const ms = (estado.anthropic[i] as any).messages as any[];
+    return ms[ms.length - 1];
+  };
+
+  it('última mensagem DELE: o convite vai no AGORA do contexto, e a fala dele fica como a última', async () => {
+    // O "Ok, entendido" que fechou o passo ficou sem resposta de propósito, e era a última linha
+    // da conversa. A nota do convite só entrava quando a última era nossa.
+    turnoDaOferta();
+    estado.historico = [
+      mensagem({ conteudo: 'Ok, entendido', created_at: new Date(Date.parse(ultimaVez(15)) - 600_000).toISOString() }),
+      { direcao: 'outbound', tipo: 'template', conteudo: 'Oi! Aqui é o vídeo do cronograma.', telefone: FONE, created_at: new Date(Date.parse(ultimaVez(15)) - 3_600_000).toISOString(), metadata: { origem: 'automacao' } },
+    ];
+    estado.respostasModelo = [{ content: [fala('Quer que eu já te mostre como entrar na plataforma?')] }];
+    await ofertar();
+    expect(estado.anthropic).toHaveLength(1);
+    const sistema = sistemaDe();
+    expect(sistema).toContain('AGORA: Não há mensagem nova dele');
+    expect(sistema).toContain(CONVITE);
+    expect(ultimaDe()).toMatchObject({ role: 'user', content: 'Ok, entendido' });
+    expect(fila()).toHaveLength(1);
+    expect(eventos()).toContain('respondido');
+  });
+
+  it('última mensagem NOSSA: segue a nota no fim, e o pedido não aparece duas vezes', async () => {
+    turnoDaOferta();
+    estado.historico = [
+      { direcao: 'outbound', tipo: 'text', conteudo: 'Segue o link do grupo da sua turma.', telefone: FONE, created_at: new Date(Date.parse(ultimaVez(15)) - 600_000).toISOString(), metadata: {} },
+      mensagem({ conteudo: 'me manda o link do grupo?', created_at: new Date(Date.parse(ultimaVez(15)) - 900_000).toISOString() }),
+    ];
+    estado.respostasModelo = [{ content: [fala('Quer que eu já te mostre como entrar na plataforma?')] }];
+    await ofertar();
+    expect(estado.anthropic).toHaveLength(1);
+    const ultima = ultimaDe();
+    expect(ultima.role).toBe('user');
+    expect(String(ultima.content)).toContain('(sem mensagem nova: ele terminou o passo de hoje');
+    expect(String(ultima.content)).toContain(CONVITE);
+    expect(sistemaDe()).not.toContain('AGORA:');
+    expect(sistemaDe()).not.toContain(CONVITE);
+  });
+
+  it('entregar sem ter convidado é recusado: o turno da oferta não tem "sim" (Laura, 28/12)', async () => {
+    turnoDaOferta();
+    estado.respostasModelo = [
+      { content: [{ type: 'tool_use', id: 'ent-1', name: 'entregar_proximo_passo', input: {} }] },
+      { content: [fala('Quer que eu já te mostre como entrar na plataforma?')] },
+    ];
+    await ofertar();
+    expect(estado.anthropic).toHaveLength(2);
+    const resultado = ((estado.anthropic[1] as any).messages as any[]).at(-1).content[0];
+    expect(resultado).toMatchObject({ type: 'tool_result', tool_use_id: 'ent-1' });
+    expect(String(resultado.content)).toContain('Ainda não');
+    // Só a porta do convite leu o roteiro: a entrega nem chegou a pedi-lo.
+    expect(estado.rpcs.filter((r) => r.nome === 'onb_acelerada_roteiro')).toHaveLength(1);
+    expect(eventos()).toContain('acelerada:entrega_sem_convite');
+    const saiu = fila();
+    expect(saiu).toHaveLength(1);
+    expect(saiu[0].entrega_de_passo).toBeFalsy();
+    expect(saiu[0].tipo_mensagem).not.toBe('video');
+    // A pergunta saiu: a oferta fica de pé esperando o sim, e não é solta como expirada.
+    const soltou = estado.consultas.filter((c) => c.tabela === 'onb_acelerada_ofertas' && c.op === 'update' &&
+      (c.dados as Linha).status === 'expirada');
+    expect(soltou).toHaveLength(0);
+  });
+
+  it('marcar no turno da oferta não vai ao banco nem manda entregar: aponta para o convite (a causa das 43)', async () => {
+    // Produção, nov-dez: 273 das 360 ofertas chamaram marcar_passo_concluido, o banco devolveu
+    // `ja_havia_oferta_viva` (o tick já gravou 'oferecida'), e o resultado dizia "chame
+    // entregar_proximo_passo AGORA". Todas as 43 entregas sem convite vieram daí.
+    turnoDaOferta();
+    estado.aceleradaAgendar = 'ja_havia_oferta_viva';
+    estado.respostasModelo = [
+      { content: [{ type: 'tool_use', id: 'mk-1', name: 'marcar_passo_concluido', input: { como_ele_disse: 'Ok, entendido' } }] },
+      { content: [fala('Quer que eu já te mostre como entrar na plataforma?')] },
+    ];
+    await ofertar();
+    expect(estado.rpcs.map((r) => r.nome)).not.toContain('onb_acelerada_agendar');
+    const resultado = ((estado.anthropic[1] as any).messages as any[]).at(-1).content[0];
+    expect(resultado).toMatchObject({ type: 'tool_result', tool_use_id: 'mk-1' });
+    expect(String(resultado.content)).toContain('pergunta do convite');
+    expect(String(resultado.content)).not.toContain('entregar_proximo_passo');
+    expect(eventos()).toContain('acelerada:marcar_na_oferta');
+    expect(fila()).toHaveLength(1);
+    expect(fila()[0].entrega_de_passo).toBeFalsy();
+  });
+
+  it('o contexto da oferta diz que o passo já fechou, em vez de pedir para marcar de novo', async () => {
+    estado.contexto = { ...estado.contexto, passo_fechou_quando: 'ele confirmar que entendeu' };
+    turnoDaOferta();
+    await ofertar();
+    expect(sistemaDe()).toContain('neste turno não use marcar_passo_concluido');
+    expect(sistemaDe()).not.toContain('Se foi isso que aconteceu');
+
+    // Fora da oferta, o critério continua lá.
+    estado.anthropic = [];
+    estado.marcaManha = null;
+    await chamar({ ...C, id: 'wamid.OUTRA' });
+    expect(sistemaDe()).toContain('Se foi isso que aconteceu, use marcar_passo_concluido');
+  });
+
+  it('oferta que sai horas depois não diz "há pouco" e pode cumprimentar', async () => {
+    // O tick pula o horário fechado: o passo fechado às 21h é oferecido às 8h do dia seguinte.
+    turnoDaOferta();
+    const onzeHorasAntes = new Date(Date.parse(ultimaVez(15)) - 11 * 3_600_000).toISOString();
+    estado.historico = [mensagem({ conteudo: 'Ok, entendido', created_at: onzeHorasAntes })];
+    estado.saidas = [];
+    await ofertar();
+    expect(estado.anthropic).toHaveLength(1);
+    expect(sistemaDe()).toContain('há algumas horas');
+    expect(sistemaDe()).toContain('cumprimento curto');
+    expect(sistemaDe()).not.toContain('há pouco');
   });
 });

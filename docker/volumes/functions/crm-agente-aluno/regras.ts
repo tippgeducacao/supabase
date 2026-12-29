@@ -1048,6 +1048,8 @@ export type OpcoesContexto = {
   mentoriaUrl?: string | null;
   /** O que acabou de acontecer neste turno e pede uma resposta específica (botão, por exemplo). */
   instrucaoAgora?: string | null;
+  /** Turno da oferta da integração acelerada: o passo de hoje JÁ fechou (ver a linha do CONCLUÍDO). */
+  ehOferta?: boolean;
 };
 
 /**
@@ -1142,7 +1144,14 @@ export function montarContexto(c: ContextoAluno, o: OpcoesContexto): string {
   // nesta linha criava contradição em quatro passos, cujo critério é literalmente "ele confirmar
   // que entendeu" / "confirmar que viu"; um "ok, entendi" satisfaz o critério e seria proibido
   // pela guarda, na mesma frase. Aqui vai só o CRITÉRIO.
-  if (c.passo_fechou_quando) {
+  //
+  // ⚠️⚠️ NO TURNO DA OFERTA o passo de hoje JÁ fechou: é por isso que existe oferta. A linha do
+  // critério continuava lá e puxava o modelo para marcar de novo (273 das 360 ofertas de nov-dez,
+  // 29/12/2026); o banco devolvia `ja_havia_oferta_viva`, e o texto desse resultado mandava
+  // entregar AGORA. Foi de lá que saíram as 43 entregas sem convite e 28 dos 37 silêncios.
+  if (o.ehOferta) {
+    linhas.push('- Ele já concluiu o passo em que está, e isso já está anotado: neste turno não use marcar_passo_concluido.');
+  } else if (c.passo_fechou_quando) {
     linhas.push(
       `- O que conta como o passo de hoje CONCLUÍDO: ${s(c.passo_fechou_quando)}. ` +
       'Se foi isso que aconteceu, use marcar_passo_concluido.',
