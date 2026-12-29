@@ -423,6 +423,7 @@ Deno.serve(async (req) => {
   if (provedorAlternativo?.formato === 'openai' && entrada.esforco) provedorAlternativo = { ...provedorAlternativo, esforco: entrada.esforco };
   if (provedorAlternativo?.formato === 'openai' && entrada.modelo_openai) provedorAlternativo = { ...provedorAlternativo, modelo: entrada.modelo_openai };
   if (provedorAlternativo?.formato === 'openai' && entrada.raciocinio_encadeado) provedorAlternativo = { ...provedorAlternativo, raciocinio: true, memoriaRaciocinio: new Map() };
+  if (provedorAlternativo?.formato === 'openai' && entrada.cache_conversa) provedorAlternativo = { ...provedorAlternativo, cacheConversa: true };
   if (entrada.provedor !== 'anthropic' && !provedorAlternativo) {
     return json({ error: `chave do provedor ${entrada.provedor} ausente no ambiente` }, 400);
   }

@@ -52,6 +52,8 @@ export type EntradaSimulacao = {
   sem_presente_escola: boolean;
   /** Ensaio da chave cache_prefixo_fixo (prefixoFixo.ts): nome e curso como marcador nas instruções. */
   cache_prefixo_fixo: boolean;
+  /** Ensaio da chave cache_conversa (provedorOpenai.ts): o histórico também entra no cache da OpenAI. */
+  cache_conversa: boolean;
   /** Ensaio da chave prompt_por_etapa (promptPorEtapa.ts): um prompt só, com o bloco da etapa. */
   prompt_por_etapa: boolean;
   /** Ensaio da chave ligacao_vira_reuniao (ligacaoViraReuniao.ts), junto do prompt por etapa. */
@@ -192,7 +194,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     if (Object.keys(m).some((k) => k !== 'role' && k !== 'content')) throw new Error('histórico aceita somente role e content');
     return { role: m.role, content: texto(m.content, 'content', true) };
   });
-  for (const campo of ['usar_router', 'sem_presente_escola', 'esta_na_escola', 'ficha', 'ferramentas_reais', 'formacao_sim_pela_conversa', 'cache_prefixo_fixo', 'prompt_por_etapa', 'ligacao_vira_reuniao', 'cache_followup_developer', 'followup_ids_validos']) {
+  for (const campo of ['usar_router', 'sem_presente_escola', 'esta_na_escola', 'ficha', 'ferramentas_reais', 'formacao_sim_pela_conversa', 'cache_prefixo_fixo', 'cache_conversa', 'prompt_por_etapa', 'ligacao_vira_reuniao', 'cache_followup_developer', 'followup_ids_validos']) {
     if (body[campo] !== undefined && typeof body[campo] !== 'boolean') throw new Error(`${campo} deve ser booleano`);
   }
   if (body.agente_atual != null && body.agente_atual !== 'agente_validacao' && body.agente_atual !== 'agente_qualificador') {
@@ -247,6 +249,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     agente_override: texto(body.agente_override, 'agente_override').trim(),
     sem_presente_escola: body.sem_presente_escola === true,
     cache_prefixo_fixo: body.cache_prefixo_fixo === true,
+    cache_conversa: body.cache_conversa === true,
     prompt_por_etapa: body.prompt_por_etapa === true,
     ligacao_vira_reuniao: body.ligacao_vira_reuniao === true,
     cache_followup_developer: body.cache_followup_developer === true,
