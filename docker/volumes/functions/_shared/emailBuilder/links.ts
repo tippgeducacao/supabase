@@ -185,6 +185,8 @@ export function ehElementoClique(v: unknown): v is ElementoClique {
 export function limparRotuloClique(bruto: string): string {
   return decodificarHref(bruto)
     .replace(/<[^>]*>/g, " ")
+    // Espaço e seta do botão não são o rótulo (29/12/2026): "&nbsp; Autônomo" e "Autônomo" contavam separados.
+    .replace(/&(?:nbsp|zwnj|rsaquo|#160|#8204|#8250);|[\u00a0\u203a]/gi, " ")
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/\s+/g, " ")

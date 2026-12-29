@@ -91,6 +91,7 @@ describe("helpers", () => {
     for (const v of ["", "BOTAO", "logo", null, undefined, 3]) expect(ehElementoClique(v)).toBe(false);
   });
   it("limparRotuloClique tira tag, entidade e controle", () => {
+    expect(limparRotuloClique("<span>&nbsp;</span> Autônomo/consultor <td>&rsaquo;</td>")).toBe("Autônomo/consultor");
     expect(limparRotuloClique("<b>Ol&aacute;</b>&amp; mundo\u0000\t")).toBe("Ol&aacute; & mundo");
   });
 });
