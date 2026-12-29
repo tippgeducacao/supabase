@@ -216,6 +216,9 @@ export async function chaveReserva(namespace: string, partes: string[], email: s
  * A chave da fila é a MESMA da reserva do webhook (integração, ação, e-mail): uma vez por endereço,
  * como antes. As variáveis do payload são resolvidas aqui, porque a fila não guarda o payload.
  * `null` = não adia (não é toque, faltou dado ou a fila falhou): o envio imediato decide, como sempre.
+ *
+ * `params.enviar_em` (29/12/2026, lembrete da aula): hora certa em ISO, em geral `{webhook=aula_lembrete_em}`. Vale para
+ * qualquer modelo e NUNCA cai no envio imediato: hora passada ou inválida é ignorada, fila fora do ar é erro.
  */
 export const ATRASO_TOQUE_CADENCIA_MIN = 60;
 
@@ -243,8 +246,11 @@ export async function agendarToqueDaCadencia(entrada: {
   const params = entrada.acao.params;
   if (!acaoId || !entrada.leadId || !UUID.test(entrada.leadId) || !UUID.test(entrada.integrationId)
     || !objeto(params) || typeof params.template_id !== "string" || !UUID.test(params.template_id)) return null;
+  const { enviar_em: marcado, ...semHora } = params;
+  const hora = typeof marcado === "string" && marcado.trim() ? new Date(deps.resolverVariavel(marcado, entrada.dados)) : null;
+  if (hora && !(hora.getTime() > agora.getTime())) return { acao_id: acaoId, status: "ignorado", motivo: "hora_do_envio_passou" };
   try {
-    if (!(await deps.ehToqueDaCadencia(params.template_id))) return null;
+    if (!hora && !(await deps.ehToqueDaCadencia(params.template_id))) return null;
     const email = normalizarDestinatarioEmail((await deps.carregarLead(entrada.leadId))?.email);
     if (!email) return null;
     const chave = await chaveReserva("crm-webhook-email/v1", [entrada.integrationId, acaoId], email);
@@ -258,12 +264,12 @@ export async function agendarToqueDaCadencia(entrada: {
     }
     const inseriu = await deps.enfileirar({
       origem: "webhook", automacao_id: entrada.integrationId, chave, acao_ref: acaoId, lead_id: entrada.leadId,
-      oportunidade_id: entrada.oportunidadeId, params: { ...params, variaveis },
-      disponivel_em: new Date(agora.getTime() + ATRASO_TOQUE_CADENCIA_MIN * 60_000).toISOString(),
+      oportunidade_id: entrada.oportunidadeId, params: { ...semHora, variaveis },
+      disponivel_em: (hora ?? new Date(agora.getTime() + ATRASO_TOQUE_CADENCIA_MIN * 60_000)).toISOString(),
     });
-    return inseriu ? resultado("agendado", "toque_da_cadencia_em_60_min") : resultado("duplicado", "acao_ja_reservada");
+    return inseriu ? resultado("agendado", hora ? "agendado_para_a_hora" : "toque_da_cadencia_em_60_min") : resultado("duplicado", "acao_ja_reservada");
   } catch {
-    return null;
+    return hora ? { acao_id: acaoId, status: "erro", motivo: "agendamento_falhou" } : null;
   }
 }
 
@@ -410,7 +416,9 @@ export async function executarEnvioModeloEmail(entrada: {
 
     // Leads que dividem o mesmo e-mail rodam cada um o seu fluxo: sem isto o mesmo
     // endereço recebia o mesmo modelo 17–23 vezes (25/11/2026).
-    if (await deps.enviadoNas24h(params.template_id, email)) return resultado("duplicado", "mesmo_modelo_24h");
+    // `repetir_modelo` (29/12/2026): e-mail da aula, um por aula. Duas inscrições no mesmo dia são dois e-mails;
+    // a chave única (ficha + ação + endereço) continua impedindo repetir o da mesma aula.
+    if (params.repetir_modelo !== true && await deps.enviadoNas24h(params.template_id, email)) return resultado("duplicado", "mesmo_modelo_24h");
     chave = await chaveReserva(contexto.namespace, [...contexto.partesChave, acaoId], email);
     payload = {
       template_id: params.template_id, remetente_id: params.remetente_id,

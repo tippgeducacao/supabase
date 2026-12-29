@@ -60,4 +60,26 @@ describe("agendarToqueDaCadencia", () => {
     deps2.carregarLead = vi.fn(async () => ({ id: LEAD, nome: "x", email: null, whatsapp: null, curso_interesse: null }));
     expect(await agendarToqueDaCadencia(entrada(), deps2, AGORA)).toBeNull();
   });
+
+  it("enviar_em: vai para a fila na hora marcada, sem ser toque da cadência", async () => {
+    const deps = dependencias(false);
+    const e = entrada();
+    Object.assign(e.acao.params, { enviar_em: "2027-01-12T12:00:00.000Z", repetir_modelo: true });
+    expect(await agendarToqueDaCadencia(e, deps, AGORA)).toMatchObject({ status: "agendado", motivo: "agendado_para_a_hora" });
+    expect(deps.fila[0]).toMatchObject({ disponivel_em: "2027-01-12T12:00:00.000Z", params: { repetir_modelo: true } });
+    expect((deps.fila[0] as { params: object }).params).not.toHaveProperty("enviar_em");
+  });
+
+  it("enviar_em passado, inválido ou com a fila fora do ar: nunca manda na hora", async () => {
+    for (const enviar_em of ["2026-12-24T11:00:00.000Z", "amanhã"]) {
+      const e = entrada();
+      Object.assign(e.acao.params, { enviar_em });
+      expect(await agendarToqueDaCadencia(e, dependencias(), AGORA)).toMatchObject({ status: "ignorado", motivo: "hora_do_envio_passou" });
+    }
+    const deps = dependencias();
+    deps.enfileirar = vi.fn(async () => { throw new Error("fora do ar"); });
+    const e = entrada();
+    Object.assign(e.acao.params, { enviar_em: "2027-01-12T12:00:00.000Z" });
+    expect(await agendarToqueDaCadencia(e, deps, AGORA)).toMatchObject({ status: "erro", motivo: "agendamento_falhou" });
+  });
 });
