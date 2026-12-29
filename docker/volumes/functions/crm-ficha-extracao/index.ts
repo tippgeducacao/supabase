@@ -121,6 +121,10 @@ Deno.serve(async (req) => {
     // Só o código nosso sai: erro do SDK ou do PostgREST pode trazer trecho de conversa.
     const codigo = erro instanceof Falha ? erro.codigo : "OPERACAO_INCOMPLETA";
     console.error("[crm-ficha-extracao]", codigo);
+    // O vigia do TI (assistente-interno-whatsapp/alertaIa.ts, falhaDaFicha) lê daqui.
+    const { error } = await supabase.from("crm_ficha_extracao_config")
+      .update({ falha_codigo: codigo, falha_em: new Date().toISOString() }).eq("id", true);
+    if (error) console.error("[crm-ficha-extracao] falha não registrada:", error.message);
     return json({ ok: false, erro: codigo }, 502);
   }
 });

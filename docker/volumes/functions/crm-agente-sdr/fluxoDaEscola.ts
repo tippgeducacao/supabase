@@ -172,6 +172,18 @@ export const notaDaPrimeiraResposta = (passo: 'ia_pergunta' | 'portfolio'): stri
     ? 'O link de acesso e o portfólio com todas as pós acabaram de sair, pelo sistema.' : 'O link de acesso dele acabou de sair, pelo sistema.'} `
   + `Responda em uma ou duas frases o que ele trouxe e termine com esta fala, do jeito que está: "${passo === 'portfolio' ? FALA_DEPOIS_DO_PORTFOLIO_ESCOLA : PERGUNTA_DA_ESCOLA}"`;
 
+/**
+ * O formulário da Escola pergunta "Eu sou": toda opção dele responde "você já é formado(a)?" (29/12/2026: 170 de 170
+ * leads ouviram a pergunta depois de responder). Vale pela chave abaixo; sem ela, a pergunta sai para todos.
+ */
+export const CHAVE_FORMACAO_DO_CADASTRO = 'escola_formacao_do_cadastro';
+export const cadastroRespondeFormacao = (cadastro: string | null | undefined): boolean =>
+  Boolean(String(cadastro ?? '').trim()) && !/^n[ãa]o informad[oa]$/i.test(String(cadastro).trim());
+/** Primeira resposta de quem já informou a formação, quando quem a escreve é a IA. */
+export const NOTA_FORMACAO_JA_INFORMADA = '\n\n[PRIMEIRA RESPOSTA DEPOIS DO LINK DA ESCOLA — gerado pelo sistema]\n'
+  + 'O link de acesso dele acabou de sair, pelo sistema. A formação ele já informou no formulário (está na ficha): não pergunte se é formado. '
+  + 'Responda em uma ou duas frases o que ele trouxe e siga para o próximo passo da ficha.';
+
 /** Quem conduz é a IA: o que ela precisa saber do link nesta rodada. '' = nada a dizer. */
 export function notaDaConversa(faltaOLink: boolean, comToque: boolean): string {
   if (faltaOLink) return '\n\n[LINK DA ESCOLA — gerado pelo sistema]\n'

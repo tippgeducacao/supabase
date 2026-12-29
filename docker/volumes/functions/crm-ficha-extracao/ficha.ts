@@ -8,7 +8,7 @@ export const MODELO = "claude-haiku-5-5";
 // No teste de 10/12, com "low" o modelo achou 42 de 80 objetivos salvos; com "medium", 65.
 export const ESFORCO = "medium";
 export const TAMANHO_LOTE = 1000;
-export const BLOCO = 200; // conversas por ida ao banco (200 transcrições saem em ~2 s; o PostgREST corta em 8 s)
+export const BLOCO = 100; // conversas por ida ao banco (com o cache frio, 100 transcrições levaram ~3 s em 29/12/2026; o PostgREST corta em 8 s)
 export const MAX_LOTES_ABERTOS = 3;
 export const MINIMO_PARA_ENVIAR = 100; // fora da primeira rodada da hora, só envia com pelo menos isso esperando
 
@@ -49,6 +49,8 @@ const CAMPOS = {
   qual_pos: campo("Qual pós-graduação o lead já tem ou está cursando. Vazio se não disse."),
   objetivo: campo("O que o lead quer com a pós ou com o estudo: o que pretende fazer, aprender, mudar ou resolver, em uma frase curta fiel ao que ele disse. Conta o plano ou o motivo que ele deu, mesmo dito de passagem (um negócio que está começando, uma mudança que quer fazer, para quem ou para que quer aprender). Pedir preço, cronograma ou informações do curso não é objetivo. Vazio se não disse."),
   parcela_que_cabe: campo("Valor de parcela ou de mensalidade que o lead disse caber no bolso dele. Vazio se não disse."),
+  quem_decide: campo("Quem decide junto com o lead se ele faz ou paga a pós: cônjuge, sócio, pais, a empresa onde trabalha. Ex.: marido, sócio da clínica, a empresa paga metade. Só quando ele disse que precisa falar com essa pessoa, que depende dela ou que ela paga; citar a família ou a empresa de passagem não conta. Vazio se não disse."),
+  quando_comecar: campo("Quando o lead quer ou pode começar a pós, como ele disse. Ex.: agora, em março de 2027, depois da formatura, quando terminar a pós que está fazendo. Data ou horário de reunião, de ligação ou de resposta não é começo da pós. Vazio se não disse."),
 };
 
 export type NomeDoCampo = keyof typeof CAMPOS;

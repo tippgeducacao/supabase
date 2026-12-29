@@ -7,7 +7,7 @@
 // ("Anthropic: HTTP 400: ... credit balance is too low ..."); faltava alguém olhar.
 //
 // Falha que NÃO se cura sozinha (sem crédito/quota, chave inválida, conta bloqueada) alerta com
-// 2 na janela. Sobrecarga e rate limit (429 sem quota, 5xx, 529) só alertam em RAJADA
+// 1 na janela. Sobrecarga e rate limit (429 sem quota, 5xx, 529) só alertam em RAJADA
 // (LIMIAR_SOBRECARGA): falha isolada passa sozinha e alerta que grita sem motivo vira ruído.
 // A rajada entrou em 30/11/2026: 15–16/11 (~12 h, até 63 leads por janela) e 25/11 (151 rodadas)
 // foram 429 da OpenAI e ninguém soube. Em 30 dias, fora desses apagões, o máximo foi 9 em 10 min.
@@ -17,12 +17,17 @@ export type MotivoIa = "sem_credito" | "chave_invalida" | "conta_bloqueada" | "s
 
 /** Janela olhada a cada tick. O cron roda a cada 2 min; 10 min cobre tick perdido. */
 export const JANELA_MIN = 10;
-/** Falhas na janela para disparar. Crédito zerado é determinístico: 2 já é certeza. */
-export const LIMIAR_FALHAS = 2;
+/**
+ * Falhas na janela para disparar. Crédito zerado é determinístico: 1 já é certeza. Era 2 até 29/12/2026,
+ * mas canal de pouco movimento não junta 2: em 19/12 o aluno e o RH falharam 8 vezes, nunca 2 em 10 min.
+ */
+export const LIMIAR_FALHAS = 1;
 /** Sobrecarga/rate limit só alerta em rajada: 10 na janela (ver o porquê no topo). */
 export const LIMIAR_SOBRECARGA = 10;
 /** Enquanto continuar falhando, no máximo 1 mensagem por provedor a cada 60 min. */
 export const REPETIR_MIN = 60;
+/** Lembrete quando só falha IA que não atende lead: o robô da ficha tenta dia e noite e lembraria de hora em hora. */
+export const REPETIR_SEM_LEAD_MIN = 6 * 60;
 /** Estado "falhando" sem nenhuma falha nova por 24 h é esquecido em silêncio (provedor desligado). */
 export const ESQUECER_MIN = 24 * 60;
 
@@ -43,12 +48,28 @@ const ONDE_VER_SOBRECARGA: Record<ProvedorIa, string> = {
   openai: "status.openai.com e platform.openai.com → Settings → Limits",
   deepseek: "status.deepseek.com e platform.deepseek.com",
 };
+const JOAO = "João (Agente SDR)";
+const CHAT = "chat do site";
+const MIMOSA = "Mimosa";
+const ALUNO = "IA do aluno";
+const RH = "IA do RH";
+const FICHA = "robô da ficha";
+const LEADS_SEM_RESPOSTA = "Os leads estão ficando SEM resposta.";
+const EFEITO: Record<string, string> = {
+  [JOAO]: LEADS_SEM_RESPOSTA,
+  [CHAT]: LEADS_SEM_RESPOSTA,
+  [MIMOSA]: "A Mimosa está devolvendo erro para quem usa.",
+  [ALUNO]: "Os alunos estão ficando SEM resposta da IA.",
+  [RH]: "Os candidatos estão ficando SEM resposta da IA.",
+  [FICHA]: "A ficha dos leads parou de atualizar.",
+};
+const POR_PREFIXO: Record<string, string> = { webchat: CHAT, mimosa: MIMOSA, aluno: ALUNO, rh: RH, ficha: FICHA };
 /** Quem falhou, pelo prefixo do remotejid (sem prefixo = conversa do João no WhatsApp). */
-function origemDoJid(jid: string | null): string {
-  if (jid?.startsWith("webchat:")) return "chat do site";
-  if (jid?.startsWith("mimosa:")) return "Mimosa";
-  return "João (Agente SDR)";
-}
+const origemDoJid = (jid: string | null): string => POR_PREFIXO[jid?.split(":")[0] ?? ""] ?? JOAO;
+
+/** De quanto em quanto tempo lembrar, conforme quem está falhando agora. */
+export const repetirMin = (f: ResumoFalhas): number =>
+  f.origens.every((o) => o === ALUNO || o === RH || o === FICHA) ? REPETIR_SEM_LEAD_MIN : REPETIR_MIN;
 
 /**
  * Lê o texto de erro que o crm-agente-sdr grava (agente.ts: `${provedor}: HTTP <status>: <corpo>`)
@@ -122,6 +143,25 @@ export function falhasDaMimosa(linhas: { erro: string | null; modelo: string | n
   return out;
 }
 
+/** Falhas das IAs do aluno e do RH (onb_agente_eventos, rh_agente_eventos): o motivo já vem "Anthropic: HTTP <status>: <corpo>". */
+export function falhasDeAgente(
+  quem: "aluno" | "rh",
+  linhas: { telefone: string | null; detalhe: { motivo?: string } | null; criada_em: string }[],
+): EventoErro[] {
+  return linhas.map((l) => ({ erro: l.detalhe?.motivo ?? null, remotejid: `${quem}:${l.telefone ?? "?"}`, criado_em: l.criada_em }));
+}
+
+const ERRO_DA_FICHA: Record<string, string> = {
+  SEM_CREDITO: "Anthropic: HTTP 400: credit balance is too low",
+  CHAVE_RECUSADA: "Anthropic: HTTP 401",
+};
+/** O robô da ficha guarda só o código da última falha (crm_ficha_extracao_config), sem o corpo do erro. */
+export function falhaDaFicha(cfg: { falha_codigo: string | null; falha_em: string | null } | null, desde: string): EventoErro[] {
+  const erro = ERRO_DA_FICHA[cfg?.falha_codigo ?? ""];
+  if (!erro || !cfg?.falha_em || Date.parse(cfg.falha_em) < Date.parse(desde)) return [];
+  return [{ erro, remotejid: "ficha:robo", criado_em: cfg.falha_em }];
+}
+
 type Acumulado = { n: number; jids: Set<string>; primeira: string; ultima: string; motivos: Map<MotivoIa, number>; motivoUltimo: MotivoIa; origens: Set<string> };
 
 /**
@@ -172,7 +212,7 @@ export type AcaoIa = "alertar" | "lembrar" | "voltou" | "esquecer" | "nada";
 
 /**
  * Decide o que fazer com UM provedor neste tick.
- *  · falhas ≥ limiar e sem alerta há REPETIR_MIN → "alertar" (1º do apagão) ou "lembrar";
+ *  · falhas ≥ limiar e sem alerta há repetirMin → "alertar" (1º do apagão) ou "lembrar";
  *  · estava falhando, zero falhas na janela e houve chamada BEM-SUCEDIDA depois da última
  *    falha → "voltou" (sem sucesso não se afirma nada: de madrugada não há tráfego);
  *  · estava falhando e nada acontece há ESQUECER_MIN → "esquecer" (limpa sem mensagem).
@@ -186,7 +226,7 @@ export function decidirAcao(opts: {
   const { falhas, estado, ultimoSucesso, agora } = opts;
   if (falhas && falhas.n >= (falhas.motivo === "sobrecarga" ? LIMIAR_SOBRECARGA : LIMIAR_FALHAS)) {
     const ult = estado?.ultimo_alerta_em ? new Date(estado.ultimo_alerta_em).getTime() : null;
-    if (ult !== null && agora - ult < REPETIR_MIN * 60000) return "nada";
+    if (ult !== null && agora - ult < repetirMin(falhas) * 60000) return "nada";
     return estado?.falhando_desde ? "lembrar" : "alertar";
   }
   if (!estado?.falhando_desde || falhas) return "nada";
@@ -214,27 +254,28 @@ export function duracao(deIso: string, ateIso: string): string {
 export function textoAlerta(f: ResumoFalhas, falhandoDesde: string | null, lembrete: boolean): string {
   const desde = falhandoDesde ?? f.primeira;
   const titulo = lembrete ? `⚠️ *IA AINDA FORA — ${NOME[f.provedor]}*` : `🚨 *IA FORA DO AR — ${NOME[f.provedor]}*`;
-  const quem = f.origens?.length ? f.origens.join(", ") : "João (Agente SDR)";
-  const soMimosa = f.origens?.length === 1 && f.origens[0] === "Mimosa";
-  const efeito = soMimosa ? "A Mimosa está devolvendo erro para quem usa." : "Os leads estão ficando SEM resposta.";
+  const quem = f.origens.join(", ");
+  const efeito = [...new Set(f.origens.map((o) => EFEITO[o]))].join(" ");
+  const contato = f.origens.some((o) => EFEITO[o] === LEADS_SEM_RESPOSTA) ? "lead" : "conversa";
   const sobrecarga = f.motivo === "sobrecarga";
   return [
     titulo,
     `Motivo: ${MOTIVO_TXT[f.motivo]}.`,
-    `Falhando desde ${horaSP(desde)} (${quem}): ${f.n} falha${f.n === 1 ? "" : "s"} em ${f.leads} ${soMimosa ? "conversa" : "lead"}${f.leads === 1 ? "" : "s"} nos últimos ${JANELA_MIN} min. ${efeito}`,
+    `Falhando desde ${horaSP(desde)} (${quem}): ${f.n} falha${f.n === 1 ? "" : "s"} em ${f.leads} ${contato}${f.leads === 1 ? "" : "s"} nos últimos ${JANELA_MIN} min. ${efeito}`,
     sobrecarga ? `Ver: ${ONDE_VER_SOBRECARGA[f.provedor]}.` : `Resolver em: ${ONDE_RESOLVER[f.provedor]}.`,
     sobrecarga ? `Costuma passar sozinho; se durar, avaliar outro modelo ou provedor.` : `O crédito é da conta inteira: outras IAs do sistema também param.`,
-    `Novo aviso em ${REPETIR_MIN} min se continuar; aviso quando voltar.`,
+    `Novo aviso em ${repetirMin(f) / 60} h se continuar; aviso quando voltar.`,
   ].join("\n");
 }
 
 export function textoVoltou(provedor: ProvedorIa, falhandoDesde: string, ultimaFalha: string, total: number | null, leads: number | null): string {
-  const numeros = total !== null
+  // Só o João entra nesta conta: apagão que não pegou o João vem com 0 e fica sem número.
+  const numeros = total
     ? ` ${total} rodada${total === 1 ? "" : "s"} morreram${leads !== null ? ` em ${leads} lead${leads === 1 ? "" : "s"}` : ""}.`
     : "";
   return [
     `✅ *IA VOLTOU — ${NOME[provedor]}*`,
-    `O João voltou a responder. Ficou fora de ${horaSP(falhandoDesde)} a ${horaSP(ultimaFalha)} (${duracao(falhandoDesde, ultimaFalha)}).${numeros}`,
+    `A IA voltou a responder. Ficou fora de ${horaSP(falhandoDesde)} a ${horaSP(ultimaFalha)} (${duracao(falhandoDesde, ultimaFalha)}).${numeros}`,
     `Quem escreveu nesse intervalo NÃO é resgatado sozinho: ver "Quando a IA cai" em docs/IA e Copilotos.md antes de qualquer replay.`,
   ].join("\n");
 }

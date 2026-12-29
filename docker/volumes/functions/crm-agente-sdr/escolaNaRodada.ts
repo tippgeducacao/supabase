@@ -10,7 +10,7 @@ import { enviarOLink, mandarPelaEscola, type Conversa } from './escolaNaEntrada.
 import type { Telemetria } from './eventos.ts';
 import { declaracaoDeConclusao, registrarNaJornada } from './fichaAtendimento.ts';
 import {
-  abertaNestaInscricao, citaAFormacao, comABoasVindas, estadoDaEscola, lerLeva, LINK_DA_ESCOLA, notaDaConversa, notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, temOLink,
+  abertaNestaInscricao, citaAFormacao, comABoasVindas, estadoDaEscola, lerLeva, LINK_DA_ESCOLA, NOTA_FORMACAO_JA_INFORMADA, notaDaConversa, notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, temOLink,
   type EstadoDaEscola, type FluxoDaEscola,
 } from './fluxoDaEscola.ts';
 import { gravarMensagem, type Msg } from './historico.ts';
@@ -86,6 +86,8 @@ export async function rodadaDaEscola(supabase: any, o: {
   recusou: boolean; adiou: boolean; portfolioJaFoi: boolean; aberturaAntiga: boolean; pausada: () => Promise<boolean>; tel: Pick<Telemetria, 'registrar'>;
   /** O áudio da Escola (audioDaEscola.ts), uma vez por conversa. Falha nele não segura a pergunta. */
   audio: () => Promise<unknown>;
+  /** O formulário já trouxe a formação? (chave escola_formacao_do_cadastro) */
+  formacaoNoCadastro?: () => Promise<boolean>;
 }, mandar: typeof mandarPelaEscola = mandarPelaEscola): Promise<RodadaDaEscola> {
   const { fluxo, conversa, tel } = o;
   const leva = lerLeva(o.itens);
@@ -103,7 +105,14 @@ export async function rodadaDaEscola(supabase: any, o: {
     case 'so_o_link': return { fim: { motivo: 'escola_link', respondeu: true } };
     case 'perguntar':
     case 'ia_pergunta': {
-      await o.audio();
+      const audio = await o.audio();
+      if (await o.formacaoNoCadastro?.()) {
+        // O áudio termina perguntando qual pós faz sentido: a vez é dele. Sem áudio (ou com dúvida), quem fala é a IA.
+        const ouviu = (audio as { enviado?: boolean } | undefined)?.enviado === true;
+        if (passo === 'ia_pergunta' || !ouviu) return { nota: NOTA_FORMACAO_JA_INFORMADA };
+        await marcarAberturaDaEscola(supabase, conversa.telefone, fluxo);
+        return { fim: { motivo: 'escola_audio', respondeu: true } };
+      }
       if (passo === 'ia_pergunta') return { nota: notaDaPrimeiraResposta(passo) };
       const envio = await mandar(conversa, { tipo: 'text', conteudo: PERGUNTA_DA_ESCOLA });
       if (!envio.ok) {

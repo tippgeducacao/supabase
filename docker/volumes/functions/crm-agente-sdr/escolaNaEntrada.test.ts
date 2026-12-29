@@ -8,7 +8,7 @@ vi.mock('./historico.ts', async (original) => ({ ...(await original<object>()),
   atualizarLead: vi.fn(async (_s: unknown, _r: string, c: any) => { pecas.historico.push(c); }) }));
 import { linkDaEscolaNaEntrada, mandarPelaEscola } from './escolaNaEntrada';
 import { escolaDaRodada, fecharRodadaDaEscola, garantirOLink, rodadaDaEscola } from './escolaNaRodada';
-import { FALA_AGORA_NAO_COM_LINK, FRASE_DO_LINK, LINK_DA_ESCOLA, MODELO_DO_LINK, notaDaConversa, notaDaPrimeiraResposta, PERGUNTA_DA_ESCOLA } from './fluxoDaEscola';
+import { FALA_AGORA_NAO_COM_LINK, FRASE_DO_LINK, LINK_DA_ESCOLA, MODELO_DO_LINK, notaDaConversa, notaDaPrimeiraResposta, PERGUNTA_DA_ESCOLA, NOTA_FORMACAO_JA_INFORMADA, cadastroRespondeFormacao } from './fluxoDaEscola';
 
 const FLAVIA = 'conta-da-flavia';
 const ANTES = '2026-12-23T12:00:00Z';
@@ -179,6 +179,28 @@ describe('a rodada', () => {
     const { r, saiu } = await rodar(['até quando os cursos ficam liberados?'], SEM_LINK);
     expect(saiu).toEqual([LINK, '(áudio)']);
     expect(r).toEqual({ nota: notaDaPrimeiraResposta('ia_pergunta') });
+  });
+  // 29/12/2026: 170 de 170 leads ouviram a pergunta depois de responder no formulário (chave escola_formacao_do_cadastro).
+  it('o formulário já trouxe a formação: vai o áudio, que já pergunta, e não a pergunta da formação', async () => {
+    const saidas: string[] = [];
+    const sabe = { formacaoNoCadastro: async () => true, audio: async () => { saidas.push('(áudio)'); return { enviado: true }; } };
+    const { r, fluxo, saiu } = await rodar(['Receber meu link'], COM_LINK, sabe);
+    expect(saidas).toEqual(['(áudio)']);
+    expect(saiu).toEqual([]);
+    expect(r).toEqual({ fim: { motivo: 'escola_audio', respondeu: true } });
+    expect(pecas.jornada.escola.aberta_em).toBe(fluxo.aberta_em);
+  });
+  it('formação no formulário, com dúvida ou sem áudio no número: quem fala é a IA, sem a pergunta', async () => {
+    const sabe = (enviado: boolean) => ({ formacaoNoCadastro: async () => true, audio: async () => ({ enviado }) });
+    for (const [fala, enviado] of [['até quando os cursos ficam liberados?', true], ['oi', false]] as const) {
+      const { r } = await rodar([fala], COM_LINK, sabe(enviado));
+      expect(r, fala).toEqual({ nota: NOTA_FORMACAO_JA_INFORMADA });
+      expect(r.nota).not.toContain(PERGUNTA_DA_ESCOLA);
+    }
+  });
+  it('o que conta como resposta do formulário', () => {
+    for (const v of ['Médico Veterinário (a)', 'Sou formado em outra área', 'Na faculdade do 1º ao 8º período', 'Não possuo formação']) expect(cadastroRespondeFormacao(v), v).toBe(true);
+    for (const v of [null, '', '  ', 'Não informado']) expect(cadastroRespondeFormacao(v)).toBe(false);
   });
   // Casos 1404 e 6898: a pessoa disse "não, só depois do recesso" e recebeu o link, o áudio e "você já é formado(a)?".
   it('disse outra coisa: nada sai pelo código, e a IA responde com o link dentro', async () => {

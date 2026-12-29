@@ -64,6 +64,8 @@ export type ProvedorIA =
     raciocinio?: boolean;
     /** Parte fixa das instruções como mensagem developer com ponto de cache (provedorOpenai.ts). */
     cacheDeveloper?: boolean;
+    /** Ponto de cache também no histórico, só na conversa principal (provedorOpenai.ts, chave cache_conversa). */
+    cacheConversa?: boolean;
     /** Privada da rodada: nunca vai para histórico, telemetria ou outro provedor. */
     memoriaRaciocinio?: MemoriaRaciocinio;
     /** Por que o lead caiu no canário (pilotoOpenai.ts): só para a telemetria. */

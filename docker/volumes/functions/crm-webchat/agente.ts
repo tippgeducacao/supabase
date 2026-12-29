@@ -36,6 +36,7 @@ import { avaliarCanalResposta, INSTRUCAO_CANAL_RESPOSTA, NOME_TOOL_RESPOSTA, TOO
 // Persona da ESCOLA DE ESPECIALIZAÇÃO (produto='escola') — bloco próprio, ver escola.ts.
 import { fallbackAberturaEscola, filtrarLinkMatricula, instrucaoAberturaEscola, notaCanalEscola } from "./escola.ts";
 import { resultadoToolMockado, toolDeveSerMockada } from "./modoTeste.ts";
+import { executarComIdentidade, identidadeDaConversa } from "./identidade.ts";
 // Guardas determinísticas da saída (despedida por motivo, canal, nome inventado, link
 // do meet). Régua de o que mora lá: vale SEMPRE e violar custa caro — ver guardas.ts.
 import {
@@ -613,6 +614,7 @@ export async function responderWebchat(
   let encerramento: Encerramento | null = null;
   // Retorno do confirmar_agendamento desta rodada — é dele que sai o link do meet.
   let agendou: string | null = null;
+  let identidade: Awaited<ReturnType<typeof identidadeDaConversa>> | null = null;
   for (let rodada = 0; rodada < MAX_RODADAS; rodada++) {
     const resp = await chamarAgentePrincipal({
       promptAgente,
@@ -710,7 +712,12 @@ export async function responderWebchat(
       else if (mockado) saidaTool = resultadoToolMockado(tu, limparCurso(curso), ctx.ultimaElegibilidade);
       else if (nomeTool === "envia_informacoes") saidaTool = await webchatEnviaInformacoes(tu, telefone, curso, nome, sessaoId);
       else if (nomeTool === "levar_para_whatsapp") saidaTool = await webchatLevarParaWhatsapp(tu, telefone, curso, nome, sessaoId);
-      else saidaTool = await executarTool(supabase, tu, ctx);
+      else {
+        // Telefone digitado no site não prova quem é a pessoa: cadastro de antes da conversa fica protegido (identidade.ts).
+        // No modo de teste não há cadastro real: as ferramentas que gravam já são simuladas.
+        identidade ??= modoTeste ? { naoConfirmada: false, reuniaoDestaConversa: async () => false } : await identidadeDaConversa(supabase, leadId, sessaoId);
+        saidaTool = await executarComIdentidade(supabase, tu, identidade, (banco, ferramenta) => executarTool(banco, ferramenta as never, ctx)) as ResultadoToolWebchat;
+      }
       if (TOOLS_QUE_PAUSAM.has(nomeTool) && toolConcluida(saidaTool)) encerramento = { tool: nomeTool, input };
       if (modoTeste) {
         if ((nomeTool === 'atualizar_dados_lead' && (input.formacao || input.tempo_formacao))

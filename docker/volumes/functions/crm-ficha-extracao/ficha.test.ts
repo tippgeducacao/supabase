@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import {
   BLOCO, type Conversa, type Dependencias, type Estado, ESQUEMA, Falha, idDoPedido, MODELO, NOMES_DOS_CAMPOS,
@@ -103,6 +104,20 @@ describe('validarFicha', () => {
 
     const dito = validarFicha(ficha({ possui_pos: { valor: 'nao', trecho: 'não tenho pós ainda' } }), FALAS)
     expect(dito.campos.possui_pos).toEqual({ valor: 'nao', trecho: 'não tenho pós ainda' })
+  })
+
+  it('quem decide junto e quando quer começar seguem a mesma regra da prova', () => {
+    const falas = `${FALAS}\npreciso falar com meu marido antes\nquero começar só em março`
+    const r = validarFicha(ficha({
+      quem_decide: { valor: 'marido', trecho: 'preciso falar com meu marido antes' },
+      quando_comecar: { valor: 'março', trecho: 'quero começar só em março' },
+    }), falas)
+    expect(r.campos.quem_decide?.valor).toBe('marido')
+    expect(r.campos.quando_comecar?.valor).toBe('março')
+
+    const inventada = validarFicha(ficha({ quem_decide: { valor: 'sócio', trecho: 'vou ver com meu sócio' }, quando_comecar: { valor: 'agora', trecho: '' } }), falas)
+    expect(inventada.campos).toEqual({})
+    expect(inventada.descartados).toBe(2)
   })
 
   it('"qual pós" some quando o lead disse que não tem pós', () => {
@@ -271,5 +286,29 @@ describe('rodar', () => {
     const d = deps({ agoraMs: () => 2000 }, estadoPadrao({ abertos: ['a'] }))
     expect(await rodar(d)).toMatchObject({ enviado: null, motivo_sem_envio: 'sem_tempo', recolhidos: [] })
     expect(d.loteTerminou).not.toHaveBeenCalled()
+  })
+})
+
+describe('o WhatsApp Web do vendedor no banco (20261230110000)', () => {
+  const sql = readFileSync(new URL('../../migrations/20261230110000_crm_ficha_le_whatsapp_web.sql', import.meta.url), 'utf8')
+
+  it('não repete o que a memória da IA já tem e não escreve nela', () => {
+    expect(sql).toContain('not exists (select 1 from public.cliente_ppg_mensagens_sdr s where s.crm_mensagem_origem_id = w.id)')
+    expect(sql).not.toMatch(/(insert into|update|delete from) public\.(cliente_ppg_|crm_whatsapp_messages)/i)
+    expect(sql).not.toMatch(/create (or replace )?trigger|crm_sdr_espelhar_mensagem_humana\(/i)
+  })
+
+  it('a fila contada e a fila enviada usam a mesma regra de "tem fala nova"', () => {
+    const regra = /e\.ultima_fala_id > coalesce\(e\.extraido_fala_id, 0\)\s+or e\.ultima_web_em > coalesce\(e\.extraido_web_em, '-infinity'\)/g
+    expect(sql.match(regra)).toHaveLength(2)
+  })
+
+  it('a varredura de 5 em 5 minutos só consulta o WhatsApp Web de quem mudou', () => {
+    expect(sql).toMatch(/where t\.web or a\.ultima_fala_id is distinct from c\.ultima\s+\), cont as \(/)
+    expect(sql).toMatch(/from mudou c\s+cross join lateral \([\s\S]*?crm_ficha_linhas_web\(c\.remotejid\)/)
+  })
+
+  it('a varredura desligada (web_varrido_ate nulo) não se liga sozinha: o least ignora nulo', () => {
+    expect(sql).toContain("case when v_web_de is not null then least(now(), v_web_de + interval '1 hour') end")
   })
 })

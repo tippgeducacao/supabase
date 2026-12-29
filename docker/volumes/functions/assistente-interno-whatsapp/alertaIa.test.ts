@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  classificarErroIa, decidirAcao, duracao, falhasDaMimosa, falhasDoChat, horaSP, LIMIAR_FALHAS, LIMIAR_SOBRECARGA, resumirFalhas, telefoneParaEnvio,
+  classificarErroIa, decidirAcao, duracao, falhaDaFicha, falhasDaMimosa, falhasDeAgente, falhasDoChat, horaSP, LIMIAR_FALHAS, LIMIAR_SOBRECARGA, resumirFalhas,
+  telefoneParaEnvio,
   textoAlerta, textoVoltou, type ResumoFalhas,
 } from './alertaIa';
 
@@ -116,12 +117,51 @@ describe('falhasDoChat (chat do site)', () => {
   });
 });
 
+describe('aluno, RH e robô da ficha (mudos de 18 a 21/12/2026 sem aviso)', () => {
+  const DESDE = '2026-12-19T11:00:00.000Z';
+  const agora = Date.parse('2026-12-19T11:02:00Z');
+  const doAluno = falhasDeAgente('aluno', [{ telefone: '5500', detalhe: { motivo: CREDITO }, criada_em: '2026-12-19T11:00:11.5+00:00' }]);
+  const daFicha = falhaDaFicha({ falha_codigo: 'SEM_CREDITO', falha_em: '2026-12-19T11:00:40+00:00' }, DESDE);
+  const estadoHa = (min: number) => ({
+    provedor: 'anthropic', falhando_desde: '2026-12-18T19:20:47Z', ultima_falha_em: '2026-12-19T10:35:00Z', ultimo_alerta_em: new Date(agora - min * 60000).toISOString(),
+  });
+
+  it('uma falha isolada do aluno, do RH ou da ficha já avisa, com o nome de quem parou', () => {
+    for (const [eventos, nome] of [[doAluno, 'IA do aluno'], [falhasDeAgente('rh', [{ telefone: null, detalhe: { motivo: CREDITO }, criada_em: DESDE }]), 'IA do RH'], [daFicha, 'robô da ficha']] as const) {
+      const f = resumirFalhas(eventos).get('anthropic')!;
+      expect(f).toMatchObject({ motivo: 'sem_credito', n: 1, origens: [nome] });
+      expect(decidirAcao({ falhas: f, estado: undefined, ultimoSucesso: null, agora })).toBe('alertar');
+      const t = textoAlerta(f, null, false);
+      expect(t).toContain(`(${nome})`);
+      expect(t).toContain('1 falha em 1 conversa ');
+      expect(t).toContain('Novo aviso em 6 h');
+      expect(t).not.toContain('leads estão ficando SEM');
+    }
+  });
+  it('sem lead no meio, lembra a cada 6 h; se o João também falha, volta a ser de hora em hora', () => {
+    const quietas = resumirFalhas([...doAluno, ...daFicha]).get('anthropic')!;
+    expect(decidirAcao({ falhas: quietas, estado: estadoHa(300), ultimoSucesso: null, agora })).toBe('nada');
+    expect(decidirAcao({ falhas: quietas, estado: estadoHa(361), ultimoSucesso: null, agora })).toBe('lembrar');
+    const comJoao = resumirFalhas([...doAluno, { erro: CREDITO, remotejid: '5500@s.whatsapp.net', criado_em: DESDE }]).get('anthropic')!;
+    expect(decidirAcao({ falhas: comJoao, estado: estadoHa(61), ultimoSucesso: null, agora })).toBe('lembrar');
+  });
+  it('erro que não é de crédito, código desconhecido ou falha velha não contam', () => {
+    expect(resumirFalhas(falhasDeAgente('aluno', [
+      { telefone: 'x', detalhe: { motivo: 'onb_agente_contexto: canceling statement due to statement timeout' }, criada_em: DESDE },
+      { telefone: 'x', detalhe: null, criada_em: DESDE },
+    ])).size).toBe(0);
+    expect(falhaDaFicha({ falha_codigo: 'ESTADO', falha_em: '2026-12-19T11:01:00Z' }, DESDE)).toEqual([]);
+    expect(falhaDaFicha({ falha_codigo: 'SEM_CREDITO', falha_em: '2026-12-19T10:59:00Z' }, DESDE)).toEqual([]);
+    expect(falhaDaFicha(null, DESDE)).toEqual([]);
+  });
+});
+
 describe('decidirAcao (dedupe e recuperação)', () => {
   it('primeira rajada acima do limiar alerta', () => {
     expect(decidirAcao({ falhas: falhas(LIMIAR_FALHAS), estado: undefined, ultimoSucesso: null, agora: AGORA })).toBe('alertar');
   });
-  it('uma falha só não alerta', () => {
-    expect(decidirAcao({ falhas: falhas(1), estado: undefined, ultimoSucesso: null, agora: AGORA })).toBe('nada');
+  it('uma falha só de crédito já alerta (é determinística)', () => {
+    expect(decidirAcao({ falhas: falhas(1), estado: undefined, ultimoSucesso: null, agora: AGORA })).toBe('alertar');
   });
   it('sobrecarga só alerta em rajada (LIMIAR_SOBRECARGA na janela)', () => {
     expect(decidirAcao({ falhas: sobrecarga(LIMIAR_SOBRECARGA - 1), estado: undefined, ultimoSucesso: null, agora: AGORA })).toBe('nada');
@@ -179,6 +219,8 @@ describe('textos', () => {
     expect(t).toContain('IA VOLTOU');
     expect(t).toContain('22/09 10:04 a 22/09 16:47 (6h43)');
     expect(t).toContain('867 rodadas morreram em 268 leads');
+    // apagão que não pegou o João: sem "0 rodadas morreram em 0 leads"
+    expect(textoVoltou('anthropic', '2026-12-18T19:57:00Z', '2026-12-21T13:08:00Z', 0, 0)).not.toContain('morreram');
   });
   it('horaSP e duração', () => {
     expect(horaSP('2026-09-23T02:30:00Z')).toBe('22/09 23:30');

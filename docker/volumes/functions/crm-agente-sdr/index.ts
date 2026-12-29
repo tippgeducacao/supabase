@@ -76,6 +76,7 @@ import {
 import { comGanchoDoLote, cursoDaConversa, TITULO_SECAO_GANCHO } from './ganchoLote.ts';
 import { MARCADOR_CURSO, MARCADOR_NOME, notaDosMarcadores, varsComMarcadores } from './prefixoFixo.ts';
 import { notaDasAnotacoes, reuniaoComAnotacao } from './anotacoesVendedor.ts';
+import { CHAVE_CONVERSA_NO_SITE, falasNoSite, notaDaConversaNoSite } from './conversaNoSite.ts';
 import { aberturaDaRodada, aberturaMapaLigada } from './aberturaMapa.ts';
 import { coletaFatoAntesDoConviteLigada } from './proximoPassoColeta.ts';
 import { escolheuHorarioOfertado } from './agendaEscolhida.ts';
@@ -112,7 +113,7 @@ import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
 import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, temPosDoCatalogo } from './cadastroNaEscola.ts';
 import { linkDaEscolaNaEntrada } from './escolaNaEntrada.ts';
 import { escolaDaRodada, fecharRodadaDaEscola, garantirOLink, rodadaDaEscola, type RodadaDaEscola } from './escolaNaRodada.ts';
-import { anotarAprovacao, ehFalaAgoraNao, entregaDepoisDaAprovacao, LINK_DA_ESCOLA, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
+import { anotarAprovacao, cadastroRespondeFormacao, CHAVE_FORMACAO_DO_CADASTRO, ehFalaAgoraNao, entregaDepoisDaAprovacao, LINK_DA_ESCOLA, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
 import { corrigirLinksConhecidos } from './linksConhecidos.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { ehAcaoV9, rotaV9 } from './rotasV9.ts';
@@ -615,6 +616,17 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
       tel.registrar('erro', { onde: 'anotacoes_vendedor' }, undefined, String((e as Error)?.message ?? e));
     }
   }
+  // O que disseram no chat do site com este número (conversaNoSite.ts, 29/12/2026, chave nota_conversa_no_site).
+  let notaSite = '';
+  if (await chaveDeEnsaioLigada(supabase, CHAVE_CONVERSA_NO_SITE, telefone)) {
+    try {
+      const falas = await falasNoSite(supabase, telefone, agoraDaRodada);
+      notaSite = notaDaConversaNoSite(falas);
+      if (notaSite) tel.registrar('conversa_no_site', { falas: falas.length });
+    } catch (e) {
+      tel.registrar('erro', { onde: 'conversa_no_site' }, undefined, String((e as Error)?.message ?? e));
+    }
+  }
   const temporalDaRodada = montarContextoTemporal(await carregarDiasSemAtendimento(supabase));
   const contextoTemporal = (ctx.regrasV2 ? contextoTemporalV2(temporalDaRodada) : temporalDaRodada) + notaDoNome(vars.nome) + notaDoCurso(vars.curso_interesse_original)
     + notaDaInscricao(lead?.jornada, vars.curso_interesse_original, agoraDaRodada)
@@ -622,6 +634,7 @@ async function prepararAntesDoRouter(remotejid: string, itensDoLote: any[], tel:
     + contextoEspecialidadeCannabis(vars.curso_interesse_original)
     + notaReunioes
     + notaAnotacoes
+    + notaSite
     + await notaDoCliqueDaRodada(telefone, itens, agoraDaRodada, tel)
     + notaDoDiaDaFala(itens, agoraDaRodada)
     + (ctx.marcadores ? notaDosMarcadores(ctx.marcadores) : '');
@@ -1173,6 +1186,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   let etapaDaVolta: string | null = null;
   // Agente no n8n: a Luna é chamada pelo webhook do n8n (o router, feito no preparo, não).
   if (pontas?.provedor && provedor) provedor = pontas.provedor(provedor);
+  // O histórico entra no cache da OpenAI (provedorOpenai.ts, cacheConversa, 30/12/2026). Só na conversa: as chamadas de apoio são curtas.
+  const provedorDaConversa = provedor?.formato === 'openai' && await chaveDeEnsaioLigada(supabase, 'cache_conversa', telefone)
+    ? { ...provedor, cacheConversa: true } : provedor;
   const executarFerramenta = pontas?.executarFerramenta ?? ((chamada, c) => executarTool(supabase, chamada, c));
   const renovar = lockRenovar(remotejid);
   // Ferramenta chamada pelo CÓDIGO: fica no histórico e na telemetria como qualquer outra.
@@ -1315,7 +1331,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const passoDaEscola: RodadaDaEscola = ctx.fluxoDaEscola && ctx.ficha && !pediuParaParar(conteudo) ? await rodadaDaEscola(supabase, {
     ...escolaDoLead, fluxo: ctx.fluxoDaEscola, itens: preparo.itens ?? [], semPos: ctx.semPosDefinida === true,
     reuniaoMarcada: lead?.agendado === true || marcadaNaAgenda === true, recusou: recusouAbertura, adiou: conviteNaoCabe, portfolioJaFoi,
-    aberturaAntiga, pausada: () => iaPausada(remotejid), audio: audioDaEscola }) : {};
+    aberturaAntiga, pausada: () => iaPausada(remotejid), audio: audioDaEscola,
+    formacaoNoCadastro: async () => await chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DO_CADASTRO, telefone)
+      && cadastroRespondeFormacao((await carregarFicha(supabase, ctx))?.entrada.cadastro) }) : {};
   if (passoDaEscola.fim) {
     tel.registrar('rodada_fim', { voltas_llm: 0, ...passoDaEscola.fim }, Date.now() - inicioRodada);
     return;
@@ -1603,7 +1621,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       falaEmCodigo = null;
       motivoDaFalaEmCodigo = 'pedido_de_valor';
     } else try {
-      resp = await chamarAgentePrincipal({ ...pedidoPrincipal, provedor, observarModelo });
+      resp = await chamarAgentePrincipal({ ...pedidoPrincipal, provedor: provedorDaConversa, observarModelo });
     } catch (e) {
       // Sem reserva no Claude desde 09/11/2026: em 08/11 a OpenAI devolveu 429 por 3 h, cada volta
       // foi refeita no Claude e o saldo da Anthropic acabou (deixando sem IA tudo o que usa Claude).

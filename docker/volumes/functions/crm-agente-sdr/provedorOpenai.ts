@@ -51,6 +51,12 @@ export type ConfigOpenai = {
    * Fixo = blocos do system até o último com cache_control; o resto (relógio) vai depois.
    */
   cacheDeveloper?: boolean;
+  /**
+   * Cache da conversa inteira (30/12/2026, chave cache_conversa): além do `cacheDeveloper`, ponto de cache no fim do
+   * que é igual entre uma chamada e outra (as últimas falas, antes do relógio e da ficha). Sem isso o histórico era
+   * regravado em toda chamada: 88% do custo da IA. `mode: explicit` = o que vem depois do último ponto não paga gravação.
+   */
+  cacheConversa?: boolean;
 };
 
 /** Bloco transitório do tradutor; na produção nunca atravessa para o histórico do lead. */
@@ -144,7 +150,36 @@ const textoDe = (conteudo: unknown): string => {
     .join('\n');
 };
 
-function itensDaMensagem(m: any, raciocinio = false): any[] {
+const PONTO_DE_CACHE = { prompt_cache_breakpoint: { mode: 'explicit' } };
+/** Quantas mensagens do lead (ou resultados de ferramenta) levam ponto: a de agora grava, as de antes são lidas. */
+const PONTOS_NA_CONVERSA = 4;
+
+/**
+ * Marca o último bloco igual das mensagens `user` mais recentes. Na última, é o que o agente.ts já marcou com
+ * `cache_control` (antes do relógio e da ficha); nas anteriores, o último bloco, que é onde a chamada passada gravou.
+ */
+function comPontosNaConversa(messages: any[]): any[] {
+  let faltam = PONTOS_NA_CONVERSA;
+  const saida = [...messages];
+  for (let i = saida.length - 1; i >= 0 && faltam > 0; i--) {
+    const m = saida[i];
+    if (m?.role !== 'user') continue;
+    const blocos: any[] = (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : [...(m.content ?? [])])
+      .filter((b) => b?.type !== 'text' || String(b.text ?? '') !== '');
+    const marcado = blocos.findLastIndex((b) => b?.cache_control);
+    const onde = marcado >= 0 ? marcado : blocos.length - 1;
+    if (onde < 0) continue;
+    saida[i] = { ...m, content: blocos.map((b, j) => {
+      const { cache_control: _c, ...limpo } = b;
+      return j === onde ? { ...limpo, ponto_de_cache: true } : limpo;
+    }) };
+    faltam--;
+  }
+  return saida;
+}
+
+/** Com `cacheConversa`, texto e resultado vão sempre como lista: a mesma fala tem de sair igual em toda chamada. */
+function itensDaMensagem(m: any, raciocinio = false, emLista = false): any[] {
   const blocos: any[] = Array.isArray(m.content) ? m.content : [];
   // `phase` (GPT-5.4+): a doc da OpenAI avisa que, ao reenviar o histórico à mão, mensagem
   // do assistant SEM fase degrada a conversa — o modelo passa a tratar preâmbulo como
@@ -153,7 +188,8 @@ function itensDaMensagem(m: any, raciocinio = false): any[] {
   // que acompanha chamada de tool é preâmbulo (commentary). Nunca vai em mensagem do user.
   const fase = m.role !== 'assistant' ? {}
     : { phase: blocos.some((b) => b?.type === 'tool_use') ? 'commentary' : 'final_answer' };
-  if (typeof m.content === 'string') return [{ role: m.role, content: m.content, ...fase }];
+  if (typeof m.content === 'string') return [{ role: m.role,
+    content: emLista && m.role === 'user' ? [{ type: 'input_text', text: m.content }] : m.content, ...fase }];
   const itens: any[] = [];
   // Resultado de tool vem ANTES de qualquer texto do mesmo turno: na Anthropic o
   // contexto temporal é anexado depois do tool_result, e a ordem precisa ser mantida.
@@ -191,13 +227,14 @@ function itensDaMensagem(m: any, raciocinio = false): any[] {
     cadeia = false;
     if (b?.type === 'text') {
       if (String(b.text ?? '') === '') continue;
-      partes.push({ type: 'input_text', text: String(b.text) });
+      partes.push({ type: 'input_text', text: String(b.text), ...(b.ponto_de_cache ? PONTO_DE_CACHE : {}) });
     } else if (b?.type === 'image' && m.role === 'user') {
       const url = b.source?.type === 'base64' ? `data:${b.source.media_type};base64,${b.source.data}` : b.source?.url;
       if (url) partes.push({ type: 'input_image', image_url: url });
     } else if (b?.type === 'tool_result') {
       descarregar();
-      itens.push({ type: 'function_call_output', call_id: b.tool_use_id, output: textoDe(b.content) });
+      itens.push({ type: 'function_call_output', call_id: b.tool_use_id,
+        output: emLista ? [{ type: 'input_text', text: textoDe(b.content), ...(b.ponto_de_cache ? PONTO_DE_CACHE : {}) }] : textoDe(b.content) });
     }
     // thinking / redacted_thinking: raciocínio de outro provedor não atravessa.
   }
@@ -222,10 +259,13 @@ export function instrucoesNoInput(system: unknown): unknown[] | null {
 
 export function paraPedidoOpenai(body: Record<string, any>, cfg: ConfigOpenai): Record<string, unknown> {
   const esforco = body.thinking?.type === 'disabled' ? 'none' : cfg.esforco;
+  const conversa = cfg.cacheConversa === true;
+  const mensagens: any[] = conversa ? comPontosNaConversa(body.messages ?? []) : body.messages ?? [];
   const pedido: Record<string, unknown> = {
     model: cfg.modelo,
     store: false,
-    input: (body.messages ?? []).flatMap((m: any) => itensDaMensagem(m, cfg.raciocinio === true)),
+    input: mensagens.flatMap((m: any) => itensDaMensagem(m, cfg.raciocinio === true, conversa)),
+    ...(conversa ? { prompt_cache_options: { mode: 'explicit' } } : {}),
     // Max também consome tokens internos. O teto antigo de 8K podia encerrar o
     // raciocínio antes da fala; a reserva de 32K vale só para Terra max (12/11/2026).
     max_output_tokens: cfg.modelo === 'gpt-6.1-terra' && esforco === 'max'
@@ -235,7 +275,7 @@ export function paraPedidoOpenai(body: Record<string, any>, cfg: ConfigOpenai): 
   };
   // Com store:false o item já vem cifrado; o include é o pedido explícito, aceito pela API.
   if (cfg.raciocinio === true) pedido.include = ['reasoning.encrypted_content'];
-  const fixoNoInput = cfg.cacheDeveloper === true ? instrucoesNoInput(body.system) : null;
+  const fixoNoInput = cfg.cacheDeveloper === true || conversa ? instrucoesNoInput(body.system) : null;
   if (fixoNoInput) {
     pedido.input = [...fixoNoInput, ...(pedido.input as unknown[])];
   } else {

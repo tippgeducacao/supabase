@@ -481,7 +481,7 @@ describe('responderWebchat: elegibilidade isolada do harness', () => {
     expect(resposta.tools[0].mockado).toBe(false);
     expect(resposta.tools[0].resultado).toContain('RECUSADO');
     expect(resposta.tools[0].elegibilidade_teste).toBeUndefined();
-    expect(mocks.selecionarSessao).not.toHaveBeenCalled();
+    expect(mocks.selecionarSessao).not.toHaveBeenCalledWith(expect.stringContaining('teste_tool_chamadas'));
     expect(mocks.principal.mock.calls[0][0].contextoTemporal).not.toContain('AMBIENTE DE TESTE');
     expect(mocks.executarTool.mock.calls[0][2]).toMatchObject({ modoTeste: false });
     expect(mocks.executarTool.mock.calls[0][2].ultimaElegibilidade).toBeUndefined();

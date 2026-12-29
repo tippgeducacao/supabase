@@ -74,6 +74,7 @@ import { etapaPorCampo } from "./arquivosValidacao.ts";
 import { decidirAvanco, etapasDeOrigem } from "./avancarCard.ts";
 import { nomeComPrefixo } from "./prefixoNome.ts";
 import { profissaoNovaDoCadastro } from "./profissaoDoCadastro.ts";
+import { grupoContaComoLead } from "./entradaDoLead.ts";
 import { codigoErroEmpresa, dadosDaEmpresa, falhaDaEmpresa, responsavelDaEmpresa } from "./empresaWebhook.ts";
 import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
@@ -380,7 +381,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
   // (1) integracao
   const { data: integration, error: integrationErr } = await admin
     .from("crm_webhook_integrations")
-    .select("id, slug, nome, secret, area_interesse, pagina_nome, field_mapping, ativa, config, codigo_status, processador, regras_importacao")
+    .select("id, slug, nome, secret, area_interesse, pagina_nome, field_mapping, ativa, config, codigo_status, processador, regras_importacao, grupo_id")
     .eq("slug", slug)
     .maybeSingle();
 
@@ -2413,13 +2414,15 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
     ip_origem: ipOrigem,
   });
 
-  // (11.9) HISTÓRICO DO ENVIO CRU (lead_entries) — opt-in via config.registrarEntrada.
+  // (11.9) HISTÓRICO DO ENVIO CRU (lead_entries). Todo grupo que "conta como lead" registra (30/12/2026): era opção por
+  // integração e 40% das chegadas ficavam de fora (Meta, aulas, e-books), então a nota e o e-mail não viam quem voltou.
   // Alimenta o Histórico do Contato 360 (get_contato_timeline) e a busca de histórico da
   // Gestão de Leads (search_lead_entries) — é o que o webhook-leads registrava para o
   // formulário instantâneo do Meta. Best-effort: nunca derruba o intake.
-  if (config?.registrarEntrada === true && leadId) {
+  const contaComoLead = leadId ? await grupoContaComoLead(admin, integration.grupo_id) : false;
+  if ((contaComoLead || config?.registrarEntrada === true) && leadId) {
     try {
-      await admin.from("lead_entries").insert({
+      const { error: erroEntrada } = await admin.from("lead_entries").insert({
         lead_id: leadId,
         raw_payload: payload as any,
         // Mesmo fallback do lead: página/fonte podem vir do Mapeamento OU da Criação
@@ -2429,7 +2432,10 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         criou_oportunidade: !!oportunidadeId,
         motivo: oportunidadeId ? "nova_oportunidade" : (duplicado ? "duplicado" : "sem_oportunidade"),
         criado_por: integration.nome ?? `Webhook ${slug}`,
+        // Perfil e candidatura da Central ficam no histórico, mas não são "cadastrou de novo" para a nota.
+        conta_como_lead: contaComoLead,
       });
+      if (erroEntrada) throw new Error(erroEntrada.message);
     } catch (e: any) {
       console.error("[crm-lead-webhook] lead_entries falhou:", e?.message);
     }
