@@ -22,7 +22,7 @@
 // material e já traz a pergunta inteira.
 import { cortar } from './textoSeguro.ts';
 import { linhaDoAudioDeAbertura } from './audioDeAberturaFicha.ts';
-import { encontrarFormacao, FORMACOES_OFICIAIS } from './contexto.ts';
+import { encontrarFormacao, FORMACOES_OFICIAIS } from './formacaoReconhecida.ts';
 import { declaracaoProfissionalDeConclusao } from './formacaoProfissional.ts';
 import { jidsDoTelefone } from './historico.ts';
 import { periodoDoEstudante } from './periodoDaFaculdade.ts';

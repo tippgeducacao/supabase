@@ -65,7 +65,8 @@ import { AVISO_CONSULTA_REPETIDA, MemoriaDeConsultas } from './consultaRepetida.
 import { alertaFatoSemFonte } from './fatoSemFonte.ts';
 import { alertaSaudacao, garantirSaudacao } from './saudacao.ts';
 import { comContinuidadeWebchat } from './continuidadeWebchat.ts';
-import { carregarDiasSemAtendimento, encontrarFormacao, extrairPrimeiroNome, montarContextoTemporal, montarPerguntaFormacao, notaDoCurso, notaDoNome, renderPrompt } from './contexto.ts';
+import { carregarDiasSemAtendimento, extrairPrimeiroNome, montarContextoTemporal, montarPerguntaFormacao, notaDoCurso, notaDoNome, renderPrompt } from './contexto.ts';
+import { encontrarFormacao } from './formacaoReconhecida.ts';
 import { atualizarAgenteComRatchet, atualizarLead, avaliarFimDoHistorico, comEntradaAposAtendente, buscarLead, carregarHistorico, comEntradaPendente, criarLead, excluirDadosLead, gravarMensagem, limparParaRouter, sanitizarHistorico } from './historico.ts';
 import { carregarTools, chamarAgentePrincipal, chamarRouter, provedorOpenai, type MetadadosRespostaRouter, type ProvedorIA } from './agente.ts';
 import { type CtxConversa, executarTool, montarToolResults } from './tools.ts';

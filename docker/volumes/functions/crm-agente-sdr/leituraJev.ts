@@ -15,7 +15,7 @@
 //  · a DATA de conclusão não é lida pelo Jev (erra datas): ele só avisa que o lead a informou.
 // Modos em crm_agente_sdr_config.ficha_jev_modo: off | sombra (só registra) | ativo.
 import { cortar } from './textoSeguro.ts';
-import { FORMACOES_OFICIAIS } from './contexto.ts';
+import { FORMACOES_OFICIAIS } from './formacaoReconhecida.ts';
 import type { ColetaJornada, Jornada } from './fichaAtendimento.ts';
 import type { Msg } from './historico.ts';
 import { chamarJev, conversaParaJev, corpoJev, escolhaDoJev, mascarar, PRAZO_JEV_MS, type RespostaJev, simDoJev, type TurnoJev } from './jev.ts';

@@ -28,7 +28,8 @@ import { avaliarChamadaCongelada } from './avaliacao.ts';
 import { chamarAnthropic } from '../crm-agente-sdr/agente.ts';
 import type { DependenciasSimulacao } from './simulacao.ts';
 import { type LeituraJev, rotearComJev } from '../crm-agente-sdr/routerJev.ts';
-import { carregarDiasSemAtendimento, encontrarFormacao, extrairPrimeiroNome, montarContextoTemporal, montarPerguntaFormacao, notaDoCurso, notaDoNome, renderPrompt } from '../crm-agente-sdr/contexto.ts';
+import { carregarDiasSemAtendimento, extrairPrimeiroNome, montarContextoTemporal, montarPerguntaFormacao, notaDoCurso, notaDoNome, renderPrompt } from '../crm-agente-sdr/contexto.ts';
+import { encontrarFormacao } from '../crm-agente-sdr/formacaoReconhecida.ts';
 import { comBlocoDaEscola } from '../crm-agente-sdr/escolaGratuita.ts';
 import {
   decidirPrazoEstudante,

@@ -1,6 +1,6 @@
 // Port fiel do code node "normalizador de Curso e Contexto Temporal DIAS NORMAIS"
 // do n8n (fonte: scripts/teste-agente/n8n-export/). Três responsabilidades:
-//   1. normalização da formação acadêmica do lead;
+//   1. nota do curso e do nome do lead (a formação é lida em formacaoReconhecida.ts);
 //   2. contexto temporal (Brasília) com janelas de atendimento e períodos ofertáveis;
 //   3. pergunta_formacao pronta + render dos placeholders {{ $json.* }} dos prompts.
 //
@@ -8,6 +8,7 @@
 // ainda cursa a graduação (elegibilidadeFormatura.ts) — pelo mesmo motivo do calendário
 // dos próximos dias: o modelo erra conta de calendário, então recebe a data pronta.
 import { cortar } from './textoSeguro.ts';
+import { FORMACOES_OFICIAIS } from './formacaoReconhecida.ts';
 import { INICIO_DA_NOITE, INICIO_DA_TARDE } from './periodosDaAgenda.ts';
 import { blocoElegibilidadeFormatura } from './elegibilidadeFormatura.ts';
 // Reexportado por conveniência: quem monta contexto quer o lembrete de nome junto.
@@ -31,143 +32,6 @@ export function notaDoCurso(curso: string | null | undefined): string {
 export function extrairPrimeiroNome(nomeCompleto: string | null | undefined): string {
   if (!nomeCompleto) return '';
   return nomeCompleto.trim().split(' ')[0];
-}
-
-export const FORMACOES_OFICIAIS = [
-  'Medicina Veterinária', 'Agronomia', 'Zootecnia', 'Biologia',
-  'Engenharia de Alimentos', 'Engenharia de Produção', 'Administração',
-  'Direito', 'Estudante', 'Outra área', 'Sem formação superior',
-];
-
-const MAPEAMENTOS_DIRETOS: Record<string, string> = {
-  // Médico Veterinário
-  'medico veterinario (a) formado (a)': 'Medicina Veterinária',
-  'medico veterinario a formado a': 'Medicina Veterinária',
-  'medico veterinario (a)': 'Medicina Veterinária',
-  'medico veterinario a': 'Medicina Veterinária',
-  'medico veterinario': 'Medicina Veterinária',
-  'medico veterinaria': 'Medicina Veterinária',
-  'medicina veterinaria': 'Medicina Veterinária',
-  'med vet': 'Medicina Veterinária',
-  'veterinaria': 'Medicina Veterinária',
-  'veterinario': 'Medicina Veterinária',
-  'mvz': 'Medicina Veterinária',
-  'dvm': 'Medicina Veterinária',
-  // Engenheiro Agrônomo
-  'engenheiro agronomo': 'Agronomia',
-  'engenheiro agronomo (a)': 'Agronomia',
-  'engenheiro agronomo a': 'Agronomia',
-  'eng agronomo': 'Agronomia',
-  'agronomia': 'Agronomia',
-  'agronomo': 'Agronomia',
-  // Zootecnista
-  'zootecnista': 'Zootecnia',
-  'zootecnista (a)': 'Zootecnia',
-  'zootecnista a': 'Zootecnia',
-  'zootecnia': 'Zootecnia',
-  // Biólogo
-  'biologo': 'Biologia',
-  'biologo (a)': 'Biologia',
-  'biologo a': 'Biologia',
-  'biologa': 'Biologia',
-  'biologia': 'Biologia',
-  // Engenheiro de Alimentos
-  'engenheiro de alimentos': 'Engenharia de Alimentos',
-  'engenheiro de alimentos (a)': 'Engenharia de Alimentos',
-  'engenheiro de alimentos a': 'Engenharia de Alimentos',
-  'eng alimentos': 'Engenharia de Alimentos',
-  'engenharia alimentos': 'Engenharia de Alimentos',
-  'engenharia de alimentos': 'Engenharia de Alimentos',
-  // Engenheiro de Produção
-  'engenheiro de producao': 'Engenharia de Produção',
-  'engenheiro de producao (a)': 'Engenharia de Produção',
-  'engenheiro de producao a': 'Engenharia de Produção',
-  'eng producao': 'Engenharia de Produção',
-  'engenharia producao': 'Engenharia de Produção',
-  'engenharia de producao': 'Engenharia de Produção',
-  // Administrador / Contador
-  'administrador / contador': 'Administração',
-  'administrador/contador': 'Administração',
-  'administrador contador': 'Administração',
-  'administracao/contabilidade': 'Administração',
-  'administracao contabilidade': 'Administração',
-  'administrador': 'Administração',
-  'administrador (a)': 'Administração',
-  'administrador a': 'Administração',
-  'administradora': 'Administração',
-  'contador': 'Administração',
-  'contador (a)': 'Administração',
-  'contador a': 'Administração',
-  'contadora': 'Administração',
-  'administracao': 'Administração',
-  'contabilidade': 'Administração',
-  // Advogado
-  'advogado (a)': 'Direito',
-  'advogado a': 'Direito',
-  'advogado': 'Direito',
-  'advogada': 'Direito',
-  'direito': 'Direito',
-  // Estudante
-  'estudante da area': 'Estudante',
-  'estudante': 'Estudante',
-  // Outra área
-  'sou formado em outra area': 'Outra área',
-  'formado em outra area': 'Outra área',
-  'outra area': 'Outra área',
-  'outra formacao': 'Outra área',
-  // Sem formação
-  'nao possuo formacao': 'Sem formação superior',
-  'sem formacao': 'Sem formação superior',
-  'sem formacao superior': 'Sem formação superior',
-};
-
-function normalizarTexto(texto: string | null | undefined): string {
-  if (!texto) return '';
-  return texto
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^\w\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function calcularSimilaridade(str1: string, str2: string): number {
-  const palavras1 = str1.split(' ').filter((p) => p.length > 1);
-  const palavras2 = str2.split(' ').filter((p) => p.length > 1);
-  if (palavras1.length === 0 || palavras2.length === 0) return 0;
-  let matches = 0;
-  for (const p1 of palavras1) {
-    for (const p2 of palavras2) {
-      if (p1 === p2) { matches += 1; break; }
-      if (p1.includes(p2) || p2.includes(p1)) { matches += 0.8; break; }
-    }
-  }
-  return matches / Math.max(palavras1.length, palavras2.length);
-}
-
-export function encontrarFormacao(inputFormacao: string | null | undefined): string {
-  if (!inputFormacao) return inputFormacao ?? '';
-  const inputNorm = normalizarTexto(inputFormacao);
-
-  for (const oficial of FORMACOES_OFICIAIS) {
-    if (normalizarTexto(oficial) === inputNorm) return oficial;
-  }
-  for (const [chave, valor] of Object.entries(MAPEAMENTOS_DIRETOS)) {
-    if (normalizarTexto(chave) === inputNorm) return valor;
-  }
-
-  let melhorMatch: string | null = null;
-  let melhorSimilaridade = 0;
-  for (const [chave, valor] of Object.entries(MAPEAMENTOS_DIRETOS)) {
-    const s = calcularSimilaridade(inputNorm, normalizarTexto(chave));
-    if (s > melhorSimilaridade) { melhorSimilaridade = s; melhorMatch = valor; }
-  }
-  for (const oficial of FORMACOES_OFICIAIS) {
-    const s = calcularSimilaridade(inputNorm, normalizarTexto(oficial));
-    if (s > melhorSimilaridade) { melhorSimilaridade = s; melhorMatch = oficial; }
-  }
-  return melhorSimilaridade >= 0.5 && melhorMatch ? melhorMatch : inputFormacao;
 }
 
 // ── Contexto temporal (Brasília, UTC-3 fixo desde 2019) ─────────────────────

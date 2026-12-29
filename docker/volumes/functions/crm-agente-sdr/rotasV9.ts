@@ -9,9 +9,10 @@ import { cortar as cortarSemPartirEmoji } from './textoSeguro.ts';
 import { atualizarAgenteComRatchet, atualizarLead, buscarLead, carregarHistorico, criarLead, jidsDoTelefone, limparParaRouter, sanitizarHistorico } from './historico.ts';
 import { pausaVigente } from './pausa.ts';
 import {
-  carregarDiasSemAtendimento, encontrarFormacao, extrairPrimeiroNome, montarContextoTemporal, montarPerguntaFormacao,
+  carregarDiasSemAtendimento, extrairPrimeiroNome, montarContextoTemporal, montarPerguntaFormacao,
   notaDoCurso, renderPrompt,
 } from './contexto.ts';
+import { encontrarFormacao } from './formacaoReconhecida.ts';
 import { criarTelemetria } from './eventos.ts';
 import { calcularDelaySegundos, fracionarResposta } from './saida.ts';
 import { notaDoNome } from './nomeDoLead.ts';
