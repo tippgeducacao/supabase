@@ -236,6 +236,14 @@ describe("email-send integrado ao Resend", () => {
       expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
     });
 
+    it("o Cancelar inscrição do Gmail leva o tipo; o link do rodapé não", async () => {
+      preferencia = { data: { ativo: true, tipo: "suinocast", recebe: null }, error: null };
+      corpoModelo = '<html><body><a href="{{descadastro_url}}">Não quero mais receber</a></body></html>';
+      await atender(doFluxo());
+      expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).headers["List-Unsubscribe"]).toMatch(/&tipo=suinocast>$/);
+      expect(htmlEnviado()).not.toContain("tipo=suinocast");
+    });
+
     it("quem ligou o tipo avisa a trava, e o rodapé diz o que o link faz", async () => {
       preferencia = { data: { ativo: true, tipo: "suinocast", recebe: true }, error: null };
       corpoModelo = '<html><body>Olá <a href="{{descadastro_url}}" target="_blank" style="color:#fff">Não quero mais receber</a></body></html>';

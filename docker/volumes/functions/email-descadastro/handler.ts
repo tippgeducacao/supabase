@@ -237,12 +237,22 @@ export async function tratarDescadastro(req: Request, deps: DepsDescadastro): Pr
     return p.ativo ? paginaPreferencias(email, p, "salvo") : paginaConfirmar(email);
   }
 
+  // "Cancelar inscrição" no Gmail ou Outlook: desliga só o tipo do e-mail em que clicou (dono, 29/12/2026). E-mail antigo, sem o tipo, sai de tudo.
+  const tipo = url.searchParams.get("tipo") ?? "";
+  if (form?.get("List-Unsubscribe") && Object.hasOwn(TIPOS, tipo)) {
+    const { data, error } = await deps.supabase.rpc("email_preferencia_desligar", { p_email: email, p_tipo: tipo });
+    if (error) throw new Error(`preferência não desligada: ${error.message}`);
+    if (data === true) return new Response(null, { status: 200, headers: corsHeaders });
+  }
+
   // Idempotente: clicar duas vezes não gera erro nem linha duplicada.
   const { error: erroSupressao } = await deps.supabase.from("email_supressoes").upsert(
     {
       email: email.toLowerCase().trim(),
       motivo: "descadastro",
-      detalhe: "clique no link de descadastro",
+      // Como a pessoa saiu, para a tela "Quem não recebe" (29/12/2026).
+      detalhe: acao === "sair" ? "botão Parar de receber tudo da página de preferências"
+        : form?.get("List-Unsubscribe") ? "botão Cancelar inscrição do programa de e-mail" : "clique no link de descadastro",
     },
     { onConflict: "email", ignoreDuplicates: true },
   );

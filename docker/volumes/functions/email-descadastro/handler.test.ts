@@ -207,7 +207,20 @@ describe("página de preferências (28/12/2026)", () => {
     expect(html).not.toContain(" checked");
   });
 
-  it("one-click do Gmail continua tirando de tudo, mesmo com a página ligada", async () => {
+  it("one-click do Gmail desliga só o tipo do e-mail; erro não finge que desligou", async () => {
+    const pedir = (db: unknown, tipo: string) => tratarDescadastro(new Request(`https://x/functions/v1/email-descadastro?e=${encodeURIComponent(email)}&t=ok&tipo=${tipo}`, {
+      method: "POST", body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }) }), { supabase: db as never, conferirToken: async () => true });
+    const { db, chamadas } = comPreferencias(true);
+    expect((await pedir(db, "maisrumen")).status).toBe(200);
+    expect(chamadas).toEqual([["email_preferencia_desligar", { p_email: email, p_tipo: "maisrumen" }]]);
+    expect(db.linhas("email_supressoes")).toHaveLength(0);
+    // Tipo que não existe, ou página desligada para o endereço: sai de tudo, como antes.
+    await pedir(db, "constructor");
+    expect(db.linhas("email_supressoes")).toHaveLength(1);
+    await expect(pedir(comPreferencias(null, { message: "fora" }).db, "aulas")).rejects.toThrow("não desligada");
+  });
+
+  it("one-click sem o tipo (e-mail antigo) continua tirando de tudo", async () => {
     const { db, chamadas } = comPreferencias({ ativo: true, bloqueio: null, tipos: TIPOS });
     await enviar(db, [["List-Unsubscribe", "One-Click"]]);
     expect(db.linhas("email_supressoes")).toHaveLength(1);

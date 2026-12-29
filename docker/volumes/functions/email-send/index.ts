@@ -632,7 +632,9 @@ Deno.serve(async (req) => {
       // One-click só em marketing (conteúdo e comercial); transacional vai sem (regra do email.md,
       // 24/12/2026). O link no corpo segue a régua de cima.
       if (urlDescadastro && ehCampanha) {
-        cabecalhos["List-Unsubscribe"] = `<${urlDescadastro}>`;
+        // "Cancelar inscrição" do Gmail desliga só o tipo deste e-mail (dono, 29/12/2026); sair de tudo é pela página.
+        const tipo = preferencia?.ativo && preferencia.tipo ? `&tipo=${encodeURIComponent(preferencia.tipo)}` : "";
+        cabecalhos["List-Unsubscribe"] = `<${urlDescadastro}${tipo}>`;
         cabecalhos["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
       }
 
