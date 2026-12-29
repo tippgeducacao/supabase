@@ -91,7 +91,7 @@ export const MOTIVO_AGORA_NAO = 'escola_agora_nao';
 /**
  * Chave de ensaio (29/12/2026): a primeira pergunta parte do que ele marcou em "Eu sou", com as mesmas perguntas da
  * conversa de venda (promptPorEtapa.ts, perguntaProntaDaFicha). Marcar "Médico Veterinário" não prova a conclusão:
- * estudante também marca. Sem o que aproveitar do cadastro, vale a PERGUNTA_DA_ESCOLA.
+ * estudante também marca. Cadastro que não diz qual é a graduação: as duas perguntas numa só (escolaNaRodada.ts).
  */
 export const CHAVE_PERGUNTA_DO_CADASTRO = 'escola_pergunta_do_cadastro';
 /** Só a formação: quem pergunta o interesse é o áudio, que sai logo antes. */

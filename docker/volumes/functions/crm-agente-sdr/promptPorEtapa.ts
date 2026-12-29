@@ -246,9 +246,12 @@ export const LINHA_NAO_SEM_DATA = '- Ainda não é formado e a conversa não tra
 /**
  * A primeira pergunta partiu do "Eu sou" (fluxoDaEscola.ts, CHAVE_PERGUNTA_DO_CADASTRO): o "não" já diz mais que o "não"
  * a "você já é formado(a)?". Sem isto a IA perguntaria o curso que acabou de citar, ou repetiria "está cursando alguma?".
+ * A resposta pela metade: pedido do Gustavo, 29/12 ("se responder só uma, a gente manda na próxima confirmando").
  */
 export const LINHA_NAO_A_PERGUNTA_DO_CADASTRO = '- O "não" vale para a pergunta que saiu. A "sua graduação em … está concluída?": o curso já é esse, falta só a data: '
-  + '"E quando vc se forma?". A "Está cursando alguma?": ele não tem graduação nem cursa uma; registre e verifique a compatibilidade, sem perguntar de novo.';
+  + '"E quando vc se forma?". A "Está cursando alguma?": ele não tem graduação nem cursa uma; registre e verifique a compatibilidade, sem perguntar de novo.\n'
+  + '- Perguntamos a graduação e a conclusão juntas e ele respondeu só uma: pergunte só a que faltou. Disse "sim" sem o curso: "Qual é a sua graduação?". '
+  + 'Disse o curso sem dizer se terminou: "Sua graduação em … está concluída?".';
 const OBJETIVO_DO_LINK = 'saber se ele tem interesse na pós e se já é formado';
 /** Qual qualificação vem antes do convite: a do portfólio, a do link, ou nenhuma. */
 export type QualificarAntes = false | 'portfolio' | 'link';

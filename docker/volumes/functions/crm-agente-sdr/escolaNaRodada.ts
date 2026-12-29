@@ -3,6 +3,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { CHAVE_FLUXO_CONTINUO, ehOutroNumero, MODELO_DO_LINK, ultimaBoasVindas, type BoasVindas } from '../_shared/boasVindasDaEscola.ts';
 import { chaveDeEnsaioLigada } from '../_shared/chaveDeEnsaio.ts';
+import { PERGUNTA_GRADUACAO_E_CONCLUSAO } from './avaliacaoPelaFicha.ts';
 import { ehLeadDaEscola } from './cadastroNaEscola.ts';
 import { falaDeEstudante } from './corteDoPrompt.ts';
 import { passoAntes } from './escolaAntes.ts';
@@ -16,10 +17,13 @@ import {
 import { gravarMensagem, type Msg } from './historico.ts';
 import { perguntaProntaDaFicha } from './promptPorEtapa.ts';
 
-/** A primeira pergunta conforme o "Eu sou" do formulário. null = chave desligada ou cadastro que não ajuda. */
+/** Cadastro que não diz qual é a graduação ("Sou formado em outra área", "Administrador / Contador", vazio): as duas numa pergunta só, a da venda. */
+export const PERGUNTA_SEM_GRADUACAO_NO_CADASTRO = `Me conta uma coisa: ${PERGUNTA_GRADUACAO_E_CONCLUSAO}`;
+
+/** A primeira pergunta conforme o "Eu sou" do formulário. null = chave desligada. */
 export async function perguntaPeloCadastro(supabase: any, ctx: ContextoFicha): Promise<string | null> {
   if (!await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DO_CADASTRO, ctx.telefone)) return null;
-  return perguntaProntaDaFicha((await carregarFicha(supabase, ctx))?.avaliacao)?.pergunta ?? null;
+  return perguntaProntaDaFicha((await carregarFicha(supabase, ctx))?.avaliacao)?.pergunta ?? PERGUNTA_SEM_GRADUACAO_NO_CADASTRO;
 }
 
 /**
