@@ -171,10 +171,13 @@ Deno.serve(async (req) => {
         }
         const envioOk = mode !== "off" ? !envioErro : true;
 
+        // professor_id: o clique no botão do convite só move o card se veio do professor que está nele
+        // (ped_gravacao_resposta_botao). Sem isso, trocar o professor do card e o antigo responder
+        // tarde moveria o card do novo.
         await supabase.from("ped_convites_gravacao_eventos").insert({
           convite_id: convite.id, modulo_gravacao_id: convite.modulo_gravacao_id,
           tipo: envioOk ? "mensagem_enviada" : "erro_envio", template_name: template.nome, ator: "system",
-          payload: { template: template.nome, cadencia, parameters: bodyParams, wa: waResponse, mode, ...(envioErro ? { error: envioErro.message } : {}) },
+          payload: { template: template.nome, cadencia, parameters: bodyParams, wa: waResponse, mode, professor_id: professor.id, ...(envioErro ? { error: envioErro.message } : {}) },
         });
 
         if (mode !== "off" && envioOk) {
