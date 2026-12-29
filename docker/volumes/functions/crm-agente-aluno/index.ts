@@ -267,7 +267,10 @@ const TOOL_QUIETO = {
     'do que você acabou de dizer, emoji, ou imagem ou vídeo sem legenda que a conversa não explica ' +
     '(meme, brincadeira). Chamar isto encerra o turno sem enviar ' +
     'mensagem nenhuma. Não use para fugir de pergunta que você não sabe responder: nesse caso o ' +
-    'certo é passar_para_atendente.',
+    'certo é passar_para_atendente. Cumprimento sozinho ("oi", "boa tarde", "tudo bem?") que abre ' +
+    'conversa NÃO entra aqui: cumprimente de volta e pergunte em que pode ajudar (veja QUANDO ELE ' +
+    'SÓ CUMPRIMENTA). Só entra aqui o cumprimento que apenas devolve o de uma mensagem da régua ' +
+    'que acabou de chegar e não pedia nada. Na dúvida, cumprimente.',
   input_schema: {
     type: 'object',
     properties: {
