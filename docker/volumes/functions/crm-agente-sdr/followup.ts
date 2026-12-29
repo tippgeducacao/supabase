@@ -52,6 +52,7 @@ import {
 import { lerEtapa, perguntaPendenteDaFormacao } from './etapa.ts';
 import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, notaDoNomeDoAgente, PERSONA_PADRAO } from './nomeDoAgente.ts';
 import { CHAVE_FORMACAO_DONO_UNICO, situacaoDaFormacao } from './situacaoDaFormacao.ts';
+import { CHAVE_ESTUDANTE_PAUSA, perguntaDaDataNoToque, prazoDoEstudante, retornoDaFormatura } from './estudanteForaDoPrazo.ts';
 import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, CHAVE_FOLLOWUP_ONDE_PAROU, conversaDaIa, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
@@ -422,6 +423,13 @@ async function semGraduacaoSeguraOToque(supabase: any, lead: any, history: reado
     && await chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DONO_UNICO, lead.numero_formatado ?? lead.remotejid);
 }
 
+/** O prazo do estudante (estudanteForaDoPrazo.ts), com a chave ligada. A conferência aprovou = não é mais assunto daqui. */
+async function prazoNoToque(supabase: any, lead: any, history: readonly Msg[]) {
+  const prazo = lead.agendado === true ? null : prazoDoEstudante(lead.jornada?.coleta);
+  if (!prazo || prazo.prazo === 'cabe' || situacaoDaFormacao({ historico: history, coleta: lead.jornada?.coleta }) === 'aprovada') return null;
+  return await chaveDeEnsaioLigada(supabase, CHAVE_ESTUDANTE_PAUSA, lead.numero_formatado ?? lead.remotejid) ? prazo : null;
+}
+
 // ── geração pelo provedor selecionado: OpenAI no piloto, Anthropic nos demais ──
 type FollowupGerado = { message: string; final_answer: string; provedorResposta: 'openai' | 'anthropic'; perguntaCarreira?: { escopo: string; pergunta_id: string }; consultaAgenda?: Msg[] };
 
@@ -535,10 +543,19 @@ async function gerarFollowupDaVez(
     const conversa = ondeParou ? conversaDaIa(history) : history;
     // A conversa parou numa pergunta nossa sobre a graduação (followupFormacaoPendente.ts): o toque é essa
     // pergunta, uma vez; enquanto ela segue sem resposta, não sai horário nem a pergunta da pós.
-    const pendente = await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FORMACAO_PENDENTE, lead.numero_formatado ?? remotejid)
+    let pendente = await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FORMACAO_PENDENTE, lead.numero_formatado ?? remotejid)
       ? formacaoPendente({ historico: conversa, agora: Date.now(), nome,
         jaRetomada: formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_FORMACAO) })
       : null;
+    // Ainda estuda e não deu a data: o toque é só a pergunta da data, se ninguém perguntou. Perguntado, silêncio.
+    if (pendente?.situacao !== 'perguntar' && (await prazoNoToque(supabase, lead, history))?.prazo === 'sem_data') {
+      const pergunta = perguntaDaDataNoToque(history, lead.jornada?.coleta, nome);
+      if (!pergunta) {
+        tel.registrar('followup_toque', { tipo: 'silencio', motivo: 'estudante_sem_data', tentativa: tentativaAtual });
+        return { message: '', final_answer: 'estudante_sem_data_retido', provedorResposta };
+      }
+      pendente = { situacao: 'perguntar', fala: pergunta, comHorario: false };
+    }
     if (pendente?.situacao === 'perguntar') {
       const portao = await portaoDoToque(supabase, lead, tel, history,
         { tipo: 'formacao', fala: pendente.fala, tentativa: tentativaAtual, stage, nomeCtx, cursoCtx, provedor: opcoes!.provedor });
@@ -847,6 +864,13 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     }
 
     const telefone = String(remotejid).split('@')[0];
+    // Estudante longe de se formar, com a data anotada e sem o retorno agendado: agenda agora, pausa e não manda nada.
+    const prazo = await prazoNoToque(supabase, lead, history);
+    if (prazo?.prazo === 'longe') {
+      const retorno = await retornoDaFormatura(supabase, { telefone, meses: prazo.meses, motivo: `Conclusão informada: ${lead.jornada?.coleta?.tempo_formacao}`, pausar: true });
+      tel.registrar('followup_pulado', { motivo: 'estudante_fora_do_prazo', stage, retorno_em: retorno.retorno_em ?? null, ia_pausada: retorno.ia_pausada === true });
+      return false;
+    }
     const contaLead = await contaDoLead(supabase, telefone, { direcao: 'inbound' });
     const contextoMateriais = await carregarStatusMateriais(supabase, { telefone, waAccountId: contaLead });
     const provedor = await selecionarProvedorDoLead(supabase, telefone);
@@ -884,7 +908,7 @@ export async function processarFollowupLead(supabase: any, leadSel: any, stageSe
     // todos em 11/12 às 15h11 sem o portão, ela saiu para um lead que tinha pedido para parar e para outro com
     // 23 horas de silêncio em que todos os toques tinham sido segurados; foi desligada às 15h15.
     if (provedor && contaLead && cabeFigurinhaNoToque({ stage, tentativasNoCiclo: contarTentativasDoCiclo(history), jornada: lead.jornada })
-      && !(await semGraduacaoSeguraOToque(supabase, lead, history))
+      && !(await semGraduacaoSeguraOToque(supabase, lead, history)) && !prazo
       && !history.some(ehRegistroDeFigurinha) && lead.contexto_campanha?.persona !== 'aula' && !soRoboRespondeu(history)
       && await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FIGURINHA, lead.numero_formatado ?? remotejid)) {
       const figurinha = await carregarFigurinha(supabase);

@@ -1806,7 +1806,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       }).filter(Boolean);
       if (toolsConcluidas.some((tu: any) => TOOLS_QUE_ENCERRAM.has(tu.name))) {
         encerrouPorTool = true;
-        if (toolsConcluidas.some((tu: any) => TOOLS_QUE_PAUSAM.has(tu.name))) pausouPorTool = true;
+        if (toolsConcluidas.some((tu: any) => TOOLS_QUE_PAUSAM.has(tu.name)) || outputs.some((o: any) => o?.ia_pausada === true)) pausouPorTool = true;
         retornoPorFormatura = toolsConcluidas.some(
           (tu: any) => tu.name === 'agendar_retorno' && tu.input?.tipo === 'formatura',
         );

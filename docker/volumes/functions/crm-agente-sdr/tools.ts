@@ -31,6 +31,7 @@ import { carregarObjecao, CHAVE_ADIAMENTO_POR_SITUACAO, CHAVE_OBJECAO_OUTRA_POS,
 import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
+import { CHAVE_ESTUDANTE_PAUSA, retornoDaFormatura } from './estudanteForaDoPrazo.ts';
 import { CHAVE_HORARIOS_DO_MESMO_DIA } from './followupToques.ts';
 import { carregarFusoDoLead, fatoDoFusoNaAgenda, horaDeLaNaLinha, type FusoDoLead } from './fusoDoLead.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
@@ -1420,16 +1421,18 @@ async function agendarRetorno(supabase: any, input: any, ctx: CtxConversa, toolU
   const dias = Number(input?.dias);
   const meses = Number(input?.meses);
 
-  const { data, error } = await supabase.rpc('crm_agente_timer_retorno', {
-    p_telefone: ctx.telefone,
-    p_dias: tipo === 'analise' ? (Number.isFinite(dias) ? Math.trunc(dias) : 3) : null,
-    p_motivo: input?.motivo ?? null,
-    p_tipo: tipo,
-    p_meses: tipo === 'formatura' ? (Number.isFinite(meses) ? Math.trunc(meses) : 6) : null,
-  });
-  if (error) throw new Error(`crm_agente_timer_retorno: ${error.message}`);
-
-  const d = (data ?? {}) as Record<string, any>;
+  let d: Record<string, any>;
+  if (tipo === 'formatura') {
+    // Estudante longe de se formar: a IA pausa até o dia do retorno (estudanteForaDoPrazo.ts). O chat do site não pausa.
+    const pausar = ctx.canal !== 'webchat' && !ctx.modoTeste && await chaveDeEnsaioLigada(supabase, CHAVE_ESTUDANTE_PAUSA, ctx.telefone);
+    d = await retornoDaFormatura(supabase, { telefone: ctx.telefone, meses: Number.isFinite(meses) ? Math.trunc(meses) : 6, motivo: input?.motivo ?? null, pausar });
+  } else {
+    const { data, error } = await supabase.rpc('crm_agente_timer_retorno', {
+      p_telefone: ctx.telefone, p_dias: Number.isFinite(dias) ? Math.trunc(dias) : 3, p_motivo: input?.motivo ?? null, p_tipo: tipo, p_meses: null,
+    });
+    if (error) throw new Error(`crm_agente_timer_retorno: ${error.message}`);
+    d = (data ?? {}) as Record<string, any>;
+  }
   if (d.ok === false) {
     return sair(`Não consegui agendar o retorno (${d.erro ?? 'erro desconhecido'}). ` +
       `Encerre com cordialidade dizendo que vai chamá-lo mais pra frente. NÃO chame pausa_ia.`);
@@ -1437,13 +1440,13 @@ async function agendarRetorno(supabase: any, input: any, ctx: CtxConversa, toolU
 
   if (tipo === 'formatura') {
     const limitado = d.meses_aplicados !== d.meses_pedidos;
-    return sair(
+    return { ...(d.ia_pausada === true ? { ia_pausada: true } : {}), ...sair(
       `Retorno agendado para ${d.retorno_em} (${d.meses_aplicados} meses), perto de ele concluir a graduação.` +
       (limitado ? ` O prazo pedido foi limitado ao teto de 12 meses — NÃO prometa data exata ao lead, fale de forma aproximada ("quando vc estiver terminando a graduação").` : '') +
       ` O lead fica fora dos disparos até lá e o time o retoma. ` +
       `Encerre com cordialidade dizendo que vai chamá-lo quando ele estiver concluindo o curso. ` +
       `NUNCA cite a data-limite, "prazo" ou "elegibilidade". NÃO chame pausa_ia.`,
-    );
+    ) };
   }
 
   const limitado = d.dias_aplicados !== d.dias_pedidos;
