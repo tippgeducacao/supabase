@@ -22,6 +22,7 @@ import {
   filtroAutomaticoPostgrest,
   idsConfirmados,
 } from "./palavraDoPedagogico.ts";
+import { conviteUsaModeloSemPos, instituicaoDoConvite, itemDaListaDeAulas } from "./conviteSemPos.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -291,7 +292,7 @@ function buildVariableValue(
     case "nome_professor":
       return firstName(ctx.professor?.nome);
     case "instituicao":
-      return ctx.pos?.instituicao ?? "";
+      return instituicaoDoConvite(ctx.pos?.instituicao);
     case "pos_graduacao":
       return ctx.pos?.nome ?? "";
     case "aula_titulo":
@@ -506,8 +507,8 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     for (const [key, grupoRaw] of gruposFase1.entries()) {
-      // grupos de 1 aula, ou sem template de lote → processa individualmente.
-      if (grupoRaw.length < 2 || !loteTpl) {
+      // sem template de lote → processa individualmente.
+      if (!loteTpl) {
         individuais.push(...grupoRaw);
         continue;
       }
@@ -537,7 +538,10 @@ Deno.serve(async (req) => {
         grupo.push(c);
       }
       // Depois do filtro: sobrou 1 (ou 0) → individual (o single tem template com escalonamento).
-      if (grupo.length < 2) { individuais.push(...grupo); continue; }
+      // Exceção: 1ª mensagem de aula SEM PÓS, que a carta-convite individual não sabe escrever.
+      const soUmaSemPos = grupo.length === 1 &&
+        conviteUsaModeloSemPos(grupo[0].followup_count, grupo[0].__aula?.pos_graduacao_id);
+      if (grupo.length < 2 && !soUmaSemPos) { individuais.push(...grupo); continue; }
 
       // GUARD ANTI-REPETIÇÃO também no caminho CONSOLIDADO — é por aqui que a fase 1
       // dispara na prática (professor com 2+ aulas), e sem o guard uma falha de estado
@@ -583,7 +587,9 @@ Deno.serve(async (req) => {
         // Lista INLINE (Meta rejeita \n em parâmetro): "Título — DD/MM/YYYY  •  ..."
         const aulasOrd = [...grupo].sort((a, b) => (a.__aula?.data ?? "").localeCompare(b.__aula?.data ?? ""));
         const listaAulas = sanitizeWaParam(
-          aulasOrd.map((c) => `${(c.__aula?.titulo ?? "aula").trim()} — ${formatDataCurta(c.__aula?.data)}`).join("   •   ")
+          aulasOrd.map((c) => itemDaListaDeAulas(
+            c.__aula?.titulo, formatDataCurta(c.__aula?.data), soUmaSemPos ? c.__aula?.horario : null,
+          )).join("   •   ")
         );
 
         // {{1}}=primeiro nome, {{2}}=lista de aulas (mapeamento do convite_semestre_lote)
@@ -1018,6 +1024,18 @@ Deno.serve(async (req) => {
 
           detail.skipped = "template_indisponivel";
           detail.cadencia = cadencia;
+          details.push(detail);
+          continue;
+        }
+
+        // 6.35) Aviso das 10h em aula SEM PÓS: o texto cita "a Pós-graduação em ...". Vazio, a Meta
+        // recusa, e o backoff de 20h levaria junto o link de 1h antes. Segue direto para o link.
+        if (cadencia === "dia_aula_manha" && !pos?.nome && getMeetSlug(aula, pos)) {
+          const { error: manhaErr } = await supabase.from("ped_convites")
+            .update({ status: "dia_aula_link_enviado", proxima_acao_em: marcoLinkDoDia(aula) })
+            .eq("id", convite.id);
+          if (manhaErr) console.error(`[dispatch] manhã sem pós: UPDATE falhou convite=${convite.id}: ${manhaErr.message}`);
+          detail.skipped = "aviso_manha_aula_sem_pos";
           details.push(detail);
           continue;
         }
