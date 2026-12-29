@@ -128,17 +128,17 @@ export async function conferirCliqueEmail(envioId: string, url: string, token: s
 }
 
 /**
- * `info` diz QUE elemento é (botão, link, imagem, vídeo) e o rótulo dele — vai nos
- * parâmetros `k` e `r`. Ficam FORA da assinatura de propósito: links já enviados (sem eles)
+ * `info` diz QUE elemento é (botão, link, imagem, vídeo), o rótulo e a ordem dele — vai nos
+ * parâmetros `k`, `r` e `n`. Ficam FORA da assinatura de propósito: links já enviados (sem eles)
  * continuam válidos, e adulterar `k`/`r` só rotula errado o clique de quem o fez; o destino,
  * que é o que dá poder de redirecionar, segue assinado.
  */
 export async function linkCliqueEmail(
-  baseUrl: string, envioId: string, url: string, info?: { elemento: string; rotulo: string },
+  baseUrl: string, envioId: string, url: string, info?: { elemento: string; rotulo: string; ordem?: number },
 ): Promise<string> {
   const token = await assinarCliqueEmail(envioId, url);
   const extra = info
-    ? `&k=${encodeURIComponent(info.elemento)}${info.rotulo ? `&r=${encodeURIComponent(info.rotulo)}` : ""}`
+    ? `&k=${encodeURIComponent(info.elemento)}${info.rotulo ? `&r=${encodeURIComponent(info.rotulo)}` : ""}${info.ordem ? `&n=${info.ordem}` : ""}`
     : "";
   return `${baseUrl}/functions/v1/email-track-click?e=${encodeURIComponent(envioId)}&t=${token}${extra}&u=${encodeURIComponent(url)}`;
 }

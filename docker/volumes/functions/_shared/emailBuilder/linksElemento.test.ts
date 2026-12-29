@@ -17,21 +17,21 @@ describe("elemento e rótulo do clique, lidos do HTML no envio", () => {
   it("usa o data-elemento que o compilador põe e o texto do botão como rótulo", async () => {
     const { chamadas, rastrear } = espiao();
     await envolverCliquesNoHtml(`<a href="https://x.com/a" data-elemento="botao" style="color:#fff">Quero saber mais</a>`, rastrear);
-    expect(chamadas).toEqual([{ href: "https://x.com/a", info: { elemento: "botao", rotulo: "Quero saber mais" } }]);
+    expect(chamadas).toEqual([{ href: "https://x.com/a", info: { elemento: "botao", rotulo: "Quero saber mais", ordem: 1 } }]);
   });
 
   it("imagem dentro de link: elemento imagem e rótulo = alt", async () => {
     const { chamadas, rastrear } = espiao();
     await envolverCliquesNoHtml(`<a href="https://x.com/a" data-elemento="imagem"><img src="https://x/i.png" alt="Banner da turma" /></a>`, rastrear);
-    expect(chamadas[0].info).toEqual({ elemento: "imagem", rotulo: "Banner da turma" });
+    expect(chamadas[0].info).toEqual({ elemento: "imagem", rotulo: "Banner da turma", ordem: 1 });
   });
 
   it("HTML legado sem data-elemento: com <img> é imagem, sem é link", async () => {
     const { chamadas, rastrear } = espiao();
     await envolverCliquesNoHtml(`<a href="https://x.com/1"><img src="i.png" alt="Logo" /></a> <a href="https://x.com/2">Saiba mais</a>`, rastrear);
     expect(chamadas.map((c) => c.info)).toEqual([
-      { elemento: "imagem", rotulo: "Logo" },
-      { elemento: "link", rotulo: "Saiba mais" },
+      { elemento: "imagem", rotulo: "Logo", ordem: 1 },
+      { elemento: "link", rotulo: "Saiba mais", ordem: 1 },
     ]);
   });
 
@@ -50,11 +50,11 @@ describe("elemento e rótulo do clique, lidos do HTML no envio", () => {
     expect(saida).toContain("k=botao");
   });
 
-  it("o mesmo botão repetido (mesmo destino e texto) assina uma vez só", async () => {
+  it("botões iguais (mesmo destino e texto) saem com a ordem de cada um; botão de e-mail ou telefone conta na ordem", async () => {
     const { chamadas, rastrear } = espiao();
     const a = `<a href="https://x.com/c" data-elemento="botao">Matricule-se</a>`;
-    await envolverCliquesNoHtml(a + a + a, rastrear);
-    expect(chamadas).toHaveLength(1);
+    await envolverCliquesNoHtml(a + `<a href="tel:+5546999" data-elemento="botao">Ligar</a>` + a, rastrear);
+    expect(chamadas.map((c) => c.info.ordem)).toEqual([1, 3]);
   });
 
   it("rótulo longo é cortado em 80 e sem tags nem quebras de linha", async () => {

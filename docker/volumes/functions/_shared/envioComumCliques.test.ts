@@ -95,6 +95,12 @@ describe("elemento e rótulo no link rastreado", () => {
     expect(bruto.indexOf("&u=")).toBeGreaterThan(bruto.indexOf("&r="));
   });
 
+  it("a ordem do elemento vai em n", async () => {
+    const { linkCliqueEmail } = await carregar();
+    const l = new URL(await linkCliqueEmail("https://api.test", "env-1", "https://x.com/a", { elemento: "botao", rotulo: "Ver", ordem: 2 }));
+    expect(l.searchParams.get("n")).toBe("2");
+  });
+
   it("rótulo vazio não cria o parâmetro r", async () => {
     const { linkCliqueEmail } = await carregar();
     const l = new URL(await linkCliqueEmail("https://api.test", "env-1", "https://x.com/a", { elemento: "imagem", rotulo: "" }));

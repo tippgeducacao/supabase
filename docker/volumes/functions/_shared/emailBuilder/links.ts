@@ -173,6 +173,8 @@ export interface InfoClique {
   elemento: ElementoClique;
   /** Texto do botão/link ou alt da imagem. Só para o relatório se entender; até 80 caracteres. */
   rotulo: string;
+  /** 1 = o primeiro daquele tipo no e-mail. Separa dois botões com o mesmo texto (29/12/2026). */
+  ordem?: number;
 }
 
 export function ehElementoClique(v: unknown): v is ElementoClique {
@@ -233,23 +235,19 @@ export async function envolverCliquesNoHtml(
 ): Promise<string> {
   if (!html) return html;
   const padrao = /(<a\b[^>]*?\bhref\s*=\s*)(["'])(.*?)\2/gi;
-  const chave = (destino: string, info: InfoClique) => destino + "\n" + info.elemento + "\n" + info.rotulo;
-  const encontrados = new Map<string, { destino: string; info: InfoClique }>();
+  // A ordem conta TODOS os elementos do tipo, também os que não são rastreados: é a mesma do construtor (1º botão, 2º…).
+  const vistos: Partial<Record<ElementoClique, number>> = {};
+  const novos = new Map<number, string>();
   for (const m of html.matchAll(padrao)) {
+    const info = infoDoAnchor(html, m.index ?? 0);
+    const ordem = vistos[info.elemento] = (vistos[info.elemento] ?? 0) + 1;
     const limpo = decodificarHref(m[3]);
     if (!ehLinkNavegavel(limpo) || ignorar(limpo)) continue;
-    const info = infoDoAnchor(html, m.index ?? 0);
-    const k = chave(limpo, info);
-    if (!encontrados.has(k)) encontrados.set(k, { destino: limpo, info });
+    novos.set(m.index ?? 0, await rastrear(limpo, { ...info, ordem }));
   }
-  if (encontrados.size === 0) return html;
-  // Assina uma vez por (destino, elemento, rótulo): e-mail com o mesmo CTA em três botões
-  // de mesmo texto faria três HMACs idênticos.
-  const mapa = new Map<string, string>();
-  for (const [k, { destino, info }] of encontrados) mapa.set(k, await rastrear(destino, info));
-  return html.replace(padrao, (inteiro, antes: string, aspas: string, href: string, deslocamento: number) => {
-    const limpo = decodificarHref(href);
-    const novo = mapa.get(chave(limpo, infoDoAnchor(html, deslocamento)));
+  if (novos.size === 0) return html;
+  return html.replace(padrao, (inteiro, antes: string, aspas: string, _href: string, deslocamento: number) => {
+    const novo = novos.get(deslocamento);
     // A aspa de FECHAMENTO também foi consumida pelo padrão — tem que voltar. De 22/09 a
     // 28/09/2026 ela faltava: o href engolia o atributo seguinte (`…u=…%2F target=`), a
     // assinatura não conferia e TODO link rastreado caía em "Link inválido" (0 cliques em

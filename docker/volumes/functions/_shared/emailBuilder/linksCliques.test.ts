@@ -64,11 +64,11 @@ describe("embrulhar cliques no HTML pronto", () => {
     expect(saida).not.toMatch(/href="[^"]*[^m][^p]&t=abc/);
   });
 
-  it("assina UMA vez por destino distinto, mesmo repetido em três botões", async () => {
+  it("cada link tem a própria assinatura, mesmo com destino repetido: é o que separa um botão do outro", async () => {
     const assinador = vi.fn(rastrear);
     const html = Array(3).fill(`<a href="https://ppgvet.com.br/x">CTA</a>`).join("") + `<a href="https://ppgvet.com.br/y">outro</a>`;
     const saida = await envolverCliquesNoHtml(html, assinador);
-    expect(assinador).toHaveBeenCalledTimes(2);
+    expect(assinador).toHaveBeenCalledTimes(4);
     expect(saida.match(/email-track-click/g)).toHaveLength(4);
   });
 

@@ -50,6 +50,8 @@ Deno.serve(async (req) => {
   const elemento = ehElementoClique(elementoBruto) ? elementoBruto : null;
   const rotulo = limparRotuloClique(url.searchParams.get("r") ?? "") || null;
 
+  const ordem = Number(url.searchParams.get("n"));
+
   if (!envioId || !token) return erro(400);
   // Links enviados de 22 a 28/09/2026 chegam com lixo depois do destino (ver destino.ts).
   let destino: string | null = null;
@@ -69,6 +71,7 @@ Deno.serve(async (req) => {
     // fica guardado em `email_cliques.robo`, fora de `clicado_*`, da campanha e do score.
     const { error } = await supabase.rpc("email_registrar_clique", {
       p_envio: envioId, p_url: destino, p_elemento: elemento, p_rotulo: rotulo,
+      p_posicao: Number.isInteger(ordem) && ordem > 0 && ordem < 100 ? ordem : null,
     });
     if (error) console.warn("[email-track-click] clique não registrado", { envio: envioId, motivo: error.message });
   } catch { /* o clique já está a caminho do destino; registro é o que se perde */ }
