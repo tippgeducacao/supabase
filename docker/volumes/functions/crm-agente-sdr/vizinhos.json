@@ -63,6 +63,9 @@
     "travasDeterministicas",
     "trocaDeNumero"
   ],
+  "crm-estudantes-datas": [
+    "elegibilidadeFormatura"
+  ],
   "crm-followup-worker": [
     "fila",
     "followup",

@@ -9,9 +9,8 @@ import {
   limiteFormaturaFormatado,
 } from './elegibilidadeFormatura.ts';
 
-// Régua (usuário, 2026-08-06; âncora ampliada em 2026-08-28): elegível quem conclui a
-// graduação em até 3 meses OU até 31/01 do ano SEGUINTE — o que for MAIOR. "Quem se forma
-// em dezembro ou em janeiro já pode conhecer a pós." Aritmética de calendário quebra nas
+// Régua (Gustavo, 29/12/2026): conclui em até 3 meses, contando o mês inteiro; de agosto em
+// diante entra também a turma de dezembro e janeiro. Aritmética de calendário quebra nas
 // bordas, então elas estão todas aqui.
 
 /** Instante UTC equivalente a uma hora de Brasília (UTC-3). */
@@ -58,38 +57,37 @@ describe('limiteFormatura', () => {
     expect(janeiro <= limiteFormatura(brt('2026-08-27T17:10:00'))).toBe(true);
   });
 
-  it('no início do ano a janela cobre o ano inteiro e mais janeiro', () => {
-    expect(limiteFormaturaFormatado(brt('2026-01-01T09:00:00'))).toBe('31/01/2027');
-    expect(limiteFormaturaFormatado(brt('2027-01-31T09:00:00'))).toBe('31/01/2028');
+  it.each([
+    ['2026-12-29', '31/03/2027'], ['2027-01-01', '30/04/2027'], ['2027-01-31', '30/04/2027'], ['2027-02-10', '31/05/2027'],
+    ['2027-04-05', '31/07/2027'], ['2027-07-31', '31/10/2027'], ['2027-08-01', '31/01/2028'], ['2027-10-31', '31/01/2028'],
+    ['2027-11-30', '29/02/2028'], ['2028-02-29', '31/05/2028'],
+  ])('em %s, aceita quem conclui até %s', (dia, limite) => {
+    expect(limiteFormaturaFormatado(brt(`${dia}T09:00:00`))).toBe(limite);
   });
 
-  // ⚠️ O PISO É O CORAÇÃO DA RÉGUA: sem ele, a âncora de fim de turma ficaria MAIS restritiva
-  // que os 90 dias antigos a cada virada de ano (em 20/01 sobrariam 11 dias) e quem se forma
-  // em abril passaria a ser recusado — regressão silenciosa, todo mês de dezembro.
-  it('nunca fica mais restritiva que os 3 meses antigos, em nenhuma data do ano', () => {
-    for (let mes = 0; mes < 12; mes++) {
-      for (const dia of [1, 15, 28]) {
-        const agora = new Date(Date.UTC(2026, mes, dia, 15, 0, 0));
-        expect(emDias(agora)).toBeGreaterThanOrEqual(89); // 3 meses ≈ 89-92 dias
-      }
+  it('em janeiro não aceita quem se forma em dezembro (a virada não abre o ano inteiro)', () => {
+    const jan = brt('2027-01-04T10:00:00');
+    expect(avaliarConclusao('dezembro de 2027', null, jan).veredito).toBe('fora_do_prazo');
+    expect(avaliarConclusao('abril de 2027', null, jan).veredito).toBe('apto');
+  });
+
+  it('quem diz só o mês do limite entra: vale o mês inteiro', () => {
+    expect(avaliarConclusao('março de 2027', null, brt('2026-12-29T10:00:00')).veredito).toBe('apto');
+  });
+
+  it('nunca encolhe de um dia para o outro nem fica abaixo de 3 meses', () => {
+    let antes = 0;
+    for (let d = Date.UTC(2026, 0, 1, 15); d < Date.UTC(2028, 0, 1); d += 86_400_000) {
+      const agora = new Date(d);
+      const limite = limiteFormatura(agora).getTime();
+      expect(limite).toBeGreaterThanOrEqual(antes);
+      expect(emDias(agora)).toBeGreaterThanOrEqual(89);
+      antes = limite;
     }
   });
 
-  it('no fim do ano o piso de 3 meses assume e atravessa a virada', () => {
-    // Em outubro a âncora (31/01) ainda é maior que o piso (15/01); em dezembro o piso passa.
-    expect(limiteFormaturaFormatado(brt('2026-10-15T09:00:00'))).toBe('31/01/2027');
-    expect(limiteFormaturaFormatado(brt('2026-12-20T09:00:00'))).toBe('20/03/2027');
-  });
-
-  it('vira o ano junto com Brasília, não com o UTC', () => {
-    // 31/12/2026 23:00 BRT = 01/01/2027 02:00 UTC. Se lesse UTC, o ano seria 2027 e a
-    // janela pularia para 31/01/2028 — quase um ano a mais, em silêncio.
+  it('vira o mês junto com Brasília, não com o UTC', () => {
     expect(limiteFormaturaFormatado(brt('2026-12-31T23:00:00'))).toBe('31/03/2027');
-  });
-
-  it('sobrevive a mês de 31 dias e a ano bissexto', () => {
-    expect(limiteFormaturaFormatado(brt('2026-10-31T09:00:00'))).toBe('31/01/2027');
-    expect(limiteFormaturaFormatado(brt('2028-02-29T09:00:00'))).toBe('31/01/2029');
   });
 });
 
@@ -474,7 +472,7 @@ describe('ano/semestre corrente sem número (25/09/2026)', () => {
 // 09/12/2026 (Gustavo): "muita gente pode se formar agora em dezembro, mas colar grau só em março. Então a pergunta
 // está sendo errada." A data que vale é o fim do curso; a colação sozinha só reprova quando está muito além do prazo.
 describe('fim do curso vale, colação de grau não', () => {
-  const dezembro = new Date('2026-12-09T15:00:00Z'); // limite: 09/03/2027
+  const dezembro = new Date('2026-12-09T15:00:00Z'); // limite: 31/03/2027
 
   it('fim do curso e colação na mesma resposta: vale o fim do curso', () => {
     const l = lerConclusao('Termino agora em dezembro, mas a colação de grau é só em março de 2027', dezembro) as { tipo: string; data: Date; soColacao?: boolean };
@@ -512,7 +510,7 @@ describe('fim do curso vale, colação de grau não', () => {
 // Bateria de 09/12/2026 (pedido do Gustavo: "tudo que você alterou, você vai ter que testar, vários cenários").
 // Cada frase é o que um estudante responde à pergunta do fim da graduação; o veredito é o que a ferramenta decide.
 describe('bateria de respostas de estudante: fim do curso x colação', () => {
-  const hoje = new Date('2026-12-09T15:00:00Z'); // limite: 09/03/2027
+  const hoje = new Date('2026-12-09T15:00:00Z'); // limite: 31/03/2027
   it.each([
     ['termino em dezembro', 'apto'],
     ['me formo agora em dezembro', 'apto'],
@@ -524,8 +522,8 @@ describe('bateria de respostas de estudante: fim do curso x colação', () => {
     ['aguardando a colação', 'apto'],
     ['terminei as aulas semana passada e a colação é em maio', 'apto'],
     ['falta só a colação, que é em fevereiro', 'apto'],
-    ['colo grau em março', 'indeterminado'],
-    ['colo grau em março de 2027', 'indeterminado'],
+    ['colo grau em abril', 'indeterminado'],
+    ['colo grau em abril de 2027', 'indeterminado'],
     ['colação em julho de 2027', 'indeterminado'],
     ['acabo o curso mês que vem, colação em maio', 'indeterminado'],
     ['ainda não terminei, a colação é em abril de 2027', 'indeterminado'],

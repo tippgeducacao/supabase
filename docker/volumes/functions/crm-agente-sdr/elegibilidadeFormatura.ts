@@ -1,27 +1,16 @@
 // FONTE ÚNICA da janela de elegibilidade do ESTUDANTE que ainda cursa a graduação.
 //
-// Régua (decisão do usuário 2026-08-06, ampliada em 2026-08-28): elegível quem conclui a
-// graduação
-//   • nos próximos 3 meses, **OU**
-//   • até 31/01 do ano SEGUINTE
-// — o que for MAIOR. Ou seja, "quem se forma em dezembro **ou em janeiro** já pode conhecer
-// a pós".
+// Régua (decisão do Gustavo, 29/12/2026): pode se matricular quem conclui a graduação em até
+// 3 MESES, contando o mês inteiro. De AGOSTO em diante entra também a turma do fim do ano
+// (até 31/01 do ano seguinte), porque quem termina em dezembro ou janeiro é a mesma turma,
+// só com a colação de grau do outro lado da virada (caso Milena, 27/08/2026).
 //
-// ⚠️ 2026-08-28: a âncora era 31/12 do ano CORRENTE e recusava a turma de JANEIRO — que é a
-// mesma turma de dezembro, só com a colação de grau caindo do outro lado da virada do ano.
-// Caso real (lead Milena, 27/08): "Em janeiro finalizo" → REPROVADO_PRAZO e recontato
-// agendado pra 25/01/2027, por 31 dias de diferença. A âncora virou 31/01 do ano SEGUINTE;
-// o resto da régua (o piso de 3 meses, e o código ter a palavra final) não mudou.
+// ⚠️ Por que só de agosto: até 29/12/2026 valia "3 meses OU 31/01 do ano seguinte" o ano todo.
+// Pensada no segundo semestre, em 1º de janeiro ela pulava para 13 meses, e quem se forma em
+// dezembro seria chamado para reunião em janeiro.
 //
-// Antes era um teto fixo de 90 dias, e ele recusava justamente quem se forma no fim do
-// ano: em 21 dias o agente reprovou 434 pessoas por prazo (contra 604 aprovadas no fluxo
-// normal), e a faixa "conclui em 4-6 meses" — dezembro/janeiro — era a mais populosa entre
-// as que informaram a data.
-//
-// ⚠️ O PISO DE 3 MESES NÃO É DETALHE: sem ele, a régua ancorada no fim da turma ficaria
-// mais RESTRITIVA que a antiga na virada do ano (em 20/01 sobrariam 11 dias, e quem se
-// forma em abril passaria a ser recusado — uma regressão silenciosa a cada dezembro). Com
-// o piso, a janela nunca encolhe abaixo do que já valia.
+// ⚠️ Por que o mês inteiro: a data lida do lead é o FIM do mês que ele disse. Com o limite no
+// dia corrente (29/03), quem termina "em março" era recusado.
 //
 // ⚠️ A DATA É CALCULADA EM CÓDIGO e entregue pronta ao modelo dentro do contexto temporal
 // (contexto.ts → montarContextoTemporal). O LLM erra conta de calendário — foi o caso de
@@ -44,6 +33,8 @@
 // resposta ambígua não vira aprovação — vira uma pergunta de mês/ano ao lead.
 
 const MESES_MINIMOS = 3;
+/** Agosto (0 = janeiro): daqui em diante a turma de dezembro e janeiro já pode entrar. */
+const MES_DA_TURMA_DO_FIM_DO_ANO = 7;
 
 /** Data-limite de conclusão da graduação para o lead ser elegível AGORA. */
 export function limiteFormatura(agora: Date = new Date()): Date {
@@ -51,15 +42,14 @@ export function limiteFormatura(agora: Date = new Date()): Date {
   const br = new Date(agora.getTime() - 3 * 60 * 60 * 1000);
   const ano = br.getUTCFullYear();
 
-  // Âncora: 31/01 do ano SEGUINTE (último instante) — a turma que termina neste ano,
-  // incluindo quem só cola grau depois da virada.
+  const mes = br.getUTCMonth();
+
+  // Último instante do 3º mês à frente. Dia 0 do mês seguinte normaliza a virada de ano sozinho.
+  const tresMeses = new Date(Date.UTC(ano, mes + MESES_MINIMOS + 1, 0, 23, 59, 59));
+  if (mes < MES_DA_TURMA_DO_FIM_DO_ANO) return tresMeses;
+
   const fimDaTurma = new Date(Date.UTC(ano + 1, 0, 31, 23, 59, 59));
-
-  // Piso: hoje + 3 meses. setUTCMonth normaliza a virada de ano sozinho (out+3 = jan).
-  const piso = new Date(br.getTime());
-  piso.setUTCMonth(piso.getUTCMonth() + MESES_MINIMOS);
-
-  return piso > fimDaTurma ? piso : fimDaTurma;
+  return tresMeses > fimDaTurma ? tresMeses : fimDaTurma;
 }
 
 /** "31/01/2027" — formato que o lead e o modelo leem. */

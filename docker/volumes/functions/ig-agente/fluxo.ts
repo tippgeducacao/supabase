@@ -15,8 +15,8 @@
 //   fins: escola_enviada | whatsapp_enviado | encerrada
 //
 // A data de formação (aprovada pelo Gustavo em 25/09) decide a etapa do CRM: Formados |
-// Na graduação (forma até o limite da régua do João, hoje 31/01/2027) | Forma depois de
-// jan/2027. Quem LÊ a data é o código do João (elegibilidadeFormatura.ts), não o modelo.
+// Na graduação (forma até o limite da régua do João: `limiteFormatura`, 3 meses à frente) | Forma
+// depois disso. Quem LÊ a data é o código do João (elegibilidadeFormatura.ts), não o modelo.
 //
 // A IA (classificador.ts) só ENTENDE a resposta da pessoa. As frases são fixas e moram
 // AQUI: o texto é do comercial, não do modelo — o contrário do João do WhatsApp.
@@ -236,7 +236,7 @@ export function semestreDeFormatura(dataFormacao: string): string {
 /**
  * Etapa do funil 1.5 INSTAGRAM:
  *   formado → "Formados";
- *   estudante que se forma até o limite da régua do João (hoje 31/01/2027) → "Na graduação"
+ *   estudante que se forma até o limite da régua do João (`limiteFormatura`) → "Na graduação"
  *   (pode ir para reunião) — e também o estudante SEM data: o João re-confere o prazo;
  *   depois do limite → "Forma em AAAA/06" | "Forma em AAAA/01", até 2031/06;
  *   mais tarde que isso → "Forma depois de 2031/06".

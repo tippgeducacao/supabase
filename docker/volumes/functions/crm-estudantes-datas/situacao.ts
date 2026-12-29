@@ -1,8 +1,8 @@
 // Em que pé está a formatura de cada estudante (funil 2.5 ESTUDANTES). Puro: a edge lê e grava.
 //
 // A leitura da data e o prazo de matrícula são os MESMOS da IA (elegibilidadeFormatura.ts). Aqui só se decide
-// qual das fontes vale e a partir de quando a pessoa é chamada (decisão do dono, 29/12/2026: quem se forma em
-// 2027/2 só é chamado a partir de julho, mesmo que o prazo de matrícula abra antes).
+// qual das fontes vale e a partir de quando a pessoa é chamada: no dia em que o prazo de matrícula abre para ela
+// (decisão do dono, 29/12/2026: 3 meses antes da formatura; a turma de dezembro e janeiro, em agosto).
 import { avaliarConclusao, lerConclusao, limiteFormatura } from "../crm-agente-sdr/elegibilidadeFormatura.ts";
 
 export type Situacao = "sem_data" | "espera" | "cabe" | "formado" | "nao_estudante";
@@ -46,11 +46,12 @@ const instante = (v: string | null) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Forma de fevereiro a junho: chama em janeiro. De julho a janeiro (a mesma turma): chama em julho. */
+/** O dia em que o prazo de matrícula abre para essa formatura: 3 meses antes. Dezembro e janeiro, 1º de agosto. */
 export function chamarAPartirDe(formatura: string): string {
   const [ano, mes] = formatura.split("-").map(Number);
-  if (mes === 1) return `${ano - 1}-07-01`;
-  return mes <= 6 ? `${ano}-01-01` : `${ano}-07-01`;
+  if (mes === 12) return `${ano}-08-01`;
+  if (mes === 1) return `${ano - 1}-08-01`;
+  return iso(new Date(Date.UTC(ano, mes - 4, 1)));
 }
 
 /** O prazo de matrícula de hoje, em AAAA-MM-DD. */

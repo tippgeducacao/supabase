@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { limiteFormatura } from "../crm-agente-sdr/elegibilidadeFormatura.ts";
 import { calcular, chamarAPartirDe, limiteDeHoje, type Pendente } from "./situacao.ts";
 
 const dez = new Date("2026-12-29T15:00:00Z");
@@ -11,17 +12,26 @@ const p = (x: Partial<Pendente>): Pendente => ({
 
 describe("quando chamar", () => {
   it.each([
-    ["2027-02-28", "2027-01-01"], ["2027-06-30", "2027-01-01"], ["2027-07-31", "2027-07-01"],
-    ["2027-12-31", "2027-07-01"], ["2028-01-31", "2027-07-01"], ["2028-02-29", "2028-01-01"],
+    ["2027-04-30", "2027-01-01"], ["2027-06-30", "2027-03-01"], ["2027-07-31", "2027-04-01"], ["2027-11-30", "2027-08-01"],
+    ["2027-12-31", "2027-08-01"], ["2028-01-31", "2027-08-01"], ["2028-02-29", "2027-11-01"],
   ])("forma em %s, chama a partir de %s", (formatura, chamar) => expect(chamarAPartirDe(formatura)).toBe(chamar));
+
+  it("é sempre o primeiro dia em que a régua da IA aceita a pessoa", () => {
+    for (let m = 0; m < 24; m++) {
+      const formatura = new Date(Date.UTC(2027, m + 4, 0));
+      const dia = new Date(`${chamarAPartirDe(formatura.toISOString().slice(0, 10))}T15:00:00Z`);
+      expect(limiteFormatura(dia) >= formatura).toBe(true);
+      expect(limiteFormatura(new Date(dia.getTime() - 86_400_000)) >= formatura).toBe(false);
+    }
+  });
 });
 
 describe("situação do estudante", () => {
-  it("usa o prazo de matrícula da IA, que vira em 1º de janeiro", () => {
-    expect([limiteDeHoje(dez), limiteDeHoje(jan)]).toEqual(["2027-03-29", "2028-01-31"]);
-    expect(calcular(p({ tempo: "12/2027" }), dez)).toMatchObject({ situacao: "espera", formatura: "2027-12-31", chamar_a_partir: "2027-07-01" });
-    // Em janeiro já pode se matricular, mas continua sendo chamado só em julho.
-    expect(calcular(p({ tempo: "12/2027" }), jan)).toMatchObject({ situacao: "cabe", chamar_a_partir: "2027-07-01" });
+  it("usa o prazo de matrícula da IA, que não abre o ano inteiro em janeiro", () => {
+    expect([limiteDeHoje(dez), limiteDeHoje(jan)]).toEqual(["2027-03-31", "2027-04-30"]);
+    expect(calcular(p({ tempo: "12/2027" }), dez)).toMatchObject({ situacao: "espera", formatura: "2027-12-31", chamar_a_partir: "2027-08-01" });
+    expect(calcular(p({ tempo: "12/2027" }), jan)).toMatchObject({ situacao: "espera", chamar_a_partir: "2027-08-01" });
+    expect(calcular(p({ tempo: "12/2027" }), new Date("2027-08-02T15:00:00Z"))).toMatchObject({ situacao: "cabe" });
   });
 
   it("'em 2 anos' conta de quando a pessoa disse, mesmo com a ficha regravada depois", () => {
@@ -67,6 +77,6 @@ describe("situação do estudante", () => {
 
   it("formatura que passou enquanto esperava: ainda é chamada, quem confirma é a pessoa", () => {
     expect(calcular(p({ tempo: "11/2026", ficha_em: "2026-08-01T12:00:00Z" }), dez))
-      .toMatchObject({ situacao: "cabe", formatura: "2026-11-30", chamar_a_partir: "2026-07-01" });
+      .toMatchObject({ situacao: "cabe", formatura: "2026-11-30", chamar_a_partir: "2026-08-01" });
   });
 });
