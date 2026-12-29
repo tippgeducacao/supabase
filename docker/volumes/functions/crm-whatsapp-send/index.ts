@@ -8,6 +8,7 @@ import { falaDeModelo } from "../_shared/falaDeModelo.ts";
 import { telefoneEnviavel, digitosParaEnvio } from "../_shared/telefone.ts";
 import { phoneVariants, canonicalConversationPhone } from "./telefoneConversa.ts";
 import { autorDaMensagemAgendada, confirmarAutoriaAposEco } from "./autoria.ts";
+import { bloqueioJuridico } from "./juridico.ts";
 import { textoVozIaParaPersistir } from "./textoVozIa.ts";
 import { linhaDaMensagemReagida } from "./linhaDaReacao.ts";
 import { conferirLinhaAoVivo } from "./linhaAoVivo.ts";
@@ -721,6 +722,13 @@ Deno.serve(async (req) => {
         const { data: prof } = await admin.from("profiles").select("name").eq("id", enviadoPorId).maybeSingle();
         enviadoPorNome = (prof?.name ?? "").trim() || null;
       } catch { /* perfil indisponível — segue sem nome */ }
+    }
+    // ⚖️ Aluno Jurídico não recebe mensagem automática (29/12/2026). Só depois de saber quem
+    // enviou: atendente e mensagem agendada por alguém da equipe passam. Ver juridico.ts.
+    const motivoJuridico = await bloqueioJuridico(admin, { enviadoPorId, tipo, telefone: to });
+    if (motivoJuridico) {
+      console.log(`[crm-whatsapp-send] bloqueado (jurídico): ${tipo} para ${to}`);
+      return json({ error: motivoJuridico, bloqueado: "aluno_juridico" }, 409);
     }
     const textoVozIa = textoVozIaParaPersistir({
       tipo, origem: origemFinal, conteudo, enviadoPorId,

@@ -12,6 +12,7 @@ vi.mock("../_shared/waProviders.ts", () => ({
   getWaProvider: () => ({ sendText: transporte.sendText }),
 }));
 
+const juridico = { marcado: false };
 const mensagemId = "00000000-0000-4000-8000-000000000001";
 const manual = { criado_por: "vendedor", telefone: "(11) 99999-0001", status: "enviando", automacao_id: null, execucao_id: null };
 const envio = { serviceRole: true, mensagemId, telefone: "5511999990001", origem: null };
@@ -110,6 +111,8 @@ describe("handler real: confirmação de autoria não reenvia mensagem aceita", 
     transporte.sendText.mockResolvedValue({ ok: true, externalId: "wamid-eco", raw: {} });
     transporte.insert.mockResolvedValue({ error: { code: "23505", message: "eco já gravado" } });
     transporte.rpc.mockResolvedValue({ data: true, error: null });
+    // A trava do Jurídico (juridico.ts) consulta o banco no que não é fala de gente: aqui, ninguém é.
+    juridico.marcado = false;
     transporte.from.mockImplementation((tabela: string) => {
       if (tabela === "crm_whatsapp_messages") return { insert: transporte.insert };
       const registros: Record<string, unknown> = {
@@ -123,6 +126,16 @@ describe("handler real: confirmação de autoria não reenvia mensagem aceita", 
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  // Envolve o rpc do teste: a consulta do Jurídico responde pela marca do teste, o resto segue o mock.
+  const rpcOriginal = transporte.rpc;
+  beforeEach(() => {
+    const generico = rpcOriginal.getMockImplementation();
+    rpcOriginal.mockImplementation(async (nome: string, args: Record<string, unknown>) => {
+      if (nome === "crm_juridico_por_telefone") return { data: juridico.marcado, error: null };
+      return generico ? generico(nome, args) : undefined;
+    });
+  });
 
   function chamar() {
     return handler(new Request("https://supabase.invalid/functions/v1/crm-whatsapp-send", {
@@ -159,6 +172,24 @@ describe("handler real: confirmação de autoria não reenvia mensagem aceita", 
     expect(transporte.insert).toHaveBeenCalledTimes(1);
     expect(transporte.rpc).toHaveBeenCalledTimes(1);
     expect(transporte.fetch).not.toHaveBeenCalled();
+  });
+
+  it("agendada automática para aluno Jurídico não sai (29/12/2026)", async () => {
+    transporte.agendada = { ...manual, execucao_id: "execucao-automatica" };
+    juridico.marcado = true;
+    const resposta = await chamar();
+    expect(resposta.status).toBe(409);
+    expect(await resposta.json()).toMatchObject({ bloqueado: "aluno_juridico" });
+    expect(transporte.sendText).not.toHaveBeenCalled();
+    expect(transporte.insert).not.toHaveBeenCalled();
+  });
+
+  it("agendada por alguém da equipe sai mesmo para aluno Jurídico", async () => {
+    juridico.marcado = true;
+    const resposta = await chamar();
+    expect(resposta.status).toBe(200);
+    expect(transporte.sendText).toHaveBeenCalledTimes(1);
+    expect(transporte.rpc).not.toHaveBeenCalledWith("crm_juridico_por_telefone", expect.anything());
   });
 
   it("corrige eco de agendada automática para sistema sem herdar o criador como vendedor", async () => {
