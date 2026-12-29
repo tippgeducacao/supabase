@@ -261,7 +261,6 @@ serve(async (req) => {
       const nomeCompleto = leadFull?.nome || "";
       const interesse = agFull?.pos_graduacao_interesse
         || leadFull?.curso_interesse
-        || leadFull?.area_interesse
         || "";
 
       const dataMs = agFull?.data_agendamento ? new Date(agFull.data_agendamento).getTime() : NaN;

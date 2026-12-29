@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.2";
 import { SONNET_ATUAL, modeloVigente, ehGeracao5, camposDoModelo, cabecalhosDoModelo, textoDaResposta } from "../_shared/claudeModelo.ts";
+import { fatoDaFicha, fichaEmTexto, lerFichaDoLead } from "../_shared/fichaParaOVendedor.ts";
 import { ErroAcessoMimosa, bearerMimosa, usuarioMimosa, payloadMimosa, autorizarMimosa } from "./seguranca.ts";
 
 const corsHeaders = {
@@ -299,12 +300,16 @@ serve(async (req) => {
       } catch (e) {
         console.warn("Falha buscando contexto completo:", e);
       }
+      // A mesma ficha que o vendedor vê na tela da reunião. O acesso já foi conferido em autorizarMimosa.
+      const ficha = await lerFichaDoLead(adminFetch, lead_id);
+      const fichaTexto = fichaEmTexto(ficha);
 
+      // `area_interesse` não entra: costuma guardar a formação, não um interesse.
       const interesseFinal = agFull?.pos_graduacao_interesse
         || dados.pos_graduacao_nome
         || lead_snapshot.interesse
+        || fatoDaFicha(ficha, "Pós de interesse")
         || leadFull?.curso_interesse
-        || leadFull?.area_interesse
         || "";
 
       const placeholders: Record<string, string> = {
@@ -313,8 +318,8 @@ serve(async (req) => {
         email: leadFull?.email || lead_snapshot.email || "",
         whatsapp: leadFull?.whatsapp || lead_snapshot.whatsapp || "",
         interesse: interesseFinal,
-        local_trabalho: agFull?.local_trabalho || dados.local_trabalho || "",
-        dor_objetivo: agFull?.principal_dor_objetivo || dados.principal_dor_objetivo || "",
+        local_trabalho: agFull?.local_trabalho || dados.local_trabalho || fatoDaFicha(ficha, "Onde trabalha"),
+        dor_objetivo: agFull?.principal_dor_objetivo || dados.principal_dor_objetivo || fatoDaFicha(ficha, "Objetivo ou dor"),
         fonte: leadFull?.fonte_referencia || leadFull?.fonte || lead_snapshot.fonte || "",
         observacoes_resultado: agFull?.observacoes_resultado || dados.observacoes_resultado || "",
         data_resultado: agFull?.data_resultado || dados.data_resultado || "",
@@ -342,11 +347,12 @@ serve(async (req) => {
         contextoCompleto += fmt("Nome", leadFull.nome);
         contextoCompleto += fmt("Email", leadFull.email);
         contextoCompleto += fmt("WhatsApp", leadFull.whatsapp);
-        contextoCompleto += fmt("Profissão", leadFull.profissao);
-        contextoCompleto += fmt("Tempo de formação", leadFull.tempo_formacao);
         contextoCompleto += fmt("Região", leadFull.regiao);
-        contextoCompleto += fmt("Área de interesse", leadFull.area_interesse);
-        contextoCompleto += fmt("Curso de interesse", leadFull.curso_interesse);
+        if (!fichaTexto) {
+          contextoCompleto += fmt("Profissão", leadFull.profissao);
+          contextoCompleto += fmt("Tempo de formação", leadFull.tempo_formacao);
+          contextoCompleto += fmt("Curso de interesse", leadFull.curso_interesse);
+        }
         contextoCompleto += fmt("Fonte de referência", leadFull.fonte_referencia);
         contextoCompleto += fmt("Fonte", leadFull.fonte);
         contextoCompleto += fmt("Página de captura", leadFull.pagina_nome);
@@ -365,6 +371,10 @@ serve(async (req) => {
         contextoCompleto += fmt("WhatsApp", lead_snapshot.whatsapp);
         contextoCompleto += fmt("Interesse", lead_snapshot.interesse);
         contextoCompleto += fmt("Fonte", lead_snapshot.fonte);
+      }
+
+      if (fichaTexto) {
+        contextoCompleto += `\n## O que já sabemos da pessoa (registro interno, com fonte e data; vale o mais novo. Serve para entender a pessoa: em texto que vai para ela, NÃO cite faltas, quem decide junto, a parcela que ela disse caber nem de onde veio a informação)\n${fichaTexto}\n`;
       }
 
       contextoCompleto += "\n## Agendamento / Reunião\n";

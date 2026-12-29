@@ -66,6 +66,7 @@ import {
   PROMPT_USO,
 } from "./logica.ts";
 import { PROMPT_BASE, SEM_REUNIAO } from "./prompt.ts";
+import { fichaEmTexto, lerFichaDoLead } from "../_shared/fichaParaOVendedor.ts";
 import { MAX_MENSAGENS, type Mensagem, montarEntradaResumo, PROMPT_RESUMO } from "./resumo.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -157,10 +158,10 @@ async function lerReuniao(sbUsuario: SupabaseClient, agendamentoId: string, comM
   const { data: ag } = await sbUsuario.from("agendamentos").select(CAMPOS_REUNIAO).eq("id", agendamentoId).maybeSingle();
   if (!ag) return null;
 
-  const [leadR, anterioresR, cursoR, resumoR] = await Promise.all([
+  const [leadR, anterioresR, cursoR, resumoR, ficha] = await Promise.all([
     ag.lead_id
       ? sbUsuario.from("leads")
-        .select("nome, profissao, tempo_formacao, cargo, local_trabalho, regiao, curso_interesse, area_interesse, observacoes")
+        .select("nome, profissao, tempo_formacao, cargo, local_trabalho, regiao, curso_interesse, observacoes")
         .eq("id", ag.lead_id).maybeSingle()
       : Promise.resolve({ data: null }),
     ag.lead_id
@@ -174,10 +175,12 @@ async function lerReuniao(sbUsuario: SupabaseClient, agendamentoId: string, comM
       : Promise.resolve({ data: null }),
     // só depois de a RLS liberar a reunião (a linha acima veio com o JWT de quem chama)
     admin().from("copiloto_reuniao_resumos").select("resumo").eq("agendamento_id", ag.id).maybeSingle(),
+    lerFichaDoLead(sbUsuario, ag.lead_id),
   ]);
 
   const dados: DadosReuniao = {
     agendamento: ag, lead: leadR.data, anteriores: anterioresR.data ?? [], resumo: resumoR.data?.resumo ?? null,
+    ficha: fichaEmTexto(ficha, new Date(), true),
   };
   const cursoId = cursoR.data?.id;
   if (!cursoId) return dados;

@@ -121,6 +121,15 @@ describe("montarContexto", () => {
     expect(texto).toContain("Reunião de 30/09/2026");
   });
 
+  it("com a ficha do lead, ela substitui profissão, tempo, trabalho e interesse do cadastro", () => {
+    const ficha = "- Graduação: Agronomia (contou à IA · 01/12)\n- Por que não comprou: Achou caro (reunião de 20/12)";
+    const texto = montarContexto({ ...dados, lead: { ...dados.lead, curso_interesse: "Felinos" }, ficha });
+    expect(texto).toContain(ficha);
+    expect(texto).toContain("- Nome: Ana");
+    expect(texto).not.toMatch(/Profissão|Interesse informado/);
+    expect(montarContexto({ ...dados, ficha: "" })).toContain("- Profissão: Veterinária");
+  });
+
   it("mapa de carreira: a pergunta que divide vem primeiro, ramos e perguntas na ordem do comercial", () => {
     const texto = montarContexto(dados);
     expect(texto.indexOf("Para descobrir como o lead trabalha")).toBeLessThan(texto.indexOf("### Autônomo"));

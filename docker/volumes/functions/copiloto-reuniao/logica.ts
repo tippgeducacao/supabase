@@ -147,6 +147,8 @@ export type DadosReuniao = {
   };
   lead?: Record<string, unknown> | null;
   anteriores?: Array<Record<string, unknown>>;
+  /** A ficha única do lead em texto, sem dinheiro (_shared/fichaParaOVendedor.ts). */
+  ficha?: string | null;
   /** Resumo do lead gerado antes da reunião (`copiloto_reuniao_resumos`). */
   resumo?: string | null;
   /** Mapa de carreira do comercial para o grupo desta pós (`sdr_carreira_mapa_*`). */
@@ -200,7 +202,7 @@ function montarMapa(mapa: NonNullable<DadosReuniao["mapa"]>): string {
 /**
  * Texto das informações da reunião. Precisa sair IDÊNTICO a cada chamada enquanto o
  * cadastro não muda (é o que mantém o cache do prompt): ordem fixa, nada de "hoje".
- * De propósito NÃO entra preço nem fato de curso: o copiloto fala do lead.
+ * De propósito NÃO entra preço nem fato de curso: o copiloto fala do lead (a ficha chega sem proposta nem parcela).
  */
 export function montarContexto(d: DadosReuniao): string {
   const partes: string[] = ["# Informações desta reunião"];
@@ -209,15 +211,18 @@ export function montarContexto(d: DadosReuniao): string {
 
   const doLead = linhas([
     ["Nome", lead.nome],
-    ["Profissão", lead.profissao],
-    ["Tempo de formação", lead.tempo_formacao],
+    ...(txt(d.ficha) ? [] : [
+      ["Profissão", lead.profissao],
+      ["Tempo de formação", lead.tempo_formacao],
+      ["Onde trabalha", lead.local_trabalho || ag.local_trabalho],
+      ["Interesse informado no cadastro", lead.curso_interesse],
+    ] as Array<[string, unknown]>),
     ["Cargo", lead.cargo],
-    ["Onde trabalha", lead.local_trabalho || ag.local_trabalho],
     ["Região", lead.regiao],
-    ["Interesse informado no cadastro", lead.curso_interesse || lead.area_interesse],
     ["Anotações no cadastro do lead", lead.observacoes],
   ]);
   if (doLead.length) partes.push(`## Lead\n${doLead.join("\n")}`);
+  if (txt(d.ficha)) partes.push(`## O que já sabemos do lead (com fonte e data; vale o mais novo)\n${txt(d.ficha)}`);
 
   const daReuniao = linhas([
     ["Pós de interesse", ag.pos_graduacao_interesse],

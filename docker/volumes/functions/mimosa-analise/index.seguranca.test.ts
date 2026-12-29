@@ -6,6 +6,7 @@ import * as seguranca from './seguranca';
 // O index.ts importa o modelo vigente daqui desde a troca do Sonnet 4.5 (08/12/2026); os imports são
 // tirados antes do eval, então as funções reais entram no contexto como as de ./seguranca.
 import * as claudeModelo from '../_shared/claudeModelo';
+import * as ficha from '../_shared/fichaParaOVendedor';
 
 const USUARIO_AUTH = '11111111-1111-4111-8111-111111111111';
 const OUTRO_USUARIO = '22222222-2222-4222-8222-222222222222';
@@ -46,6 +47,7 @@ function cenario(opcoes: Opcoes = {}) {
     eventos.push(nome);
     if (nome === 'mimosa_autorizar_acao') return opcoes.autorizacao ?? { data: { permitido: true }, error: null };
     if (nome === 'mimosa_consumir_cota') return opcoes.cota ?? { data: { permitido: true, retry_after: 0 }, error: null };
+    if (nome === 'crm_ficha_contato') return { data: { profissao_formulario: 'Zootecnista', cadastro: { local_trabalho: 'Granja' } }, error: null };
     throw new Error(`RPC inesperada no teste: ${nome}`);
   });
   const from = vi.fn((tabela: string) => {
@@ -54,7 +56,7 @@ function cenario(opcoes: Opcoes = {}) {
     const resultado = (): RetornoRpc => {
       if (tabela === 'ped_configuracoes') return { data: { valor: { provider: 'anthropic', model: 'modelo-simulado', prompts: { pre: 'Olá {{primeiro_nome}}' } } }, error: null };
       if (tabela === 'ai_api_keys') return { data: { api_key: 'chave-provedor-simulada' }, error: null };
-      if (tabela === 'leads') return { data: { id: LEAD, nome: 'Pessoa de teste' }, error: null };
+      if (tabela === 'leads') return { data: { id: LEAD, nome: 'Pessoa de teste', profissao: null, area_interesse: 'Zootecnista' }, error: null };
       if (tabela === 'agendamentos') return { data: { id: AGENDAMENTO, lead_id: LEAD }, error: null };
       if (tabela === 'mimosa_analises') return { data: { id: ANALISE, ...escrita?.valores }, error: null };
       throw new Error(`Tabela inesperada no teste: ${tabela}`);
@@ -101,6 +103,7 @@ function cenario(opcoes: Opcoes = {}) {
   runInNewContext(codigo, {
     ...seguranca,
     ...claudeModelo,
+    ...ficha,
     serve: (callback: typeof handler) => { handler = callback; },
     createClient,
     Deno: { env: { get: env } },
@@ -244,6 +247,17 @@ describe('mimosa-analise: proteção do handler real', () => {
     expect(ctx.eventos.indexOf('ia')).toBeGreaterThan(ctx.eventos.indexOf('mimosa_consumir_cota'));
     expect(ctx.eventos.indexOf('insert')).toBeGreaterThan(ctx.eventos.indexOf('ia'));
     expect(ctx.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a IA recebe a ficha única do lead, e a formação deixa de ir como interesse', async () => {
+    const ctx = cenario();
+    await ctx.chamar();
+    expect(ctx.rpc).toHaveBeenNthCalledWith(3, 'crm_ficha_contato', { p_lead_id: LEAD });
+    const pedido = String((ctx.fetch.mock.calls as unknown as [string, { body: string }][])[0][1].body);
+    expect(pedido).toContain('Graduação: Zootecnista (formulário)');
+    expect(pedido).toContain('local_trabalho: Granja');
+    expect(pedido).toContain('interesse / pos_graduacao: (não informado)');
+    expect(pedido).not.toContain('Área de interesse');
   });
 
   it('salva aprovação autorizada depois de reservar cota, sem chamar IA', async () => {

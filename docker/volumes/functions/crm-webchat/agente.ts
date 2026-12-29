@@ -37,6 +37,8 @@ import { avaliarCanalResposta, INSTRUCAO_CANAL_RESPOSTA, NOME_TOOL_RESPOSTA, TOO
 import { fallbackAberturaEscola, filtrarLinkMatricula, instrucaoAberturaEscola, notaCanalEscola } from "./escola.ts";
 import { resultadoToolMockado, toolDeveSerMockada } from "./modoTeste.ts";
 import { executarComIdentidade, identidadeDaConversa } from "./identidade.ts";
+import { sinaisDaFicha } from "./sinaisDaFicha.ts";
+import { anotarFalhaCoberta, comReserva } from "./reservaDeProvedor.ts";
 // Guardas determinísticas da saída (despedida por motivo, canal, nome inventado, link
 // do meet). Régua de o que mora lá: vale SEMPRE e violar custa caro — ver guardas.ts.
 import {
@@ -565,11 +567,14 @@ export async function responderWebchat(
   if (raw[0].role === "assistant") raw.unshift({ role: "user", content: "[o visitante abriu o chat]" });
   const base = sanitizarHistorico(raw);
 
+  const naAnthropicOuReserva = comReserva(modoTeste ? async () => {} : (erro) => anotarFalhaCoberta(supabase, sessaoId, erro));
+
   // ratchet: se já é qualificador, não chama o router (não regride); senão roteia.
   let estagio: Estagio = estagioSalvo;
   if (estagio !== "qualificador") {
     try {
-      estagio = (await chamarRouter(limparParaRouter(raw))) === "agente_qualificador" ? "qualificador" : "validacao";
+      estagio = (await naAnthropicOuReserva((provedor) => chamarRouter(limparParaRouter(raw), undefined, provedor))) === "agente_qualificador"
+        ? "qualificador" : "validacao";
     } catch { estagio = "validacao"; }
   }
   const agente = estagio === "qualificador" ? "agente_qualificador" : "agente_validacao";
@@ -577,7 +582,7 @@ export async function responderWebchat(
   // O nome vai JUNTO do contexto temporal porque este bloco é reinjetado a cada turno, no
   // fim do contexto. No topo do prompt ele fica a dezenas de mensagens de distância, e foi
   // assim que a Flávia virou "vitória" numa conversa de 28 mensagens (21/08/2026).
-  const contextoTemporal = montarContextoTemporal(await carregarDiasSemAtendimento(supabase)) + notaDoNome(nome) + (modoTeste
+  const contextoTemporal = montarContextoTemporal(await carregarDiasSemAtendimento(supabase)) + notaDoNome(nome) + await sinaisDaFicha(supabase, telefone) + (modoTeste
     ? '\n\nAMBIENTE DE TESTE: elegibilidade_simulada=true com elegibilidade_status=aprovado equivale à decisão registrada apenas nesta simulação. Pode seguir para a confirmação simulada do mesmo curso. Não refaça a análise só porque elegibilidade_registrada=false. Pendência e reprovação continuam impedindo agendar. Não cite este ambiente ao visitante.'
     : '');
   const ctx = ctxDe(telefone, leadId, nome || null);
@@ -616,7 +621,7 @@ export async function responderWebchat(
   let agendou: string | null = null;
   let identidade: Awaited<ReturnType<typeof identidadeDaConversa>> | null = null;
   for (let rodada = 0; rodada < MAX_RODADAS; rodada++) {
-    const resp = await chamarAgentePrincipal({
+    const resp = await naAnthropicOuReserva((provedor) => chamarAgentePrincipal({
       promptAgente,
       // Quem o time vai assumir (pediu ligação) não está indo embora: nada de "agradeço sua preferência".
       contextoTemporal: encerramento
@@ -624,7 +629,8 @@ export async function responderWebchat(
         : contextoTemporal,
       messages,
       tools: encerramento ? [] : tools,
-    });
+      provedor,
+    }));
     const blocos: any[] = resp.content ?? [];
     const toolUses = blocos.filter((b) => b.type === "tool_use");
 

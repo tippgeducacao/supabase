@@ -32,6 +32,7 @@ vi.mock('../crm-agente-sdr/agente.ts', () => ({
   chamarAgentePrincipal: mocks.principal,
   chamarRouter: mocks.router,
   chamarAnthropic: mocks.matriz,
+  provedorOpenai: () => ({ nome: 'openai', formato: 'openai' }),
 }));
 vi.mock('../crm-agente-sdr/historico.ts', async (original) => ({
   ...await original<typeof import('../crm-agente-sdr/historico')>(),
@@ -563,5 +564,49 @@ describe('responderWebchat: elegibilidade isolada do harness', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.escreverLead).not.toHaveBeenCalled();
     expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('responderWebchat: reserva de provedor', () => {
+  const SEM_CREDITO = 'Anthropic: HTTP 400: {"error":{"message":"Your credit balance is too low to access the Anthropic API"}}';
+  const conversar = (modoTeste = false) => responderWebchat('Visitante Teste', '5500000000000', 'Clínica de Bovinos',
+    [{ role: 'user', text: 'Oi' }], 'validacao', 'lead-sintetico', 'pos', modoTeste, 'sessao-sintetica');
+  const provedores = (mock: typeof mocks.principal) => mock.mock.calls.map((c) => (mock === mocks.router ? c[2] : c[0].provedor)?.nome ?? 'anthropic');
+  const eventos: Record<string, unknown>[] = [];
+  beforeEach(() => {
+    eventos.length = 0;
+    const antes = mocks.from.getMockImplementation()!;
+    mocks.from.mockImplementation((tabela: string) => tabela === 'crm_agente_sdr_eventos'
+      ? { insert: async (linha: Record<string, unknown>) => { eventos.push(linha); return { error: null }; } } : antes(tabela));
+  });
+
+  it('sem crédito na Anthropic, o visitante é respondido pela OpenAI e a rodada segue nela', async () => {
+    mocks.router.mockRejectedValueOnce(new Error(SEM_CREDITO));
+    const r = await conversar();
+    expect(r.chunks).toEqual(['seguimos por aqui.']);
+    expect(provedores(mocks.router)).toEqual(['anthropic', 'openai']);
+    expect(provedores(mocks.principal)).toEqual(['openai']);
+    expect(eventos).toEqual([expect.objectContaining({ remotejid: 'webchat:sessao-sintetica', tipo: 'erro', erro: SEM_CREDITO })]);
+  });
+
+  it.each(['Anthropic: HTTP 529: overloaded', 'Anthropic: HTTP 429: rate_limit', 'Anthropic: HTTP 503: x'])('%s também vai para a reserva', async (erro) => {
+    mocks.principal.mockRejectedValueOnce(new Error(erro));
+    expect((await conversar()).chunks).toEqual(['seguimos por aqui.']);
+    expect(provedores(mocks.principal)).toEqual(['anthropic', 'openai']);
+  });
+
+  it('pedido inválido não troca de provedor; a reserva caindo também, o erro sobe e a conversa vai para o time', async () => {
+    mocks.principal.mockRejectedValueOnce(new Error('Anthropic: HTTP 400: messages.0 inválido'));
+    await expect(conversar()).rejects.toThrow('inválido');
+    expect(provedores(mocks.principal)).toEqual(['anthropic']);
+    mocks.principal.mockReset();
+    mocks.principal.mockRejectedValueOnce(new Error(SEM_CREDITO)).mockRejectedValueOnce(new Error('OpenAI: HTTP 500: x'));
+    await expect(conversar()).rejects.toThrow('OpenAI');
+  });
+
+  it('com a Anthropic de pé, nada muda e nada é anotado', async () => {
+    await conversar();
+    expect(provedores(mocks.principal)).toEqual(['anthropic']);
+    expect(eventos).toEqual([]);
   });
 });
