@@ -3,16 +3,18 @@
 // Quem chama: a aba Campanhas do Tráfego Pago (Portal Marketing), com a sessão de quem está logado.
 //   { "acao": "metricas", "inicio": "2026-11-27", "fim": "2026-12-03", "contas": ["1187337038878748"] }
 //   { "acao": "status", "conta": "1187337038878748", "nivel": "anuncio", "id": "1202…", "ativo": false }
-// Ver: trafego_pode_ver (Marketing e diretoria). Pausar e ativar: trafego_pode_operar_meta (diretoria e
-// o gestor de tráfego avisado na aprovação). Token: o de meta_accounts, que não sai do servidor.
-// A chave de serviço só LÊ (conferência pelo próprio servidor): pausar e ativar pede a sessão de alguém.
+//   { "acao": "orcamento", "conta": "1187337038878748", "nivel": "campanha", "id": "1202…", "tipo": "dia", "valor": 50 }
+// Ver: trafego_pode_ver (Marketing e diretoria). Pausar, ativar e mudar o orçamento: trafego_pode_operar_meta
+// (diretoria e o gestor de tráfego avisado na aprovação). Token: o de meta_accounts, que não sai do servidor.
+// A chave de serviço só LÊ (conferência pelo próprio servidor): mexer na Meta pede a sessão de alguém.
 // "forcar" (botão Atualizar): true ou a lista de contas a ler de novo, se a guardada passou de 2 min.
 // A leitura guardada e a cota de cada conta: trafego_meta_leituras e trafego_meta_cota (só a service_role).
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import {
-  atualizarLeiturasGuardadas, contaSemPrefixo, ErroGerenciador, lerMetricas, mudarStatus, validarPedidoStatus,
+  atualizarLeiturasGuardadas, atualizarOrcamentoGuardado, contaSemPrefixo, ErroGerenciador, lerMetricas, mudarOrcamento,
+  mudarStatus, validarPedidoOrcamento, validarPedidoStatus,
   type ContaMeta, type CotaGuardada, type Guarda, type LeituraGuardada,
 } from "./handler.ts";
 
@@ -113,20 +115,25 @@ Deno.serve(async (req) => {
       return json(await lerMetricas({ fetch, guarda }, await lerContas(), corpo));
     }
 
-    if (corpo.acao === "status") {
-      // Pausar e ativar é de quem opera o tráfego; a conferência roda com a sessão da pessoa.
-      if (chamador.tipo !== "usuario") return json({ error: "Pausar e ativar pede a sessão de alguém da diretoria ou do tráfego." }, 403);
-      const token = chamador.token;
+    // Pausar, ativar e mudar o orçamento é de quem opera o tráfego; a conferência roda com a sessão da pessoa.
+    const podeOperar = async (): Promise<boolean> => {
+      const sessao = chamador.tipo === "usuario" ? chamador.token : null;
+      if (!sessao) return false;
       const r = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/trafego_pode_operar_meta`, {
         method: "POST",
         headers: {
           apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${sessao}`,
           "Content-Type": "application/json",
         },
         body: "{}",
       });
-      if (!r.ok || (await r.json().catch(() => false)) !== true) {
+      return r.ok && (await r.json().catch(() => false)) === true;
+    };
+
+    if (corpo.acao === "status") {
+      if (chamador.tipo !== "usuario") return json({ error: "Pausar e ativar pede a sessão de alguém da diretoria ou do tráfego." }, 403);
+      if (!(await podeOperar())) {
         return json({ error: "Pausar e ativar na Meta é da diretoria e do gestor de tráfego." }, 403);
       }
 
@@ -150,6 +157,40 @@ Deno.serve(async (req) => {
         return json(feito);
       } catch (e) {
         await registrar({ erro: e instanceof Error ? e.message : String(e) });
+        throw e;
+      }
+    }
+
+    if (corpo.acao === "orcamento") {
+      if (chamador.tipo !== "usuario") return json({ error: "Mudar o orçamento pede a sessão de alguém da diretoria ou do tráfego." }, 403);
+      if (!(await podeOperar())) {
+        return json({ error: "Mudar o orçamento na Meta é da diretoria e do gestor de tráfego." }, 403);
+      }
+
+      const pedido = validarPedidoOrcamento(corpo);
+      const conta = (await lerContas()).find((c) => c.id === pedido.conta);
+      const registrar = (extra: { objeto_nome?: string | null; orcamento_antes?: number | null; orcamento_depois?: number | null; erro?: string | null }) =>
+        admin.from("trafego_meta_acoes").insert({
+          ad_account_id: pedido.conta,
+          nivel: pedido.nivel,
+          objeto_id: pedido.id,
+          acao: "orcamento",
+          orcamento_tipo: pedido.tipo,
+          feito_por: chamador.tipo === "usuario" ? chamador.usuarioId : null,
+          ...extra,
+        });
+      try {
+        const feito = await mudarOrcamento({ fetch }, conta, pedido);
+        await registrar({
+          objeto_nome: feito.nome,
+          orcamento_antes: feito.antes,
+          orcamento_depois: (pedido.tipo === "dia" ? feito.orcamento_dia : feito.orcamento_total) ?? pedido.valor,
+        });
+        await atualizarOrcamentoGuardado(guarda, pedido, feito)
+          .catch((e) => console.log(`[trafego-gerenciador] guarda (orçamento): ${e instanceof Error ? e.message : String(e)}`));
+        return json(feito);
+      } catch (e) {
+        await registrar({ orcamento_depois: pedido.valor, erro: e instanceof Error ? e.message : String(e) });
         throw e;
       }
     }

@@ -1,12 +1,14 @@
 // Tráfego Pago › Campanhas (o Gerenciador dentro do sistema, pedido do diretor de 04/12/2026).
 //
-// Duas ações:
+// Três ações:
 //   - "metricas": campanhas, conjuntos e anúncios de cada conta com os números do período, AO VIVO
 //     da Insights API. Ao vivo, e não de uma tabela somada dia a dia, porque alcance e frequência
 //     não somam: só o pedido do período inteiro bate com o Gerenciador de Anúncios. Vem junto o
 //     período anterior (mesmo tamanho, logo antes) por anúncio, para a tela comparar.
 //   - "status": pausa ou ativa uma campanha, um conjunto ou um anúncio. Antes confere, na própria
 //     Meta, que o objeto é da conta informada (o token de uma conta não mexe em outra).
+//   - "orcamento" (29/12/2026): troca o orçamento diário ou total de uma campanha ou de um conjunto,
+//     com a mesma conferência de conta do "status".
 //
 // Leads do sistema, reuniões e vendas NÃO passam por aqui: vêm da RPC trafego_funil_meta.
 // Este arquivo não importa nada de URL (os testes rodam no vitest); quem liga ao Supabase é o index.
@@ -1065,4 +1067,129 @@ export async function mudarStatus(
   const r3 = await buscar(deps, `${API}/${pedido.id}?fields=status,effective_status`, { headers: auth }, pedido.conta);
   const depois = (await r3.json().catch(() => ({}))) as { status?: string; effective_status?: string };
   return { nome: String(obj.name ?? pedido.id), status: depois.status ?? null, status_efetivo: depois.effective_status ?? null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Orçamento (29/12/2026, diretor: "deixe pra nós poder editar o orçamento aqui por dentro")
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Teto de digitação por item, em reais: um zero a mais viraria R$ 50.000,00 por dia na Meta. Quem precisar de mais
+ * muda no Gerenciador.
+ */
+export const ORCAMENTO_MAX = 50_000;
+
+export type TipoOrcamento = "dia" | "total";
+
+export interface PedidoOrcamento {
+  conta: string;
+  /** Anúncio não tem orçamento: usa o do conjunto ou o da campanha. */
+  nivel: "campanha" | "conjunto";
+  id: string;
+  tipo: TipoOrcamento;
+  /** Em reais, já cortado no centavo. */
+  valor: number;
+}
+
+export function validarPedidoOrcamento(corpo: Record<string, unknown>): PedidoOrcamento {
+  const nivel = corpo.nivel;
+  if (nivel === "anuncio") throw new ErroGerenciador(400, "Anúncio não tem orçamento: ele usa o do conjunto ou o da campanha.");
+  if (nivel !== "campanha" && nivel !== "conjunto") throw new ErroGerenciador(400, "Nível inválido.");
+  const id = String(corpo.id ?? "");
+  if (!/^\d{5,25}$/.test(id)) throw new ErroGerenciador(400, "Id inválido.");
+  const conta = contaSemPrefixo(String(corpo.conta ?? ""));
+  if (!/^\d{5,25}$/.test(conta)) throw new ErroGerenciador(400, "Conta inválida.");
+  const tipo = corpo.tipo;
+  if (tipo !== "dia" && tipo !== "total") throw new ErroGerenciador(400, "Diga se o orçamento é diário ou total.");
+  const bruto = typeof corpo.valor === "number" ? corpo.valor : Number.NaN;
+  const valor = Math.round(bruto * 100) / 100;
+  if (!Number.isFinite(valor) || valor <= 0) throw new ErroGerenciador(400, "Informe um valor maior que zero.");
+  if (valor > ORCAMENTO_MAX) throw new ErroGerenciador(400, "O valor passa de R$ 50.000,00. Confira se não sobrou um zero.");
+  return { conta, nivel, id, tipo, valor };
+}
+
+/** Por que o item não tem o orçamento pedido: ele está no outro nível, ou é do outro tipo. */
+export function textoSemOrcamento(p: Pick<PedidoOrcamento, "nivel" | "tipo">, dia: number | null, total: number | null): string {
+  if (p.tipo === "dia" && total !== null) return "Este item tem orçamento total na Meta, não diário. Clique em Atualizar e tente de novo.";
+  if (p.tipo === "total" && dia !== null) return "Este item tem orçamento diário na Meta, não total. Clique em Atualizar e tente de novo.";
+  return p.nivel === "campanha"
+    ? "Esta campanha não tem orçamento próprio: ele fica nos conjuntos. Mude em cada conjunto."
+    : "Este conjunto usa o orçamento da campanha. Mude na campanha.";
+}
+
+export interface OrcamentoFeito {
+  nome: string;
+  /** O que a Meta tinha antes da troca, em reais. */
+  antes: number | null;
+  orcamento_dia: number | null;
+  orcamento_total: number | null;
+}
+
+/**
+ * Troca o orçamento diário ou total de uma campanha ou conjunto. Como no pausar: confere NA META que o item é da conta
+ * informada, troca só o orçamento do tipo que o item já tem (a Meta não deixa ter os dois, e trocar de diário para
+ * total muda a entrega: isso fica no Gerenciador) e relê o valor que ficou.
+ */
+export async function mudarOrcamento(
+  deps: Dependencias,
+  conta: ContaMeta | undefined,
+  pedido: PedidoOrcamento,
+): Promise<OrcamentoFeito> {
+  if (!conta) throw new ErroGerenciador(404, "Essa conta de anúncios não está cadastrada no sistema.");
+  const auth = { Authorization: `Bearer ${conta.token}` };
+  const r1 = await buscar(deps, `${API}/${pedido.id}?fields=account_id,name,daily_budget,lifetime_budget`, { headers: auth }, pedido.conta);
+  const obj = (await r1.json().catch(() => ({}))) as {
+    account_id?: string; name?: string; daily_budget?: string; lifetime_budget?: string; error?: { message?: string; code?: number };
+  };
+  if (obj.error) throw obj.error.code === 100 ? new ErroGerenciador(404, "A Meta não achou esse item nessa conta.") : erroDaMeta(obj.error, pedido.conta, r1);
+  if (contaSemPrefixo(String(obj.account_id ?? "")) !== pedido.conta) {
+    throw new ErroGerenciador(403, "Esse item não é da conta informada.");
+  }
+  const dia = centavos(obj.daily_budget);
+  const total = centavos(obj.lifetime_budget);
+  const antes = pedido.tipo === "dia" ? dia : total;
+  if (antes === null) throw new ErroGerenciador(409, textoSemOrcamento(pedido, dia, total));
+  const campo = pedido.tipo === "dia" ? "daily_budget" : "lifetime_budget";
+  const r2 = await buscar(deps, `${API}/${pedido.id}`, {
+    method: "POST",
+    headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ [campo]: String(Math.round(pedido.valor * 100)) }).toString(),
+  }, pedido.conta);
+  const res = (await r2.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number; error_user_msg?: string } };
+  if (res.error || res.success === false) throw erroDaMeta(res.error, pedido.conta, r2);
+  const r3 = await buscar(deps, `${API}/${pedido.id}?fields=daily_budget,lifetime_budget`, { headers: auth }, pedido.conta);
+  const depois = (await r3.json().catch(() => ({}))) as { daily_budget?: string; lifetime_budget?: string };
+  // a releitura não trouxe orçamento nenhum: fica o valor pedido, que a Meta já aceitou
+  const releu = depois.daily_budget !== undefined || depois.lifetime_budget !== undefined;
+  return {
+    nome: String(obj.name ?? pedido.id),
+    antes,
+    orcamento_dia: releu ? centavos(depois.daily_budget) : pedido.tipo === "dia" ? pedido.valor : null,
+    orcamento_total: releu ? centavos(depois.lifetime_budget) : pedido.tipo === "total" ? pedido.valor : null,
+  };
+}
+
+/** O orçamento novo na leitura guardada, como a pausa: quem abrir a aba nos próximos 15 min já vê o valor novo. */
+export function aplicarOrcamento(
+  dados: DadosDaConta,
+  id: string,
+  r: Pick<OrcamentoFeito, "orcamento_dia" | "orcamento_total">,
+): DadosDaConta {
+  const trocar = (l: LinhaMeta): LinhaMeta => (l.id === id ? { ...l, orcamento_dia: r.orcamento_dia, orcamento_total: r.orcamento_total } : l);
+  return { campanhas: dados.campanhas.map(trocar), conjuntos: dados.conjuntos.map(trocar), anuncios: dados.anuncios };
+}
+
+/** Aplica o orçamento novo em toda leitura guardada da conta que tem o item. Devolve quantas mudaram. */
+export async function atualizarOrcamentoGuardado(
+  guarda: Guarda,
+  pedido: Pick<PedidoOrcamento, "conta" | "id">,
+  r: Pick<OrcamentoFeito, "orcamento_dia" | "orcamento_total">,
+): Promise<number> {
+  let mudaram = 0;
+  for (const l of await guarda.leiturasDaConta(pedido.conta)) {
+    if (![l.dados.campanhas, l.dados.conjuntos].some((lista) => lista.some((x) => x.id === pedido.id))) continue;
+    await guarda.guardarLeitura({ ...l, dados: aplicarOrcamento(l.dados, pedido.id, r) });
+    mudaram++;
+  }
+  return mudaram;
 }

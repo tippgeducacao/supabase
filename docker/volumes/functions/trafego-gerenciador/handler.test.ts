@@ -4,6 +4,7 @@ import {
   aplicarStatus, atualizarLeiturasGuardadas, dataDaMeta, decidirLeitura, ehFotoDoPerfil, ehLimiteDaMeta, ErroGerenciador, rotuloDaChamada, hojeEmBrasilia, horaDeBrasilia,
   imagensDoCriativo, LIMITE_CHAMADA_MS, lerMetricas, lerUsoDaMeta, mensagemDaMeta, minutosParaVoltar, mudarStatus, numerosDaLinha, paginaMenor, periodoAnterior, periodoAteHoje,
   urlPorIds, validarPedidoStatus, validarPeriodo,
+  aplicarOrcamento, atualizarOrcamentoGuardado, mudarOrcamento, textoSemOrcamento, validarPedidoOrcamento,
   type ContaMeta, type CotaGuardada, type DadosDaConta, type Guarda, type LeituraGuardada, type LinhaMeta,
 } from "./handler";
 
@@ -598,5 +599,66 @@ describe("cota da Meta: pausar pelo sistema muda a leitura guardada", () => {
       if (a1) expect(a1.status_efetivo).toBe("PAUSED");
       expect(l.lido_em).toBe(guardadaHa(3).lido_em);
     }
+  });
+});
+
+describe("orçamento pela aba (29/12/2026, diretor: editar o orçamento aqui por dentro)", () => {
+  const CA = { id: "111222", nome: "CA", token: "tk" };
+  const pedido = { conta: "111222", nivel: "campanha" as const, id: "120211", tipo: "dia" as const, valor: 30 };
+
+  it("valida o pedido: nível, tipo, valor e o teto de digitação", () => {
+    expect(validarPedidoOrcamento({ conta: "act_111222", nivel: "conjunto", id: "120211", tipo: "total", valor: 1500.555 }))
+      .toEqual({ conta: "111222", nivel: "conjunto", id: "120211", tipo: "total", valor: 1500.56 });
+    expect(() => validarPedidoOrcamento({ ...pedido, nivel: "anuncio" })).toThrow(/Anúncio não tem orçamento/);
+    expect(() => validarPedidoOrcamento({ ...pedido, tipo: "semana" })).toThrow(/diário ou total/);
+    expect(() => validarPedidoOrcamento({ ...pedido, valor: 0 })).toThrow(/maior que zero/);
+    expect(() => validarPedidoOrcamento({ ...pedido, valor: "30" })).toThrow(/maior que zero/);
+    expect(() => validarPedidoOrcamento({ ...pedido, valor: 50000.01 })).toThrow(/sobrou um zero/);
+    expect(() => validarPedidoOrcamento({ ...pedido, id: "1/../x" })).toThrow(/Id/);
+  });
+
+  it("troca o diário em centavos e devolve o que a Meta confirmou", async () => {
+    const { f, chamadas } = falsoFetch([
+      [/120211\?fields=account_id/, () => ({ account_id: "111222", name: "LP_LEAD_CURSO", daily_budget: "2500" })],
+      [/120211\?fields=daily_budget,lifetime_budget/, () => ({ daily_budget: "3000" })],
+      [/120211$/, () => ({ success: true })],
+    ]);
+    const r = await mudarOrcamento({ fetch: f }, CA, pedido);
+    expect(r).toEqual({ nome: "LP_LEAD_CURSO", antes: 25, orcamento_dia: 30, orcamento_total: null });
+    const post = chamadas.find((c) => c.init?.method === "POST")!;
+    expect(String(post.init?.body)).toBe("daily_budget=3000");
+  });
+
+  it("confere a conta do item antes de mexer", async () => {
+    const { f, chamadas } = falsoFetch([[/120211\?fields=account_id/, () => ({ account_id: "999999", daily_budget: "2500" })]]);
+    await expect(mudarOrcamento({ fetch: f }, CA, pedido)).rejects.toMatchObject({ status: 403 });
+    expect(chamadas.some((c) => c.init?.method === "POST")).toBe(false);
+  });
+
+  it("item sem o orçamento pedido não muda nada e diz onde está o orçamento", async () => {
+    const { f, chamadas } = falsoFetch([[/120211\?fields=account_id/, () => ({ account_id: "111222", name: "x" })]]);
+    await expect(mudarOrcamento({ fetch: f }, CA, pedido)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/fica nos conjuntos/) });
+    expect(chamadas.some((c) => c.init?.method === "POST")).toBe(false);
+    expect(textoSemOrcamento({ nivel: "conjunto", tipo: "dia" }, null, null)).toMatch(/orçamento da campanha/);
+    expect(textoSemOrcamento({ nivel: "campanha", tipo: "dia" }, null, 900)).toMatch(/total na Meta, não diário/);
+    expect(textoSemOrcamento({ nivel: "campanha", tipo: "total" }, 50, null)).toMatch(/diário na Meta, não total/);
+  });
+
+  it("recusa da Meta (valor abaixo do mínimo) chega com a mensagem dela", async () => {
+    const { f } = falsoFetch([
+      [/120211\?fields=account_id/, () => ({ account_id: "111222", name: "x", daily_budget: "2500" })],
+      [/120211$/, () => ({ error: { code: 100, error_subcode: 1885272, message: "Invalid parameter", error_user_msg: "O orçamento precisa ser de pelo menos R$ 5,61." } })],
+    ]);
+    await expect(mudarOrcamento({ fetch: f }, CA, { ...pedido, valor: 1 })).rejects.toThrow(/pelo menos R\$ 5,61/);
+  });
+
+  it("a leitura guardada ganha o valor novo, só no item", async () => {
+    const d = aplicarOrcamento(DADOS, "c1", { orcamento_dia: 80, orcamento_total: null });
+    expect(d.campanhas[0]).toMatchObject({ orcamento_dia: 80, orcamento_total: null });
+    expect(d.conjuntos).toEqual(DADOS.conjuntos);
+    const { guarda, leituras } = guardaNaMemoria({ leituras: [guardadaHa(3)] });
+    expect(await atualizarOrcamentoGuardado(guarda, { conta: "111", id: "c1" }, { orcamento_dia: 80, orcamento_total: null })).toBe(1);
+    expect([...leituras.values()][0].dados.campanhas[0].orcamento_dia).toBe(80);
+    expect(await atualizarOrcamentoGuardado(guarda, { conta: "111", id: "nao-existe" }, { orcamento_dia: 1, orcamento_total: null })).toBe(0);
   });
 });
