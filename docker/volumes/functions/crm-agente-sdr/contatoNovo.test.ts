@@ -4,7 +4,7 @@ vi.stubGlobal('Deno', { env: { get: () => '' } });
 
 import { comAvisoDeContatoNovo, contatoNovo, conversaDoContato } from './contatoNovo';
 import { comData, gravadaEm, sanitizarHistorico, type Msg } from './historico';
-import { LINHA_NAO_SEM_DATA, voltaPorEtapa } from './promptPorEtapa';
+import { LINHA_NAO_SEM_DATA, MOMENTO_SEM_CONVITE, voltaPorEtapa } from './promptPorEtapa';
 
 const em = (quando: string, role: 'user' | 'assistant', content: Msg['content']): Msg => comData({ role, content }, quando);
 const resultado = (saida: object): Msg['content'] => [{ type: 'tool_result', tool_use_id: 't1', content: JSON.stringify(saida) }];
@@ -63,6 +63,17 @@ describe('contato novo (29/12/2026)', () => {
     const formacao = (h: Msg[]) => { const m = sanitizarHistorico(h); return voltaPorEtapa(m, { ...escola, contatoAtual: conversaDoContato(h, m, contatoNovo(h)) }).leitura.formacao; };
     expect(formacao(antes({ output: 'REPROVADO_PRAZO', compativel: false }))).toBe('pendente');
     expect(formacao(antes({ output: 'APROVADO', compativel: true }))).toBe('aprovada');
+  });
+  it('mensagem gravada fora de ordem no começo não traz as antigas para o contato de agora', () => {
+    const h = [em('2026-12-29T00:07:00.000Z', 'assistant', 'Memória limpa.'), ...caso7776()];
+    expect(contatoNovo(h)).toEqual({ inicio: 4, volta: 5, dias: 160 });
+  });
+  it('"Ainda não" à pergunta da formação não chega à IA como recusa', () => {
+    const h: Msg[] = [{ role: 'assistant', content: 'Me conta uma coisa: você já é formado(a)?' }, { role: 'user', content: 'Ainda não' }];
+    const v = voltaPorEtapa(h, { ...escola, momento: 'sem_convite', perguntaQuandoSeForma: true });
+    expect(v.bloco).toContain(LINHA_NAO_SEM_DATA);
+    expect(v.bloco).not.toContain(MOMENTO_SEM_CONVITE);
+    expect(voltaPorEtapa(h, { ...escola, leadDaEscola: false, momento: 'sem_convite', perguntaQuandoSeForma: true }).bloco).toContain(MOMENTO_SEM_CONVITE);
   });
   it('sem a chave, o texto da Escola continua o de antes', () => {
     const v = voltaPorEtapa([{ role: 'user', content: 'Ainda não' }], escola);

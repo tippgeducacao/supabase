@@ -42,7 +42,10 @@ export function contatoNovo(historico: readonly Msg[]): ContatoNovo | null {
   });
   if (!ultimo) return null;
   const { volta, quando, dias } = ultimo as { volta: number; quando: number; dias: number };
-  const inicio = historico.findIndex((m, i) => i <= volta && (gravadaEm(m) ?? 0) > quando - DIAS_DO_CONTATO * DIA_MS);
+  // Logo depois da última mensagem antiga, e não a partir da primeira recente: uma mensagem gravada fora de ordem no
+  // começo da conversa trazia as antigas de volta (visto no teste de 29/12/2026).
+  let inicio = volta;
+  while (inicio > 0 && (gravadaEm(historico[inicio - 1]) ?? 0) > quando - DIAS_DO_CONTATO * DIA_MS) inicio--;
   return { inicio, volta, dias };
 }
 

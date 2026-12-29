@@ -411,7 +411,11 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
   const qualificarAntes: QualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente'
     && (d.fluxoDoLink ? 'link' : 'portfolio');
-  const blocoAtual = blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada');
+  // Na qualificação do link não há convite a segurar (ele só entra com a formação aprovada), e o texto do momento dizia
+  // "ele recusou, adiou ou disse que agora não é a hora" a quem só respondeu "ainda não" a "já é formado(a)?": a leitura
+  // `cabe_convite_agora` é false para todo estudante. A IA obedecia e se despedia sem perguntar a data (29/12/2026).
+  const momento = d.perguntaQuandoSeForma && qualificarAntes === 'link' ? null : d.momento ?? null;
+  const blocoAtual = blocoDaEtapa(leitura.etapa, d.cursoComArtigo, momento, qualificarAntes, leitura.formacao === 'aprovada');
   const blocoDoFluxo = d.fluxoContinuo ? blocoAtual : blocoAtual.replace(BLOCO_QUALIFICACAO_DO_LINK, () => BLOCO_DO_LINK_ANTES);
   const bloco = d.perguntaQuandoSeForma ? blocoDoFluxo.replace(LINHA_AINDA_ESTUDA, () => LINHA_NAO_SEM_DATA) : blocoDoFluxo;
   return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco, checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes, d.conclusaoDita === true) };
