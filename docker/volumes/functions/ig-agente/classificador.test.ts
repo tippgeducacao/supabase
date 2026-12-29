@@ -107,3 +107,27 @@ describe('classificar: Luna 5.6 primeiro', () => {
     expect(r.erro).toContain('Claude: MODELO_TEMPO_ESGOTADO');
   });
 });
+
+describe('pergunta da área (chave pergunta_area)', () => {
+  it('desligada: o pedido ao modelo não fala da área', async () => {
+    m.chamar.mockResolvedValue(formulario(ACEITA));
+    await mod.classificar('pergunta_interesse', [], ['quero']);
+    const pedido = m.chamar.mock.calls[0][0];
+    expect(pedido.tools).toEqual([mod.TOOL_CLASSIFICAR]);
+    expect(JSON.stringify(pedido)).not.toContain('area_pos');
+  });
+
+  it('ligada: formulário e pergunta da área, e a resposta volta normalizada', async () => {
+    m.chamar.mockResolvedValue(formulario({ ...ACEITA, area_pos: 'producao_animal', interesse_pos: ' reprodução de bovinos ' }));
+    const r = await mod.classificar('pergunta_interesse', [], ['bovinos'], true);
+    const pedido = m.chamar.mock.calls[0][0];
+    expect(pedido.tools).toEqual([mod.TOOL_CLASSIFICAR_COM_AREA]);
+    expect(pedido.messages[0].content).toContain('perguntou qual área de PÓS');
+    expect(r.classificacao).toMatchObject({ intencao: 'aceita', area: null, area_pos: 'producao_animal', interesse_pos: 'reprodução de bovinos' });
+  });
+
+  it('área fora da lista não passa', () => {
+    expect(mod.normalizarClassificacao({ ...ACEITA, area_pos: 'equinos' })).not.toHaveProperty('area_pos');
+    expect(mod.normalizarClassificacao({ ...ACEITA, area_pos: 'toString' })).not.toHaveProperty('area_pos');
+  });
+});

@@ -56,6 +56,8 @@ export type Cenario = {
   estadoInicial: EstadoRoteiro;
   turnos: string[][];
   esperado: Esperado | null;
+  /** Ensaia o roteiro com a chave `pergunta_area` ligada. */
+  perguntaArea?: boolean;
 };
 
 export type TurnoSimulado = {
@@ -146,6 +148,7 @@ export function validarCenario(body: unknown): { cenario: Cenario } | { erro: st
       estadoInicial,
       turnos,
       esperado,
+      ...(b.pergunta_area === true ? { perguntaArea: true } : {}),
     },
   };
 }
@@ -178,7 +181,7 @@ export async function executarCenario(cenario: Cenario, pensar: Pensar = pensarR
     }
     const t0 = Date.now();
     const { historico, novas } = separarNovas(linhas, respondidoAte, null);
-    const r = await pensar({ estado, historico, novas, nomePerfil: cenario.nomePerfil });
+    const r = await pensar({ estado, historico, novas, nomePerfil: cenario.nomePerfil, ...(cenario.perguntaArea ? { perguntaArea: true } : {}) });
     for (const balao of r.baloes) linhas.push({ direcao: "outbound", tipo: "text", conteudo: balao, created_at: carimbo() });
     respondidoAte = ultimoInbound;
     if (r.whatsapp) whatsapp = r.whatsapp;

@@ -19,6 +19,9 @@ export type EstadoRoteiro = {
   area: string | null;
   dataFormacao: string | null;
   telefone: string | null;
+  /** Só com a chave `pergunta_area`. */
+  areaPos?: string | null;
+  interessePos?: string | null;
 };
 
 export const ESTADO_INICIAL: EstadoRoteiro = {
@@ -87,6 +90,8 @@ export function estadoDepois(antes: EstadoRoteiro, passo: Passo): EstadoRoteiro 
     area: passo.area ?? antes.area,
     dataFormacao: passo.dataFormacao ?? antes.dataFormacao,
     telefone: passo.telefone ?? antes.telefone,
+    ...(passo.areaPos ?? antes.areaPos ? { areaPos: passo.areaPos ?? antes.areaPos } : {}),
+    ...(passo.interessePos ?? antes.interessePos ? { interessePos: passo.interessePos ?? antes.interessePos } : {}),
   };
 }
 
@@ -99,6 +104,8 @@ export async function pensarRodada(entrada: {
   linkWhatsapp?: string;
   /** A leva só tem mídia sem texto (`separarNovas`). */
   semFala?: boolean;
+  /** Chave `pergunta_area` ligada para esta pessoa. */
+  perguntaArea?: boolean;
 }): Promise<ResultadoRodada> {
   const { estado, historico, novas } = entrada;
   // Mídia sem texto no meio do roteiro não é resposta (12/11/2026): a IA fica calada, a
@@ -119,7 +126,7 @@ export async function pensarRodada(entrada: {
       calada: "midia_sem_texto",
     };
   }
-  const resultado = await classificar(estado.etapa, historico, novas);
+  const resultado = await classificar(estado.etapa, historico, novas, ...(entrada.perguntaArea ? [true] : []));
   const passo = decidirPasso(estado.etapa, resultado.classificacao, {
     nomePerfil: entrada.nomePerfil,
     textoNovo: novas.join("\n"),
@@ -128,6 +135,7 @@ export async function pensarRodada(entrada: {
     areaSalva: estado.area,
     dataSalva: estado.dataFormacao,
     linkWhatsapp: entrada.linkWhatsapp,
+    perguntaArea: entrada.perguntaArea === true,
   });
   return {
     ...resultado,

@@ -23,6 +23,7 @@
 // Módulo puro (sem banco, sem rede): cada passagem tem teste em fluxo.test.ts.
 import { avaliarConclusao, limiteFormatura } from "../crm-agente-sdr/elegibilidadeFormatura.ts";
 import { IG_WA_NUMERO_EXIBIDO, linkDoWhatsapp } from "../_shared/igWhatsapp.ts";
+import type { AreaDaPos } from "../_shared/areaDaPos.ts";
 import { campanhaEscola } from "../crm-agente-sdr/escolaGratuita.ts";
 
 // UTM no padrão de src/lib/marketing/utmPadrao.ts: direct do @ppgvet_oficial (o único com a IA), lugar = dm.
@@ -68,6 +69,10 @@ export type Classificacao = {
    * (Gustavo, 28/09/2026). Validada em `normalizarClassificacao` (pergunta curta, sem link).
    */
   confirmar_conclusao?: string | null;
+  /** Área das PÓS que a pessoa quer conhecer (chave `pergunta_area`); `area` continua sendo a graduação. */
+  area_pos?: AreaDaPos | null;
+  /** O que ela disse querer, nas palavras dela ("cannabis", "reprodução de bovinos"). */
+  interesse_pos?: string | null;
 };
 
 /** "Não deu para entender nada": o que vale quando ninguém classificou. */
@@ -96,6 +101,8 @@ export type ContextoFluxo = {
   dataSalva?: string | null;
   /** Link do WhatsApp do recibo (wa.me), montado do cadastro da conta. */
   linkWhatsapp?: string;
+  /** Chave `pergunta_area`: a pergunta de interesse vira a pergunta da área. */
+  perguntaArea?: boolean;
 };
 
 export type Passo = {
@@ -104,6 +111,8 @@ export type Passo = {
   tentativas: number;
   situacao?: "formado" | "estudante";
   area?: string | null;
+  areaPos?: AreaDaPos;
+  interessePos?: string;
   /** Data prevista de formação, AAAA-MM-DD (último dia do mês citado). */
   dataFormacao?: string;
   /** Canônico: 55 + DDD + número. */
@@ -150,6 +159,10 @@ export const TEXTOS = {
   reperguntarDataFormacao: "Só pra eu anotar certinho: em que mês e ano você se forma?",
   perguntaInteresse:
     "Você tem interesse em conhecer as nossas pós-graduações? Te encaminho o nosso portfólio pra você olhar com calma?",
+  // Chave `pergunta_area` (30/12/2026): no lugar da de cima, com o mesmo número de perguntas. A resposta já diz o grupo do
+  // lead na cadência do 1.1, que do Dia 9 em diante fala da pós ou da área.
+  perguntaArea:
+    "Te encaminho o nosso portfólio pra você olhar com calma! Qual área você quer conhecer melhor: pequenos animais e saúde, produção animal e agro, ou liderança e gestão?",
   pedirWhatsapp:
     "Não consigo encaminhar o PDF pelo Insta. Me passa seu WhatsApp com DDD que te mando por lá?",
   telefoneInvalido: "Acho que faltou algum número 🤔 Me manda seu WhatsApp com DDD?",
@@ -295,8 +308,19 @@ function depoisDoCurso(
   };
 }
 
+/** Com a chave ligada: a pergunta de interesse sai como a da área, e o que a pessoa disse vai junto do passo. */
+function comArea(passo: Passo, c: Classificacao, ctx: ContextoFluxo): Passo {
+  if (!ctx.perguntaArea) return passo;
+  return {
+    ...passo,
+    mensagens: passo.mensagens.map((m) => (m === TEXTOS.perguntaInteresse ? TEXTOS.perguntaArea : m)),
+    ...(c.area_pos ? { areaPos: c.area_pos } : {}),
+    ...(c.interesse_pos ? { interessePos: c.interesse_pos } : {}),
+  };
+}
+
 export function decidirPasso(etapa: EtapaFluxo, c: Classificacao, ctx: ContextoFluxo): Passo {
-  const passo = decidirPassoSemApresentacao(etapa, c, ctx);
+  const passo = comArea(decidirPassoSemApresentacao(etapa, c, ctx), c, ctx);
   // Primeira resposta da IA (respondendo o "Oii, tudo bem?" do ManyChat): a Flávia se
   // apresenta antes de qualquer coisa — menos na despedida de quem não quer papo.
   if (etapa === "boas_vindas" && passo.proximaEtapa !== "encerrada" && passo.mensagens.length) {
@@ -337,7 +361,9 @@ function decidirPassoSemApresentacao(etapa: EtapaFluxo, c: Classificacao, ctx: C
     // Já mandou o número junto do "quero": captura na hora.
     const telefone = telefoneDe(c, ctx);
     if (telefone && c.intencao !== "recusa") return capturou(telefone, ctx.linkWhatsapp);
-    if (c.intencao === "aceita") {
+    // Dizer a área ou um tema também é querer: não repete a pergunta por não ter ouvido um "sim".
+    const disseArea = ctx.perguntaArea === true && Boolean(c.area_pos || c.interesse_pos) && c.intencao === "outro";
+    if (c.intencao === "aceita" || disseArea) {
       return { mensagens: [TEXTOS.pedirWhatsapp], proximaEtapa: "pergunta_whatsapp", tentativas: 0 };
     }
     if (c.intencao === "recusa") {

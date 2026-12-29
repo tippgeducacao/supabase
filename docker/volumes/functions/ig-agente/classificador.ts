@@ -10,6 +10,7 @@
 // o CLAUDE (AGENTE_SDR_MODEL) responde no lugar — mesma regra do piloto.
 import { chamarAnthropic, type ProvedorIA, provedorOpenai } from "../crm-agente-sdr/agente.ts";
 import { CLASSIFICACAO_NEUTRA, type Classificacao, type EtapaFluxo, type Intencao, type Situacao } from "./fluxo.ts";
+import { lerAreaDaPos } from "../_shared/areaDaPos.ts";
 import type { TurnoHistorico } from "./historico.ts";
 
 const MODELO_CLAUDE = Deno.env.get("AGENTE_SDR_MODEL") ?? "claude-sonnet-5";
@@ -99,6 +100,33 @@ export const TOOL_CLASSIFICAR = {
   },
 } as const;
 
+// Chave `pergunta_area` (30/12/2026). Fora dela o pedido ao modelo é, byte a byte, o de sempre.
+const PERGUNTOU_A_AREA =
+  "A IA ofereceu o portfólio e perguntou qual área de PÓS a pessoa quer conhecer: pequenos animais e saúde, produção animal e agro, ou liderança e gestão. Dizer uma área, um tema ou uma pós, ou responder \"todas\", \"qualquer uma\", \"quero\", \"pode mandar\" = aceita.";
+
+const INSTRUCOES_DA_AREA = [
+  "",
+  "area_pos: a área das PÓS-GRADUAÇÕES que a pessoa quer conhecer. Não confunda com `area`, que é a graduação: \"sou vet\" não diz a área da pós (null).",
+  "- pequenos_animais: cães, gatos, silvestres, clínica pet, cannabis medicinal, fitoterapia, medicina integrativa, comportamento de pets, saúde única, zoonoses, saúde pública.",
+  "- producao_animal: bovinos, leite, corte, suínos, aves, ovos, peixes, bem-estar na produção, qualidade e inspeção de alimentos, indústria de alimentos.",
+  "- lideranca: gestão, liderança, pessoas, vendas, marketing, cooperativas, crédito rural, inteligência artificial no agro.",
+  "- null: não disse, disse mais de uma área, disse todas, ou é um tema fora dessas três (ex.: equinos).",
+  "interesse_pos: o tema ou a pós que ela disse querer, com as palavras dela, em até 80 caracteres (\"cannabis\", \"reprodução de bovinos\"). Só o nome da área, ou nada = null.",
+].join("\n");
+
+export const TOOL_CLASSIFICAR_COM_AREA = {
+  ...TOOL_CLASSIFICAR,
+  input_schema: {
+    ...TOOL_CLASSIFICAR.input_schema,
+    properties: {
+      ...TOOL_CLASSIFICAR.input_schema.properties,
+      area_pos: { type: ["string", "null"], enum: ["pequenos_animais", "producao_animal", "lideranca", null] },
+      interesse_pos: { type: ["string", "null"] },
+    },
+    required: [...TOOL_CLASSIFICAR.input_schema.required, "area_pos", "interesse_pos"],
+  },
+} as const;
+
 // Mora em fluxo.ts (módulo puro) desde 12/11/2026: a rodada calada de rodada.ts também usa.
 export { CLASSIFICACAO_NEUTRA };
 
@@ -123,6 +151,8 @@ export function normalizarClassificacao(bruto: unknown): Classificacao {
     conclusao: texto(b.conclusao, 20),
     resposta_pergunta: intencao === "pergunta" ? texto(b.resposta_pergunta, 400) : null,
     confirmar_conclusao: perguntaDeConfirmacao(b.confirmar_conclusao),
+    ...(lerAreaDaPos(b.area_pos) ? { area_pos: lerAreaDaPos(b.area_pos) } : {}),
+    ...(texto(b.interesse_pos, 80) ? { interesse_pos: texto(b.interesse_pos, 80) } : {}),
   };
 }
 
@@ -139,7 +169,7 @@ export function perguntaDeConfirmacao(v: unknown): string | null {
   return s;
 }
 
-function montarPedido(etapa: EtapaFluxo, historico: TurnoHistorico[], novas: string[]) {
+function montarPedido(etapa: EtapaFluxo, historico: TurnoHistorico[], novas: string[], perguntaArea: boolean) {
   const conversa = historico.slice(-10)
     .map((t) => `${t.role === "user" ? "PESSOA" : "PPGVET"}: ${t.text}`)
     .join("\n");
@@ -147,7 +177,7 @@ function montarPedido(etapa: EtapaFluxo, historico: TurnoHistorico[], novas: str
   const hoje = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10).split("-").reverse().join("/");
   return [
     `Hoje é ${hoje}.`,
-    `Onde a conversa está: ${O_QUE_A_IA_ACABOU_DE_PERGUNTAR[etapa]}`,
+    `Onde a conversa está: ${perguntaArea && etapa === "pergunta_interesse" ? PERGUNTOU_A_AREA : O_QUE_A_IA_ACABOU_DE_PERGUNTAR[etapa]}`,
     "",
     "Conversa até aqui:",
     conversa || "(nada antes)",
@@ -174,17 +204,19 @@ export async function classificar(
   etapa: EtapaFluxo,
   historico: TurnoHistorico[],
   novas: string[],
+  perguntaArea = false,
 ): Promise<ResultadoClassificacao> {
+  const ferramenta = perguntaArea ? TOOL_CLASSIFICAR_COM_AREA : TOOL_CLASSIFICAR;
   const pedido = {
     model: MODELO_CLAUDE, // no caminho da Luna, o tradutor troca pelo modelo do provedor
     max_tokens: 500,
     // disabled EXPLÍCITO: no Sonnet 5, omitir liga o thinking adaptativo; na Luna vira
     // reasoning.effort = "none" (paraPedidoOpenai) — classificar não precisa raciocinar.
     thinking: { type: "disabled" },
-    system: INSTRUCOES,
-    tools: [TOOL_CLASSIFICAR],
+    system: perguntaArea ? `${INSTRUCOES}\n${INSTRUCOES_DA_AREA}` : INSTRUCOES,
+    tools: [ferramenta],
     tool_choice: { type: "tool", name: TOOL_CLASSIFICAR.name, disable_parallel_tool_use: true },
-    messages: [{ role: "user", content: montarPedido(etapa, historico, novas) }],
+    messages: [{ role: "user", content: montarPedido(etapa, historico, novas, perguntaArea) }],
   };
   const luna = provedorOpenai();
   const tentativas: { nome: string; provedor: ProvedorIA | null; prazo: number }[] = [

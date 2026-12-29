@@ -44,6 +44,7 @@ import {
 import { montarRetornoInformacoes } from './envioMateriais.ts';
 import { consultarCatalogo } from './catalogoCursos.ts';
 import { marcarSegmentoDaPosEscolhida, portfolioJaEnviado } from './indicacaoPortfolio.ts';
+import { marcarPosNoCard } from './posNoCard.ts';
 import { janelaDoPeriodo, periodoDe } from './periodosDaAgenda.ts';
 import { agendaDaEquipe, janelaDeAgora, querAgora, textoDeAgora } from './ligacaoViraReuniao.ts';
 import { CHAVE_CATALOGO_PELO_ASSUNTO, CHAVE_CATALOGO_POR_PALAVRAS } from './catalogoPorPalavras.ts';
@@ -1687,6 +1688,17 @@ export function bloqueioProximaTurmaDeEstudante(id: string, soInformar = false) 
 
 // ── dispatcher ──────────────────────────────────────────────────────────────
 export async function executarTool(
+  supabase: any,
+  toolUse: { id: string; name: string; input: any },
+  ctx: CtxConversa,
+  opcoes: { comDados?: boolean } = {},
+): Promise<Record<string, unknown>> {
+  const saida = await executarToolSemMarca(supabase, toolUse, ctx, opcoes);
+  await marcarPosNoCard(supabase, ctx, toolUse.name, toolUse.input, saida); // posNoCard.ts: a cadência lê a pós do card
+  return saida;
+}
+
+async function executarToolSemMarca(
   supabase: any,
   toolUse: { id: string; name: string; input: any },
   ctx: CtxConversa,

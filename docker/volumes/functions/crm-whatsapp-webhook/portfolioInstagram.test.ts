@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ehRecusaDoRecibo, IG_AVISO_FORA_DO_PRAZO, IG_WA_ACCOUNT_ID } from '../_shared/igWhatsapp';
+import { ehRecusaDoRecibo, IG_AVISO_FORA_DO_PRAZO, IG_WA_ACCOUNT_ID, IG_WA_ACCOUNT_ID_VENDEDORES } from '../_shared/igWhatsapp';
 import { jidsDoLead, prepararPortfolioInstagram } from './portfolioInstagram';
 
 // Banco simulado: só o que o módulo toca (a RPC, a memória do agente e a devolução).
 const URL_DO_PORTFOLIO = 'https://exemplo.test/portfolio.pdf';
+let ditoNoDirect: Record<string, unknown> = {};
 function banco(pendencia: Record<string, unknown> | null, erroRpc: string | null = null, jaNoAgente = false) {
   const escritas: { tabela: string; op: string; payload: any; filtros: Record<string, unknown> }[] = [];
   const admin = {
@@ -18,7 +19,7 @@ function banco(pendencia: Record<string, unknown> | null, erroRpc: string | null
       q.limit = () => q;
       q.order = () => q;
       q.maybeSingle = async () => ({
-        data: tabela === 'leads' ? { nome: 'Jucileia Sousa' } : tabela === 'ig_conversa_ia' ? { area: 'agronomia' }
+        data: tabela === 'leads' ? { nome: 'Jucileia Sousa' } : tabela === 'ig_conversa_ia' ? { area: 'agronomia', ...ditoNoDirect }
           : tabela === 'crm_materiais_pos' ? { url: URL_DO_PORTFOLIO } : null,
         error: null,
       });
@@ -48,6 +49,12 @@ describe('recibo pelo número dos SDRs (03/11/2026)', () => {
 
   it('o recibo sai pelo PPG Educação (SDRs)', () => {
     expect(IG_WA_ACCOUNT_ID).toBe('ec23b8dc-1261-4809-b709-95d71b1c93f1');
+  });
+
+  it('quem recebeu o recibo pelo número dos vendedores ganha o PDF ao responder nele', async () => {
+    const { admin } = banco(PEND);
+    await (await prepararPortfolioInstagram(admin, entrada(enviar, { accountId: IG_WA_ACCOUNT_ID_VENDEDORES })));
+    expect(enviar).toHaveBeenCalledWith(expect.objectContaining({ wa_account_id: IG_WA_ACCOUNT_ID_VENDEDORES, tipo: 'document' }));
   });
 
   it('quem recebeu o recibo pelo número antigo ainda ganha o PDF ao responder nele', async () => {
@@ -195,5 +202,29 @@ describe('portfólio do Instagram: a 1ª resposta no WhatsApp leva o PDF', () =>
     const { admin } = banco(PEND, 'banco fora');
     expect(await prepararPortfolioInstagram(admin, entrada(enviar))).toBeNull();
     expect(enviar).not.toHaveBeenCalled();
+  });
+});
+
+describe('área dita no direct (30/12/2026)', () => {
+  const nota = async (dito: Record<string, unknown>, pend: Record<string, unknown> = PEND) => {
+    ditoNoDirect = dito;
+    try {
+      const { admin, escritas } = banco(pend);
+      await (await prepararPortfolioInstagram(admin, entrada(enviar)));
+      return String(escritas[0].payload.conversation_history.content);
+    } finally { ditoNoDirect = {}; }
+  };
+
+  it('a IA do WhatsApp recebe a área e pergunta a pós', async () => {
+    expect(await nota({ area_pos: 'lideranca', interesse_pos: null })).toContain('Liderança e Gestão');
+  });
+
+  it('sem área, a nota é a de sempre', async () => {
+    expect(await nota({})).toBe(await nota({ area_pos: null, interesse_pos: null }));
+    expect(await nota({})).not.toContain('Não pergunte de novo a área');
+  });
+
+  it('estudante longe da formatura: não pergunta pós', async () => {
+    expect(await nota({ area_pos: 'lideranca' }, { ...PEND, situacao: 'estudante', data_formacao: '2029-12-31' })).not.toContain('Liderança e Gestão');
   });
 });

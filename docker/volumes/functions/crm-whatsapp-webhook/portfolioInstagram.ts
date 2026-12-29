@@ -24,6 +24,7 @@ import {
   mesesAteFormatura,
   notaParaOAgente,
 } from "../_shared/igWhatsapp.ts";
+import { notaDaArea } from "../_shared/areaDaPos.ts";
 import { urlDoPortfolio } from "../_shared/materialPortfolio.ts";
 
 export type Pendencia = {
@@ -119,11 +120,15 @@ export async function prepararPortfolioInstagram(admin: any, e: Entrada): Promis
   // A graduação que a pessoa disse no direct vai na nota (o João não precisa perguntar de novo).
   const { data: conversaIg } = await admin.from("ig_conversa_ia").select("area")
     .eq("conta_id", pend.conta_id).eq("igsid", pend.igsid).maybeSingle();
+  // Consulta à parte: sem as colunas (ou com erro), a nota é a de sempre.
+  const { data: dito } = await admin.from("ig_conversa_ia").select("area_pos, interesse_pos")
+    .eq("conta_id", pend.conta_id).eq("igsid", pend.igsid).maybeSingle();
   const { error: erroNota } = await admin.from("cliente_ppg_mensagens_sdr").insert({
     remotejid: e.remotejid,
     conversation_history: {
       role: "assistant",
-      content: notaParaOAgente(pend.situacao, pend.data_formacao, new Date(), conversaIg?.area ?? null),
+      content: notaParaOAgente(pend.situacao, pend.data_formacao, new Date(), conversaIg?.area ?? null)
+        + (mesesAteFormatura(pend.situacao, pend.data_formacao) == null ? notaDaArea(dito?.area_pos, dito?.interesse_pos) : ""),
     },
     timestamp: antes,
   });

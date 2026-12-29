@@ -384,3 +384,35 @@ describe('extrairTelefoneBR', () => {
     expect(extrairTelefoneBR(texto)).toBe(esperado);
   });
 });
+
+describe('pergunta da área (chave pergunta_area, 30/12/2026)', () => {
+  const comArea = (etapa: EtapaFluxo, c: Partial<Classificacao>, x: Parameters<typeof ctx>[0] = {}) =>
+    decidirPasso(etapa, cls(c), { ...ctx(x), perguntaArea: true });
+
+  it('formado: a pergunta de interesse sai como a da área, sem pergunta a mais', () => {
+    const c = { situacao: 'formado', area: 'zootecnia' } as const;
+    const antes = passo('pergunta_formacao', c, { textoNovo: 'sou zootecnista' });
+    const depois = comArea('pergunta_formacao', c, { textoNovo: 'sou zootecnista' });
+    expect(depois.proximaEtapa).toBe(antes.proximaEtapa);
+    expect(depois.mensagens).toEqual(antes.mensagens.map((m) => (m === TEXTOS.perguntaInteresse ? TEXTOS.perguntaArea : m)));
+    expect(depois.mensagens).toContain(TEXTOS.perguntaArea);
+  });
+
+  it('dizer a área ou o tema já pede o WhatsApp e leva o que ela disse', () => {
+    expect(comArea('pergunta_interesse', { intencao: 'outro', area_pos: 'pequenos_animais', interesse_pos: 'cannabis' }))
+      .toMatchObject({ mensagens: [TEXTOS.pedirWhatsapp], proximaEtapa: 'pergunta_whatsapp', areaPos: 'pequenos_animais', interessePos: 'cannabis' });
+    const todas = comArea('pergunta_interesse', { intencao: 'aceita' });
+    expect(todas.proximaEtapa).toBe('pergunta_whatsapp');
+    expect(todas).not.toHaveProperty('areaPos');
+  });
+
+  it('recusa continua recusa, mesmo citando um tema', () => {
+    const c = { intencao: 'recusa', interesse_pos: 'cannabis' } as const;
+    expect(comArea('pergunta_interesse', c).mensagens).toEqual(passo('pergunta_interesse', c).mensagens);
+  });
+
+  it('desligada: nada muda, nem que o classificador mande a área', () => {
+    const p = passo('pergunta_interesse', { intencao: 'outro', area_pos: 'lideranca', interesse_pos: 'gestão' });
+    expect(p).toEqual(passo('pergunta_interesse', { intencao: 'outro' }));
+  });
+});
