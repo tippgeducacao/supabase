@@ -81,6 +81,8 @@ beforeEach(() => {
         if (tabela === "email_templates") return { data: { id: "tpl-1", uso: usoModelo, ativo: true, assunto: "Curso", corpo_html: corpoModelo, corpo_texto: "Olá", remetente_id: "rem-1" }, error: null };
         if (tabela === "email_remetentes" && filtros.id === REM_NOVO) return { data: { id: REM_NOVO, provider: "resend", ativo: false,
           dominio_verificado: true, nome_remetente: "Mais Rúmen | PPGVET", email_completo: "maisrumen@news.exemplo.com", reply_to_email: "contato@exemplo.com" } };
+        if (tabela === "email_remetentes" && filtros.email_completo) return { data: { id: "rem-no-lugar", provider: "resend", ativo: false,
+          dominio_verificado: true, nome_remetente: "PPGVET", email_completo: filtros.email_completo, reply_to_email: "contato@exemplo.com" } };
         if (tabela === "email_remetentes") return { data: { id: filtros.id, provider, ativo: true, dominio_verificado: true,
           nome_remetente: "PPG", email_completo: deRemetente, reply_to_email: "secretaria@exemplo.com" } };
         if (tabela === "email_supressoes") return { data: suprimido };
@@ -398,28 +400,36 @@ describe("um modelo por endereço por dia nos envios automáticos (24/12/2026)",
   });
 });
 
-describe("Apple pelo domínio na Spamhaus (28/12/2026)", () => {
+describe("domínio antigo parado (29/12/2026)", () => {
   const FLUXO = "33333333-3333-4333-8333-333333333333";
-  const pedido = () => requisicao({ contexto_tipo: "fluxo", contexto_id: FLUXO, remetente_id: REM_ANTIGO,
-    destinatario_email: "ana@icloud.com", idempotencia_key: `crm-fluxo-email/v1:${FLUXO}:exec-1:1` });
-  beforeEach(() => { deRemetente = "contato@email.ppgeducacao.com"; });
+  const pedido = (extra = {}) => requisicao({ contexto_tipo: "fluxo", contexto_id: FLUXO, remetente_id: REM_ANTIGO,
+    idempotencia_key: `crm-fluxo-email/v1:${FLUXO}:exec-1:1`, ...extra });
+  const de = () => JSON.parse(fetcher.mock.calls[0][1]!.body as string).from;
 
-  it("marketing: não envia, com motivo próprio, e não suprime o endereço", async () => {
-    expect(await (await atender(pedido())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "apple_recusa_dominio" });
-    expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
-    expect(upserts.map(([t]) => t)).not.toContain("email_supressoes");
+  it("disparo que não coube no endereço novo: não sai, com motivo próprio e sem suprimir a pessoa", async () => {
+    deRemetente = "contato@email.ppgeducacao.com";
+    expect(await (await atender(pedido())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "dominio_antigo_parado" });
+    expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0); expect(upserts).toEqual([]);
   });
 
-  it("o roteador trocou para o domínio novo: sai normal", async () => {
+  it("coube no novo: sai normal", async () => {
+    deRemetente = "contato@email.ppgeducacao.com";
     rota = { data: REM_NOVO, error: null };
     expect((await atender(pedido())).status).toBe(200);
-    expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).from).toContain("maisrumen@news.exemplo.com");
+    expect(de()).toContain("maisrumen@news.exemplo.com");
   });
 
-  it("transacional continua saindo", async () => {
-    usoModelo = "transacional";
-    expect((await atender(pedido())).status).toBe(200);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+  it("consultor: com a rota fora do ar, sai pelo mesmo nome no .com.br", async () => {
+    deRemetente = "joaopedro@comercial.ppgeducacao.com";
+    rota = { data: null, error: { message: "fora do ar" } };
+    expect((await atender(pedido({ contexto_tipo: "automacao_crm", contexto_id: "auto-1", idempotencia_key: "crm-v2-email/v1/abc" }))).status).toBe(200);
+    expect(de()).toContain("joaopedro@comercial.ppgeducacao.com.br");
+  });
+
+  it("teste de modelo sai por um endereço novo", async () => {
+    deRemetente = "contato@email.ppgeducacao.com";
+    expect((await atender(pedido({ contexto_tipo: "teste", contexto_id: undefined, idempotencia_key: undefined }))).status).toBe(200);
+    expect(de()).toContain("novidades@news.ppgvet.com.br");
   });
 });
 

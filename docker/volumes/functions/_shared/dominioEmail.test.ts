@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { appleRecusaRemetente, consultarMx, corrigirEmail, dominioDigitadoErrado, dominioDoEmail, registrarEmailCorrigido, situacaoMxDoEmail, type ConsultaDns, type RespostaDns } from "./dominioEmail.ts";
+import { consultarMx, corrigirEmail, dominioDigitadoErrado, dominioDoEmail, registrarEmailCorrigido, situacaoMxDoEmail, substitutoDoDominioParado, type ConsultaDns, type RespostaDns } from "./dominioEmail.ts";
 
 /** DNS falso: por tipo, a resposta do dns.google. Sem resposta = respondeu vazio (Status 0). */
 const dns = (respostas: Partial<Record<"MX" | "A" | "AAAA", RespostaDns>>): ConsultaDns => async (_d, tipo) => respostas[tipo] ?? { Status: 0 };
@@ -107,16 +107,14 @@ describe("dominioDigitadoErrado: lista fixa, nunca por semelhança", () => {
   it.each(REAIS)("%s passa", (d) => expect(dominioDigitadoErrado(`ana@${d}`)).toBe(false));
 });
 
-describe("appleRecusaRemetente (28/12/2026)", () => {
-  it.each(["ana@icloud.com", "ANA@Me.com ", "ana@mac.com"])("%s: só o domínio listado e os subdomínios dele", (para) => {
-    expect(appleRecusaRemetente(para, "contato@email.ppgeducacao.com")).toBe(true);
-    expect(appleRecusaRemetente(para, "tcc@ppgeducacao.com")).toBe(true);
-    expect(appleRecusaRemetente(para, "amanda@comercial.ppgeducacao.com.br")).toBe(false);
-    expect(appleRecusaRemetente(para, "maisrumen@news.ppgvet.com.br")).toBe(false);
-    expect(appleRecusaRemetente(para, "x@outroppgeducacao.com")).toBe(false);
+describe("domínio antigo parado (29/12/2026)", () => {
+  it("consultor troca para o .com.br, disparo não sai, teste sai pelo novo", () => {
+    expect(substitutoDoDominioParado("JoaoPedro@comercial.ppgeducacao.com ", true)).toEqual({ parado: true, por: "joaopedro@comercial.ppgeducacao.com.br" });
+    expect(substitutoDoDominioParado("contato@email.ppgeducacao.com", true)).toEqual({ parado: true, por: null });
+    expect(substitutoDoDominioParado("contato@email.ppgeducacao.com", false)).toEqual({ parado: true, por: "novidades@news.ppgvet.com.br" });
   });
-  it("outros provedores não mudam", () => {
-    expect(appleRecusaRemetente("ana@gmail.com", "contato@email.ppgeducacao.com")).toBe(false);
+  it.each(["tcc@ppgeducacao.com", "joaopedro@comercial.ppgeducacao.com.br", "maisrumen@news.ppgvet.com.br", "x@outroemail.ppgeducacao.com", ""])("%s não muda", (de) => {
+    expect(substitutoDoDominioParado(de, true).parado).toBe(false);
   });
 });
 

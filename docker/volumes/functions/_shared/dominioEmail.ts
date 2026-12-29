@@ -29,16 +29,17 @@ export function dominioDoEmail(email: string): string | null {
   return partes.length === 2 && partes[1].includes(".") ? partes[1].replace(/\.$/, "") : null;
 }
 
-const APPLE = new Set(["icloud.com", "me.com", "mac.com"]);
-
 /**
- * A Apple recusa 100% do que sai de ppgeducacao.com (Spamhaus DBL desde 21/10/2026: "554 5.7.1
- * [HM08] Message rejected due to local policy"). O endereço é bom: sai normal pelos domínios novos.
- * Tirar quando o domínio sair da lista.
+ * Domínio antigo parado (dono, 29/12/2026): na Spamhaus e com ~5% de devolução. Nenhum e-mail sai mais por estes
+ * endereços; o Gmail da equipe (`@ppgeducacao.com`) não entra aqui. Devolve quem assina no lugar; null = não sai.
  */
-export function appleRecusaRemetente(destinatario: string, remetente: string): boolean {
-  const de = dominioDoEmail(remetente) ?? "";
-  return APPLE.has(dominioDoEmail(destinatario) ?? "") && (de === "ppgeducacao.com" || de.endsWith(".ppgeducacao.com"));
+export function substitutoDoDominioParado(remetente: string, marketing: boolean): { parado: boolean; por: string | null } {
+  const de = dominioDoEmail(remetente);
+  // O consultor nunca fica sem enviar: o mesmo nome no .com.br, que não tem limite por dia.
+  if (de === "comercial.ppgeducacao.com") return { parado: true, por: `${remetente.trim().toLowerCase()}.br` };
+  // Teste e envio avulso saem por um endereço novo qualquer; disparo que não coube no novo não sai.
+  if (de === "email.ppgeducacao.com") return { parado: true, por: marketing ? null : "novidades@news.ppgvet.com.br" };
+  return { parado: false, por: null };
 }
 
 /**

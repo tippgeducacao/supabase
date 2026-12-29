@@ -18,7 +18,7 @@ import { imagensPeloDominioPublico, urlPublicaEmail } from "../_shared/urlPublic
 import { ErroEnvio, obterProvedor, provedorEfetivo } from "../_shared/emailProviders/index.ts";
 import { acessibilidadeDoEmail } from "../_shared/acessibilidadeDoEmail.ts";
 import { buscarPreferencia, buscarSupressao, supressaoBarraEnvio, supressaoSeAplica, TEXTO_PREFERENCIAS, textoDoLinkDePreferencias } from "../_shared/supressao.ts";
-import { appleRecusaRemetente, corrigirEmail, dominioDigitadoErrado, situacaoMxDoEmail } from "../_shared/dominioEmail.ts";
+import { corrigirEmail, dominioDigitadoErrado, situacaoMxDoEmail, substitutoDoDominioParado } from "../_shared/dominioEmail.ts";
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
 import { contextoDeAutomacao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
 import { resolverModeloCampanhaAB } from "./campanhaAB.ts";
@@ -248,6 +248,21 @@ Deno.serve(async (req) => {
       ({ data: rem, error: remErr } = await supabaseAdmin
         .from("email_remetentes").select("*").eq("id", remetenteId).single());
     }
+    // Domínio antigo parado (29/12/2026): vale para tudo que passa aqui, também quando a rota acima falha.
+    const antigo = substitutoDoDominioParado(rem?.email_completo ?? "", ehCampanha);
+    if (antigo.parado) {
+      const { data: novo } = antigo.por
+        ? await supabaseAdmin.from("email_remetentes").select("*").eq("email_completo", antigo.por).eq("dominio_verificado", true).maybeSingle()
+        : { data: null };
+      if (!novo) {
+        return new Response(JSON.stringify({
+          ok: true, suprimido: true, motivo: "dominio_antigo_parado",
+          destinatario: payload.destinatario_email,
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      rem = novo;
+      remetenteId = novo.id;
+    }
     const roteado = remetenteId !== remetenteDoPedido;
     if (remErr || !rem) {
       return new Response(JSON.stringify({ error: "remetente não encontrado" }), {
@@ -336,15 +351,6 @@ Deno.serve(async (req) => {
           destinatario: payload.destinatario_email,
         }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
-    }
-
-    // Apple pelo domínio listado (28/12/2026): só daria bounce. Olha o remetente DEPOIS da rota do
-    // aquecimento, então quem já foi para o domínio novo sai normal. Não suprime o endereço.
-    if (ehCampanha && appleRecusaRemetente(payload.destinatario_email, rem.email_completo)) {
-      return new Response(JSON.stringify({
-        ok: true, suprimido: true, motivo: "apple_recusa_dominio",
-        destinatario: payload.destinatario_email,
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // Nutrição (17/12/2026): lead parado, mensal que já recebeu no mês ou no teto não recebe
