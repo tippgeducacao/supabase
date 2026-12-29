@@ -123,7 +123,8 @@ import { rodarEsteiraFollowup } from './followup.ts';
 import { contextoEspecialidadeCannabis } from './especialidadeCannabis.ts';
 import { rodarEsteiraFollowupTemplate } from './followup-template.ts';
 import { criarTelemetria, resumir, type Telemetria } from './eventos.ts';
-import { formacaoNaConversa, lerEtapa } from './etapa.ts';
+import { etapaDoContato, formacaoNaConversa, lerEtapa } from './etapa.ts';
+import { CHAVE_CONTATO_NOVO, comAvisoDeContatoNovo, contatoNovo, conversaDoContato } from './contatoNovo.ts';
 import { falaComAPerguntaDaFuncao } from './avaliacaoPelaFicha.ts';
 import { chamarFatosDaEtapa, CHAVE_ROTEADOR_DE_ETAPA, etapaDoRoteador, leituraDoHibrido, type FatosDaEtapa } from './roteadorDeEtapa.ts';
 import type { Msg } from './historico.ts';
@@ -1104,12 +1105,14 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   // Etapa do atendimento (etapa.ts): vai em todo `rodada_fim` desta rodada, por eventos.ts. Só observa.
   // Rodada que se cala antes de ler o histórico sai sem etapa (o `motivo` dela já diz por quê).
   let historicoDaEtapa: readonly Msg[] | null = null;
+  // Lead da Escola que voltou depois de dias sem falar: a etapa sai só do contato de agora (contatoNovo.ts).
+  let contatoDaEtapa: readonly Msg[] | null = null;
   // A etapa também vai para o lead (cliente_ppg_leads_sdr.etapa_atendimento), para aparecer no card do CRM.
   // É a foto da última resposta: a fonte continua sendo o cálculo. Só grava quando muda, e nunca derruba a rodada.
   let etapaNoLead: string | null = lead?.etapa_atendimento ?? null;
   tel.aoFecharRodada = (falasDaRodada) => {
     if (!historicoDaEtapa) return {};
-    const porTexto = lerEtapa(historicoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada, reuniaoAnterior: preparo.recontatoPorEtapa });
+    const porTexto = etapaDoContato(historicoDaEtapa, contatoDaEtapa, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda, falasDaRodada, reuniaoAnterior: preparo.recontatoPorEtapa });
     // Com o híbrido ligado, a etapa que vale (telemetria e card) é a dele; a leitura por texto fica ao lado, para comparar.
     const hibrido = preparo.fatosDaEtapa ? leituraDoHibrido(agenteEfetivo === 'agente_qualificador' ? 'agente_qualificador' : 'agente_validacao', preparo.fatosDaEtapa) : null;
     const lida = hibrido ? { ...porTexto, etapa: etapaDoRoteador(hibrido, { reuniaoMarcada: agendouNestaRodada ? true : marcadaNaAgenda }),
@@ -1123,6 +1126,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     }
     return { ...leitura, agente: agenteEfetivo };
   };
+  // Quem volta depois de dias sem falar começa um contato novo: recusa antiga não vale como resposta (contatoNovo.ts).
+  const lerContatoNovo = !aulaPiloto && await chaveDeEnsaioLigada(supabase, CHAVE_CONTATO_NOVO, telefone);
   // Corte do prompt (corteDoPrompt.ts, chave prompt_enxuto): só o SDR Pós (abertura e fechamento) nas regras v2.
   // Quatro blocos que iam para todo lead passam a entrar só quando a conversa tem o assunto.
   const promptEnxuto = conjuntoPrompt === 'luna-v2' && !regrasSubstitutas && !aulaPiloto
@@ -1514,6 +1519,9 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         tel.registrar('entrada_reapresentada', { motivo: 'lead escreveu enquanto a fala anterior da IA era gravada' });
       }
     }
+    const contato = lerContatoNovo ? contatoNovo(historico) : null;
+    contatoDaEtapa = ctx.fluxoDaEscola ? conversaDoContato(historico, messages, contato) : null;
+    if (contato && rodada === 0) tel.registrar('contato_novo', { dias: contato.dias, etapa_do_contato: Boolean(contatoDaEtapa) });
     // Evidência vem das falas carregadas pelo servidor, nunca do motivo da tool.
     ctx.historicoConversa = historico;
     // PEDIDO DE VALOR (pedidoDeValor.ts): a mensagem do lead pede o valor (ou pede de novo, depois da quebra).
@@ -1575,6 +1583,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       leadDaEscola: ctx.leadDaEscola === true,
       fluxoDoLink: Boolean(ctx.fluxoDaEscola) && !(ctx.semPosDefinida && portfolioJaFoi),
       fluxoContinuo: ctx.fluxoDaEscola?.continuo === true,
+      contatoAtual: contatoDaEtapa,
+      perguntaQuandoSeForma: lerContatoNovo,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;
@@ -1606,7 +1616,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         : levaSoReacao
           ? `${contextoComMateriais}\n\n${INSTRUCAO_REACAO}`
           : contextoComMateriais,
-      messages,
+      messages: comAvisoDeContatoNovo(historico, messages, contato),
       // A ação terminal já concluiu: esta volta só pode redigir a resposta.
       // Não permitir pausar/arquivar/agendar outra vez para tentar escrever o adeus.
       // Piloto: falta confirmação do lead ou a matriz já falhou ⇒ esta volta

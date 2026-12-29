@@ -109,6 +109,17 @@ export function filtrarBastidorDoHistorico(brutas: readonly Msg[]): Msg[] {
   return limpas;
 }
 
+// A data de cada mensagem carregada (29/12/2026, contatoNovo.ts): fica à parte, porque a mensagem vai para o modelo de
+// linguagem, que só aceita role e content. A coluna é texto e tem dois formatos: "…T00:14:31.033Z" e "… 00:13:38.86+00".
+const datas = new WeakMap<object, number>();
+export function comData<T extends object>(mensagem: T, gravada: unknown): T {
+  const quando = Date.parse(String(gravada ?? '').trim().replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
+  if (Number.isFinite(quando)) datas.set(mensagem, quando);
+  return mensagem;
+}
+/** Quando a mensagem foi gravada, em milissegundos. null = sem data (histórico montado à mão ou mensagem recriada). */
+export const gravadaEm = (mensagem: object): number | null => datas.get(mensagem) ?? null;
+
 export async function carregarHistorico(supabase: any, remotejid: string): Promise<Msg[]> {
   // 08/09/2026: o PostgREST corta em 1.000 linhas sem erro. Com a memória humana,
   // devolver só o começo faria sumir justamente as respostas mais recentes. O cursor
@@ -120,7 +131,7 @@ export async function carregarHistorico(supabase: any, remotejid: string): Promi
   while (true) {
     let query = supabase
       .from('cliente_ppg_mensagens_sdr')
-      .select('id, conversation_history')
+      .select('id, conversation_history, timestamp')
       .eq('remotejid', remotejid)
       .order('id', { ascending: true });
     if (ultimoId !== null) query = query.gt('id', ultimoId);
@@ -130,7 +141,7 @@ export async function carregarHistorico(supabase: any, remotejid: string): Promi
     const linhas = data ?? [];
     for (const linha of linhas) {
       const mensagem = linha.conversation_history;
-      if (mensagem?.role) historico.push(semCarimboDeModelo(mensagem));
+      if (mensagem?.role) historico.push(comData(semCarimboDeModelo(mensagem), linha.timestamp));
     }
     if (linhas.length < tamanhoPagina) return filtrarBastidorDoHistorico(historico);
     ultimoId = linhas[linhas.length - 1].id;

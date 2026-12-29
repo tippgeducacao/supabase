@@ -20,7 +20,7 @@ import { BLOCO_DO_LINK_ANTES } from './escolaAntes.ts';
 import { FALA_AGORA_NAO, LINK_DA_ESCOLA } from './fluxoDaEscola.ts';
 import type { Msg } from './historico.ts';
 import type { AvaliacaoFicha } from './fichaAtendimento.ts';
-import { lerEtapa, type Etapa, type LeituraDaEtapa, type OrigemDoConvite } from './etapa.ts';
+import { etapaDoContato, type Etapa, type LeituraDaEtapa, type OrigemDoConvite } from './etapa.ts';
 import { comLigacaoViraReuniao } from './ligacaoViraReuniao.ts';
 import { V2_ELEGIBILIDADE, V2_ENVIO_MATERIAIS, V2_SAIDAS } from './prompts-luna-v2.ts';
 
@@ -233,6 +233,16 @@ Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado.
 - Quer outra pós: consulta_pos_disponiveis com trocar_para. A pós que ele diz na conversa vale mais que a do cadastro.
 - Só quer as aulas gratuitas, agora não, ou só mais pra frente ("depois do recesso"): fica à vontade, sem insistir. Aqui a fala é esta, e não a de adiamento_com_prazo: "${FALA_AGORA_NAO}"
 - A abertura da oferta, o convite e os horários entram com a formação aprovada.`;
+/**
+ * "Não" e "Ainda não" sem data (29/12/2026, pedido do Gustavo: "quando a resposta do lead for vazia de data o certo é
+ * perguntar quando ele se forma"). A linha de antes só dizia o que perguntar; a IA lia "Ainda não. Obrigada" como
+ * despedida e encerrava sem saber o curso nem a data (final 4833).
+ */
+const LINHA_AINDA_ESTUDA = '- Ainda estuda: "Qual curso vc faz e quando se forma?"';
+export const LINHA_NAO_SEM_DATA = '- Ainda não é formado e a conversa não traz quando ele termina: "não" ou "ainda não" à pergunta da formação, mesmo com um '
+  + '"obrigada" junto, é a resposta dela; não é recusa nem despedida. Pergunte "Qual curso vc faz e quando se forma?" ou, se no '
+  + 'cadastro ele marcou que não tem formação, a pergunta pronta da SITUAÇÃO. Já disse quando termina, mesmo num contato antigo: não '
+  + 'pergunte de novo, registre e verifique a compatibilidade com essa data.';
 const OBJETIVO_DO_LINK = 'saber se ele tem interesse na pós e se já é formado';
 /** Qual qualificação vem antes do convite: a do portfólio, a do link, ou nenhuma. */
 export type QualificarAntes = false | 'portfolio' | 'link';
@@ -389,15 +399,20 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   leadDaEscola?: boolean;
   /** Lead da Escola no fluxo do link, com a pós do cadastro: a qualificação é a do link, não a do portfólio. */
   fluxoDoLink?: boolean;
+  /** Lead da Escola que voltou depois de dias sem falar (contatoNovo.ts): a etapa sai só destas mensagens. */
+  contatoAtual?: readonly Msg[] | null;
+  /** Chave contato_novo: o "não" sem data da Escola pede a data. */
+  perguntaQuandoSeForma?: boolean;
   /** Sem a chave da conversa contínua, o bloco do link é o de antes (escolaAntes.ts). */
   fluxoContinuo?: boolean;
 }): VoltaPorEtapa {
-  const lida = lerEtapa(messages, { reuniaoMarcada: d.reuniaoMarcada, reuniaoAnterior: d.reuniaoAnterior === true });
+  const lida = etapaDoContato(messages, d.contatoAtual ?? null, { reuniaoMarcada: d.reuniaoMarcada, reuniaoAnterior: d.reuniaoAnterior === true });
   // Só preenche o que a conversa ainda não decidiu: uma reprovação na conversa continua valendo.
   const leitura: LeituraDaEtapa = d.formacaoConferida && lida.formacao === 'pendente' ? { ...lida, formacao: 'aprovada' } : lida;
   const qualificarAntes: QualificarAntes = d.leadDaEscola === true && leitura.etapa === 'abordagem' && leitura.formacao === 'pendente'
     && (d.fluxoDoLink ? 'link' : 'portfolio');
   const blocoAtual = blocoDaEtapa(leitura.etapa, d.cursoComArtigo, d.momento ?? null, qualificarAntes, leitura.formacao === 'aprovada');
-  const bloco = d.fluxoContinuo ? blocoAtual : blocoAtual.replace(BLOCO_QUALIFICACAO_DO_LINK, () => BLOCO_DO_LINK_ANTES);
+  const blocoDoFluxo = d.fluxoContinuo ? blocoAtual : blocoAtual.replace(BLOCO_QUALIFICACAO_DO_LINK, () => BLOCO_DO_LINK_ANTES);
+  const bloco = d.perguntaQuandoSeForma ? blocoDoFluxo.replace(LINHA_AINDA_ESTUDA, () => LINHA_NAO_SEM_DATA) : blocoDoFluxo;
   return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco, checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes, d.conclusaoDita === true) };
 }

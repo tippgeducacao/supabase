@@ -179,3 +179,14 @@ export function lerEtapa(
     ciclo: passadas.length + 1,
   };
 }
+
+/**
+ * A etapa de quem voltou depois de dias sem falar (contatoNovo.ts, 29/12/2026): convite e pedido de horário valem só do
+ * contato de agora. Formação aprovada antes continua aprovada; reprovação antiga volta para a conferência, porque a de
+ * prazo vence com o tempo. `contato` null = a conversa inteira, como sempre.
+ */
+export function etapaDoContato(historico: readonly Msg[], contato: readonly Msg[] | null, opcoes: Parameters<typeof lerEtapa>[1]): LeituraDaEtapa {
+  if (!contato) return lerEtapa(historico, opcoes);
+  const leitura = lerEtapa(contato, opcoes);
+  return leitura.formacao === 'pendente' && formacaoNaConversa(historico) === 'aprovada' ? { ...leitura, formacao: 'aprovada' } : leitura;
+}
