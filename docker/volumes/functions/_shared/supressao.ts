@@ -7,6 +7,8 @@
  * caminhos volta a enviar para quem pediu para sair.
  */
 
+export { TEXTO_PREFERENCIAS, textoDoLinkDePreferencias } from "./emailBuilder/moldura.ts";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ClienteSupabase = any;
 
@@ -100,14 +102,4 @@ export async function buscarPreferencia(
   });
   if (error) throw new Error("Não foi possível consultar as preferências de e-mail. O envio foi interrompido.");
   return (data as PreferenciaDoEnvio | null) ?? { ativo: false };
-}
-
-export const TEXTO_PREFERENCIAS = "Preferências de e-mail ou descadastro";
-
-/** Com a página ligada, o link do rodapé diz o que ela faz. Os modelos ficam guardados com o texto antigo. */
-export function textoDoLinkDePreferencias(html: string): string {
-  return html.replace(
-    /(<a\b[^>]*href="\{\{\s*descadastro_url\s*\}\}"[^>]*>)\s*(?:Não quero mais receber|Descadastrar)\s*(<\/a>)/gi,
-    `$1${TEXTO_PREFERENCIAS}$2`,
-  );
 }

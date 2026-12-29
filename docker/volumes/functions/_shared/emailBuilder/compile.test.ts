@@ -340,7 +340,7 @@ describe("descadastro e conformidade", () => {
     });
     expect(html).toContain("https://api.exemplo.com/sair?t=abc");
     // Desde a moldura A (24/12/2026) o link mora no rodapé dela, com o texto da marca.
-    expect(html).toContain("Não quero mais receber");
+    expect(html).toContain("Preferências de e-mail ou descadastro");
   });
 
   it("AVISA quando o documento sai sem descadastro — exigência de LGPD/CAN-SPAM", () => {

@@ -34,6 +34,15 @@ export const COR_TEXTO_MOLDURA = "#3d3541";
 /** Botão sempre teal, nas duas marcas. */
 export const COR_BOTAO_MOLDURA = "#00857c";
 export const POLITICA_DE_PRIVACIDADE = "https://site.ppgvet.com.br/politica-de-privacidade";
+/** O link de saída abre a página de preferências (28/12/2026): o texto diz o que ele faz, igual em todo e-mail. */
+export const TEXTO_PREFERENCIAS = "Preferências de e-mail ou descadastro";
+/** Os modelos salvos até 29/12/2026 guardam o texto antigo do link: troca no envio e em toda prévia. */
+export function textoDoLinkDePreferencias(html: string): string {
+  return html.replace(
+    /(<a\b[^>]*href="\{\{\s*descadastro_url\s*\}\}"[^>]*>)\s*(?:Não quero mais receber|Descadastrar)\s*(<\/a>)/gi,
+    `$1${TEXTO_PREFERENCIAS}$2`,
+  );
+}
 export const EMPRESA = "PPGVET Serviços de Ensino LTDA · CNPJ 45.524.281/0001-10 · Av. Zilda Arns, 183, Ampére/PR";
 
 /**
@@ -131,7 +140,7 @@ export function rodapeMoldura(g: GlobaisDoc, o: OpcoesMoldura): string {
   const link = (href: string, rotulo: string) =>
     `<a href="${esc(href)}" target="_blank" style="color:#ffffff;text-decoration:underline;white-space:nowrap;">${esc(rotulo)}</a>`;
   const sair = hrefDescadastro(o);
-  const links = [link(POLITICA_DE_PRIVACIDADE, "Política de Privacidade"), ...(sair ? [link(sair, o.descadastroTexto ?? "Não quero mais receber")] : [])]
+  const links = [link(POLITICA_DE_PRIVACIDADE, "Política de Privacidade"), ...(sair ? [link(sair, o.descadastroTexto ?? TEXTO_PREFERENCIAS)] : [])]
     .join("&nbsp;&nbsp;·&nbsp;&nbsp;");
   return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" class="container" width="${g.larguraContainer}" style="width:${g.larguraContainer}px;max-width:${g.larguraContainer}px;">`
     // O respiro branco entre o último bloco e o rodapé (o "cartão" continua até aqui).
@@ -156,7 +165,7 @@ export function rodapeTextoMoldura(g: GlobaisDoc, o: OpcoesMoldura): string {
     produto && g.marca !== "ppg" ? `${produto.nome} é da PPGVET.` : null,
     EMPRESA,
     `Política de Privacidade: ${POLITICA_DE_PRIVACIDADE}`,
-    sair ? `${o.descadastroTexto ?? "Não quero mais receber"}: ${sair}` : null,
+    sair ? `${o.descadastroTexto ?? TEXTO_PREFERENCIAS}: ${sair}` : null,
   ].filter(Boolean).join("\n");
 }
 

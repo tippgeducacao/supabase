@@ -19,7 +19,7 @@ describe("emailCurtoNaMoldura", () => {
   it("sai com o topo e o rodapé da moldura, o motivo e sem descadastro (transacional)", () => {
     expect(html).toContain(`${BASE_IMAGENS_MOLDURA}/ppgvet-cor.png`);
     expect(html).toContain("Você recebeu porque a PPGVET liberou o seu acesso.");
-    expect(html).not.toContain("Não quero mais receber");
+    expect(html).not.toContain("Preferências de e-mail ou descadastro");
     expect(html).not.toContain("{{descadastro_url}}");
   });
 

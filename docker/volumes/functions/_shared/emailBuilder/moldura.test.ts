@@ -45,7 +45,7 @@ describe("moldura A: PPGVET (padrão)", () => {
   });
 
   it("transacional (sem uso marketing) vai SEM descadastro", () => {
-    expect(html).not.toContain("Não quero mais receber");
+    expect(html).not.toContain("Preferências de e-mail ou descadastro");
     expect(html).not.toContain("descadastro_url");
   });
 
@@ -60,8 +60,8 @@ describe("moldura A: descadastro só em marketing", () => {
   it("marketing põe {{descadastro_url}} no rodapé, para o email-send trocar", () => {
     const { html, texto } = compilarDocumento(doc(), { uso: "marketing" });
     expect(rodape(html)).toContain('href="{{descadastro_url}}"');
-    expect(rodape(html)).toContain("Não quero mais receber");
-    expect(texto).toContain("Não quero mais receber: {{descadastro_url}}");
+    expect(rodape(html)).toContain("Preferências de e-mail ou descadastro");
+    expect(texto).toContain("Preferências de e-mail ou descadastro: {{descadastro_url}}");
   });
 
   it("URL pronta (prévia) ganha da variável", () => {
@@ -75,7 +75,7 @@ describe("moldura A: descadastro só em marketing", () => {
     d.linhas[0].colunas[0].blocos.push({ id: "b2", tipo: "link", props: { texto: "Sair", href: "{{descadastro_url}}" } });
     const { html } = compilarDocumento(d, { uso: "marketing" });
     expect(html.match(/\{\{descadastro_url\}\}/g)).toHaveLength(1);
-    expect(html).not.toContain("Não quero mais receber");
+    expect(html).not.toContain("Preferências de e-mail ou descadastro");
   });
 });
 
