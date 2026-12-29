@@ -6,11 +6,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   inserts: [] as Array<Record<string, unknown>>,
+  cardsAbertos: [] as Array<{ id: string }>,
+  erroCards: null as { message: string } | null,
+  captacoes: [] as Array<Record<string, unknown>>,
 }));
 vi.mock("https://esm.sh/@supabase/supabase-js@2.49.4", () => ({
   createClient: () => ({
     rpc: mocks.rpc,
-    from: () => {
+    from: (tabela: string) => {
       const consulta: Record<string, unknown> = {};
       Object.assign(consulta, {
         select: () => consulta,
@@ -18,6 +21,11 @@ vi.mock("https://esm.sh/@supabase/supabase-js@2.49.4", () => ({
         gte: async () => ({ count: 0, error: null }),
         insert: (valor: Record<string, unknown>) => { mocks.inserts.push(valor); return consulta; },
         single: async () => ({ data: { id: "00000000-0000-4000-8000-000000000009" }, error: null }),
+        limit: async () => ({ data: mocks.cardsAbertos, error: mocks.erroCards }),
+        maybeSingle: async () => ({
+          data: tabela === "crm_webhook_integrations" ? { slug: "pos-3-em-1-webchat", secret: "segredo-teste", ativa: true } : null,
+          error: null,
+        }),
         update: () => ({ eq: async () => ({ error: null }) }),
       });
       return consulta;
@@ -25,7 +33,7 @@ vi.mock("https://esm.sh/@supabase/supabase-js@2.49.4", () => ({
   }),
 }));
 vi.mock("./agente.ts", () => ({
-  responderWebchat: vi.fn(), aberturaWebchat: vi.fn(),
+  responderWebchat: vi.fn(), aberturaWebchat: vi.fn(async () => ["Oi!"]),
   WEBCHAT_TEMPLATE_CONTINUIDADE: "template_teste", WEBCHAT_WA_ACCOUNT_ID: "conta-teste",
   WHATSAPP_REENVIO_COOLDOWN_MIN: 10,
 }));
@@ -39,13 +47,20 @@ beforeAll(async () => {
     env: { get: (nome: string) => nome === "SUPABASE_URL" ? "https://supabase.invalid" : undefined },
     serve: (callback: typeof handler) => { handler = callback; },
   });
-  vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Teste não permite rede externa"); }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (!String(url).startsWith("https://supabase.invalid/functions/v1/crm-lead-webhook")) throw new Error("Teste não permite rede externa");
+    mocks.captacoes.push(JSON.parse(String(init?.body)));
+    return new Response('{"ok":true}');
+  }));
   await import("./index");
 });
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
   mocks.rpc.mockReset();
   mocks.inserts.length = 0;
+  mocks.captacoes.length = 0;
+  mocks.cardsAbertos = [];
+  mocks.erroCards = null;
 });
 
 const ttclid = "E_C_P_" + "x".repeat(330);
@@ -90,5 +105,36 @@ describe("iniciar: o contato do chat nasce com a UTM do anúncio", () => {
     expect(chamadas).toHaveLength(2);
     expect(chamadas[1]).not.toHaveProperty("p_rastreamento");
     expect(chamadas[1]).toMatchObject({ p_nome: "Visitante Teste", p_telefone: "11987650231" });
+  });
+});
+
+describe("iniciar: pós já definida pela página abre o card (29/12/2026)", () => {
+  beforeEach(() => mocks.rpc.mockResolvedValue({ data: "lead-1", error: null }));
+
+  it("página de pós: manda a captação uma vez, com a pós e a URL de origem", async () => {
+    expect((await iniciar({ curso: "Sanidade Avícola", origem_url: origemUrl })).status).toBe(200);
+    expect(mocks.captacoes).toEqual([expect.objectContaining({
+      telefone: "11987650231", curso: "Sanidade Avícola", fonte: "Webchat", origem_url: origemUrl,
+    })]);
+  });
+
+  it("Escola sem card aberto: abre; com card aberto (acabou de preencher o formulário): não repete", async () => {
+    await iniciar({ curso: "Sanidade Avícola", produto: "escola" });
+    expect(mocks.captacoes).toHaveLength(1);
+    mocks.cardsAbertos = [{ id: "card-1" }];
+    await iniciar({ curso: "Sanidade Avícola", produto: "escola" });
+    expect(mocks.captacoes).toHaveLength(1);
+  });
+
+  it("Escola: sem conseguir ler os cards, não arrisca repetir, e o chat abre", async () => {
+    mocks.erroCards = { message: "fora do ar" };
+    expect((await iniciar({ curso: "Sanidade Avícola", produto: "escola" })).status).toBe(200);
+    expect(mocks.captacoes).toHaveLength(0);
+  });
+
+  it("sem pós, a captação continua esperando o botão", async () => {
+    await iniciar();
+    await iniciar({ produto: "escola" });
+    expect(mocks.captacoes).toHaveLength(0);
   });
 });

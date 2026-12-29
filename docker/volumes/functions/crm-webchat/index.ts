@@ -432,6 +432,7 @@ async function acaoIniciar(body: Record<string, unknown>, req: Request) {
   // em quem já existe — a origem dele é a da primeira aquisição). Sem isso o contato do
   // anúncio caía em SEM UTM › Webchat: 36 do TikTok em 90 dias (diagnóstico de 03/10/2026).
   const rastreamento = extrairRastreamento({ urls: [origemUrl] });
+  let leadDaSessao: string | null = null;
   try {
     const args = {
       p_nome: nome,
@@ -451,11 +452,20 @@ async function acaoIniciar(body: Record<string, unknown>, req: Request) {
       ({ data: leadId } = await supabase.rpc("webchat_lead_upsert", args));
     }
     if (leadId) {
+      leadDaSessao = leadId as string;
       await supabase.from("webchat_sessoes").update({ lead_id: leadId }).eq("id", data.id);
     }
   } catch (e) {
     console.error(`[crm-webchat] lead_upsert: ${(e as Error).message}`);
   }
+
+  // Pós que JÁ vem da página: os três campos nascem completos aqui e ninguém toca no botão, então
+  // `escolher_pos` (o gatilho da captação) nunca roda e o contato ficava sem card (29/12/2026: na
+  // Escola, 2 de 34 conversas abriram card na hora). Em paralelo com a abertura, que espera o modelo.
+  const captacao = texto(body.curso, 120)
+    ? captarPosDaPagina({ nome, telefone, origem_url: origemUrl, pagina: texto(body.pagina, 200) || null },
+      texto(body.curso, 120), produto, leadDaSessao)
+    : Promise.resolve();
 
   // Abertura PROATIVA do João (já puxa conversa com uma pergunta, referenciando o curso
   // da LP) — em vez de um "oi" genérico. Síncrona: quando o iniciar retorna, já está na
@@ -481,6 +491,7 @@ async function acaoIniciar(body: Record<string, unknown>, req: Request) {
     await syncSac(data.id, "outbound", "ia", chunk);
   }
 
+  await captacao;
   return json({ ok: true, sessao_id: data.id });
 }
 
@@ -592,6 +603,34 @@ async function dispararCaptacao(
   } catch (e) {
     console.error(`[crm-webchat] captacao: ${(e as Error).message}`);
   }
+}
+
+/**
+ * Captação de quem abriu o chat com a pós já definida pela página. Na Escola a pessoa costuma ter
+ * acabado de preencher o formulário: com card aberto não nasce outro (a mesma régua de
+ * `webchat_captacao_sem_pos_tick`). Nas páginas de pós vale o que o botão sempre fez.
+ */
+async function captarPosDaPagina(
+  sessao: Parameters<typeof dispararCaptacao>[0], curso: string, produto: string, leadId: string | null,
+): Promise<void> {
+  if (produto === "escola" && leadId) {
+    try {
+      const { data, error } = await supabase
+        .from("crm_oportunidades")
+        .select("id")
+        .eq("lead_id", leadId)
+        .eq("status", "aberta")
+        .eq("arquivada", false)
+        .limit(1);
+      if (error) throw new Error(error.message);
+      if ((data ?? []).length > 0) return;
+    } catch (e) {
+      // Sem saber se já tem card, não arrisca um repetido.
+      console.error(`[crm-webchat] captacao card aberto: ${(e as Error).message}`);
+      return;
+    }
+  }
+  await dispararCaptacao(sessao, curso);
 }
 
 async function acaoEscolherPos(body: Record<string, unknown>) {
