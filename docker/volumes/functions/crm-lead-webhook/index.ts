@@ -82,6 +82,7 @@ import { prepararPosDoCheckout, type PosDoCheckout } from "./posDoCheckout.ts";
 import { contextoDepoisDaInscricao, contextoDoProduto } from "./personaDoProduto.ts";
 import { esperaAManha, guardarPrimeiraMensagem, tituloDaMensagemGuardada } from "./primeiraMensagem.ts";
 import { repeteABoasVindas, TITULO_DA_BOAS_VINDAS_NAO_REPETIDA } from "./boasVindasRepetida.ts";
+import { ligarIaDeQuemVoltou } from "./ligarIaDeQuemVoltou.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -2257,7 +2258,6 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         if (vazio(ls.curso_interesse_original) && cursoAgenteSeed) patch.curso_interesse_original = cursoAgenteSeed;
         if (vazio(ls.nome) && nome) patch.nome = nome;
         if (vazio(ls.formacao_academica) && novaForm) patch.formacao_academica = novaForm;
-        if (acaoAtivarIa) patch.iniciar_atendimento = true; // responde quando reagir ao template
         // Persona pelo produto: o cadastro mais recente vence (21/12/2026, contextoDepoisDaInscricao). O contexto
         // de aula (com aula_id) continua intocado por aqui.
         const ctxNovo = contextoDepoisDaInscricao(ls.contexto_campanha, produtoIaCtx, produtoDaInscricao);
@@ -2265,6 +2265,9 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
         if (Object.keys(patch).length) {
           const { error: patchErr } = await admin.from("cliente_ppg_leads_sdr").update(patch).eq("id", ls.id);
           if (patchErr) console.error("[crm-lead-webhook] seed cliente_ppg_leads_sdr recusado (atualização):", patchErr.message);
+        }
+        if (acaoAtivarIa && await ligarIaDeQuemVoltou(admin, ls.id)) {
+          await logAtividade(leadId, "acao_webhook", "Follow-up da IA ligado de novo pelo cadastro novo", integration.nome ?? slug);
         }
         // 13/10/2026: inscrição nova em OUTRA pós troca o curso da IA (antes ela seguia falando
         // da primeira; caso Eliel). A regra mora em crm_sdr_curso_da_inscricao: aula não troca,
