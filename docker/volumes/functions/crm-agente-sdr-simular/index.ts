@@ -646,7 +646,8 @@ Deno.serve(async (req) => {
           + (aberturaControlada ? '\n\n' + NOTA_ABERTURA_CONTROLADA : '')
           + (marcadores ? notaDosMarcadores(marcadores) : '')
           + (entrada.anotacoes_vendedor ? notaDasAnotacoes({ data_agendamento: entrada.anotacoes_vendedor.data || null,
-            resumo_reuniao: entrada.anotacoes_vendedor.resumo, objecoes_apresentadas: entrada.anotacoes_vendedor.objecoes }, 'Amanda') : ''), notaTroca);
+            resumo_reuniao: entrada.anotacoes_vendedor.resumo, objecoes_apresentadas: entrada.anotacoes_vendedor.objecoes }, 'Amanda') : '')
+          + entrada.nota_ficha, notaTroca);
         // Agentes V2: o conhecimento da pós chega como dado (bloco CARREIRA, tabela sdr_carreira_pos).
         const carreira = entrada.v2 && entrada.aula?.curso_nome
           ? blocoCarreira(await carregarCarreiraPorNome(supabase, entrada.aula.curso_nome), entrada.aula.curso_nome) : '';

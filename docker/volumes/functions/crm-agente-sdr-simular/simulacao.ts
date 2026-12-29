@@ -54,6 +54,8 @@ export type EntradaSimulacao = {
   cache_prefixo_fixo: boolean;
   /** Ensaio da chave cache_conversa (provedorOpenai.ts): o histórico também entra no cache da OpenAI. */
   cache_conversa: boolean;
+  /** Ensaio da chave ficha_do_lead: o texto de notaDaFichaDoLead, no mesmo lugar do contexto da produção. */
+  nota_ficha: string;
   /** Ensaio da chave prompt_por_etapa (promptPorEtapa.ts): um prompt só, com o bloco da etapa. */
   prompt_por_etapa: boolean;
   /** Ensaio da chave ligacao_vira_reuniao (ligacaoViraReuniao.ts), junto do prompt por etapa. */
@@ -250,6 +252,7 @@ export function validarEntradaSimulacao(valor: unknown): EntradaSimulacao {
     sem_presente_escola: body.sem_presente_escola === true,
     cache_prefixo_fixo: body.cache_prefixo_fixo === true,
     cache_conversa: body.cache_conversa === true,
+    nota_ficha: texto(body.nota_ficha, 'nota_ficha'),
     prompt_por_etapa: body.prompt_por_etapa === true,
     ligacao_vira_reuniao: body.ligacao_vira_reuniao === true,
     cache_followup_developer: body.cache_followup_developer === true,
