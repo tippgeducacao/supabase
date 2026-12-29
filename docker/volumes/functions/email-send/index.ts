@@ -159,6 +159,7 @@ Deno.serve(async (req) => {
     let remetenteId = payload.remetente_id ?? null;
     const templateId = payload.template_id ?? null;
     let usoModelo: string | null = null;
+    let avisoLiberado = false;
     // Vira o utm_campaign dos links (utmDoEmail).
     let nomeModelo: string | null = null;
 
@@ -182,6 +183,7 @@ Deno.serve(async (req) => {
       corpoTexto = tpl.corpo_texto;
       remetenteId = remetenteId ?? tpl.remetente_id;
       usoModelo = tpl.uso ?? null;
+      avisoLiberado = tpl.aviso_liberado === true;
       nomeModelo = tpl.nome ?? null;
       if (contextoDeAutomacao(payload.contexto_tipo) && !tpl.ativo) {
         return new Response(JSON.stringify({ error: "Modelo de e-mail inativo." }), {
@@ -225,7 +227,7 @@ Deno.serve(async (req) => {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    const ehCampanha = emailEhMarketing(payload.contexto_tipo, usoModelo);
+    const ehCampanha = emailEhMarketing(payload.contexto_tipo, usoModelo, avisoLiberado);
     // Aquecimento dos domínios novos (24/12/2026): o banco decide se este envio já vai pelo
     // remetente novo (`email_rota_aquecimento`: rota, degrau do dia, faixa do lead, modo). Só
     // marketing. Erro ou resposta estranha = remetente de sempre: o aquecimento nunca segura envio.
@@ -356,14 +358,19 @@ Deno.serve(async (req) => {
     // Nutrição (17/12/2026): lead parado, mensal que já recebeu no mês ou no teto não recebe
     // e-mail de marketing. A regra e o modo (simulação/ligado) moram em `crm_nutricao_trava`, que
     // também barra caixa cheia há menos de 30 dias (28/12/2026) — a única que vale para captação e SAC.
-    // Erro na trava deixa o envio seguir: é economia, não consentimento (esse é a supressão acima).
+    // Sem resposta da trava o e-mail NÃO sai (29/12/2026; antes seguia): é ela que sabe quem tocou em "Pode encerrar".
+    // Tenta duas vezes, porque um tropeço do banco não pode custar o envio.
     if (ehCampanha) {
-      const { data: travado, error: erroTrava } = await supabaseAdmin.rpc("crm_nutricao_trava", {
-        p_canal: "email", p_lead_id: null, p_email: payload.destinatario_email,
-        p_telefone: null, p_contexto: payload.contexto_tipo, p_template_id: templateId, p_escolheu: preferencia?.recebe === true,
-      });
-      if (erroTrava) console.error("email-send: trava da nutrição falhou", erroTrava.message);
-      else if (travado) {
+      let travado: unknown = "indisponivel";
+      for (let tentativa = 0; tentativa < 2 && travado === "indisponivel"; tentativa++) {
+        const { data, error: erroTrava } = await supabaseAdmin.rpc("crm_nutricao_trava", {
+          p_canal: "email", p_lead_id: null, p_email: payload.destinatario_email, p_telefone: null,
+          p_contexto: payload.contexto_tipo, p_template_id: modeloCampanha?.id ?? templateId, p_escolheu: preferencia?.recebe === true, p_fluxo_id: fluxoId,
+        });
+        if (erroTrava) console.error("email-send: trava da nutrição falhou", erroTrava.message);
+        else travado = data;
+      }
+      if (travado) {
         return new Response(JSON.stringify({
           ok: true, suprimido: true, motivo: travado === "caixa_cheia" ? travado : `nutricao_${travado}`,
           destinatario: payload.destinatario_email,

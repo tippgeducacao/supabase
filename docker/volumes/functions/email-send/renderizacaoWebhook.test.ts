@@ -84,7 +84,7 @@ describe("renderização de e-mail do webhook", () => {
 
   it("distingue marketing de transacional sem mudar os contextos anteriores", () => {
     expect(emailEhMarketing("webhook", "marketing")).toBe(true);
-    expect(emailEhMarketing("webhook", "transacional")).toBe(false);
+    expect(emailEhMarketing("webhook", "transacional", true)).toBe(false);
     expect(emailEhMarketing("campanha", null)).toBe(true);
     expect(emailEhMarketing("teste", "marketing")).toBe(false);
     expect(emailEhMarketing(undefined, "marketing")).toBe(false);
@@ -99,7 +99,15 @@ describe("renderização de e-mail do webhook", () => {
     expect(contextoDeAutomacao("tarefa")).toBe(false);
     expect(contextoDeAutomacao(undefined)).toBe(false);
     expect(emailEhMarketing("fluxo", "marketing")).toBe(true);
-    expect(emailEhMarketing("fluxo", "transacional")).toBe(false);
+    // Disparo não escapa das regras nem com modelo liberado (29/12/2026).
+    expect(emailEhMarketing("fluxo", "transacional", true)).toBe(true);
+  });
+
+  it.each(["webhook", "automacao_crm", "automacao_sac"])("%s: transacional sem liberação segue as regras (29/12/2026)", (contexto) => {
+    expect(emailEhMarketing(contexto, "transacional")).toBe(true);
+    expect(emailEhMarketing(contexto, null, true)).toBe(true);
+    expect(emailEhMarketing(contexto, "marketing", true)).toBe(true);
+    expect(emailEhMarketing(contexto, "transacional", true)).toBe(false);
   });
 
   it("fluxo/automação: variável sem valor sai em branco; webhook continua barrando (05/10/2026)", () => {

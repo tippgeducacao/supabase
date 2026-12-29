@@ -10,6 +10,7 @@ let existente: Record<string, unknown> | null;
 let suprimido: Record<string, unknown> | null;
 let provider: string;
 let usoModelo: string;
+let avisoLiberado: boolean;
 let corpoModelo: string;
 let deRemetente: string;
 let mxNoCache: { tem_mx: boolean } | null;
@@ -43,7 +44,7 @@ afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
   env = { SUPABASE_URL: "http://kong:8000", SUPABASE_PUBLIC_URL: "https://api.exemplo.com",
     SUPABASE_SERVICE_ROLE_KEY: "service-teste", RESEND_API_KEY: "resend-teste", RESEND_WEBHOOK_SECRET: "whsec_teste" };
-  log = {}; existente = null; suprimido = null; provider = "resend"; usoModelo = "marketing"; corpoModelo = "<html><body>Olá</body></html>"; deRemetente = "cursos@mail.exemplo.com"; mxNoCache = { tem_mx: true }; tabelas = []; insercoes = 0;
+  log = {}; existente = null; suprimido = null; provider = "resend"; usoModelo = "marketing"; avisoLiberado = false; corpoModelo = "<html><body>Olá</body></html>"; deRemetente = "cursos@mail.exemplo.com"; mxNoCache = { tem_mx: true }; tabelas = []; insercoes = 0;
   usuarioAtivo = true; usuarioValido = true; cargoUsuario = "admin";
   cota = { data: { liberado: true, uso: 64634, teto: 195000, limite_plano: 200000, reserva_externa: 5000 }, error: null };
   rpcs = [];
@@ -78,7 +79,7 @@ beforeEach(() => {
         if (tabela === "profiles") return { data: { ativo: usuarioAtivo }, error: null };
         if (tabela === "email_campanhas") return { data: { id: "campanha-1", template_id: "tpl-1", remetente_id: "rem-1", status: "enviando" }, error: null };
         if (tabela === "email_campanhas_envios") return { data: { campanha_id: "campanha-1", contato_email: "aluno@exemplo.com", template_id: "tpl-1", status: "pendente" }, error: null };
-        if (tabela === "email_templates") return { data: { id: "tpl-1", uso: usoModelo, ativo: true, assunto: "Curso", corpo_html: corpoModelo, corpo_texto: "Olá", remetente_id: "rem-1" }, error: null };
+        if (tabela === "email_templates") return { data: { id: "tpl-1", uso: usoModelo, aviso_liberado: avisoLiberado, ativo: true, assunto: "Curso", corpo_html: corpoModelo, corpo_texto: "Olá", remetente_id: "rem-1" }, error: null };
         if (tabela === "email_remetentes" && filtros.id === REM_NOVO) return { data: { id: REM_NOVO, provider: "resend", ativo: false,
           dominio_verificado: true, nome_remetente: "Mais Rúmen | PPGVET", email_completo: "maisrumen@news.exemplo.com", reply_to_email: "contato@exemplo.com" } };
         if (tabela === "email_remetentes" && filtros.email_completo) return { data: { id: "rem-no-lugar", provider: "resend", ativo: false,
@@ -205,11 +206,20 @@ describe("email-send integrado ao Resend", () => {
       expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
     });
 
-    it("transacional nem consulta a trava e sai", async () => {
-      trava = { data: "caixa_cheia", error: null }; usoModelo = "transacional";
+    it("aviso liberado (inscrição, pagamento) nem consulta a trava e sai", async () => {
+      trava = { data: "caixa_cheia", error: null }; usoModelo = "transacional"; avisoLiberado = true;
       expect((await atender(automatico("webhook"))).status).toBe(200);
       expect(rpcs.map(([nome]) => nome)).not.toContain("crm_nutricao_trava");
       expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+
+    // 29/12/2026: marcar o modelo como transacional furava descadastro, preferência, limite e trava de uma vez.
+    it.each([["webhook", false], ["automacao_crm", false], ["fluxo", false], ["fluxo", true]])("modelo transacional não escapa das regras: %s, liberado=%s", async (contexto, liberado) => {
+      usoModelo = "transacional"; avisoLiberado = liberado as boolean; suprimido = { email: "aluno@exemplo.com", motivo: "descadastro" };
+      expect(await (await atender(automatico(contexto as string))).json()).toMatchObject({ ok: true, suprimido: true, motivo: "descadastro" });
+      suprimido = null; trava = { data: "teto", error: null };
+      expect(await (await atender(automatico(contexto as string))).json()).toMatchObject({ suprimido: true, motivo: "nutricao_teto" });
+      expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
     });
   });
 
@@ -245,17 +255,19 @@ describe("email-send integrado ao Resend", () => {
       preferencia = { data: null, error: { message: "fora" } };
       expect((await atender(doFluxo())).status).toBeGreaterThanOrEqual(500);
       expect(fetcher).not.toHaveBeenCalled();
-      usoModelo = "transacional"; rpcs = [];
+      usoModelo = "transacional"; avisoLiberado = true; rpcs = [];
       expect((await atender(requisicao({ contexto_tipo: "webhook", contexto_id: FLUXO, idempotencia_key: "webhook:pref" }))).status).toBe(200);
       expect(rpcs.map(([nome]) => nome)).not.toContain("email_preferencia_do_envio");
     });
   });
 
-  it("erro na trava da nutrição deixa o envio seguir (economia, não consentimento)", async () => {
-    trava = { data: null, error: { message: "fora do ar" } };
-    expect((await atender(requisicao())).status).toBe(200);
-    expect(fetcher).toHaveBeenCalled();
-  });
+  it.each([["erro na chamada", { data: null, error: { message: "fora do ar" } }], ["erro dentro dela", { data: "indisponivel", error: null }]])(
+    "trava sem resposta (%s): tenta de novo e, se continuar, não envia (29/12/2026)", async (_, resposta) => {
+      trava = resposta;
+      expect(await (await atender(requisicao())).json()).toMatchObject({ ok: true, suprimido: true, motivo: "nutricao_indisponivel" });
+      expect(rpcs.filter(([nome]) => nome === "crm_nutricao_trava")).toHaveLength(2);
+      expect(fetcher).not.toHaveBeenCalled(); expect(insercoes).toBe(0);
+    });
 
   it("supressão impede envio e criação de log", async () => {
     suprimido = { email: "aluno@exemplo.com", motivo: "bounce" };
@@ -511,7 +523,7 @@ describe("rastreio só em marketing (28/12/2026)", () => {
     ["automático com modelo transacional", webhook],
     ["aviso avulso", { contexto_tipo: "emb_reuniao", contexto_id: undefined, template_id: undefined, idempotencia_key: undefined }],
   ])("%s sai sem pixel e com o link cru", async (_caso, extra) => {
-    usoModelo = "transacional";
+    usoModelo = "transacional"; avisoLiberado = true;
     const h = await html(extra);
     expect(h).not.toContain("email-track-");
     expect(h).toContain('href="https://outro.exemplo.com/aula"');

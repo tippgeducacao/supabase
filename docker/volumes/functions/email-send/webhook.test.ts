@@ -109,8 +109,8 @@ describe("email-send acionado pelo webhook", () => {
     expect(mensagem.text).not.toContain("{{");
   });
 
-  it("não adiciona rodapé de marketing a modelo transacional", async () => {
-    teste.modelo.uso = "transacional";
+  it("não adiciona rodapé de marketing a aviso liberado", async () => {
+    Object.assign(teste.modelo, { uso: "transacional", aviso_liberado: true });
     await enviar();
     expect(teste.enviar.mock.calls[0][0].html).not.toContain("Descadastrar deste tipo");
     expect(teste.enviar.mock.calls[0][0].text).toBe("Olá, Ana & João");
@@ -123,9 +123,9 @@ describe("email-send acionado pelo webhook", () => {
     expect(teste.enviar).not.toHaveBeenCalled();
   });
 
-  it("descadastro não barra modelo transacional; bounce barra (24/12/2026)", async () => {
+  it("descadastro não barra aviso liberado; bounce barra (24/12/2026)", async () => {
     teste.suprimido = true;
-    teste.modelo.uso = "transacional";
+    Object.assign(teste.modelo, { uso: "transacional", aviso_liberado: true });
     expect(await (await enviar()).json()).not.toMatchObject({ suprimido: true });
     expect(teste.enviar).toHaveBeenCalledTimes(1);
 

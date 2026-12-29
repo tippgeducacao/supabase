@@ -114,7 +114,12 @@ export function variavelSemValorSaiEmBranco(contexto: string | undefined): boole
   return contextoDeAutomacao(contexto) && contexto !== "webhook";
 }
 
-/** A automação mantém seu contexto no histórico, e usa a finalidade do modelo. */
-export function emailEhMarketing(contexto: string | undefined, usoModelo: string | null) {
-  return contexto === "campanha" || (contextoDeAutomacao(contexto) && usoModelo === "marketing");
+/**
+ * Vale descadastro, preferência, limite e trava? No envio automático, SIM por padrão. Só escapa o aviso que a pessoa
+ * espera (inscrição, pagamento, TCC): modelo transacional E liberado no banco (`email_templates.aviso_liberado`, 29/12/2026).
+ * Antes bastava marcar o modelo como "transacional" para um disparo furar todas as regras. Fluxo é disparo: nunca escapa.
+ */
+export function emailEhMarketing(contexto: string | undefined, usoModelo: string | null, avisoLiberado = false) {
+  if (contexto === "campanha" || contexto === "fluxo") return true;
+  return contextoDeAutomacao(contexto) && !(usoModelo === "transacional" && avisoLiberado);
 }
