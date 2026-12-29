@@ -219,9 +219,35 @@ Deno.serve(async (req) => {
     return conv?.metadata?.origem === "podcast_convite";
   }
 
+  /** A mensagem cita (clique em botão ou resposta deslizando) uma mensagem da GRAVAÇÃO EAD: o convite
+   *  da Fila de Gravações (`gravacao_convite_proposta_*`) ou a régua da gravação (`gravacao_ead_*`)?
+   *  29/12/2026 (revisão adversarial): o convite da gravação usa os MESMOS rótulos do convite de aula
+   *  ao vivo ("Confirmo disponibilidade", "Não vou conseguir…"), e o número é compartilhado com o
+   *  podcast. Clique em mensagem da gravação nunca é de aula ao vivo nem de podcast. Um lote do
+   *  webhook pergunta uma vez por mensagem citada. "falhou" = a consulta deu erro e não deu para
+   *  saber: não fica no cache, e quem chama trata como professor, sem ação automática (o mesmo
+   *  princípio do desempate do podcast: na falha, o fluxo de professor grava). */
+  const citaGravacaoCache = new Map<string, "sim" | "nao">();
+  async function citaGravacao(msg: any): Promise<"sim" | "nao" | "falhou"> {
+    const citado = msg?.context?.id ? String(msg.context.id) : "";
+    if (!citado) return "nao";
+    const guardado = citaGravacaoCache.get(citado);
+    if (guardado) return guardado;
+    const r = await modeloDaMensagemCitada(supabase, citado);
+    if (!r.nome && r.erro) return "falhou";
+    const v = r.nome?.startsWith("gravacao_") ? "sim" : "nao";
+    citaGravacaoCache.set(citado, v);
+    return v;
+  }
+
   async function ehRespostaDePodcast(msg: any): Promise<boolean> {
     const from = String(msg?.from ?? "");
     if (!from) return false;
+    // Antes de tudo: clique em mensagem da gravação é do fluxo de professor. Sem isto, quem tem
+    // candidatura de podcast aberta e nenhuma aula esperando (18 dos 89 professores na fase 1 da
+    // gravação em 29/12) tinha o clique levado para o podcast: o card da gravação não mudava e o
+    // candidato `convidando` virava `respondeu`. Na falha da consulta, também fica com o professor.
+    if ((await citaGravacao(msg)) !== "nao") return false;
     try {
       let prof: any = null, profErr: any = null;
       for (let t = 0; t < 2; t++) {
@@ -470,11 +496,24 @@ Deno.serve(async (req) => {
               let tratadoGravacaoEad = false;
               if (tipoEvento === "inbound_button" && replyToWaMessageId) {
                 const rotulo = msg?.button?.text || msg?.interactive?.button_reply?.title || buttonRaw;
-                const { data: rg, error: rgErr } = await supabase.rpc("ped_gravacao_resposta_botao", {
-                  p_wamid_citado: replyToWaMessageId, p_rotulo: rotulo, p_wamid_resposta: msg?.id ?? null,
-                });
-                if (rgErr) console.log("[whatsapp-webhook] gravação EAD, botão erro:", rgErr.message);
+                const args = { p_wamid_citado: replyToWaMessageId, p_rotulo: rotulo, p_wamid_resposta: msg?.id ?? null };
+                // uma 2ª tentativa: o webhook responde 200 e a Meta não reentrega, então um erro
+                // passageiro fazia o clique sumir do card (a reentrega é deduplicada no banco)
+                let { data: rg, error: rgErr } = await supabase.rpc("ped_gravacao_resposta_botao", args);
+                if (rgErr) ({ data: rg, error: rgErr } = await supabase.rpc("ped_gravacao_resposta_botao", args));
+                if (rgErr) console.error(`[whatsapp-webhook] gravação EAD: o clique não chegou ao card (citado=${replyToWaMessageId}, botão="${rotulo}"): ${rgErr.message}`);
                 tratadoGravacaoEad = (rg as any)?.tratado === true;
+                // 29/12/2026: se a RPC respondeu, ela já decidiu (mensagem da gravação sem card volta
+                // "tratada" e o resto, "não tratada"). Se falhou nas 2 tentativas, decide pela mensagem
+                // citada: clique em mensagem da gravação não pode cair no convite de AULA AO VIVO abaixo
+                // (os rótulos são os mesmos), e sem saber de que mensagem é também não há ação automática.
+                if (rgErr) {
+                  const cita = await citaGravacao(msg);
+                  if (cita !== "nao") {
+                    tratadoGravacaoEad = true;
+                    console.error(`[whatsapp-webhook] clique ${cita === "sim" ? "em mensagem da gravação" : "sem saber de que mensagem é"} com a RPC fora: convite de aula não é tocado (citado=${replyToWaMessageId})`);
+                  }
+                }
               }
 
               // busca convite ativo (apenas se botão; texto não atualiza convite)
@@ -504,7 +543,8 @@ Deno.serve(async (req) => {
               let acaoLog: any = { tipo: "nenhuma" };
 
               if (tipoEvento === "inbound_button" && buttonRaw) {
-                const action = mapButton(buttonRaw);
+                // clique da gravação já foi tratado acima: nenhuma ação de aula ao vivo, nem a do lote
+                const action = tratadoGravacaoEad ? null : mapButton(buttonRaw);
                 assunto = `Botão: ${buttonRaw}`;
                 console.log("[whatsapp-webhook] button mapped", buttonRaw, "→", action);
 
@@ -847,6 +887,25 @@ async function modeloCitado(supabase: any, citado: string | null): Promise<strin
   } catch {
     return null;
   }
+}
+
+/** O modelo da mensagem citada: na conversa do pedagógico (ped_conversas_mensagens) ou, se não está
+ *  lá, no espelho do CRM (crm_whatsapp_messages; ex.: modelo mandado pela tela do CRM). `erro` diz
+ *  que alguma consulta falhou e o nome pode estar faltando por isso. */
+async function modeloDaMensagemCitada(supabase: any, citado: string): Promise<{ nome: string | null; erro: boolean }> {
+  let erro = false;
+  for (const tabela of ["ped_conversas_mensagens", "crm_whatsapp_messages"]) {
+    try {
+      const { data, error } = await supabase.from(tabela).select("template_name")
+        .eq("wa_message_id", citado).not("template_name", "is", null).limit(1);
+      if (error) { erro = true; continue; }
+      const nome = data?.[0]?.template_name ?? null;
+      if (nome) return { nome, erro: false };
+    } catch {
+      erro = true;
+    }
+  }
+  return { nome: null, erro };
 }
 
 /** A gravação em andamento da pessoa (como convidado ou como host): a mais próxima, de ontem em diante. */

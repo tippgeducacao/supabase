@@ -137,7 +137,10 @@ Deno.serve(async (req) => {
         const { data: pos } = await supabase.from("ped_pos_graduacoes").select("id,nome,instituicao,link_sala_meet").eq("id", modulo.pos_graduacao_id).maybeSingle();
 
         const cadencia = STATUS_TO_CADENCIA[convite.status];
-        const { data: template } = await supabase.from("ped_wa_templates").select("*").eq("uso_cadencia", cadencia).eq("status", "aprovado").eq("ativo", true).maybeSingle();
+        // .limit(1): se duas versões ficarem com a mesma cadência (aprovadas juntas), o .maybeSingle()
+        // sozinho dava erro e nada saía; vale a aprovada por último (29/12/2026)
+        const { data: template } = await supabase.from("ped_wa_templates").select("*").eq("uso_cadencia", cadencia).eq("status", "aprovado").eq("ativo", true)
+          .order("meta_approved_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
         if (!template) {
           await supabase.from("ped_convites_gravacao_eventos").insert({ convite_id: convite.id, modulo_gravacao_id: convite.modulo_gravacao_id, tipo: "template_indisponivel", template_name: cadencia, ator: "system", payload: { cadencia, status: convite.status } });
           detail.skipped = "template_indisponivel"; detail.cadencia = cadencia; details.push(detail); continue;
@@ -172,13 +175,20 @@ Deno.serve(async (req) => {
         const envioOk = mode !== "off" ? !envioErro : true;
 
         // professor_id: o clique no botão do convite só move o card se veio do professor que está nele
-        // (ped_gravacao_resposta_botao). Sem isso, trocar o professor do card e o antigo responder
-        // tarde moveria o card do novo.
-        await supabase.from("ped_convites_gravacao_eventos").insert({
+        // (ped_gravacao_resposta_botao, que também confere se ele continua no módulo na planilha).
+        const evento = {
+          id: crypto.randomUUID(), // a 2ª tentativa não duplica o evento se a 1ª gravou e só a resposta falhou
           convite_id: convite.id, modulo_gravacao_id: convite.modulo_gravacao_id,
           tipo: envioOk ? "mensagem_enviada" : "erro_envio", template_name: template.nome, ator: "system",
           payload: { template: template.nome, cadencia, parameters: bodyParams, wa: waResponse, mode, professor_id: professor.id, ...(envioErro ? { error: envioErro.message } : {}) },
-        });
+        };
+        // sem este evento, o clique no botão do convite não acha o card (fica só no SAC): 2 tentativas
+        let { error: evErr } = await supabase.from("ped_convites_gravacao_eventos").insert(evento);
+        if (evErr) {
+          ({ error: evErr } = await supabase.from("ped_convites_gravacao_eventos").insert(evento));
+          if (evErr?.code === "23505") evErr = null; // a 1ª tinha gravado
+        }
+        if (evErr) console.error(`[dispatch-gravacao] evento do envio não gravou convite=${convite.id} wamid=${waResponse?.messages?.[0]?.id ?? "-"}: ${evErr.message}`);
 
         if (mode !== "off" && envioOk) {
           await supabase.from("ped_wa_templates").update({ total_disparos: (template.total_disparos ?? 0) + 1, ultimo_disparo_em: new Date().toISOString() }).eq("id", template.id);
