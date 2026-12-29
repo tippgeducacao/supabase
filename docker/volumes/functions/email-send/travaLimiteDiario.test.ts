@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
 /** 1 e-mail de marketing por pessoa por dia, fuso de São Paulo, na trava da nutrição (24/12/2026). */
-const sql = () => readFileSync("supabase/migrations/20261224210800_crm_nutricao_trava_limite_diario.sql", "utf-8");
+// CRLF → LF: no checkout do Windows (core.autocrlf) o arquivo vem com \r\n e a quebra de linha do teste 2 não casava.
+const sql = () =>
+  readFileSync("supabase/migrations/20261224210800_crm_nutricao_trava_limite_diario.sql", "utf-8").replace(/\r\n/g, "\n");
 
 describe("limite_diario na crm_nutricao_trava", () => {
   it("conta o marketing do dia em São Paulo para o e-mail", () => {
