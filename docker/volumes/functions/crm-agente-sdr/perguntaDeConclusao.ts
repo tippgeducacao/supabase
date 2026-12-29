@@ -14,6 +14,9 @@ export function perguntaDeConclusao(graduacao: string): string {
 // Gustavo. Os dois ouviam "qual é a sua graduação e vc já concluiu?", que é o que tinham acabado de responder: 104 de
 // 245 cadastros da Escola em 15 dias. Quem escolhe entre as duas é a ficha (fichaAtendimento.ts, perguntaDoCadastro).
 export const PERGUNTA_ESTUDANTE_DO_CADASTRO = 'Vi que vc ainda está na faculdade. Qual curso vc faz e quando se forma?';
+/** A mesma, para quem marcou o período na LP de pós (periodoDaFaculdade.ts, 29/12/2026). */
+export const perguntaDoEstudante = (periodo?: string | null): string =>
+  periodo ? `Vi que vc está no ${periodo}. Qual curso vc faz e quando se forma?` : PERGUNTA_ESTUDANTE_DO_CADASTRO;
 export const PERGUNTA_SEM_FORMACAO_DO_CADASTRO = 'Vi que vc ainda não tem graduação. Está cursando alguma?';
 /** Ele disse na conversa que cursa: faltam o curso e a data, numa pergunta só. */
 export const PERGUNTA_CURSO_E_DATA = 'qual curso vc faz e quando se forma?';

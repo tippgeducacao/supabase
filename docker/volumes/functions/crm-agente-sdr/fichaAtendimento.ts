@@ -25,7 +25,8 @@ import { linhaDoAudioDeAbertura } from './audioDeAberturaFicha.ts';
 import { encontrarFormacao, FORMACOES_OFICIAIS } from './contexto.ts';
 import { declaracaoProfissionalDeConclusao } from './formacaoProfissional.ts';
 import { jidsDoTelefone } from './historico.ts';
-import { PERGUNTA_ESTUDANTE_DO_CADASTRO, PERGUNTA_SEM_FORMACAO_DO_CADASTRO, perguntaDeConclusao, perguntaSemAbertura } from './perguntaDeConclusao.ts';
+import { periodoDoEstudante } from './periodoDaFaculdade.ts';
+import { PERGUNTA_SEM_FORMACAO_DO_CADASTRO, perguntaDeConclusao, perguntaDoEstudante, perguntaSemAbertura } from './perguntaDeConclusao.ts';
 import { phoneVariants } from '../crm-whatsapp-send/telefoneConversa.ts';
 
 export type GrupoCadastro = 'vago' | 'profissao' | 'estudante' | 'desconhecido';
@@ -74,6 +75,8 @@ export type Jornada = {
 export type EntradaFicha = {
   /** Resposta do formulário da LP (`leads.profissao`); fallback: `formacao_academica` do agente. */
   cadastro: string | null;
+  /** O período que o estudante marcou na LP de pós (periodoDaFaculdade.ts). */
+  periodoFaculdade?: string | null;
   jornada: Jornada;
   agendado?: boolean;
   elegibilidade?: { decisao: string; motivo?: string | null } | null;
@@ -194,7 +197,7 @@ export function avaliarFicha(e: EntradaFicha): AvaliacaoFicha {
     ? perguntaDeConclusao(String(profissao)) : null;
   const nadaDitoDaGraduacao = !texto(c.graduacao) && !c.graduacao_concluida && !texto(c.tempo_formacao) && !texto(e.graduacaoSalva);
   const perguntaDoCadastro = !nadaDitoDaGraduacao || conclusaoConferidaNaReuniao ? null
-    : grupo === 'estudante' ? PERGUNTA_ESTUDANTE_DO_CADASTRO
+    : grupo === 'estudante' ? perguntaDoEstudante(e.periodoFaculdade)
     : grupo === 'vago' && encontrarFormacao(texto(e.cadastro)) === 'Sem formação superior' ? PERGUNTA_SEM_FORMACAO_DO_CADASTRO : null;
   const falta: string[] = [];
   if (!semGraduacao && !formacaoConferidaNaReuniao) {
@@ -665,6 +668,7 @@ export async function carregarFicha(supabase: Banco, ctx: ContextoFicha): Promis
     if (error) throw new Error(error.message);
     const jornada: Jornada = lead?.jornada && typeof lead.jornada === 'object' && !Array.isArray(lead.jornada) ? lead.jornada : {};
     const cadastro = (await cadastroDoCrm(supabase, ctx)) ?? (texto(lead?.formacao_academica) || null);
+    const periodoFaculdade = grupoDoCadastro(cadastro).grupo === 'estudante' ? await periodoDoEstudante(supabase, ctx, cadastro) : null;
     let elegibilidade: EntradaFicha['elegibilidade'] = null;
     try {
       elegibilidade = await elegibilidadeDoCurso(supabase, ctx.telefone, lead?.curso_interesse_original);
@@ -685,7 +689,7 @@ export async function carregarFicha(supabase: Banco, ctx: ContextoFicha): Promis
     let arquivosDaEquipe: ArquivoDaEquipe[] = [];
     try { arquivosDaEquipe = await arquivosEnviadosPelaEquipe(supabase, ctx.telefone); }
     catch { /* sem a lista, a ficha segue como sempre foi: a linha é informativa */ }
-    const entrada: EntradaFicha = { cadastro, jornada, agendado: lead?.agendado === true, elegibilidade, compareceuAReuniao, faltouAReuniao, graduacaoSalva, inicioRodada: ctx.ficha?.inicioRodada ?? null, arquivosDaEquipe,
+    const entrada: EntradaFicha = { cadastro, periodoFaculdade, jornada, agendado: lead?.agendado === true, elegibilidade, compareceuAReuniao, faltouAReuniao, graduacaoSalva, inicioRodada: ctx.ficha?.inicioRodada ?? null, arquivosDaEquipe,
       audioDeAberturaPrevisto: ctx.audioDeAberturaPrevisto === true };
     const avaliacao = avaliarFicha(entrada);
     return { texto: montarBlocoFicha(entrada, avaliacao), avaliacao, entrada };
