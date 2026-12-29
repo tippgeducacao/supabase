@@ -22,6 +22,7 @@ import { corrigirEmail, dominioDigitadoErrado, situacaoMxDoEmail, substitutoDoDo
 import { conferirConsultaIdempotente, permiteNovaChaveIdempotente, respostaEnvioExistente } from "./idempotencia.ts";
 import { contextoDeAutomacao, emailEhMarketing, renderizarEmailWebhook, variavelSemValorSaiEmBranco } from "./renderizacaoWebhook.ts";
 import { resolverModeloCampanhaAB } from "./campanhaAB.ts";
+import { cifrarVaga, linkComVaga } from "../_shared/vagaDaAula.ts";
 import { anexosParaLog, buildRFC2822, enviarRfcAoGmail, LIMITE_ANEXOS_BYTES, totalAnexosBytes } from "./gmail.ts";
 import { expandirVariaveis, renderizarTags } from "../_shared/emailBuilder/mergeTags.ts";
 import { respostaOpcoesCampanhas } from "../_shared/emailCampanhasCapacidades.ts";
@@ -162,6 +163,8 @@ Deno.serve(async (req) => {
     let avisoLiberado = false;
     // Vira o utm_campaign dos links (utmDoEmail).
     let nomeModelo: string | null = null;
+    // Convite de aula: o link leva a inscrição em um toque (vagaDaAula.ts).
+    let aulaEvento: string | null = null;
 
     if (modeloCampanha) {
       assunto = modeloCampanha.assunto;
@@ -185,6 +188,7 @@ Deno.serve(async (req) => {
       usoModelo = tpl.uso ?? null;
       avisoLiberado = tpl.aviso_liberado === true;
       nomeModelo = tpl.nome ?? null;
+      aulaEvento = tpl.aula_evento ?? null;
       if (contextoDeAutomacao(payload.contexto_tipo) && !tpl.ativo) {
         return new Response(JSON.stringify({ error: "Modelo de e-mail inativo." }), {
           status: 422, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -542,10 +546,21 @@ Deno.serve(async (req) => {
     // Cliques: embrulha os links ANTES do pixel e do descadastro, que não são
     // conteúdo do e-mail e têm rastreio próprio.
     if (ehCampanha) {
+      let codigoDaVaga: string | null = null;
+      if (aulaEvento) {
+        try {
+          const { data: vaga, error } = await supabaseAdmin.rpc("email_dados_da_vaga", { p_email: payload.destinatario_email });
+          if (error) throw new Error(error.message);
+          if (vaga?.segredo) codigoDaVaga = await cifrarVaga({ evento: aulaEvento, email: payload.destinatario_email.trim().toLowerCase(), ...vaga }, vaga.segredo);
+        } catch (e) {
+          // Sem o código o link abre o formulário de sempre.
+          console.warn("[email-send] vaga em um toque não montada", { envio: log.id, motivo: e instanceof Error ? e.message : "desconhecido" });
+        }
+      }
       try {
         corpoHtml = await envolverCliquesNoHtml(
           corpoHtml,
-          (href, info) => linkCliqueEmail(basePublicaEmail, log.id, href, info),
+          (href, info) => linkCliqueEmail(basePublicaEmail, log.id, codigoDaVaga && aulaEvento ? linkComVaga(href, aulaEvento, codigoDaVaga) : href, info),
           // O descadastro precisa chegar inteiro: tem token próprio e é o que o
           // Gmail aciona no one-click.
           (href) => href.includes("/functions/v1/email-descadastro") || href.includes("/functions/v1/email-track-"),

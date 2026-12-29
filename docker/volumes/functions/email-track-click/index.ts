@@ -18,6 +18,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { conferirCliqueEmail } from "../_shared/envioComum.ts";
 import { candidatosDeDestino } from "./destino.ts";
+import { semCodigoDaVaga } from "../_shared/vagaDaAula.ts";
 import { ehElementoClique, limparRotuloClique } from "../_shared/emailBuilder/links.ts";
 
 const HTML_ERRO = `<!doctype html><html lang="pt-BR"><meta charset="utf-8">`
@@ -70,7 +71,7 @@ Deno.serve(async (req) => {
     // todos os links em paralelo e o clique de robô (até 60 s do envio ou 3+ em menos de 2 s)
     // fica guardado em `email_cliques.robo`, fora de `clicado_*`, da campanha e do score.
     const { error } = await supabase.rpc("email_registrar_clique", {
-      p_envio: envioId, p_url: destino, p_elemento: elemento, p_rotulo: rotulo,
+      p_envio: envioId, p_url: semCodigoDaVaga(destino), p_elemento: elemento, p_rotulo: rotulo,
       p_posicao: Number.isInteger(ordem) && ordem > 0 && ordem < 100 ? ordem : null,
     });
     if (error) console.warn("[email-track-click] clique não registrado", { envio: envioId, motivo: error.message });
