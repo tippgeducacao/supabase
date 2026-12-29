@@ -202,6 +202,15 @@ describe('a rodada', () => {
     for (const v of ['Médico Veterinário (a)', 'Sou formado em outra área', 'Na faculdade do 1º ao 8º período', 'Não possuo formação']) expect(cadastroRespondeFormacao(v), v).toBe(true);
     for (const v of [null, '', '  ', 'Não informado']) expect(cadastroRespondeFormacao(v)).toBe(false);
   });
+  // 29/12/2026, pedido do Gustavo: "se a pessoa marcou que é médico veterinário, você deveria perguntar se já terminou".
+  it('a pergunta parte do que ele marcou no formulário; sem o que aproveitar, a de sempre', async () => {
+    const PRONTA = 'só me confirma, sua graduação em Medicina Veterinária está concluída?';
+    const pronta = { perguntaDoCadastro: async () => PRONTA };
+    expect((await rodar(['Receber meu link'], COM_LINK, pronta)).saiu).toEqual(['(áudio)', PRONTA]);
+    expect(pecas.historico.at(-1)).toBe(PRONTA);
+    expect((await rodar(['até quando os cursos ficam liberados?'], COM_LINK, pronta)).r.nota).toContain(`"${PRONTA}"`);
+    expect((await rodar(['Receber meu link'], COM_LINK, { perguntaDoCadastro: async () => null })).saiu).toEqual(['(áudio)', PERGUNTA_DA_ESCOLA]);
+  });
   // Casos 1404 e 6898: a pessoa disse "não, só depois do recesso" e recebeu o link, o áudio e "você já é formado(a)?".
   it('disse outra coisa: nada sai pelo código, e a IA responde com o link dentro', async () => {
     const { r, fluxo, saiu, destino, mandar } = await rodar(['Não', 'Só depois do recesso'], SEM_LINK, { adiou: true });

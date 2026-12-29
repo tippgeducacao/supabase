@@ -88,6 +88,12 @@ export const FALA_AGORA_NAO_COM_LINK = `Sem problema! ${FRASE_DO_LINK}\n\n${ATE_
 export const ehFalaAgoraNao = (fala: string): boolean => /aproveite os cursos gratuitos[^?]*[ée] s[óo] me chamar/i.test(String(fala ?? ''));
 export const MOTIVO_AGORA_NAO = 'escola_agora_nao';
 
+/**
+ * Chave de ensaio (29/12/2026): a primeira pergunta parte do que ele marcou em "Eu sou", com as mesmas perguntas da
+ * conversa de venda (promptPorEtapa.ts, perguntaProntaDaFicha). Marcar "Médico Veterinário" não prova a conclusão:
+ * estudante também marca. Sem o que aproveitar do cadastro, vale a PERGUNTA_DA_ESCOLA.
+ */
+export const CHAVE_PERGUNTA_DO_CADASTRO = 'escola_pergunta_do_cadastro';
 /** Só a formação: quem pergunta o interesse é o áudio, que sai logo antes. */
 export const PERGUNTA_DA_ESCOLA = 'Me conta uma coisa: você já é formado(a)?';
 /** A pergunta da Escola dentro de uma fala nossa, sem a abertura. '' = a fala não a traz (followupFormacaoPendente.ts). */
@@ -167,10 +173,10 @@ export function passoDaEscola(estado: EstadoDaEscola, leva: LevaDoLead, o: {
 }
 
 /** Vai no contexto só da primeira resposta, quando quem a escreve é a IA. */
-export const notaDaPrimeiraResposta = (passo: 'ia_pergunta' | 'portfolio'): string =>
+export const notaDaPrimeiraResposta = (passo: 'ia_pergunta' | 'portfolio', pergunta: string = PERGUNTA_DA_ESCOLA): string =>
   `\n\n[PRIMEIRA RESPOSTA DEPOIS DO LINK DA ESCOLA — gerado pelo sistema]\n${passo === 'portfolio'
     ? 'O link de acesso e o portfólio com todas as pós acabaram de sair, pelo sistema.' : 'O link de acesso dele acabou de sair, pelo sistema.'} `
-  + `Responda em uma ou duas frases o que ele trouxe e termine com esta fala, do jeito que está: "${passo === 'portfolio' ? FALA_DEPOIS_DO_PORTFOLIO_ESCOLA : PERGUNTA_DA_ESCOLA}"`;
+  + `Responda em uma ou duas frases o que ele trouxe e termine com esta fala, do jeito que está: "${passo === 'portfolio' ? FALA_DEPOIS_DO_PORTFOLIO_ESCOLA : pergunta}"`;
 
 /**
  * O formulário da Escola pergunta "Eu sou": toda opção dele responde "você já é formado(a)?" (29/12/2026: 170 de 170

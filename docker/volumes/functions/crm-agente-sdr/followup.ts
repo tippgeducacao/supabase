@@ -55,6 +55,7 @@ import { carregarPersonaDoNumero, CHAVE_NOME_DO_AGENTE, comNomeDoAgente, notaDoN
 import { CHAVE_FORMACAO_DONO_UNICO, situacaoDaFormacao } from './situacaoDaFormacao.ts';
 import { CHAVE_ESTUDANTE_PAUSA, perguntaDaDataNoToque, prazoDoEstudante, retornoDaFormatura } from './estudanteForaDoPrazo.ts';
 import { CHAVE_FOLLOWUP_FORMACAO_PENDENTE, CHAVE_FOLLOWUP_ONDE_PAROU, conversaDaIa, falaDaChamada, formacaoPendente, ID_TOQUE_CHAMADA, ID_TOQUE_FORMACAO, silencioViraChamada } from './followupFormacaoPendente.ts';
+import { CHAVE_PERGUNTA_DO_CADASTRO } from './fluxoDaEscola.ts';
 import { carregarAulaParaFollowup, contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { type AulaParaPrompt, semCertificadoAntesDoFim } from './prompts-aula.ts';
 import { carregarModoTrocaNumero, carregarSinalTrocaDeNumero, notaTrocaDeNumero, resumoDoSinal } from './trocaDeNumero.ts';
@@ -546,7 +547,8 @@ async function gerarFollowupDaVez(
     // pergunta, uma vez; enquanto ela segue sem resposta, não sai horário nem a pergunta da pós.
     let pendente = await chaveDeEnsaioLigada(supabase, CHAVE_FOLLOWUP_FORMACAO_PENDENTE, lead.numero_formatado ?? remotejid)
       ? formacaoPendente({ historico: conversa, agora: Date.now(), nome,
-        jaRetomada: formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_FORMACAO) })
+        jaRetomada: formacaoRetomadaNoCiclo(lead.jornada, ciclo, ID_TOQUE_FORMACAO),
+        daEscola: Boolean(lead.jornada?.escola) && await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DO_CADASTRO, lead.numero_formatado ?? remotejid) })
       : null;
     // Ainda estuda e não deu a data: o toque é só a pergunta da data, se ninguém perguntou. Perguntado, silêncio.
     if (pendente?.situacao !== 'perguntar' && (await prazoNoToque(supabase, lead, history))?.prazo === 'sem_data') {

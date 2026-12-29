@@ -226,7 +226,7 @@ const OBJETIVO_DA_QUALIFICACAO = 'saber qual pós interessou e conferir a forma�
  */
 export const BLOCO_QUALIFICACAO_DO_LINK = `## ETAPA: QUALIFICAÇÃO
 Objetivo desta resposta: saber se ele tem interesse na pós e se já é formado. A conversa com o monitor vem depois.
-- Ele se cadastrou para as aulas gratuitas da Escola de Especialização. Quem manda o link de acesso (${LINK_DA_ESCOLA}), o áudio perguntando se ele tem interesse em conhecer as pós e a pergunta "já é formado(a)?" é o sistema: o histórico mostra o que já saiu. Pediu o link ou não conseguiu entrar: mande o link.
+- Ele se cadastrou para as aulas gratuitas da Escola de Especialização. Quem manda o link de acesso (${LINK_DA_ESCOLA}), o áudio perguntando se ele tem interesse em conhecer as pós e a pergunta da formação é o sistema: o histórico mostra o que já saiu. Pediu o link ou não conseguiu entrar: mande o link.
 - Ainda não disse a formação: a pergunta pronta da SITUAÇÃO, do jeito que está; sem pergunta pronta, qual é a graduação dele e se já concluiu, numa pergunta só.
 - Ainda estuda: "Qual curso vc faz e quando se forma?"
 - Respondeu a formação: registre com atualizar_dados_lead e verifique a compatibilidade com a pós. Aprovada, o sistema envia o cronograma e dois horários em seguida: essa mensagem não é sua.
@@ -243,6 +243,12 @@ export const LINHA_NAO_SEM_DATA = '- Ainda não é formado e a conversa não tra
   + '"obrigada" junto, é a resposta dela; não é recusa nem despedida. Pergunte "Qual curso vc faz e quando se forma?" ou, se no '
   + 'cadastro ele marcou que não tem formação, a pergunta pronta da SITUAÇÃO. Já disse quando termina, mesmo num contato antigo: não '
   + 'pergunte de novo, registre e verifique a compatibilidade com essa data.';
+/**
+ * A primeira pergunta partiu do "Eu sou" (fluxoDaEscola.ts, CHAVE_PERGUNTA_DO_CADASTRO): o "não" já diz mais que o "não"
+ * a "você já é formado(a)?". Sem isto a IA perguntaria o curso que acabou de citar, ou repetiria "está cursando alguma?".
+ */
+export const LINHA_NAO_A_PERGUNTA_DO_CADASTRO = '- O "não" vale para a pergunta que saiu. A "sua graduação em … está concluída?": o curso já é esse, falta só a data: '
+  + '"E quando vc se forma?". A "Está cursando alguma?": ele não tem graduação nem cursa uma; registre e verifique a compatibilidade, sem perguntar de novo.';
 const OBJETIVO_DO_LINK = 'saber se ele tem interesse na pós e se já é formado';
 /** Qual qualificação vem antes do convite: a do portfólio, a do link, ou nenhuma. */
 export type QualificarAntes = false | 'portfolio' | 'link';
@@ -403,6 +409,8 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   contatoAtual?: readonly Msg[] | null;
   /** Chave contato_novo: o "não" sem data da Escola pede a data. */
   perguntaQuandoSeForma?: boolean;
+  /** Chave escola_pergunta_do_cadastro: a primeira pergunta da Escola partiu do formulário. */
+  perguntaDoCadastro?: boolean;
   /** Sem a chave da conversa contínua, o bloco do link é o de antes (escolaAntes.ts). */
   fluxoContinuo?: boolean;
 }): VoltaPorEtapa {
@@ -417,6 +425,6 @@ export function voltaPorEtapa(messages: readonly Msg[], d: {
   const momento = d.perguntaQuandoSeForma && qualificarAntes === 'link' ? null : d.momento ?? null;
   const blocoAtual = blocoDaEtapa(leitura.etapa, d.cursoComArtigo, momento, qualificarAntes, leitura.formacao === 'aprovada');
   const blocoDoFluxo = d.fluxoContinuo ? blocoAtual : blocoAtual.replace(BLOCO_QUALIFICACAO_DO_LINK, () => BLOCO_DO_LINK_ANTES);
-  const bloco = d.perguntaQuandoSeForma ? blocoDoFluxo.replace(LINHA_AINDA_ESTUDA, () => LINHA_NAO_SEM_DATA) : blocoDoFluxo;
+  const bloco = d.perguntaQuandoSeForma ? blocoDoFluxo.replace(LINHA_AINDA_ESTUDA, () => d.perguntaDoCadastro ? `${LINHA_NAO_SEM_DATA}\n${LINHA_NAO_A_PERGUNTA_DO_CADASTRO}` : LINHA_NAO_SEM_DATA) : blocoDoFluxo;
   return { leitura, promptAgente: d.valorNaFerramenta ? PROMPT_FIXO_VALOR_NA_FERRAMENTA : PROMPT_FIXO, bloco, checkpoint: checkpoint(leitura, d.dadosColetados, d.perguntaDeFormacao, leitura !== lida, d.conclusaoConferida === true, d.graduacaoGuardada ?? '', qualificarAntes, d.conclusaoDita === true) };
 }

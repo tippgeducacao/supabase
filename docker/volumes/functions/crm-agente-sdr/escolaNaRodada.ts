@@ -8,12 +8,19 @@ import { falaDeEstudante } from './corteDoPrompt.ts';
 import { passoAntes } from './escolaAntes.ts';
 import { enviarOLink, mandarPelaEscola, type Conversa } from './escolaNaEntrada.ts';
 import type { Telemetria } from './eventos.ts';
-import { declaracaoDeConclusao, registrarNaJornada } from './fichaAtendimento.ts';
+import { carregarFicha, declaracaoDeConclusao, registrarNaJornada, type ContextoFicha } from './fichaAtendimento.ts';
 import {
-  abertaNestaInscricao, citaAFormacao, comABoasVindas, estadoDaEscola, lerLeva, LINK_DA_ESCOLA, NOTA_FORMACAO_JA_INFORMADA, notaDaConversa, notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, temOLink,
+  abertaNestaInscricao, CHAVE_PERGUNTA_DO_CADASTRO, citaAFormacao, comABoasVindas, estadoDaEscola, lerLeva, LINK_DA_ESCOLA, NOTA_FORMACAO_JA_INFORMADA, notaDaConversa, notaDaPrimeiraResposta, passoDaEscola, PERGUNTA_DA_ESCOLA, temOLink,
   type EstadoDaEscola, type FluxoDaEscola,
 } from './fluxoDaEscola.ts';
 import { gravarMensagem, type Msg } from './historico.ts';
+import { perguntaProntaDaFicha } from './promptPorEtapa.ts';
+
+/** A primeira pergunta conforme o "Eu sou" do formulário. null = chave desligada ou cadastro que não ajuda. */
+export async function perguntaPeloCadastro(supabase: any, ctx: ContextoFicha): Promise<string | null> {
+  if (!await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DO_CADASTRO, ctx.telefone)) return null;
+  return perguntaProntaDaFicha((await carregarFicha(supabase, ctx))?.avaliacao)?.pergunta ?? null;
+}
 
 /**
  * Esta rodada é da Escola? E em que ponto do fluxo do link ela está (undefined = o lead não recebeu o modelo do link).
@@ -88,6 +95,8 @@ export async function rodadaDaEscola(supabase: any, o: {
   audio: () => Promise<unknown>;
   /** O formulário já trouxe a formação? (chave escola_formacao_do_cadastro) */
   formacaoNoCadastro?: () => Promise<boolean>;
+  /** A pergunta pronta conforme o formulário (perguntaPeloCadastro). null = a pergunta de sempre. */
+  perguntaDoCadastro?: () => Promise<string | null>;
 }, mandar: typeof mandarPelaEscola = mandarPelaEscola): Promise<RodadaDaEscola> {
   const { fluxo, conversa, tel } = o;
   const leva = lerLeva(o.itens);
@@ -113,13 +122,14 @@ export async function rodadaDaEscola(supabase: any, o: {
         await marcarAberturaDaEscola(supabase, conversa.telefone, fluxo);
         return { fim: { motivo: 'escola_audio', respondeu: true } };
       }
-      if (passo === 'ia_pergunta') return { nota: notaDaPrimeiraResposta(passo) };
-      const envio = await mandar(conversa, { tipo: 'text', conteudo: PERGUNTA_DA_ESCOLA });
+      const pergunta = (await o.perguntaDoCadastro?.()) || PERGUNTA_DA_ESCOLA;
+      if (passo === 'ia_pergunta') return { nota: notaDaPrimeiraResposta(passo, pergunta) };
+      const envio = await mandar(conversa, { tipo: 'text', conteudo: pergunta });
       if (!envio.ok) {
         tel.registrar('erro', { onde: 'escola_pergunta' }, undefined, envio.erro);
         return { fim: { motivo: 'escola_pergunta_nao_saiu', respondeu: false } };
       }
-      await gravarMensagem(supabase, o.remotejid, { role: 'assistant', content: PERGUNTA_DA_ESCOLA } as Msg);
+      await gravarMensagem(supabase, o.remotejid, { role: 'assistant', content: pergunta } as Msg);
       await marcarAberturaDaEscola(supabase, conversa.telefone, fluxo);
       return { fim: { motivo: 'escola_pergunta', respondeu: true } };
     }

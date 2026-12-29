@@ -150,6 +150,8 @@ export function formacaoPendente(o: {
   nome: string;
   /** Um toque de formação já saiu neste ciclo (followupToques.ts, formacaoRetomadaNoCiclo). */
   jaRetomada: boolean;
+  /** Lead da Escola: a pergunta vem antes do interesse na pós, então o toque a repete sem falar em horário. */
+  daEscola?: boolean;
 }): FormacaoPendente | null {
   const ultima = ultimaFalaSemResposta(o.historico);
   if (!ultima) return null;
@@ -168,5 +170,6 @@ export function formacaoPendente(o: {
   if (slot && Date.parse(`${slot.data}T${slot.horario}:00-03:00`) - o.agora > FOLGA_DO_HORARIO_MIN * 60_000) {
     return { situacao: 'perguntar', comHorario: true, fala: `${quem}${falaDoHorarioEscolhido(slot, isoDeBrasilia(o.agora), pergunta)}` };
   }
+  if (o.daEscola) return { situacao: 'perguntar', comHorario: false, fala: `${quem}${pergunta}` };
   return { situacao: 'perguntar', comHorario: false, fala: `${quem}pra eu ver um horário com o monitor, só me confirma: ${pergunta}` };
 }

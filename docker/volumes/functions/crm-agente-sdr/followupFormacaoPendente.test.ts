@@ -189,6 +189,16 @@ describe('lead da Escola parado na primeira pergunta (23/12/2026)', () => {
   it('o toque repete a pergunta, sem falar em horário', () => {
     expect(formacaoPendente({ historico: h, agora: MANHA, nome: 'Ana', jaRetomada: false })).toEqual({ situacao: 'perguntar', comHorario: false, fala: `Ana, ${PERGUNTA}` });
   });
+  it('a pergunta que partiu do formulário também se repete sem falar em horário', () => {
+    for (const [pergunta, fala] of [
+      ['só me confirma, sua graduação em Medicina Veterinária está concluída?', 'Ana, sua graduação em Medicina Veterinária está concluída?'],
+      ['Vi que vc ainda está na faculdade. Qual curso vc faz e quando se forma?', 'Ana, qual curso vc faz e quando se forma?'],
+      ['Vi que vc ainda não tem graduação. Está cursando alguma?', 'Ana, vi que vc ainda não tem graduação, está cursando alguma?'],
+    ]) {
+      const historico = [{ role: 'user', content: 'Receber meu link' }, { role: 'assistant', content: pergunta }] as any;
+      expect(formacaoPendente({ historico, agora: MANHA, nome: 'Ana', jaRetomada: false, daEscola: true })).toEqual({ situacao: 'perguntar', comHorario: false, fala });
+    }
+  });
   it('uma vez por ciclo', () => {
     expect(formacaoPendente({ historico: h, agora: MANHA, nome: 'Ana', jaRetomada: true })).toEqual({ situacao: 'aguardando' });
   });

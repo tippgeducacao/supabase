@@ -113,8 +113,8 @@ import { leadConfirmouConclusao, simPelaConversaLigado, TRECHO_SIM_A_PERGUNTA } 
 import { aplicarInscricaoPendente, notaDaInscricao } from './inscricaoNova.ts';
 import { aberturaDaEscolaJaFeita, cabeAberturaDaEscola, NOTA_SEM_POS_ESCOLA, notaDoCadastroNaEscola, pediuParaParar, temPosDoCatalogo } from './cadastroNaEscola.ts';
 import { linkDaEscolaNaEntrada } from './escolaNaEntrada.ts';
-import { escolaDaRodada, fecharRodadaDaEscola, garantirOLink, rodadaDaEscola, type RodadaDaEscola } from './escolaNaRodada.ts';
-import { anotarAprovacao, cadastroRespondeFormacao, CHAVE_FORMACAO_DO_CADASTRO, ehFalaAgoraNao, entregaDepoisDaAprovacao, LINK_DA_ESCOLA, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
+import { escolaDaRodada, fecharRodadaDaEscola, garantirOLink, perguntaPeloCadastro, rodadaDaEscola, type RodadaDaEscola } from './escolaNaRodada.ts';
+import { anotarAprovacao, cadastroRespondeFormacao, CHAVE_FORMACAO_DO_CADASTRO, CHAVE_PERGUNTA_DO_CADASTRO, ehFalaAgoraNao, entregaDepoisDaAprovacao, LINK_DA_ESCOLA, MOTIVO_AGORA_NAO } from './fluxoDaEscola.ts';
 import { corrigirLinksConhecidos } from './linksConhecidos.ts';
 import { contextoAulaPiloto, INSTRUCAO_AULA_PILOTO } from './contextoAulaPiloto.ts';
 import { ehAcaoV9, rotaV9 } from './rotasV9.ts';
@@ -1143,6 +1143,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   const porEtapa = promptEnxuto && !foraPorRecontato && !ctx.semPosDefinida
     && await chaveDeEnsaioLigada(supabase, CHAVE_PROMPT_POR_ETAPA, telefone);
   // Cadastro com a graduação: a pergunta de conclusão pronta entra na SITUAÇÃO (promptPorEtapa.ts).
+  const daEscolaPeloCadastro = porEtapa && ctx.leadDaEscola === true && await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DO_CADASTRO, telefone);
   const perguntaDeFormacaoPronta = porEtapa && await chaveDeEnsaioLigada(supabase, CHAVE_PERGUNTA_DE_FORMACAO, telefone);
   // Pedido de valor (pedidoDeValor.ts, chave quebra_do_valor): só no SDR Pós. O 1º pedido de valor recebe a fala
   // da condição com o valor de 2026 com horários (a quebra); o 2º, o cronograma. Quem decide é a ferramenta, pela ficha do lead.
@@ -1342,7 +1343,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
     reuniaoMarcada: lead?.agendado === true || marcadaNaAgenda === true, recusou: recusouAbertura, adiou: conviteNaoCabe, portfolioJaFoi,
     aberturaAntiga, pausada: () => iaPausada(remotejid), audio: audioDaEscola,
     formacaoNoCadastro: async () => await chaveDeEnsaioLigada(supabase, CHAVE_FORMACAO_DO_CADASTRO, telefone)
-      && cadastroRespondeFormacao((await carregarFicha(supabase, ctx))?.entrada.cadastro) }) : {};
+      && cadastroRespondeFormacao((await carregarFicha(supabase, ctx))?.entrada.cadastro),
+    perguntaDoCadastro: () => perguntaPeloCadastro(supabase, ctx) }) : {};
   if (passoDaEscola.fim) {
     tel.registrar('rodada_fim', { voltas_llm: 0, ...passoDaEscola.fim }, Date.now() - inicioRodada);
     return;
@@ -1589,6 +1591,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
       fluxoContinuo: ctx.fluxoDaEscola?.continuo === true,
       contatoAtual: contatoDaEtapa,
       perguntaQuandoSeForma: lerContatoNovo,
+      perguntaDoCadastro: daEscolaPeloCadastro,
     }) : null;
     if (volta) {
       etapaDaVolta = volta.leitura.etapa;
