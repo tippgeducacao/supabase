@@ -27,11 +27,15 @@ export interface RespostaGa4 {
   por_dia: LinhaGa4[];
   por_utm: LinhaGa4[];
   por_pagina: LinhaGa4[];
-  /** form_start por página de entrada (aba Páginas, 19/11); ausente = edge de antes. */
+  /** Visitas que entraram por cada página e a rejeição delas (30/12/2026); ausente = edge de antes. */
+  por_entrada?: LinhaGa4[];
+  /** form_start pela página do formulário (aba Páginas); ausente = edge de antes. */
   comecou_por_pagina?: LinhaGa4[];
   por_canal: LinhaGa4[];
   sites: LinhaGa4[];
   cortado: { por_utm: boolean; por_pagina: boolean };
+  /** Pessoas que mandaram inscrição (`inscricao_vaga`) na página sem lead escolhida; null = não é uma delas. */
+  inscricoes?: number | null;
   experimentos: LinhaGa4[] | null;
   aviso_experimentos: string | null;
   /** Só no pedido com `detalhe` (página de detalhe do teste); null = não pedido ou o GA4 falhou. */
@@ -113,7 +117,8 @@ export const taxa = (num: number, den: number): number | null => (den > 0 ? (100
  * + o endereço antigo (escoladeespecializacao), para o histórico não sumir. Espelhos: `filtroDoSite`
  * (mkt-ga4-relatorio/ga4.ts) e `mkt_analytics_crm` (migration 20261201231500).
  */
-export const ESCOLA = 'academy.ppgvet.com.br/escola';
+export const ACADEMY = 'academy.ppgvet.com.br';
+export const ESCOLA = `${ACADEMY}/escola`;
 
 /**
  * O endereço antigo da Escola faz 301 para a Academy (01/12/2026) e não tem mais página: a visita e o lead que
@@ -136,6 +141,69 @@ export function caminhoNaEscolaDeHoje(caminho: string): string {
 }
 
 /**
+ * As Trilhas moram em academy.ppgvet.com.br/trilhas desde 30/12/2026 (TRILHAS_ANTIGA faz 301): /trilhas/<slug> é a página com
+ * o formulário (era /form-<slug>) e /trilhas/<slug>/ler é a leitura (era /trilha-<slug>). O menu soma os dois endereços.
+ */
+export const TRILHAS = `${ACADEMY}/trilhas`;
+export const TRILHAS_ANTIGA = 'trilhas.ppgvet.com.br';
+/** A Academy sem a Escola e sem as Trilhas (cursos, conta, suporte). Não é endereço: é só a opção do menu. */
+export const SO_ACADEMY = `${ACADEMY}/plataforma`;
+
+/**
+ * As três partes da Academy no menu (pedido do dono, 30/12/2026: Escola sem Academy, Academy sem Escola e tudo junto). null =
+ * outro site. Dona da regra; espelhos: `filtroDoSite`/`filtroDaPagina` (mkt-ga4-relatorio/ga4.ts) e `mkt_analytics_crm`
+ * (migration 20261230233000). Mudou aqui, mude os dois.
+ */
+export function parteDaAcademy(host: string, caminho: string): string | null {
+  if (host === ESCOLA_ANTIGA) return ESCOLA;
+  if (host === TRILHAS_ANTIGA) return TRILHAS;
+  if (host !== ACADEMY) return null;
+  return /^\/escola([/?#]|$)/i.test(caminho) ? ESCOLA : /^\/trilhas([/?#]|$)/i.test(caminho) ? TRILHAS : SO_ACADEMY;
+}
+
+/** Endereço antigo da Escola ou das Trilhas → a página de hoje; null = o endereço já é o de hoje. */
+export function naPaginaDeHoje(host: string, caminho: string): { host: string; pagina: string } | null {
+  if (host === ESCOLA_ANTIGA) return { host: ACADEMY, pagina: caminhoNaEscolaDeHoje(caminho) };
+  if (host !== TRILHAS_ANTIGA) return null;
+  const m = caminho.match(/^\/(form|trilha)-([^/?#]+)/i);
+  return { host: ACADEMY, pagina: m ? `/trilhas/${m[2].toLowerCase()}${m[1].toLowerCase() === 'trilha' ? '/ler' : ''}` : '/trilhas' };
+}
+
+/**
+ * Páginas que NÃO são de lead (decisão do dono, 30/12/2026: "tudo que não é lead não conta no geral em todos os sites, nem no
+ * site específico; só vejo se eu selecionar"). Quem só passou por elas fica fora de Pessoas e do formulário; quem também viu
+ * uma pós conta. O lead mandado nelas (webchat) conta sempre: lead é lead. Escolhida no menu "Página", mostra os números dela.
+ * Página nova que não capta aluno: entra aqui (o começo do caminho, sem a barra).
+ */
+export const PAGINAS_SEM_LEAD: { hosts: string[]; paginas: Record<string, string> }[] = [
+  {
+    hosts: ['site.ppgvet.com.br', 'site.ppgeducacao.com.br'],
+    paginas: {
+      'trabalhe-conosco': 'vaga de emprego', embaixadores: 'inscrição de embaixador', 'portal-do-aluno': 'aluno',
+      eventos: 'pedido de apoio a evento', ppgvetday: 'evento', 'politica-de-privacidade': 'texto legal',
+    },
+  },
+  {
+    hosts: [ACADEMY],
+    paginas: {
+      ...Object.fromEntries(['entrar', 'criar-conta', 'conta', 'conta-de-empresa', 'inicio', 'meus-cursos', 'minha-academy', 'aluno', 'busca', 'certificados',
+        'combo', 'conquistas', 'cursos-internos', 'jornada', 'perfil', 'treinamento', 'esqueci-senha',
+        'definir-senha', 'primeiro-acesso', 'confirmar', 'convite', 'hub', 'financeiro', 'suporte', 'ao-vivo', 'escola/suporte',
+        'escola/ao-vivo', 'escola/certificado'].map((p) => [p, 'aluno'])),
+      admin: 'equipe', dev: 'equipe', validar: 'conferência de certificado', descadastrar: 'texto legal', 'uso-e-privacidade': 'texto legal',
+    },
+  },
+];
+
+/** Por que a página escolhida no menu fica fora dos totais; null = é página de lead. */
+export function motivoSemLead(site: string | null, slug: string | null): string | null {
+  const host = site?.split('/')[0];
+  const g = PAGINAS_SEM_LEAD.find((x) => !!host && x.hosts.includes(host));
+  if (!g || !slug) return null;
+  return g.paginas[slug] ?? g.paginas[`escola/${slug}`] ?? null;
+}
+
+/**
  * Os sites do menu (pedido do usuário, 01/12/2026: só os atuais, com nome). Fora: os antigos, a Central de Talentos
  * (fora do Analytics) e a Universidade A+ (sem GA4). Site novo no ar: entra aqui.
  */
@@ -143,9 +211,10 @@ const SITES_ATUAIS: OpcaoSite[] = [
   { host: 'site.ppgvet.com.br', rotulo: 'PPGVET' },
   { host: 'site.ppgeducacao.com.br', rotulo: 'PPG' },
   { host: ESCOLA, rotulo: 'Escola (dentro da Academy)' },
-  { host: 'academy.ppgvet.com.br', rotulo: 'Academy (inteira, com a Escola)' },
+  { host: TRILHAS, rotulo: 'Trilhas (dentro da Academy)' },
+  { host: SO_ACADEMY, rotulo: 'Academy (sem Escola e Trilhas)' },
+  { host: ACADEMY, rotulo: 'Academy + Escola + Trilhas' },
   { host: AULAS, rotulo: 'Aula gratuita' },
-  { host: 'trilhas.ppgvet.com.br', rotulo: 'Trilhas' },
   { host: 'blog.ppgvet.com.br', rotulo: 'Blog' },
   { host: 'links.ppgvet.com.br', rotulo: 'Links (linktree)' },
 ];
@@ -242,6 +311,9 @@ export function juntarForaUtm(linhas: RespostaCrm['fora_por_utm'] = [], por: Agr
  */
 export function slugDaPagina(p: string | null | undefined): string | null {
   const s = (p ?? '').replace(/^https?:\/\//i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  // A leitura da trilha (/trilhas/<slug>/ler): pelo último pedaço, todas viravam "ler". O banco só recebe lead do formulário.
+  const leitura = s.match(/(?:^|\/)trilhas\/([^/]+)\/.+$/i);
+  if (leitura) return `${leitura[1].toLowerCase()}-ler`;
   let out: string;
   if (!s.includes('/') && /^[a-z0-9-]+\.ppg(vet|educacao)\.com\.br$/i.test(s) && !['www', 'app', 'sistema', 'sistemappgvet'].includes(s.split('.')[0].toLowerCase())) {
     out = s.split('.')[0];
@@ -267,6 +339,7 @@ const NOME_FIXO: Record<string, string> = {
   suinocast: 'Podcast SuinoCast',
   coop: 'Cooperativas',
   escola: 'Página inicial da Escola',
+  trilhas: 'Lista de trilhas',
   escoladeespecializacao: 'Página inicial da Escola (endereço antigo)',
 };
 
@@ -294,7 +367,7 @@ export function nomeDaPagina(
 
 /** "Título | PPGVET" → "Título": o fim com a marca do site sai (o menu já diz de que site é). */
 export const semMarcaNoTitulo = (t: string) =>
-  t.replace(/\s+[|–—-]\s+(Blog\s+)?(PPGVET|PPG Educação|PPG|Escola PPGVET|Trilhas PPGVET)[^|–—]*$/i, '').trim();
+  t.replace(/\s+[|·–—-]\s+(Blog\s+)?(PPGVET Academy|PPGVET|PPG Educação|PPG|Escola PPGVET|Trilhas PPGVET)[^|–—]*$/i, '').trim();
 
 /** Título de cada página pelo slug (`slugDaPagina`), do caminho mais visto; a home fica de fora (já tem nome). */
 export function titulosPorSlug(linhas: { caminho?: unknown; titulo?: unknown }[]): Map<string, string> {
@@ -317,7 +390,7 @@ export interface LinhaPagina extends Linha {
   /** Visitas que entraram pela página (com a rejeição medida) e, delas, as não engajadas (bounceRate × visitas, para somar endereços da mesma página). */
   sessoes: number;
   rejeitadas: number;
-  /** Pessoas que entraram pela página e começaram um formulário na visita (form_start). */
+  /** Pessoas que começaram o formulário da página (form_start). */
   comecou: number;
 }
 
@@ -358,7 +431,8 @@ export function paginasDoSeletor(
 /** Rejeição em % (visitas não engajadas ÷ visitas); sem visita, null. */
 export const rejeicao = (p: Pick<LinhaPagina, 'sessoes' | 'rejeitadas'>) => taxa(p.rejeitadas, p.sessoes);
 
-export function juntarPaginas(ga4: LinhaGa4[], crm: RespostaCrm['por_pagina'], comecou: LinhaGa4[] = []): LinhaPagina[] {
+/** `ga4` = quem passou por cada página; `entradas` = visitas que começaram nela (só para a rejeição). */
+export function juntarPaginas(ga4: LinhaGa4[], crm: RespostaCrm['por_pagina'], comecou: LinhaGa4[] = [], entradas: LinhaGa4[] = []): LinhaPagina[] {
   const mapa = new Map<string, LinhaPagina>();
   const pegar = (host: string | null, slug: string | null, caminho: string | null) => {
     const id = `${host ?? ''}|${slug ?? ''}`;
@@ -371,13 +445,15 @@ export function juntarPaginas(ga4: LinhaGa4[], crm: RespostaCrm['por_pagina'], c
     const host = semWww(String(g.host ?? ''));
     const caminho = String(g.pagina ?? '');
     if (caminho === '(not set)') continue;
+    somarGa4(pegar(host, slugDaPagina(`${host}${caminho}`), caminho), g);
+  }
+  for (const g of entradas) {
+    const host = semWww(String(g.host ?? ''));
+    const caminho = String(g.pagina ?? '');
+    if (caminho === '(not set)') continue;
     const l = pegar(host, slugDaPagina(`${host}${caminho}`), caminho);
-    somarGa4(l, g);
-    // Sem `rejeicao` (edge de antes) a visita não entra na conta: a tela mostra "—", não 0%.
-    if (g.rejeicao !== undefined) {
-      l.sessoes += Number(g.sessoes ?? 0);
-      l.rejeitadas += Number(g.sessoes ?? 0) * Number(g.rejeicao);
-    }
+    l.sessoes += Number(g.sessoes ?? 0);
+    l.rejeitadas += Number(g.sessoes ?? 0) * Number(g.rejeicao ?? 0);
   }
   for (const g of comecou) {
     const host = semWww(String(g.host ?? ''));

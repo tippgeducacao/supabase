@@ -1,5 +1,28 @@
-import { describe, expect, it } from 'vitest';
-import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, paginasDoSitemap, periodoAnterior, pontosAcumulados, filtroDaPagina, naEscolaDeHoje, paginasNoAr, regexDaPagina, soEntradasReais, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { detalhar, diaFechado, filtroDoSite, FORA_DO_ANALYTICS, linhas, montarRelatorios, paginasDoSitemap, periodoAnterior, pontosAcumulados, filtroDaPagina, linhaDeHoje, paginasNoAr, post, regexDaPagina, ROBO, soEntradasReais, validarPedido, type Guardado, type LinhaGa4 } from './ga4';
+
+/** O filtro como texto, com os pontos do endereço sem a barra da regex. */
+const texto = (f: unknown) => JSON.stringify(f).replace(/\\\\\./g, '.');
+
+describe('post: limite de pedidos ao mesmo tempo do GA4', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const resposta = (status: number, corpo: unknown) => new Response(JSON.stringify(corpo), { status });
+  const cheio = () => resposta(429, { error: { message: 'Exhausted concurrent requests quota. Please send fewer requests concurrently.' } });
+  it('espera e tenta de novo; outro erro sobe na hora; desiste na 5ª', async () => {
+    const f = vi.fn().mockResolvedValueOnce(cheio()).mockResolvedValueOnce(resposta(200, { rows: [] }));
+    vi.stubGlobal('fetch', f);
+    expect(await post('t', 'runReport', {}, 0)).toEqual({ rows: [] });
+    expect(f).toHaveBeenCalledTimes(2);
+    const errado = vi.fn(async () => resposta(400, { error: { message: 'campo inválido' } }));
+    vi.stubGlobal('fetch', errado);
+    await expect(post('t', 'runReport', {}, 0)).rejects.toThrow('campo inválido');
+    expect(errado).toHaveBeenCalledTimes(1);
+    const sempre = vi.fn(async () => cheio());
+    vi.stubGlobal('fetch', sempre);
+    await expect(post('t', 'runReport', {}, 0)).rejects.toThrow('concurrent');
+    expect(sempre).toHaveBeenCalledTimes(5);
+  });
+});
 
 describe('mkt-ga4-relatorio', () => {
   it('período anterior: mesmo tamanho, logo antes', () => {
@@ -40,13 +63,13 @@ describe('mkt-ga4-relatorio', () => {
   it('filtra o site em todos os relatórios, e no de experimento junto com o evento', () => {
     const { lote, experimentos } = montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'site.ppgvet.com.br' });
     expect(lote.requests).toHaveLength(5); // limite do batchRunReports
-    for (const r of lote.requests) expect(JSON.stringify(r.dimensionFilter)).toContain('site.ppgvet.com.br');
-    expect(JSON.stringify(experimentos.dimensionFilter)).toContain('experience_impression');
-    expect(JSON.stringify(experimentos.dimensionFilter)).toContain('site.ppgvet.com.br');
+    for (const r of lote.requests) expect(texto(r.dimensionFilter)).toContain('site.ppgvet.com.br');
+    expect(texto(experimentos.dimensionFilter)).toContain('experience_impression');
+    expect(texto(experimentos.dimensionFilter)).toContain('site.ppgvet.com.br');
     // Sem site escolhido: tira os sites que não são captação de aluno (contratação, fórum, curso presencial).
     const todos = montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: null });
-    for (const r of todos.lote.requests) expect(JSON.stringify(r.dimensionFilter)).toContain('"notExpression"');
-    expect(JSON.stringify(todos.lote.requests[0].dimensionFilter)).toContain(FORA_DO_ANALYTICS[0]);
+    for (const r of todos.lote.requests) expect(texto(r.dimensionFilter)).toContain('"notExpression"');
+    expect(texto(todos.lote.requests[0].dimensionFilter)).toContain(FORA_DO_ANALYTICS[0]);
     // 01 a 02/11 começa no dia 1: compara com os mesmos dias do mês anterior.
     expect(todos.anterior.requests[0].dateRanges).toEqual([{ startDate: '2026-10-01', endDate: '2026-10-02' }]);
   });
@@ -54,14 +77,16 @@ describe('mkt-ga4-relatorio', () => {
   it('Escola: Academy /escola + o endereço antigo', () => {
     expect(validarPedido({ inicio: '2026-11-01', fim: '2026-11-01', site: 'academy.ppgvet.com.br/escola' }).site).toBe('academy.ppgvet.com.br/escola');
     expect(() => validarPedido({ inicio: '2026-11-01', fim: '2026-11-01', site: 'academy.ppgvet.com.br/escola/x' })).toThrow();
-    const f = JSON.stringify(filtroDoSite('academy.ppgvet.com.br/escola'));
+    const f = texto(filtroDoSite('academy.ppgvet.com.br/escola'));
     expect(f).toContain('escoladeespecializacao.ppgvet.com.br');
-    expect(f).toContain('/escola([/?#].*)?');
-    expect(filtroDoSite('site.ppgvet.com.br')).toEqual({ filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: 'site.ppgvet.com.br' } } });
+    expect(f).toContain('(academy.ppgvet.com.br)(/(escola)(/.*)?)');
+    // O ponto é ponto, e o endereço vai inteiro: outro site com o mesmo fim não entra.
+    const re = new RegExp(`^(?:${(filtroDoSite('site.ppgvet.com.br') as { filter: { stringFilter: { value: string } } }).filter.stringFilter.value})$`);
+    for (const u of ['site.ppgvet.com.br', 'site.ppgvet.com.br/', 'site.ppgvet.com.br/pos-sa?utm_source=x']) expect(re.test(u)).toBe(true);
+    for (const u of ['sitexppgvet.com.br/', 'www.site.ppgvet.com.br/', 'site.ppgvet.com.br.x/']) expect(re.test(u)).toBe(false);
     // A aula gratuita soma o endereço de antes de 15/12/2026.
-    const aula = JSON.stringify(filtroDoSite('aulas.ppgvet.com.br'));
-    expect(aula).toContain('"value":"aulas.ppgvet.com.br"');
-    expect(aula).toContain('"value":"aula.ppgvet.com.br"');
+    const aula = texto(filtroDoSite('aulas.ppgvet.com.br'));
+    expect(aula).toContain('(aulas.ppgvet.com.br|aula.ppgvet.com.br)');
   });
 
   it('página escolhida: filtra quem passou por ela nos relatórios do site, com os endereços do mesmo slug', () => {
@@ -80,11 +105,12 @@ describe('mkt-ga4-relatorio', () => {
     const { lote, anterior } = montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'site.ppgvet.com.br', pagina: 'pos-ca' });
     // Quem PASSOU pela página, não só quem entrou por ela (podcast com mais leads do que pessoas, 30/12/2026).
     for (const r of [...lote.requests, ...anterior.requests]) {
-      expect(JSON.stringify(r)).toContain('"pagePath"');
-      expect(JSON.stringify(r)).not.toContain('landingPage');
+      expect(texto(r.dimensionFilter)).toContain('/*');
+      expect(texto(r.dimensionFilter)).not.toContain('landingPage');
     }
-    // Escola: a visita que entrou por outra página da Academy também conta na página escolhida.
-    expect(JSON.stringify(montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'academy.ppgvet.com.br/escola', pagina: 'coop' }).lote)).not.toContain('landingPage');
+    // Escola: a visita que entrou por outra página da Academy também conta, com ou sem página escolhida.
+    for (const pagina of [null, 'coop'])
+      expect(texto(filtroDoSite('academy.ppgvet.com.br/escola')) + texto(pagina && filtroDaPagina('academy.ppgvet.com.br/escola', pagina))).not.toContain('landingPage');
   });
 
   it('detalhe do teste: só quando pedido; série acumulada desde o início, por página, aparelho, hoje e form_start só nas pós', () => {
@@ -93,13 +119,13 @@ describe('mkt-ga4-relatorio', () => {
     const [pagina, aparelho, form, hoje] = detalheTeste!.extras.requests;
     expect(pagina.dimensions.map((d) => d.name)).toEqual(['customEvent:exp_variant_string', 'pagePath']);
     expect(aparelho.dimensions.map((d) => d.name)).toEqual(['customEvent:exp_variant_string', 'deviceCategory']);
-    expect(JSON.stringify(form.dimensionFilter)).toContain('form_start');
-    expect(JSON.stringify(form.dimensionFilter)).toContain('^/pos-[a-z0-9]+/?$');
+    expect(texto(form.dimensionFilter)).toContain('form_start');
+    expect(texto(form.dimensionFilter)).toContain('^/pos-[a-z0-9]+/?$');
     expect(hoje.dateRanges).toEqual([{ startDate: '2026-11-24', endDate: '2026-11-24' }]);
     // 7 dias = 7 pontos, todos do início até o dia.
     expect(detalheTeste!.dias).toHaveLength(7);
     expect(detalheTeste!.pontoAcumulado('2026-11-24').dateRanges).toEqual([{ startDate: '2026-11-18', endDate: '2026-11-24' }]);
-    expect(JSON.stringify(detalheTeste!.pontoAcumulado('2026-11-20').dimensionFilter)).toContain('experience_impression');
+    expect(texto(detalheTeste!.pontoAcumulado('2026-11-20').dimensionFilter)).toContain('experience_impression');
     expect(linhas({ dimensionHeaders: [{ name: 'customEvent:exp_variant_string' }, { name: 'deviceCategory' }], metricHeaders: [{ name: 'totalUsers' }], rows: [{ dimensionValues: [{ value: 'PPG-form-aberto-b' }, { value: 'mobile' }], metricValues: [{ value: '3' }] }] }))
       .toEqual([{ exp: 'PPG-form-aberto-b', aparelho: 'mobile', usuarios: 3 }]);
   });
@@ -114,16 +140,83 @@ describe('mkt-ga4-relatorio', () => {
   it('visitas de teste nunca contam; form_start nos dois períodos', () => {
     for (const site of [null, 'site.ppgvet.com.br']) {
       const { lote, anterior, experimentos } = montarRelatorios({ inicio: '2026-11-10', fim: '2026-11-16', site });
-      for (const r of [...lote.requests, ...anterior.requests, experimentos]) expect(JSON.stringify(r.dimensionFilter)).toContain('teste_claude');
+      for (const r of [...lote.requests, ...anterior.requests, experimentos]) expect(texto(r.dimensionFilter)).toContain('teste_claude');
       expect(anterior.requests).toHaveLength(5); // limite do batchRunReports é 5
       const [, , atual, ant, porPagina] = anterior.requests;
-      expect(JSON.stringify(porPagina.dimensionFilter)).toContain('form_start');
-      expect((porPagina as { dimensions?: { name: string }[] }).dimensions?.map((d) => d.name)).toEqual(['hostName', 'landingPage']);
-      expect(JSON.stringify(atual.dimensionFilter)).toContain('form_start');
+      expect(texto(porPagina.dimensionFilter)).toContain('form_start');
+      expect((porPagina as { dimensions?: { name: string }[] }).dimensions?.map((d) => d.name)).toEqual(['hostName', 'pagePath']);
+      expect(texto(atual.dimensionFilter)).toContain('form_start');
       expect(atual.dateRanges).toEqual([{ startDate: '2026-11-10', endDate: '2026-11-16' }]);
       expect(ant.dateRanges).toEqual([{ startDate: '2026-11-03', endDate: '2026-11-09' }]);
     }
     expect(FORA_DO_ANALYTICS).toContain('ppgteste.ppgvet.com.br');
+  });
+
+  it('robô fora pelo aparelho, nunca pelo país, e página sem lead fora dos totais, menos quando escolhida', () => {
+    const todos = (site: string | null, pagina: string | null = null) => {
+      const { lote, anterior, passou, entradas } = montarRelatorios({ inicio: '2026-12-23', fim: '2026-12-29', site, pagina });
+      return [...lote.requests, ...anterior.requests, passou, entradas].map((r) => texto(r.dimensionFilter));
+    };
+    for (const f of [...todos(null), ...todos('site.ppgvet.com.br'), ...todos('site.ppgvet.com.br', 'pos-sa')]) {
+      expect(f).toContain('2000x2000');
+      expect(f).not.toContain('"Brazil"');
+      expect(f).toContain('trabalhe-conosco|embaixadores');
+    }
+    // O robô sai também da página sem lead escolhida; a exclusão dela é que cai.
+    for (const f of todos('site.ppgvet.com.br', 'trabalhe-conosco')) {
+      expect(f).toContain('2000x2000');
+      expect(f).not.toContain('trabalhe-conosco|embaixadores');
+    }
+    // Tela de celular que existe de verdade só sai junto com o país dos centros de dados.
+    expect(ROBO.telas).not.toContain('412x915');
+    const conta = (site: string, pagina: string) => montarRelatorios({ inicio: '2026-12-23', fim: '2026-12-29', site, pagina }).inscricoes;
+    expect(texto(conta('site.ppgvet.com.br', 'embaixadores'))).toContain('inscricao_vaga');
+    expect(conta('site.ppgvet.com.br', 'pos-sa')).toBeNull();
+  });
+
+  it('aba Páginas: quem passou por cada página, no mesmo filtro, sem a não encontrada', () => {
+    const { passou } = montarRelatorios({ inicio: '2026-12-23', fim: '2026-12-29', site: 'site.ppgvet.com.br' });
+    expect(passou.dimensions.map((d) => d.name)).toEqual(['hostName', 'pagePath']);
+    // A taxa do GA4 é sobre pessoas ativas: sem activeUsers, os leads saíam a mais.
+    expect(passou.metrics.map((x) => x.name)).toContain('activeUsers');
+    const f = texto(passou.dimensionFilter);
+    for (const parte of ['site.ppgvet.com.br', 'teste_claude', 'Página não encontrada']) expect(f).toContain(parte);
+  });
+
+  it('partes da Academy: Escola, Trilhas, o resto e tudo junto, cada uma com o endereço antigo', () => {
+    const f = (site: string) => texto(filtroDoSite(site));
+    expect(f('academy.ppgvet.com.br/trilhas')).toContain('trilhas.ppgvet.com.br');
+    expect(f('academy.ppgvet.com.br/trilhas')).toContain('/(trilhas)(/.*)?');
+    expect(f('academy.ppgvet.com.br/plataforma')).toContain('notExpression');
+    expect(f('academy.ppgvet.com.br/plataforma')).toContain('/(escola|trilhas)(/.*)?');
+    for (const antigo of ['escoladeespecializacao.ppgvet.com.br', 'trilhas.ppgvet.com.br']) {
+      expect(f('academy.ppgvet.com.br')).toContain(antigo);
+      expect(f('academy.ppgvet.com.br/plataforma')).not.toContain(antigo);
+    }
+  });
+
+  it('trilha: formulário e leitura separados, somando o endereço antigo de cada um', () => {
+    const form = texto(filtroDaPagina('academy.ppgvet.com.br/trilhas', 'salmonella'));
+    expect(form).toContain('/form-salmonella/*');
+    expect(form).not.toContain('/trilha-salmonella');
+    const ler = texto(filtroDaPagina('academy.ppgvet.com.br/trilhas', 'salmonella-ler'));
+    expect(ler).toContain('/trilhas/salmonella/.+');
+    expect(ler).toContain('/trilha-salmonella/*');
+    expect(linhaDeHoje({ host: 'trilhas.ppgvet.com.br', pagina: '/form-salmonella' })).toEqual({ host: 'academy.ppgvet.com.br', pagina: '/trilhas/salmonella' });
+    expect(linhaDeHoje({ host: 'trilhas.ppgvet.com.br', pagina: '/trilha-salmonella' }).pagina).toBe('/trilhas/salmonella/ler');
+    expect(linhaDeHoje({ host: 'trilhas.ppgvet.com.br', pagina: '/' }).pagina).toBe('/trilhas');
+  });
+
+  it('no máximo 9 campos por consulta, contando os do filtro (limite do GA4)', () => {
+    for (const site of [null, 'site.ppgvet.com.br', 'academy.ppgvet.com.br/escola', 'academy.ppgvet.com.br/plataforma'])
+      for (const pagina of site ? [null, 'escola'] : [null]) {
+        const { lote, anterior, passou, entradas } = montarRelatorios({ inicio: '2026-12-23', fim: '2026-12-29', site, pagina });
+        for (const q of [...lote.requests, ...anterior.requests, passou, entradas]) {
+          const campos = new Set([...JSON.stringify(q.dimensionFilter).matchAll(/"fieldName":"([^"]+)"/g)].map((x) => x[1]));
+          for (const d of (q as { dimensions?: { name: string }[] }).dimensions ?? []) campos.add(d.name);
+          expect(campos.size, [...campos].join(', ')).toBeLessThanOrEqual(9);
+        }
+      }
   });
 
   it('página de entrada traz a rejeição', () => {
@@ -143,8 +236,8 @@ describe('mkt-ga4-relatorio', () => {
     expect(linhas({ metricHeaders: [{ name: 'totalUsers' }], rows: [{ metricValues: [{ value: '7' }] }] })).toEqual([{ usuarios: 7 }]);
     expect(linhas({})).toEqual([]);
     // Pessoas que viraram lead = taxa por pessoa × pessoas.
-    expect(linhas({ metricHeaders: [{ name: 'totalUsers' }, { name: 'userKeyEventRate:generate_lead' }], rows: [{ metricValues: [{ value: '200' }, { value: '0.115' }] }] }))
-      .toEqual([{ usuarios: 200, taxa_pessoa: 0.115, pessoas_lead: 23 }]);
+    expect(linhas({ metricHeaders: [{ name: 'totalUsers' }, { name: 'activeUsers' }, { name: 'userKeyEventRate:generate_lead' }], rows: [{ metricValues: [{ value: '210' }, { value: '200' }, { value: '0.115' }] }] }))
+      .toEqual([{ usuarios: 210, ativos: 200, taxa_pessoa: 0.115, pessoas_lead: 23 }]);
   });
 
   it('dia fechado = 3 dias ou mais pelo relógio (o GA4 pode mudar o dia por 24-48 h)', () => {
@@ -165,7 +258,7 @@ describe('mkt-ga4-relatorio', () => {
       const enviar = async (_t: string, _m: string, corpo: unknown) => {
         const reqs = (corpo as { requests: { dateRanges: { endDate: string }[]; dimensions: unknown[]; dimensionFilter: unknown }[] }).requests;
         // O lote de extras (por página, aparelho, form_start e hoje) não é ponto da curva.
-        if (reqs.some((r) => r.dimensions.length > 1 || JSON.stringify(r.dimensionFilter).includes('form_start'))) return { reports: [] };
+        if (reqs.some((r) => r.dimensions.length > 1 || texto(r.dimensionFilter).includes('form_start'))) return { reports: [] };
         pedidos.push(...reqs.map((r) => r.dateRanges[0].endDate));
         return { reports: reqs.map((r) => ({ dimensionHeaders: [{ name: 'customEvent:exp_variant_string' }], metricHeaders: [{ name: 'totalUsers' }], rows: [{ dimensionValues: [{ value: 'PPG-x-a' }], metricValues: [{ value: String(Number(r.dateRanges[0].endDate.slice(8))) }] }] })) };
       };
@@ -236,28 +329,26 @@ describe('mkt-ga4-relatorio', () => {
   it('entradas: início de visita, com site, caminho e título, no mesmo filtro do site', () => {
     const { entradas } = montarRelatorios({ inicio: '2026-11-26', fim: '2026-12-02', site: 'site.ppgvet.com.br', pagina: null });
     expect(entradas.dimensions.map((d) => d.name)).toEqual(['hostName', 'pagePath', 'pageTitle']);
-    const filtros = JSON.stringify(entradas.dimensionFilter);
+    const filtros = texto(entradas.dimensionFilter);
     expect(filtros).toContain('"session_start"');
-    expect(filtros).toContain('"site.ppgvet.com.br"');
+    expect(filtros).toContain('(site.ppgvet.com.br)');
   });
 
   it('Escola: o endereço antigo conta na página de hoje', () => {
-    expect(naEscolaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '/ee-coop', sessoes: 2 })).toEqual({ host: 'academy.ppgvet.com.br', pagina: '/escola/coop', sessoes: 2 });
-    expect(naEscolaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '/form-escoladeespecializacao' }).pagina).toBe('/escola');
-    expect(naEscolaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '(not set)' }).pagina).toBe('(not set)');
+    expect(linhaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '/ee-coop', sessoes: 2 })).toEqual({ host: 'academy.ppgvet.com.br', pagina: '/escola/coop', sessoes: 2 });
+    expect(linhaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '/form-escoladeespecializacao' }).pagina).toBe('/escola');
+    expect(linhaDeHoje({ host: 'escoladeespecializacao.ppgvet.com.br', pagina: '(not set)' }).pagina).toBe('(not set)');
     const deHoje = { host: 'academy.ppgvet.com.br', pagina: '/escola/coop' };
-    expect(naEscolaDeHoje(deHoje)).toBe(deHoje);
+    expect(linhaDeHoje(deHoje)).toBe(deHoje);
   });
 
   it('Escola: a página escolhida soma o endereço antigo; fora da Escola, só o caminho', () => {
-    const coop = JSON.stringify(filtroDaPagina('academy.ppgvet.com.br/escola', 'coop'));
+    const coop = texto(filtroDaPagina('academy.ppgvet.com.br/escola', 'coop'));
     expect(coop).toContain('escoladeespecializacao.ppgvet.com.br');
     expect(coop).toContain('/(form|ee)-(coop)/*');
-    const inicio = JSON.stringify(filtroDaPagina('academy.ppgvet.com.br/escola', 'escola'));
+    const inicio = texto(filtroDaPagina('academy.ppgvet.com.br/escola', 'escola'));
     expect(inicio).toContain('notExpression');
-    expect(filtroDaPagina('site.ppgvet.com.br', 'pos-sa')).toEqual({
-      filter: { fieldName: 'pagePath', stringFilter: { matchType: 'FULL_REGEXP', value: regexDaPagina('site.ppgvet.com.br', 'pos-sa'), caseSensitive: false } },
-    });
+    expect(texto(filtroDaPagina('site.ppgvet.com.br', 'pos-sa'))).toContain('(site.ppgvet.com.br)((.*/)?pos-sa');
   });
 
   it('menu: páginas do último ano que ainda abrem, sem 404, sem redirecionamento e sem repetir o sitemap', async () => {

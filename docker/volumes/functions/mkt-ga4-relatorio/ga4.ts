@@ -3,13 +3,13 @@
 // (batchRunReports aceita até 5 relatórios; o de experimento vai à parte porque a dimensão
 // exp_variant_string pode não existir, e um erro derrubaria o lote inteiro).
 // Sem Deno.* de propósito: roda no vitest e na prévia local (Node).
-import { AULA_ANTIGA, AULAS, BLOG, caminhoNaEscolaDeHoje, ESCOLA, ESCOLA_ANTIGA, SIGLAS_DA_ESCOLA_ANTIGA } from "../_shared/mktAnalytics.ts";
+import { ACADEMY, AULA_ANTIGA, AULAS, BLOG, ESCOLA, ESCOLA_ANTIGA, motivoSemLead, naPaginaDeHoje, PAGINAS_SEM_LEAD, parteDaAcademy, SIGLAS_DA_ESCOLA_ANTIGA, SO_ACADEMY, TRILHAS, TRILHAS_ANTIGA } from "../_shared/mktAnalytics.ts";
 
 export const PROPRIEDADE_GA4 = "559939938";
 export const ESCOPO_GA4 = "https://www.googleapis.com/auth/analytics.readonly";
 const API = `https://analyticsdata.googleapis.com/v1beta/properties/${PROPRIEDADE_GA4}`;
 const LEAD = "keyEvents:generate_lead";
-/** % das PESSOAS com pelo menos um generate_lead (a taxa por pessoa, como no Optimizely). */
+/** % das PESSOAS ATIVAS com pelo menos um generate_lead (a taxa por pessoa, como no Optimizely): sempre junto com `activeUsers`. */
 const TAXA_PESSOA = "userKeyEventRate:generate_lead";
 
 /**
@@ -28,6 +28,20 @@ export const FORA_DO_ANALYTICS = [
 
 /** Visitas de verificação feitas por nós (utm_source=teste_claude, 21 a 27/10/2026): nunca contam (pedido de 19/11/2026). */
 export const ORIGENS_DE_TESTE = ["teste_claude"];
+
+/**
+ * Robô que o GA4 deixa passar (estudo de 02 a 29/12/2026, docs/Marketing — Analytics.md): 6.601 visitas, ZERO dos 3.226 leads; no
+ * ritmo do Brasil seriam uns 600. O GA4 só tira o robô que se identifica (lista da IAB, support.google.com/analytics/answer/9888366);
+ * este abre a página como navegador comum, dos centros de dados da Meta. A regra olha o APARELHO, nunca só o país: visita
+ * de Paraguai, Portugal, Angola… é gente e manda lead. Na dúvida, conta. Mexeu aqui: refazer o estudo (zero lead entre os tirados).
+ */
+const PAISES_DOS_CENTROS = ["United States", "Sweden", "Ireland"];
+export const ROBO = {
+  /** Tela que nenhum celular ou computador de visitante usa: 2000x2000 (robô da Meta) e 800x600 (navegador automático). */
+  telas: ["2000x2000", "800x600"],
+  /** O mesmo robô fingindo celular (as duas telas existem: só nos países dos centros de dados). */
+  telasFingidas: ["412x915", "440x956"],
+};
 const MAX_DIAS = 400;
 
 export interface PedidoGa4 {
@@ -81,6 +95,7 @@ const NOME: Record<string, string> = {
   "customEvent:exp_variant_string": "exp",
   sessions: "sessoes",
   totalUsers: "usuarios",
+  activeUsers: "ativos",
   [LEAD]: "leads",
   [TAXA_PESSOA]: "taxa_pessoa",
   bounceRate: "rejeicao",
@@ -100,36 +115,61 @@ export function regexDaPagina(site: string, slug: string): string {
 const filtroCampo = (campo: string, valor: string): Filtro => ({
   filter: { fieldName: campo, stringFilter: { matchType: "EXACT", value: valor } },
 });
-/** `landingPage` = por onde a visita entrou; `pagePath` = a página em que a pessoa esteve. */
-type CampoPagina = "landingPage" | "pagePath";
-/** O site do menu. A Escola e a aula gratuita somam o endereço antigo (ver `ESCOLA` e `AULAS`, _shared/mktAnalytics.ts). */
-export function filtroDoSite(site: string, campo: CampoPagina = "landingPage"): Filtro {
-  if (site === AULAS) return { orGroup: { expressions: [filtroCampo("hostName", AULAS), filtroCampo("hostName", AULA_ANTIGA)] } };
-  if (site !== ESCOLA) return filtroCampo("hostName", site);
-  const naAcademy = { fieldName: campo, stringFilter: { matchType: "FULL_REGEXP", value: "/escola([/?#].*)?", caseSensitive: false } };
-  return {
-    orGroup: {
-      expressions: [
-        filtroCampo("hostName", "escoladeespecializacao.ppgvet.com.br"),
-        { andGroup: { expressions: [filtroCampo("hostName", "academy.ppgvet.com.br"), { filter: naAcademy }] } },
-      ],
-    },
-  };
+/**
+ * Página por `fullPageUrl` (host + caminho + busca): o GA4 aceita 9 campos por consulta, contando os do filtro, e a das UTMs já
+ * usa 5. Host e caminho num campo só cabem junto com o robô e a página sem lead.
+ */
+const naUrl = (hosts: string | string[], caminho: string): Filtro => ({
+  filter: { fieldName: "fullPageUrl", stringFilter: { matchType: "FULL_REGEXP", caseSensitive: false,
+    value: `(${[hosts].flat().map((h) => h.replace(/\./g, "\\.")).join("|")})(${caminho})([?#].*)?` } },
+});
+/** Qualquer página do site. */
+const noHost = (...hosts: string[]) => naUrl(hosts, "(/.*)?");
+const todos = (...expressions: Filtro[]): Filtro => ({ andGroup: { expressions } });
+const algum = (...expressions: Filtro[]): Filtro => ({ orGroup: { expressions } });
+const nao = (f: Filtro): Filtro => ({ notExpression: f });
+const umDe = (campo: string, valores: string[]): Filtro => ({ filter: { fieldName: campo, inListFilter: { values: valores } } });
+
+const doRobo = algum(
+  umDe("screenResolution", ROBO.telas),
+  todos(umDe("country", PAISES_DOS_CENTROS), umDe("screenResolution", ROBO.telasFingidas)),
+);
+/** Tudo que aconteceu numa página sem lead, menos o próprio lead (webchat). */
+const emPaginaSemLead = todos(
+  algum(...PAGINAS_SEM_LEAD.map((g) => naUrl(g.hosts, `/(${Object.keys(g.paginas).join("|")})(/.*)?`))),
+  nao(filtroCampo("eventName", "generate_lead")),
+);
+
+/**
+ * O site do menu. A aula gratuita, a Escola e as Trilhas somam o endereço antigo; a Academy se divide em partes
+ * (`parteDaAcademy`, _shared/mktAnalytics.ts, dona da regra). Conta quem PASSOU pela parte (`pagePath`), mesmo tendo
+ * entrado por outra página da Academy: por `landingPage` a Escola perdia 15% dos leads (30/12/2026).
+ */
+export function filtroDoSite(site: string): Filtro {
+  if (site === AULAS) return noHost(AULAS, AULA_ANTIGA);
+  const na = (pasta: string) => naUrl(ACADEMY, `/(${pasta})(/.*)?`);
+  if (site === ESCOLA) return algum(noHost(ESCOLA_ANTIGA), na("escola"));
+  if (site === TRILHAS) return algum(noHost(TRILHAS_ANTIGA), na("trilhas"));
+  if (site === SO_ACADEMY) return todos(noHost(ACADEMY), nao(na("escola|trilhas")));
+  if (site === ACADEMY) return noHost(ACADEMY, ESCOLA_ANTIGA, TRILHAS_ANTIGA);
+  return noHost(site);
 }
 
 /**
- * Uma página escolhida (`slug`): quem passou por ela, o mesmo que o CRM (o lead conta na página do formulário). Na Escola, a página de hoje soma o endereço antigo que
- * redireciona para ela (`caminhoNaEscolaDeHoje`): /escola/coop ← /ee-coop e /form-coop; /escola ← o resto do antigo.
+ * Uma página escolhida (`slug`): quem passou por ela, o mesmo que o CRM (o lead conta na página do formulário). Na Academy,
+ * a página de hoje soma o endereço antigo que virou ela (`naPaginaDeHoje`): /escola/coop ← /ee-coop e /form-coop; /escola ←
+ * o resto do antigo; /trilhas/<slug> (formulário) ← /form-<slug>; `<slug>-ler` = /trilhas/<slug>/ler (leitura) ← /trilha-<slug>.
  */
 export function filtroDaPagina(site: string, slug: string): Filtro {
-  const entrada = (regex: string): Filtro => ({ filter: { fieldName: "pagePath", stringFilter: { matchType: "FULL_REGEXP", value: regex, caseSensitive: false } } });
-  const hoje = entrada(regexDaPagina(site, slug));
-  if (site !== ESCOLA) return hoje;
-  const doAntigo = (f: Filtro): Filtro => ({ andGroup: { expressions: [filtroCampo("hostName", ESCOLA_ANTIGA), f] } });
-  const posAntiga = (siglas: string) => entrada(`/(form|ee)-(${siglas})/*`);
-  if (SIGLAS_DA_ESCOLA_ANTIGA.includes(slug)) return { orGroup: { expressions: [hoje, doAntigo(posAntiga(slug))] } };
-  if (slug === "escola") return { orGroup: { expressions: [hoje, doAntigo({ notExpression: posAntiga(SIGLAS_DA_ESCOLA_ANTIGA.join("|")) })] } };
-  return hoje;
+  if (site.split("/")[0] !== ACADEMY) return naUrl(site === AULAS ? [AULAS, AULA_ANTIGA] : site, regexDaPagina(site, slug));
+  const trilha = slug.replace(/-ler$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const leitura = slug.endsWith("-ler");
+  const naAcademy = naUrl(ACADEMY, leitura ? `/trilhas/${trilha}/.+` : regexDaPagina(site, slug));
+  const posAntiga = (siglas: string) => naUrl(ESCOLA_ANTIGA, `/(form|ee)-(${siglas})/*`);
+  if (SIGLAS_DA_ESCOLA_ANTIGA.includes(slug)) return algum(naAcademy, posAntiga(slug));
+  if (slug === "escola") return algum(naAcademy, todos(noHost(ESCOLA_ANTIGA), nao(posAntiga(SIGLAS_DA_ESCOLA_ANTIGA.join("|")))));
+  if (slug === "trilhas") return algum(naAcademy, todos(noHost(TRILHAS_ANTIGA), nao(naUrl(TRILHAS_ANTIGA, "/(form|trilha)-.*"))));
+  return algum(naAcademy, naUrl(TRILHAS_ANTIGA, `/${leitura ? "trilha" : "form"}-${trilha}/*`));
 }
 
 /**
@@ -158,22 +198,26 @@ export function montarRelatorios(p: PedidoGa4) {
   const dateRanges = [{ startDate: p.inicio, endDate: p.fim }];
   const ant = periodoAnterior(p);
   const dateRangesAnt = [{ startDate: ant.inicio, endDate: ant.fim }];
-  const semTeste: Filtro = { notExpression: { filter: { fieldName: "sessionManualSource", inListFilter: { values: ORIGENS_DE_TESTE } } } };
+  const visitaValida = todos(
+    nao(umDe("sessionManualSource", ORIGENS_DE_TESTE)),
+    nao(doRobo),
+    // Escolhida no menu, a página sem lead mostra os números dela.
+    ...(motivoSemLead(p.site, p.pagina ?? null) ? [] : [nao(emPaginaSemLead)]),
+  );
   const semForaDoAnalytics: Filtro = {
-    andGroup: { expressions: [{ notExpression: { filter: { fieldName: "hostName", inListFilter: { values: FORA_DO_ANALYTICS } } } }, semTeste] },
+    andGroup: { expressions: [nao(noHost(...FORA_DO_ANALYTICS)), visitaValida] },
   };
-  const campo: CampoPagina = p.site && p.pagina ? "pagePath" : "landingPage";
   const daPagina: Filtro[] = p.site && p.pagina ? [filtroDaPagina(p.site, p.pagina)] : [];
-  const doSite: Filtro = p.site ? { andGroup: { expressions: [filtroDoSite(p.site, campo), semTeste, ...daPagina] } } : semForaDoAnalytics;
+  const doSite: Filtro = p.site ? { andGroup: { expressions: [filtroDoSite(p.site), visitaValida, ...daPagina] } } : semForaDoAnalytics;
   const m = (...nomes: string[]) => nomes.map((name) => ({ name }));
   const porSessoes = [{ metric: { metricName: "sessions" }, desc: true }];
   const lote = {
     requests: [
-      { dateRanges, metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA), dimensionFilter: doSite },
+      { dateRanges, metrics: m("sessions", "totalUsers", "activeUsers", LEAD, TAXA_PESSOA), dimensionFilter: doSite },
       {
         dateRanges,
         dimensions: m("date"),
-        metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA),
+        metrics: m("sessions", "totalUsers", "activeUsers", LEAD, TAXA_PESSOA),
         dimensionFilter: doSite,
         orderBys: [{ dimension: { dimensionName: "date" } }],
         limit: 1000,
@@ -182,14 +226,14 @@ export function montarRelatorios(p: PedidoGa4) {
         dateRanges,
         // sessionManual*: só o que veio da UTM do link (o resto é "(not set)"), o mesmo que o CRM guarda.
         dimensions: m("sessionManualSource", "sessionManualMedium", "sessionManualCampaignName", "sessionManualAdContent", "sessionManualTerm"),
-        metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA),
+        metrics: m("sessions", "totalUsers", "activeUsers", LEAD, TAXA_PESSOA),
         dimensionFilter: doSite,
         orderBys: porSessoes,
         limit: 2000,
       },
       // bounceRate = visitas não engajadas (menos de 10 s, 1 página e sem evento-chave), em fração. Aba Páginas, 19/11.
-      { dateRanges, dimensions: m("hostName", campo), metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA, "bounceRate"), dimensionFilter: doSite, orderBys: porSessoes, limit: 2000 },
-      { dateRanges, dimensions: m("sessionDefaultChannelGroup"), metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA), dimensionFilter: doSite, orderBys: porSessoes },
+      { dateRanges, dimensions: m("hostName", "landingPage"), metrics: m("sessions", "bounceRate"), dimensionFilter: doSite, orderBys: porSessoes, limit: 2000 },
+      { dateRanges, dimensions: m("sessionDefaultChannelGroup"), metrics: m("sessions", "totalUsers", "activeUsers", LEAD, TAXA_PESSOA), dimensionFilter: doSite, orderBys: porSessoes },
     ],
   };
   // Quem começou um formulário (form_start; não é evento-chave, então vai em relatório à parte), nos dois períodos.
@@ -199,11 +243,11 @@ export function montarRelatorios(p: PedidoGa4) {
     dimensionFilter: { andGroup: { expressions: [filtroCampo("eventName", "form_start"), doSite] } },
   });
   // O período anterior: só o total e o dia a dia, para a comparação e a linha fraca do gráfico; o form_start dos dois;
-  // e o form_start por página de entrada (aba Páginas, 19/11), que cabe aqui como o 5º (limite do batchRunReports).
+  // e o form_start pela página do formulário (aba Páginas; até 30/12/2026, pela de entrada), que cabe aqui como o 5º (limite do batchRunReports).
   const anterior = {
     requests: [
       ...[lote.requests[0], lote.requests[1]].map((r) => ({ ...r, dateRanges: dateRangesAnt })), comecou(dateRanges), comecou(dateRangesAnt),
-      { ...comecou(dateRanges), dimensions: m("hostName", campo), limit: 2000 },
+      { ...comecou(dateRanges), dimensions: m("hostName", "pagePath"), limit: 2000 },
     ],
   };
   const doEvento = filtroCampo("eventName", "experience_impression");
@@ -252,7 +296,21 @@ export function montarRelatorios(p: PedidoGa4) {
     dimensionFilter: { andGroup: { expressions: [filtroCampo("eventName", "session_start"), doSite] } },
     limit: 10000,
   };
-  return { lote, anterior, experimentos, detalheTeste, entradas };
+  // Aba Páginas (30/12/2026): quem PASSOU por cada página e quem mandou o formulário nela, a mesma página do lead do CRM.
+  // Pela de entrada, o podcast tinha mais leads do que pessoas. Sem a página não encontrada (404).
+  const passou = {
+    dateRanges,
+    dimensions: m("hostName", "pagePath"),
+    metrics: m("totalUsers", "activeUsers", LEAD, TAXA_PESSOA),
+    dimensionFilter: todos(doSite, nao({ filter: { fieldName: "pageTitle", stringFilter: { matchType: "BEGINS_WITH", value: "Página não encontrada" } } })),
+    orderBys: [{ metric: { metricName: "totalUsers" }, desc: true }],
+    limit: 2000,
+  };
+  // Página de vaga ou de embaixador escolhida: quantas pessoas mandaram a inscrição (não é lead).
+  const inscricoes = motivoSemLead(p.site, p.pagina ?? null)
+    ? { dateRanges, metrics: m("totalUsers"), dimensionFilter: todos(filtroCampo("eventName", "inscricao_vaga"), doSite) }
+    : null;
+  return { lote, anterior, experimentos, detalheTeste, entradas, passou, inscricoes };
 }
 
 const PAGINA_NAO_ENCONTRADA = /^p[áa]gina n[ãa]o encontrada/i;
@@ -269,11 +327,15 @@ export function soEntradasReais(porPagina: LinhaGa4[], entradas: LinhaGa4[] | nu
   return porPagina.filter((l) => reais.has(`${l.host}|${l.pagina}`));
 }
 
-/** A linha do endereço antigo da Escola vira a página de hoje para onde ele redireciona (`caminhoNaEscolaDeHoje`). */
-export function naEscolaDeHoje(l: LinhaGa4): LinhaGa4 {
-  if (String(l.host ?? "").toLowerCase().replace(/^www\./, "") !== ESCOLA_ANTIGA || l.pagina === "(not set)") return l;
-  return { ...l, host: "academy.ppgvet.com.br", pagina: caminhoNaEscolaDeHoje(String(l.pagina ?? "")) };
+/** A linha do endereço antigo da Escola ou das Trilhas vira a página de hoje (`naPaginaDeHoje`). */
+export function linhaDeHoje(l: LinhaGa4): LinhaGa4 {
+  if (l.pagina === "(not set)") return l;
+  const hoje = naPaginaDeHoje(String(l.host ?? "").toLowerCase().replace(/^www\./, ""), String(l.pagina ?? ""));
+  return hoje ? { ...l, ...hoje } : l;
 }
+
+/** O caminho é da parte da Academy escolhida no menu? Fora da Academy (ou com ela inteira), sempre. */
+const daParte = (site: string, caminho: string) => !site.startsWith(`${ACADEMY}/`) || parteDaAcademy(ACADEMY, caminho) === site;
 
 /** shortcut: confere no máximo 300 endereços por abertura do menu; site com mais páginas fora do sitemap, subir. */
 const MAX_A_CONFERIR = 300;
@@ -293,7 +355,7 @@ export async function paginasNoAr(site: string, titulos: LinhaGa4[], sitemap: st
       .filter((t) => !PAGINA_NAO_ENCONTRADA.test(String(t.titulo ?? "")))
       .map((t) => sem(String(t.caminho ?? "")))
       .filter((c) => c.startsWith("/") && !ja.has(c))
-      .filter((c) => site !== ESCOLA || /^\/escola(\/|$)/.test(c))
+      .filter((c) => daParte(site, c))
       .filter((c) => site !== BLOG || c.split("/").filter(Boolean).length <= 1),
   )].slice(0, MAX_A_CONFERIR);
   const vivas: string[] = [];
@@ -358,8 +420,9 @@ export function linhas(r: RelatorioGa4): LinhaGa4[] {
       o[dims[i]] = dims[i] === "dia" ? `${v.value.slice(0, 4)}-${v.value.slice(4, 6)}-${v.value.slice(6, 8)}` : v.value;
     });
     (row.metricValues ?? []).forEach((v, i) => (o[mets[i]] = Number(v.value)));
-    // Pessoas que viraram lead: a taxa por pessoa × as pessoas da linha (o GA4 não dá a contagem pronta).
-    if (typeof o.taxa_pessoa === "number" && typeof o.usuarios === "number") o.pessoas_lead = Math.round(o.taxa_pessoa * o.usuarios);
+    // Pessoas que viraram lead: a taxa por pessoa × as pessoas ATIVAS da linha (o GA4 não dá a contagem pronta; pelo total
+    // saía a mais: Escola com 471 pessoas em 463 envios, 23 a 29/12/2026).
+    if (typeof o.taxa_pessoa === "number" && typeof o.ativos === "number") o.pessoas_lead = Math.round(o.taxa_pessoa * o.ativos);
     return o;
   });
 }
@@ -383,14 +446,19 @@ export interface RespostaGa4 {
   por_dia_anterior: LinhaGa4[];
   por_dia: LinhaGa4[];
   por_utm: LinhaGa4[];
+  /** Quem passou por cada página e quem mandou o formulário nela (aba Páginas). */
   por_pagina: LinhaGa4[];
-  /** Pessoas que começaram um formulário, por página de entrada (aba Páginas). */
+  /** Visitas que entraram por cada página e a rejeição delas. */
+  por_entrada: LinhaGa4[];
+  /** Pessoas que começaram um formulário, pela página dele (aba Páginas). */
   comecou_por_pagina: LinhaGa4[];
   /** Agrupamento padrão de canais do GA4 (orgânico, pago, direto…). */
   por_canal: LinhaGa4[];
   /** Mais linhas do que o limite: a tabela mostra só as de mais sessões. */
   cortado: { por_utm: boolean; por_pagina: boolean };
-  /** null quando o GA4 não tem a dimensão exp_variant_string (ver aviso_experimentos). */
+  /** Página sem lead escolhida: pessoas que mandaram a inscrição (`inscricao_vaga`). null = é página de lead. */
+  inscricoes: number | null;
+  /** Só com `detalhe`. null = não pedido ou o GA4 não tem a dimensão exp_variant_string (ver aviso_experimentos). */
   experimentos: LinhaGa4[] | null;
   aviso_experimentos: string | null;
   /**
@@ -419,22 +487,30 @@ export async function paginasDoSitemap(site: string, buscar: typeof fetch = fetc
     try {
       const u = new URL(m[1]);
       if (u.hostname !== host) continue;
-      if (site === ESCOLA && !/^\/escola(\/|$)/.test(u.pathname)) continue;
+      if (!daParte(site, u.pathname)) continue;
       out.add(u.pathname);
     } catch { /* loc inválido no sitemap: ignora a linha */ }
   }
   return [...out];
 }
 
-async function post(token: string, metodo: string, corpo: unknown) {
-  const resp = await fetch(`${API}:${metodo}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(corpo),
-  });
-  const r = await resp.json().catch(() => ({}));
-  if (!resp.ok || r.error) throw new Error(r.error?.message ?? `GA4 HTTP ${resp.status}`);
-  return r;
+/**
+ * O GA4 aceita 10 relatórios ao mesmo tempo por propriedade (cada um do lote conta) e recusa o resto na hora ("Exhausted
+ * concurrent requests quota"). Uma abertura da tela com página escolhida passa disso: espera e tenta de novo, até 5 vezes.
+ */
+export async function post(token: string, metodo: string, corpo: unknown, espera = 800) {
+  for (let vez = 1; ; vez++) {
+    const resp = await fetch(`${API}:${metodo}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+    });
+    const r = await resp.json().catch(() => ({}));
+    if (resp.ok && !r.error) return r;
+    const erro = r.error?.message ?? `GA4 HTTP ${resp.status}`;
+    if (vez >= 5 || !/concurrent requests/i.test(erro)) throw new Error(erro);
+    await new Promise((ok) => setTimeout(ok, espera * vez * (0.75 + Math.random() / 2)));
+  }
 }
 
 /** Quem viu cada versão no período e o aviso quando a dimensão falta ou o GA4 falha. */
@@ -451,17 +527,18 @@ function lerExperimentos(e: RelatorioGa4 | Error): Pick<RespostaGa4, "experiment
 const RESUMO_VAZIO: Resumo = { sessoes: 0, usuarios: 0, leads: 0, pessoas_lead: 0, comecou: 0 };
 
 export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guardado): Promise<RespostaGa4> {
-  const { lote, anterior, experimentos, detalheTeste, entradas } = montarRelatorios(p);
+  const { lote, anterior, experimentos, detalheTeste, entradas, passou, inscricoes } = montarRelatorios(p);
   if (detalheTeste) {
     // Aba Testes A/B: só o que ela usa (o resto gastava cota e esperava à toa).
     const [e, d] = await Promise.all([
       post(token, "runReport", experimentos).catch((err: Error) => err),
-      detalhar(token, detalheTeste, { inicio: p.inicio, site: p.site ?? "" }, guardado).catch((err: Error) => err),
+      detalhar(token, detalheTeste, { inicio: p.inicio, site: `${p.site ?? ""}|regra2` }, guardado).catch((err: Error) => err),
     ]);
     return {
       resumo: RESUMO_VAZIO, resumo_anterior: RESUMO_VAZIO, periodo_anterior: periodoAnterior(p),
-      por_dia_anterior: [], por_dia: [], por_utm: [], por_pagina: [], comecou_por_pagina: [], por_canal: [],
+      por_dia_anterior: [], por_dia: [], por_utm: [], por_pagina: [], por_entrada: [], comecou_por_pagina: [], por_canal: [],
       cortado: { por_utm: false, por_pagina: false },
+      inscricoes: null,
       ...lerExperimentos(e),
       experimentos_detalhe: d instanceof Error ? null : d,
       titulos: [], paginas_do_site: [],
@@ -469,21 +546,19 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
   }
   // Nomes e páginas do menu: só na consulta do site inteiro (a com página escolhida não monta o menu). Falhar não derruba.
   const doMenu = !!p.site && !p.pagina;
-  const [l, a, e, t, sitemap, ent] = await Promise.all([
+  const [l, a, t, sitemap, c] = await Promise.all([
     post(token, "batchRunReports", lote),
     post(token, "batchRunReports", anterior),
-    post(token, "runReport", experimentos).catch((err: Error) => err),
     doMenu ? post(token, "runReport", titulosDoSite(p.site!)).catch(() => null) : null,
     doMenu ? paginasDoSitemap(p.site!).catch(() => []) : [],
-    post(token, "runReport", entradas).catch(() => null),
+    post(token, "batchRunReports", { requests: [passou, entradas, ...(inscricoes ? [inscricoes] : [])] }),
   ]);
-  const reais = ent ? linhas(ent as RelatorioGa4) : null;
+  const [pas, ent, insc] = (c.reports ?? []) as RelatorioGa4[];
+  const reais = ent ? linhas(ent) : null;
   const titulosDoMenu = t ? linhas(t as RelatorioGa4) : [];
   const noAr = doMenu ? await paginasNoAr(p.site!, titulosDoMenu, sitemap).catch(() => []) : [];
-  // Com página escolhida a linha é a própria página (`pagePath`), tenha a visita entrado por ela ou não.
-  const porEntrada = (r: RelatorioGa4 | undefined) =>
-    (p.pagina ? linhas(r ?? {}).map(({ caminho, ...l }) => ({ ...l, pagina: caminho })) : soEntradasReais(linhas(r ?? {}), reais)).map(naEscolaDeHoje);
-  const [resumo, porDia, porUtm, porPagina, porCanal] = (l.reports ?? []) as RelatorioGa4[];
+  const porPassagem = (r: RelatorioGa4 | undefined) => linhas(r ?? {}).map(({ caminho, ...l }) => linhaDeHoje({ ...l, pagina: caminho }));
+  const [resumo, porDia, porUtm, porEntrada, porCanal] = (l.reports ?? []) as RelatorioGa4[];
   const [resumoAnt, porDiaAnt, comecouAtual, comecouAnt, comecouPag] = (a.reports ?? []) as RelatorioGa4[];
   const total = (r: RelatorioGa4 | undefined, c: RelatorioGa4 | undefined): Resumo => {
     const t = linhas(r ?? {})[0] ?? {};
@@ -499,11 +574,14 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
     por_dia_anterior: linhas(porDiaAnt ?? {}),
     por_dia: linhas(porDia ?? {}),
     por_utm: linhas(porUtm ?? {}),
-    por_pagina: porEntrada(porPagina),
-    comecou_por_pagina: porEntrada(comecouPag),
+    por_pagina: porPassagem(pas),
+    por_entrada: soEntradasReais(linhas(porEntrada ?? {}), reais).map(linhaDeHoje),
+    comecou_por_pagina: porPassagem(comecouPag),
     por_canal: linhas(porCanal ?? {}),
-    cortado: { por_utm: (porUtm?.rowCount ?? 0) > 2000, por_pagina: (porPagina?.rowCount ?? 0) > 2000 },
-    ...lerExperimentos(e),
+    cortado: { por_utm: (porUtm?.rowCount ?? 0) > 2000, por_pagina: (pas?.rowCount ?? 0) > 2000 },
+    inscricoes: inscricoes ? Number(linhas(insc ?? {})[0]?.usuarios ?? 0) : null,
+    experimentos: null,
+    aviso_experimentos: null,
     experimentos_detalhe: null,
     titulos: titulosDoMenu,
     paginas_do_site: [...sitemap, ...noAr],

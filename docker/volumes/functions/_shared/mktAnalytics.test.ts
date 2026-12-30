@@ -12,6 +12,8 @@ describe('slugDaPagina (espelho de crm_pagina_slug)', () => {
     ['https://site.ppgvet.com.br/pos/Pos-QSAOA?gclid=1', 'pos-qsaoa'],
     ['www.ppgvet.com.br', 'www.ppgvet.com.br'],
     ['AVES 02', 'aves 02'],
+    ['academy.ppgvet.com.br/trilhas/salmonella', 'salmonella'],
+    ['academy.ppgvet.com.br/trilhas/salmonella/ler?leitor=1', 'salmonella-ler'],
     ['', null],
   ])('%s → %s', (entrada, saida) => expect(slugDaPagina(entrada)).toBe(saida));
 });
@@ -114,15 +116,13 @@ describe('juntar GA4 e CRM', () => {
   it('página: rejeição refeita pelo total de visitas (nunca média das %) e começou o formulário somado', () => {
     // A mesma pós com e sem query string vira uma linha só: 30 visitas a 10% + 10 visitas a 50% = 8 de 40 = 20%.
     const r = juntarPaginas(
-      [
-        { host: 'site.ppgvet.com.br', pagina: '/pos-x', usuarios: 25, pessoas_lead: 2, sessoes: 30, rejeicao: 0.1 },
-        { host: 'site.ppgvet.com.br', pagina: '/pos-x/', usuarios: 8, pessoas_lead: 0, sessoes: 10, rejeicao: 0.5 },
-      ],
+      [{ host: 'site.ppgvet.com.br', pagina: '/pos-x', usuarios: 25, pessoas_lead: 2 }, { host: 'site.ppgvet.com.br', pagina: '/pos-x/', usuarios: 8, pessoas_lead: 0 }],
       [],
       [{ host: 'site.ppgvet.com.br', pagina: '/pos-x', usuarios: 6 }, { host: 'site.ppgvet.com.br', pagina: '/pos-x/', usuarios: 1 }],
+      [{ host: 'site.ppgvet.com.br', pagina: '/pos-x', sessoes: 30, rejeicao: 0.1 }, { host: 'site.ppgvet.com.br', pagina: '/pos-x/', sessoes: 10, rejeicao: 0.5 }],
     );
     expect(r).toHaveLength(1);
-    expect(r[0]).toMatchObject({ sessoes: 40, comecou: 7 });
+    expect(r[0]).toMatchObject({ pessoas: 33, sessoes: 40, comecou: 7 });
     expect(rejeicao(r[0])).toBeCloseTo(20);
     expect(rejeicao({ sessoes: 0, rejeitadas: 0 })).toBeNull();
     // Edge de antes, sem a rejeição: "—", nunca 0%.
