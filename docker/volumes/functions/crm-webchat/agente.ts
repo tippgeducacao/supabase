@@ -39,6 +39,7 @@ import { resultadoToolMockado, toolDeveSerMockada } from "./modoTeste.ts";
 import { executarComIdentidade, identidadeDaConversa } from "./identidade.ts";
 import { sinaisDaFicha } from "./sinaisDaFicha.ts";
 import { anotarFalhaCoberta, comReserva } from "./reservaDeProvedor.ts";
+import { confirmarNoWhatsapp } from "./confirmacaoWhatsapp.ts";
 // Guardas determinísticas da saída (despedida por motivo, canal, nome inventado, link
 // do meet). Régua de o que mora lá: vale SEMPRE e violar custa caro — ver guardas.ts.
 import {
@@ -748,6 +749,13 @@ export async function responderWebchat(
       // acontecer com o texto do modelo (ag-07 marcou reunião e não mandou o link).
       if (nomeTool === "confirmar_agendamento" && !mockado && saidaTool?.agendamento_id) {
         agendou = String(saidaTool.resultado ?? "");
+        // O mesmo link também no WhatsApp: no chat ele só existe neste navegador.
+        await confirmarNoWhatsapp({
+          url: `${SUPABASE_URL}/functions/v1/crm-whatsapp-send`,
+          chave: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+          conta: WEBCHAT_WA_ACCOUNT_ID, telefone, nome,
+          confirmacao: saidaTool.confirmacao as { data?: unknown; link?: unknown } | undefined,
+        });
       }
       outputs.push(saidaTool);
     }
