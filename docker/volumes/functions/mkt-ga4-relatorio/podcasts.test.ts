@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chaveDoLink, montarResposta, patrocinadoresDaPagina, PODCASTS, relatoriosDosPodcasts } from './podcasts';
-import { cliquesPorPatrocinador, visualizacoesNosSites } from '../../../src/components/metricas-marketing/podcasts/nosSites';
+import { cliquesEmPatrocinador, vistasNaEscola, visualizacoesNosSites } from '../../../src/components/metricas-marketing/podcasts/nosSites';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
@@ -29,7 +29,10 @@ describe('podcasts nos sites', () => {
 
   it('consultas: sem robô e no máximo 9 campos', () => {
     const depois = relatoriosDosPodcasts({ inicio: '2026-12-01', fim: '2027-01-15' });
-    expect(depois).toHaveLength(3);
+    expect(depois).toHaveLength(2);
+    // A área do aluno da Escola só entra no período que chega à tag dela (30/12/2026).
+    expect(JSON.stringify(depois)).toContain('/escola/passaporte/');
+    expect(JSON.stringify(relatoriosDosPodcasts({ inicio: '2026-11-30', fim: '2026-12-29' }))).not.toContain('/escola/passaporte/');
     for (const q of depois) {
       const f = JSON.stringify(q.dimensionFilter);
       expect(f).toContain('2000x2000');
@@ -40,9 +43,8 @@ describe('podcasts nos sites', () => {
   it('junta por site e podcast; página da Escola com dois podcasts não conta visualização nem clique em dobro na marca', () => {
     const marca = [{ chave: 'akso.com.br', nome: 'Akso' }];
     const r = montarResposta({ inicio: '2026-11-01', fim: '2026-12-31' }, [
-      vistas([['site.ppgvet.com.br', '/oaviario', 60, 39], ['links.ppgvet.com.br', '/oaviario', 32, 29], ['links.ppgvet.com.br', '/podcasts', 160, 148], ['escoladeespecializacao.ppgvet.com.br', '/ee-qsaoa', 94, 66], ['site.ppgvet.com.br', '/suinocast', 61, 38]]),
-      cliques([['site.ppgvet.com.br', '/oaviario', 'https://akso.com.br/x', 2], ['site.ppgvet.com.br', '/oaviario', 'https://www.youtube.com/@oaviariopodcast', 9], ['escoladeespecializacao.ppgvet.com.br', '/ee-qsaoa', 'https://akso.com.br/', 1]]),
-      rel(['eventName', 'customEvent:pos', 'customEvent:rotulo'], ['eventCount', 'totalUsers'], [['podcast_exibido', 'qsaoa', '', 6, 4], ['podcast_exibido', 'sa', '', 3, 3], ['patrocinador_clique', 'sa', 'https://akso.com.br/', 2, 1]]),
+      vistas([['site.ppgvet.com.br', '/oaviario', 60, 39], ['links.ppgvet.com.br', '/oaviario', 32, 29], ['links.ppgvet.com.br', '/podcasts', 160, 148], ['escoladeespecializacao.ppgvet.com.br', '/ee-qsaoa', 94, 66], ['academy.ppgvet.com.br', '/escola/passaporte/qsaoa', 6, 4], ['academy.ppgvet.com.br', '/escola/passaporte/sa/', 3, 3], ['site.ppgvet.com.br', '/suinocast', 61, 38]]),
+      cliques([['site.ppgvet.com.br', '/oaviario', 'https://akso.com.br/x', 2], ['site.ppgvet.com.br', '/oaviario', 'https://www.youtube.com/@oaviariopodcast', 9], ['escoladeespecializacao.ppgvet.com.br', '/ee-qsaoa', 'https://akso.com.br/', 1], ['academy.ppgvet.com.br', '/escola/passaporte/sa', 'https://akso.com.br/', 2]]),
     ], [marca, marca, [], null]);
     expect(r.podcasts[0]).toMatchObject({ ppgvet: { visualizacoes: 60, pessoas: 39 }, linktree: { visualizacoes: 32, pessoas: 29 } });
     // Escola: página pública até 30/11 + área do aluno desde 30/12, por pós; a que não teve visita aparece zerada.
@@ -54,8 +56,11 @@ describe('podcasts nos sites', () => {
     // Pós com os dois podcasts: a visualização e o clique contam uma vez no total.
     expect(visualizacoesNosSites(r, [aviario])).toBe(60 + 32 + 100 + 3);
     expect(visualizacoesNosSites(r, [aviario, suino])).toBe(60 + 32 + 61 + 100 + 3);
-    expect(cliquesPorPatrocinador(r, [aviario, suino])).toEqual([{ chave: 'akso.com.br', nome: 'Akso', canais: [aviario, suino], cliques: 5 }]);
-    expect(cliquesPorPatrocinador(r, [suino])[0].cliques).toBe(1);
+    expect(cliquesEmPatrocinador(r, [aviario, suino])).toBe(5);
+    expect(cliquesEmPatrocinador(r, [suino])).toBe(1);
+    // Zero num período com dias sem medição é "—", nunca 0.
+    expect(vistasNaEscola({ ...r, escola: r.escola!.map((e) => ({ ...e, visualizacoes: 0 })) }, [aviario])).toBeNull();
+    expect(vistasNaEscola({ ...r, escola_incompleta: false, escola: [] }, [aviario])).toBe(0);
     // De 01 a 29/12 a Escola não foi medida: null, nunca 0.
     expect(montarResposta({ inicio: '2026-12-01', fim: '2026-12-29' }, [vistas([]), cliques([])], [[], [], [], []]).escola).toBeNull();
   });

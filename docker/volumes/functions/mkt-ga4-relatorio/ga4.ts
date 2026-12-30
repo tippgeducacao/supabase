@@ -128,7 +128,7 @@ const noHost = (...hosts: string[]) => naUrl(hosts, "(/.*)?");
 export const todos = (...expressions: Filtro[]): Filtro => ({ andGroup: { expressions } });
 export const algum = (...expressions: Filtro[]): Filtro => ({ orGroup: { expressions } });
 const nao = (f: Filtro): Filtro => ({ notExpression: f });
-export const umDe = (campo: string, valores: string[]): Filtro => ({ filter: { fieldName: campo, inListFilter: { values: valores } } });
+const umDe = (campo: string, valores: string[]): Filtro => ({ filter: { fieldName: campo, inListFilter: { values: valores } } });
 
 const doRobo = algum(
   umDe("screenResolution", ROBO.telas),
@@ -136,8 +136,6 @@ const doRobo = algum(
 );
 /** Toda consulta de visita parte daqui: sem robô e sem a nossa visita de teste. */
 export const semRoboNemTeste = todos(nao(umDe("sessionManualSource", ORIGENS_DE_TESTE)), nao(doRobo));
-/** Contagem que o servidor da Academy manda da área do aluno, só para o dashboard de Podcasts (podcasts.ts): não é visita ao site. */
-export const EVENTOS_DO_PODCAST_NA_ESCOLA = ["podcast_exibido", "patrocinador_clique"];
 /** Tudo que aconteceu numa página sem lead, menos o próprio lead (webchat). */
 const emPaginaSemLead = todos(
   algum(...PAGINAS_SEM_LEAD.map((g) => naUrl(g.hosts, `/(${Object.keys(g.paginas).join("|")})(/.*)?`))),
@@ -204,7 +202,6 @@ export function montarRelatorios(p: PedidoGa4) {
   const dateRangesAnt = [{ startDate: ant.inicio, endDate: ant.fim }];
   const visitaValida = todos(
     semRoboNemTeste,
-    nao(umDe("eventName", EVENTOS_DO_PODCAST_NA_ESCOLA)),
     // Escolhida no menu, a página sem lead mostra os números dela.
     ...(motivoSemLead(p.site, p.pagina ?? null) ? [] : [nao(emPaginaSemLead)]),
   );

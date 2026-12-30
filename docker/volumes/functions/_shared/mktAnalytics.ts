@@ -189,7 +189,7 @@ export const PAGINAS_SEM_LEAD: { hosts: string[]; paginas: Record<string, string
       ...Object.fromEntries(['entrar', 'criar-conta', 'conta', 'conta-de-empresa', 'inicio', 'meus-cursos', 'minha-academy', 'aluno', 'busca', 'certificados',
         'combo', 'conquistas', 'cursos-internos', 'jornada', 'perfil', 'treinamento', 'esqueci-senha',
         'definir-senha', 'primeiro-acesso', 'confirmar', 'convite', 'hub', 'financeiro', 'suporte', 'ao-vivo', 'escola/suporte',
-        'escola/ao-vivo', 'escola/certificado'].map((p) => [p, 'aluno'])),
+        'escola/ao-vivo', 'escola/certificado', 'escola/passaporte'].map((p) => [p, 'aluno'])),
       admin: 'equipe', dev: 'equipe', validar: 'conferência de certificado', descadastrar: 'texto legal', 'uso-e-privacidade': 'texto legal',
     },
   },

@@ -1,8 +1,8 @@
 // Podcasts e patrocinadores nos sites (dashboard de Podcasts, pedido do dono, 30/12/2026): quantas vezes cada página em que o
 // podcast aparece foi vista e quantos cliques cada patrocinador recebeu. Mesmo filtro de robô e de teste do painel Landing
 // Pages (`semRoboNemTeste`, ga4.ts). Sem Deno.* de propósito: roda no vitest. Doc: docs/Marketing — Podcasts.md.
-import { ESCOLA_ANTIGA } from "../_shared/mktAnalytics.ts";
-import { algum, EVENTOS_DO_PODCAST_NA_ESCOLA, filtroCampo, linhas, naUrl, post, type RelatorioGa4, semRoboNemTeste, todos, umDe } from "./ga4.ts";
+import { ACADEMY, ESCOLA_ANTIGA } from "../_shared/mktAnalytics.ts";
+import { algum, filtroCampo, linhas, naUrl, post, type RelatorioGa4, semRoboNemTeste, todos } from "./ga4.ts";
 
 export const PPGVET = "site.ppgvet.com.br";
 export const LINKS = "links.ppgvet.com.br";
@@ -12,8 +12,8 @@ export type SiteDoPodcast = "ppgvet" | "linktree" | "escola";
  * Página do podcast (o mesmo caminho na PPGVET e no Linktree), canal do YouTube (a chave do dashboard) e as pós da Escola
  * que mostram a seção de podcast com os patrocinadores dele. Dono das pós: `podcast:` em pos-registry.tsx do ppgvetacademy.
  * A seção só existe na página ABERTA da pós. Até 30/11/2026 ela era pública (/ee-<sigla>); desde 01/12 fica na área do aluno
- * (/escola/passaporte/<sigla>), sem tag do Google. Desde 30/12 o servidor da Academy manda ao GA4 só a contagem
- * (`podcast_exibido` e `patrocinador_clique`, src/server/podcast-na-escola.ts). De 01 a 29/12 não há medição.
+ * (/escola/passaporte/<sigla>), que só tem a tag do Google desde 30/12 (`comGa4DoAluno` no ppgvetacademy). De 01 a 29/12 não há
+ * medição. A pública /escola/<sigla> só tem o formulário: não conta aqui.
  */
 export const PODCASTS = [
   { slug: "oaviario", canal: "UCqlrJUVWoiL3OR0aRPtVcDQ", escola: ["sa", "qsaoa", "gpera"] },
@@ -22,7 +22,7 @@ export const PODCASTS = [
   { slug: "petfood", canal: "UCvDAErl1ZtaRYnsNpnSqeIg", escola: ["suz", "cbea", "cmmv"] },
 ] as const;
 
-/** Escola: último dia da página pública medida e o dia em que a contagem na área do aluno foi publicada. */
+/** Escola: último dia da página pública medida e o dia em que a tag entrou na pós aberta do aluno. */
 export const ESCOLA_MEDIDA_ATE = "2026-11-30";
 export const ESCOLA_ALUNO_DESDE = "2026-12-30";
 
@@ -91,11 +91,13 @@ export function patrocinadoresDaPagina(html: string): Patrocinador[] {
 }
 
 const nas = (campo: "slug" | "escola") => [...new Set(PODCASTS.flatMap((p) => p[campo]))].join("|");
-const ondeAparece = algum(
+const ondeAparece = (fim: string) => algum(
   naUrl(PPGVET, `/(${nas("slug")})/*`),
   naUrl(LINKS, `/(${nas("slug")}|podcasts)/*`),
   // /form-<sigla> era só o formulário, sem a seção.
   naUrl(ESCOLA_ANTIGA, `/ee-(${nas("escola")})/*`),
+  // Antes da tag na pós aberta, só visita perdida de quem veio de outra página: não é medição.
+  ...(fim >= ESCOLA_ALUNO_DESDE ? [naUrl(ACADEMY, `/escola/passaporte/(${nas("escola")})/*`)] : []),
 );
 
 export function relatoriosDosPodcasts({ inicio, fim }: { inicio: string; fim: string }) {
@@ -104,7 +106,7 @@ export function relatoriosDosPodcasts({ inicio, fim }: { inicio: string; fim: st
     dateRanges: [{ startDate: inicio, endDate: fim }],
     dimensions: m("hostName", "pagePath"),
     metrics: m("screenPageViews", "totalUsers"),
-    dimensionFilter: todos(ondeAparece, semRoboNemTeste),
+    dimensionFilter: todos(ondeAparece(fim), semRoboNemTeste),
     limit: 1000,
   };
   // `click` = clique de saída que o GA4 mede sozinho, com o endereço do destino: vale para os três sites, sem código neles.
@@ -112,18 +114,10 @@ export function relatoriosDosPodcasts({ inicio, fim }: { inicio: string; fim: st
     dateRanges: [{ startDate: inicio, endDate: fim }],
     dimensions: m("hostName", "pagePath", "linkUrl"),
     metrics: m("eventCount"),
-    dimensionFilter: todos(filtroCampo("eventName", "click"), ondeAparece, semRoboNemTeste),
+    dimensionFilter: todos(filtroCampo("eventName", "click"), ondeAparece(fim), semRoboNemTeste),
     limit: 5000,
   };
-  // Área do aluno da Escola: a sigla vai em `pos` e a marca clicada em `rotulo` (dimensões que a propriedade já tem).
-  const naEscola = {
-    dateRanges: [{ startDate: inicio, endDate: fim }],
-    dimensions: m("eventName", "customEvent:pos", "customEvent:rotulo"),
-    metrics: m("eventCount", "totalUsers"),
-    dimensionFilter: todos(umDe("eventName", EVENTOS_DO_PODCAST_NA_ESCOLA), semRoboNemTeste),
-    limit: 1000,
-  };
-  return [vistas, cliques, naEscola];
+  return [vistas, cliques];
 }
 
 const canaisDaPos = (sigla: string) => PODCASTS.filter((p) => (p.escola as readonly string[]).includes(sigla)).map((p) => p.canal);
@@ -131,13 +125,13 @@ const canaisDaPos = (sigla: string) => PODCASTS.filter((p) => (p.escola as reado
 /** Onde a linha do GA4 foi: site e podcasts daquela página. null = a lista do Linktree. */
 function lugar(host: unknown, caminho: unknown): { site: SiteDoPodcast; canais: string[]; sigla?: string } | null {
   const fim = String(caminho).toLowerCase().replace(/\/+$/, "").slice(1);
-  if (host === ESCOLA_ANTIGA) { const sigla = fim.replace("ee-", ""); return { site: "escola", canais: canaisDaPos(sigla), sigla }; }
+  if (host === ESCOLA_ANTIGA || host === ACADEMY) { const sigla = fim.replace(/^(ee-|escola\/passaporte\/)/, ""); return { site: "escola", canais: canaisDaPos(sigla), sigla }; }
   const p = PODCASTS.find((x) => x.slug === fim);
   return p ? { site: host === LINKS ? "linktree" : "ppgvet", canais: [p.canal] } : null;
 }
 
 export function montarResposta({ inicio, fim }: { inicio: string; fim: string }, relatorios: RelatorioGa4[], listas: (Patrocinador[] | null)[]): RespostaPodcasts {
-  const [vistas, cliques, naEscola] = relatorios;
+  const [vistas, cliques] = relatorios;
   const zero = () => ({ visualizacoes: 0, pessoas: 0 });
   const podcasts: PodcastNosSites[] = PODCASTS.map((p, i) => ({
     canal: p.canal, ppgvet: zero(), linktree: zero(), patrocinadores: listas[i] ?? [],
@@ -170,14 +164,13 @@ export function montarResposta({ inicio, fim }: { inicio: string; fim: string },
     soma.set(id, s);
   };
   for (const l of linhas(cliques ?? {})) contarClique(lugar(l.host, l.caminho), chaveDoLink(String(l.linkUrl ?? "")), Number(l.eventCount ?? 0));
-  for (const l of linhas(naEscola ?? {})) {
-    const sigla = String(l["customEvent:pos"] ?? ""), n = Number(l.eventCount ?? 0);
-    if (l.eventName === "podcast_exibido") somarNaEscola(sigla, n, Number(l.usuarios ?? 0));
-    else contarClique({ site: "escola", canais: canaisDaPos(sigla), sigla }, chaveDoLink(String(l["customEvent:rotulo"] ?? "")), n);
-  }
-  return { podcasts, lista_do_linktree: lista, // Área do aluno sem nenhum evento no período = contagem desligada, e não "ninguém viu": "—", nunca 0.
-    escola: inicio <= ESCOLA_MEDIDA_ATE || linhas(naEscola ?? {}).length ? [...escola.values()] : null,
-    escola_incompleta: inicio < ESCOLA_ALUNO_DESDE && fim > ESCOLA_MEDIDA_ATE, cliques: [...soma.values()], patrocinadores_completos: listas.every((x) => x !== null) };
+  return {
+    podcasts,
+    lista_do_linktree: lista,
+    escola: inicio <= ESCOLA_MEDIDA_ATE || fim >= ESCOLA_ALUNO_DESDE ? [...escola.values()] : null,
+    escola_incompleta: inicio < ESCOLA_ALUNO_DESDE && fim > ESCOLA_MEDIDA_ATE,
+    cliques: [...soma.values()], patrocinadores_completos: listas.every((x) => x !== null),
+  };
 }
 
 export async function consultarPodcasts(token: string, p: { inicio: string; fim: string }, buscar: typeof fetch = fetch): Promise<RespostaPodcasts> {
