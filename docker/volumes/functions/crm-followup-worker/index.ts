@@ -8,6 +8,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { processarFollowupEnfileirado } from '../crm-agente-sdr/followup.ts';
 import { processarFollowupTemplateEnfileirado } from '../crm-agente-sdr/followup-template.ts';
+import { motivoSemIa, SKIP_EMBAIXADOR } from '../crm-agente-sdr/embaixadorSemIa.ts';
 import {
   concorrenciaWorker,
   limiteWorker,
@@ -145,6 +146,13 @@ async function processar(job: JobFilaFollowup, workerId: string): Promise<'envia
     // fecha sem enviar: no caminho do texto ele viraria um toque 0 inexistente.
     if (job.tipo === 'janela_aberta' && payload.figurinha === true) {
       await concluir(job, workerId, { resultado: 'figurinha_retirada' });
+      return 'pulado';
+    }
+    // Embaixador (30/12/2026): a tranca da entrada só cala a RESPOSTA; o toque sai daqui, por conta própria.
+    // Quem só respondeu ao convite não está pausado, então a pergunta é feita antes de cada envio.
+    const semIa = await motivoSemIa(supabase, String(job.remotejid).split('@')[0]);
+    if (semIa) {
+      await concluir(job, workerId, { resultado: SKIP_EMBAIXADOR, motivo: semIa });
       return 'pulado';
     }
     const ok = job.tipo === 'janela_aberta'

@@ -39,4 +39,12 @@ describe('embaixador: a IA não atende', () => {
     expect(gates.indexOf('motivoSemIa(')).toBeLessThan(gates.indexOf('ehAlunoMatriculado('));
     expect(ler('../crm-whatsapp-webhook/index.ts')).not.toContain('ehEmbaixadorNoNumeroDosAvisos');
   });
+
+  it('o follow-up também pergunta antes de enviar, e fecha o toque sem repetir', () => {
+    const worker = ler('../crm-followup-worker/index.ts');
+    const processar = worker.slice(worker.indexOf('async function processar('), worker.indexOf('async function comConcorrencia'));
+    expect(processar).toContain("await motivoSemIa(supabase, String(job.remotejid).split('@')[0])");
+    expect(processar.indexOf('motivoSemIa(')).toBeLessThan(processar.indexOf('processarFollowupEnfileirado('));
+    expect(processar).toContain('resultado: SKIP_EMBAIXADOR');
+  });
 });
