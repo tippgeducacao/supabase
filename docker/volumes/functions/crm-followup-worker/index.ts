@@ -8,7 +8,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.3';
 import { processarFollowupEnfileirado } from '../crm-agente-sdr/followup.ts';
 import { processarFollowupTemplateEnfileirado } from '../crm-agente-sdr/followup-template.ts';
-import { motivoSemIa, SKIP_EMBAIXADOR } from '../crm-agente-sdr/embaixadorSemIa.ts';
+import { motivoSemIa, SKIP_EMBAIXADOR } from '../_shared/embaixadorSemIa.ts';
 import {
   concorrenciaWorker,
   limiteWorker,

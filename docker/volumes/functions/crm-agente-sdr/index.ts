@@ -57,7 +57,7 @@ import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente
 import { CHAVE_DESPEDIDA_COM_PLATAFORMAS, comPlataformasNaDespedida } from './despedidaComPlataformas.ts';
 import { CHAVE_FORA_DO_ASSUNTO, comForaDoAssunto } from './foraDoAssunto.ts';
 import { criarPerguntaUnica } from './perguntaUnicaDaRodada.ts';
-import { motivoSemIa, pausarEmbaixador, SKIP_EMBAIXADOR } from './embaixadorSemIa.ts';
+import { motivoSemIa, pausarEmbaixador, SKIP_EMBAIXADOR } from '../_shared/embaixadorSemIa.ts';
 import { encerramentoDeclarado, incompativelSemFato, INSTRUCAO_POS_PASSAGEM, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, textoHorarioTravado, type ConfirmacaoAgendamento,
@@ -2311,7 +2311,7 @@ async function gatesDeEntrada(payload: any, viaN8n = false): Promise<Response | 
   }
   if (pausaVigente(lead)) return json({ ok: true, skip: 'pausa_ia' });
 
-  // EMBAIXADOR? Quem atende é a equipe, em qualquer número (embaixadorSemIa.ts, 30/12/2026).
+  // EMBAIXADOR? Quem atende é a equipe, em qualquer número (_shared/embaixadorSemIa.ts, 30/12/2026).
   const semIa = await motivoSemIa(supabase, payload.telefone);
   if (semIa) {
     await pausarEmbaixador(supabase, payload.telefone, semIa);

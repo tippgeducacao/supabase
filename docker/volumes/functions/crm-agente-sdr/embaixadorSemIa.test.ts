@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { MOTIVO_PAUSA_EMBAIXADOR, motivoSemIa, pausarEmbaixador } from './embaixadorSemIa.ts';
+import { MOTIVO_PAUSA_EMBAIXADOR, motivoSemIa, pausarEmbaixador } from '../_shared/embaixadorSemIa.ts';
 
 const banco = (resposta: unknown) => ({ rpc: vi.fn(async () => resposta as { data: unknown; error: unknown }) });
 const ler = (p: string) => readFileSync(resolve(__dirname, p), 'utf8').replace(/\r/g, '');
