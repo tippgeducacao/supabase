@@ -57,6 +57,7 @@ import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente
 import { CHAVE_DESPEDIDA_COM_PLATAFORMAS, comPlataformasNaDespedida } from './despedidaComPlataformas.ts';
 import { CHAVE_FORA_DO_ASSUNTO, comForaDoAssunto } from './foraDoAssunto.ts';
 import { criarPerguntaUnica } from './perguntaUnicaDaRodada.ts';
+import { motivoSemIa, pausarEmbaixador, SKIP_EMBAIXADOR } from './embaixadorSemIa.ts';
 import { encerramentoDeclarado, incompativelSemFato, INSTRUCAO_POS_PASSAGEM, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, textoHorarioTravado, type ConfirmacaoAgendamento,
@@ -2211,7 +2212,7 @@ async function gatesDeEntrada(payload: any, viaN8n = false): Promise<Response | 
   // ═══ NÓ 3 · GATES — a IA pode falar com este lead? ═══════════════════════════
   // Cada `return json({ ok: true, skip: … })` abaixo é uma saída "não responder" (n8n: IF → false).
   // Ordem: é mensagem recebida? é de outro agente (aluno/RH)? pedido de reset de teste? o lead
-  // existe e pode ser atendido? está pausado? é aluno matriculado? Passou em tudo → processarInbound.
+  // existe e pode ser atendido? está pausado? é embaixador? é aluno matriculado? Passou em tudo → processarInbound.
   // Guards de entrada (mesma ordem do n8n).
   if (payload?.direcao !== 'inbound' || payload?.from_me === true) return json({ ok: true, skip: 'nao_inbound' });
   // Persona do assistente pedagógico (Suporte ao Aluno): quem atende é o crm-agente-aluno.
@@ -2309,6 +2310,14 @@ async function gatesDeEntrada(payload: any, viaN8n = false): Promise<Response | 
     if (!lead || lead.iniciar_atendimento !== true) return json({ ok: true, skip: 'sem_iniciar_atendimento' });
   }
   if (pausaVigente(lead)) return json({ ok: true, skip: 'pausa_ia' });
+
+  // EMBAIXADOR? Quem atende é a equipe, em qualquer número (embaixadorSemIa.ts, 30/12/2026).
+  const semIa = await motivoSemIa(supabase, payload.telefone);
+  if (semIa) {
+    await pausarEmbaixador(supabase, payload.telefone, semIa);
+    criarTelemetria(supabase, payload.remotejid).registrar('skip_embaixador', { telefone: payload.telefone, motivo: semIa });
+    return json({ ok: true, skip: SKIP_EMBAIXADOR });
+  }
 
   // Já é ALUNO? A IA não fala com aluno — pausa (uma vez) e o humano assume. Nas próximas
   // mensagens dele o guard de pausa_ia acima já corta, então isto roda no máximo 1×.
