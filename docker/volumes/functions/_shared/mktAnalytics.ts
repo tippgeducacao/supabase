@@ -56,6 +56,11 @@ export interface ContagemCrm {
 export interface RespostaCrm {
   por_utm: (ContagemCrm & Record<CampoUtm, string | null>)[];
   por_dia: (ContagemCrm & { dia: string })[];
+  /**
+   * Quem já era lead e mandou formulário de novo no período (30/12/2026; migration 20261231030000). Total = novos + estes.
+   * null = o período começa antes de 17/11/2026, quando o CRM passou a guardar a página de cada envio.
+   */
+  voltaram?: ContagemCrm | null;
   por_pagina: (ContagemCrm & { host: string | null; slug: string | null })[];
   experimentos: (ContagemCrm & { exp: string })[];
   /** Leads do teste por dia de chegada (migration 20261118205414). */
@@ -550,7 +555,7 @@ export function desistencia(ga4: ResumoGa4): { pessoas: number; taxa: number | n
   return { pessoas, taxa: comecou > 0 ? (100 * pessoas) / comecou : null };
 }
 
-export const totalCrm = (dias: RespostaCrm['por_dia']): ContagemCrm =>
+export const totalCrm = (dias: ContagemCrm[]): ContagemCrm =>
   dias.reduce((t, c) => ({
     leads: t.leads + c.leads,
     qualificados: t.qualificados + c.qualificados,
