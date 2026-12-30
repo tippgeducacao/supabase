@@ -136,6 +136,34 @@ export function planoDeLembretes(a: AgendamentoPlano, agora: Date): PassoPlano[]
 }
 
 /**
+ * Convidado além do principal (pod_gravacao_convidados, 30/12/2026): a mesma régua da gravação, só com
+ * as mensagens de convidado e os lembretes DELE. Quem entra depois dos dados confirmados conta da hora
+ * em que entrou: o lembrete que já passou é pulado, em vez de sair atrasado.
+ */
+export function planoDoConvidadoExtra(
+  a: AgendamentoPlano,
+  extra: { lembretes?: Record<string, any> | null; adicionado_em: string },
+  agora: Date,
+): PassoPlano[] {
+  const base = a.dados_confirmados_em && new Date(extra.adicionado_em) > new Date(a.dados_confirmados_em)
+    ? extra.adicionado_em : a.dados_confirmados_em;
+  return planoDeLembretes({ ...a, lembretes: extra.lembretes ?? {}, dados_confirmados_em: base }, agora)
+    .filter((p) => LEMBRETES[p.chave].destino === "convidado");
+}
+
+/** "Ana", "Ana e Bia", "Ana, Bia e Caio" */
+export function listaDeNomes(nomes: string[]): string {
+  if (nomes.length <= 1) return nomes[0] ?? "";
+  return `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
+}
+
+/** O que vai no "Contato do convidado" das mensagens do host: com mais de um, cada número com o nome. */
+export function telefonesParaHost(pessoas: Array<{ nome: string; telefone: string }>): string {
+  if (pessoas.length <= 1) return telefoneConvidadoParaHost(pessoas[0]?.telefone);
+  return listaDeNomes(pessoas.map((p) => `${telefoneConvidadoParaHost(p.telefone)} (${p.nome})`));
+}
+
+/**
  * O agradecimento ao host antigo (`agrad_host_podcast`) diz "o episódio de hoje": marcado "Gravado" em
  * outro dia, ele não sai. O do guia (`agrad_host_podcast_v2`, "o episódio com <convidado>") sai sempre.
  */

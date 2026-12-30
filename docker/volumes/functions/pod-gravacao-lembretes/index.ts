@@ -17,12 +17,17 @@
 // rodar juntas e nenhuma mensagem sai duas vezes.
 // Sem modelo aprovado na Meta, ou faltando um dado (ex.: briefing do host), nada é gravado:
 // a próxima rodada tenta de novo, até a janela do lembrete passar.
+//
+// Mais de um convidado (30/12/2026): os outros moram em pod_gravacao_convidados, cada um com os próprios
+// lembretes. O host recebe UMA mensagem com todos; quem entra depois NÃO faz a dele sair de novo.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
   enviarModeloPodcast, formatPhone, modeloAprovadoPorUso, parametrosDoModelo, primeiroNomePodcast, telefoneLegivel,
   type CtxPodcast,
 } from "../_shared/podcastEnvio.ts";
-import { agradHostPula, dataBR, horaBR, LEMBRETES, planoDeLembretes, telefoneConvidadoParaHost } from "../_shared/podcastLembretes.ts";
+import {
+  agradHostPula, dataBR, horaBR, LEMBRETES, listaDeNomes, planoDeLembretes, planoDoConvidadoExtra, telefonesParaHost,
+} from "../_shared/podcastLembretes.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,7 +38,8 @@ const SEL =
   "id, status, inicio, agendado_em, validado_em, dados_confirmados_em, gravado_em, lembretes, link_acesso, link_briefing, usuario_acesso, podcast_id, " +
   "podcast:ped_podcasts(nome), " +
   "convidado:ped_professores!pod_gravacao_agendamentos_convidado_id_fkey(id, nome, contato_whatsapp), " +
-  "host:ped_professores!pod_gravacao_agendamentos_host_id_fkey(id, nome, contato_whatsapp)";
+  "host:ped_professores!pod_gravacao_agendamentos_host_id_fkey(id, nome, contato_whatsapp), " +
+  "extras:pod_gravacao_convidados(id, ordem, lembretes, adicionado_em, removido_em, pessoa:ped_professores(id, nome, contato_whatsapp))";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -77,15 +83,17 @@ Deno.serve(async (req: Request) => {
     const agora = new Date();
     let lista: any[] = [];
     if (soId) {
-      const { data } = await admin.from("pod_gravacao_agendamentos").select(SEL).eq("id", soId);
+      const { data, error } = await admin.from("pod_gravacao_agendamentos").select(SEL).eq("id", soId);
+      if (error) throw error; // leitura que falha não pode passar por "nada a enviar"
       lista = data ?? [];
     } else {
       const ontem = new Date(agora.getTime() - 86400_000).toISOString();
       const doisDias = new Date(agora.getTime() - 2 * 86400_000).toISOString();
-      const [{ data: ag }, { data: gr }] = await Promise.all([
+      const [{ data: ag, error: e1 }, { data: gr, error: e2 }] = await Promise.all([
         admin.from("pod_gravacao_agendamentos").select(SEL).eq("status", "agendado").gte("inicio", ontem).limit(500),
         admin.from("pod_gravacao_agendamentos").select(SEL).eq("status", "gravado").gte("gravado_em", doisDias).limit(200),
       ]);
+      if (e1 || e2) throw e1 ?? e2;
       lista = [...(ag ?? []), ...(gr ?? [])];
     }
 
@@ -98,6 +106,9 @@ Deno.serve(async (req: Request) => {
     const r = { enviados: 0, pulados: 0, aguardando: 0, falhas: 0, agendamentos: lista.length };
     for (const a of lista) {
       const inicio = new Date(a.inicio);
+      const extras = ((a.extras ?? []) as any[]).filter((x) => !x.removido_em && x.pessoa).sort((x, y) => x.ordem - y.ordem);
+      const convidados = [a.convidado, ...extras.map((x) => x.pessoa)].filter(Boolean)
+        .map((p: any) => ({ nome: String(p.nome ?? "").trim(), telefone: telefoneLegivel(p.contato_whatsapp) }));
       const ctx: CtxPodcast = {
         nome: primeiroNomePodcast(a.convidado?.nome),
         podcast: a.podcast?.nome ?? "podcast",
@@ -106,9 +117,9 @@ Deno.serve(async (req: Request) => {
         horarioGravacao: horaBR(inicio),
         host: a.host?.nome ?? null,
         nomeHost: a.host?.nome ? primeiroNomePodcast(a.host.nome) : null,
-        convidado: a.convidado?.nome ?? null,
+        convidado: listaDeNomes(convidados.map((c) => c.nome)) || null,
         // Só os modelos do host usam; sem o número do convidado, sai "não informado" em vez de travar.
-        telefoneConvidado: telefoneConvidadoParaHost(telefoneLegivel(a.convidado?.contato_whatsapp)),
+        telefoneConvidado: telefonesParaHost(convidados),
         linkAcesso: a.link_acesso ?? null,
         linkBriefing: a.link_briefing ?? null,
         usuarioAcesso: a.usuario_acesso ?? null,
@@ -151,6 +162,38 @@ Deno.serve(async (req: Request) => {
           p_detalhe: env.ok ? null : JSON.stringify(env.erro ?? "").slice(0, 300),
         });
         if (env.ok) r.enviados++; else { r.falhas++; console.error("[pod-gravacao-lembretes] falha", a.id, passo.chave, JSON.stringify(env.erro)); }
+      }
+
+      // os outros convidados: as mesmas mensagens de convidado, com o nome e os lembretes de cada um
+      for (const x of extras) {
+        const registrar = (chave: string, status: string, detalhe: string | null) =>
+          admin.rpc("pod_gravacao_convidado_lembrete_registrar", { p_id: x.id, p_chave: chave, p_status: status, p_detalhe: detalhe });
+        for (const passo of planoDoConvidadoExtra(a, x, agora)) {
+          if (passo.acao === "pular") {
+            await registrar(passo.chave, "pulado", passo.motivo === "os dados foram confirmados depois do horário deste lembrete"
+              ? "o convidado entrou (ou os dados foram confirmados) depois do horário deste lembrete" : passo.motivo ?? null);
+            r.pulados++;
+            continue;
+          }
+          const tpl = await modelo(LEMBRETES[passo.chave].uso);
+          if (!tpl) { r.aguardando++; continue; }
+          const { params, vazios } = parametrosDoModelo(tpl.variaveis_mapping, { ...ctx, nome: primeiroNomePodcast(x.pessoa.nome) });
+          if (vazios.length) { r.aguardando++; continue; }
+          const { data: reservou } = await admin.rpc("pod_gravacao_convidado_lembrete_reservar", { p_id: x.id, p_chave: passo.chave });
+          if (!reservou) continue;
+          const to = formatPhone(x.pessoa.contato_whatsapp);
+          if (!to) {
+            await registrar(passo.chave, "pulado", "sem WhatsApp no cadastro");
+            r.pulados++;
+            continue;
+          }
+          const env = await enviarModeloPodcast(admin, {
+            wa, to, tpl, params,
+            sac: { professorId: x.pessoa.id, telefone: x.pessoa.contato_whatsapp ?? null, nome: x.pessoa.nome ?? null, podcastId: a.podcast_id },
+          });
+          await registrar(passo.chave, env.ok ? "enviado" : "falhou", env.ok ? null : JSON.stringify(env.erro ?? "").slice(0, 300));
+          if (env.ok) r.enviados++; else { r.falhas++; console.error("[pod-gravacao-lembretes] falha (convidado extra)", a.id, x.id, passo.chave, JSON.stringify(env.erro)); }
+        }
       }
     }
     return json({ ok: true, ...r });

@@ -908,16 +908,30 @@ async function modeloDaMensagemCitada(supabase: any, citado: string): Promise<{ 
   return { nome: null, erro };
 }
 
-/** A gravação em andamento da pessoa (como convidado ou como host): a mais próxima, de ontem em diante. */
-async function gravacaoDaPessoa(supabase: any, professorId: string): Promise<{ id: string; papel: "convidado" | "host"; podcast_id: string | null } | null> {
+/**
+ * A gravação em andamento da pessoa (como convidado ou como host): a mais próxima, de ontem em diante.
+ * `extraId`: ela é um dos outros convidados (pod_gravacao_convidados) — a confirmação e a foto são dele.
+ */
+async function gravacaoDaPessoa(supabase: any, professorId: string): Promise<{ id: string; papel: "convidado" | "host"; podcast_id: string | null; extraId?: string } | null> {
   const desde = new Date(Date.now() - 86400_000).toISOString();
-  const { data } = await supabase.from("pod_gravacao_agendamentos")
-    .select("id, convidado_id, host_id, podcast_id, inicio")
-    .or(`convidado_id.eq.${professorId},host_id.eq.${professorId}`)
-    .in("status", ["aguardando_validacao", "agendado"])
-    .gte("inicio", desde)
-    .order("inicio", { ascending: true }).limit(1);
+  const [{ data }, { data: comoExtra }] = await Promise.all([
+    supabase.from("pod_gravacao_agendamentos")
+      .select("id, convidado_id, host_id, podcast_id, inicio")
+      .or(`convidado_id.eq.${professorId},host_id.eq.${professorId}`)
+      .in("status", ["aguardando_validacao", "agendado"])
+      .gte("inicio", desde)
+      .order("inicio", { ascending: true }).limit(1),
+    supabase.from("pod_gravacao_convidados")
+      .select("id, gravacao:pod_gravacao_agendamentos!inner(id, podcast_id, inicio, status)")
+      .eq("professor_id", professorId).is("removido_em", null)
+      .in("gravacao.status", ["aguardando_validacao", "agendado"])
+      .gte("gravacao.inicio", desde),
+  ]);
   const g = data?.[0];
+  const x = ((comoExtra ?? []) as any[]).sort((p, q) => String(p.gravacao.inicio).localeCompare(String(q.gravacao.inicio)))[0];
+  if (x && (!g || new Date(x.gravacao.inicio) < new Date(g.inicio))) {
+    return { id: x.gravacao.id, papel: "convidado", podcast_id: x.gravacao.podcast_id ?? null, extraId: x.id };
+  }
   if (!g) return null;
   return { id: g.id, papel: g.host_id === professorId ? "host" : "convidado", podcast_id: g.podcast_id ?? null };
 }
@@ -990,7 +1004,8 @@ async function tratarBotaoPodcast(
         });
       } else if (g) {
         const agora = new Date().toISOString();
-        await supabase.from("pod_gravacao_agendamentos")
+        if (g.extraId) await supabase.from("pod_gravacao_convidados").update({ confirmou_em: agora }).eq("id", g.extraId);
+        else await supabase.from("pod_gravacao_agendamentos")
           .update(g.papel === "host" ? { host_confirmou_em: agora } : { convidado_confirmou_em: agora })
           .eq("id", g.id);
       }
@@ -1006,9 +1021,9 @@ async function guardarFotoDaGravacao(supabase: any, professorId: string, anexo: 
   try {
     const g = await gravacaoDaPessoa(supabase, professorId);
     if (!g || g.papel !== "convidado" || !anexo?.url) return;
-    await supabase.from("pod_gravacao_agendamentos")
+    await supabase.from(g.extraId ? "pod_gravacao_convidados" : "pod_gravacao_agendamentos")
       .update({ foto_url: anexo.url, foto_recebida_em: new Date().toISOString() })
-      .eq("id", g.id);
+      .eq("id", g.extraId ?? g.id);
   } catch (e) {
     console.error("[whatsapp-webhook] foto da gravação:", String(e));
   }

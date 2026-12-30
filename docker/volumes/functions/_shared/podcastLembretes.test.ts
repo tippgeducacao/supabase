@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agradHostPula, dataBR, diaBR, emBR, horaBR, planoDeLembretes, TELEFONE_CONVIDADO_AUSENTE, telefoneConvidadoParaHost } from "./podcastLembretes";
+import { agradHostPula, dataBR, diaBR, emBR, horaBR, listaDeNomes, planoDeLembretes, planoDoConvidadoExtra, telefonesParaHost, TELEFONE_CONVIDADO_AUSENTE, telefoneConvidadoParaHost } from "./podcastLembretes";
 import { parametrosDoModelo, resolverVarPodcast, telefoneLegivel } from "./podcastEnvio";
 
 /**
@@ -189,5 +189,45 @@ describe("telefoneConvidadoParaHost", () => {
   it("com o número, vai o número legível", () => {
     expect(telefoneConvidadoParaHost(telefoneLegivel("+55 19 98299-4484"))).toBe(telefoneLegivel("+55 19 98299-4484"));
     expect(telefoneConvidadoParaHost(telefoneLegivel("+55 19 98299-4484"))).not.toBe(TELEFONE_CONVIDADO_AUSENTE);
+  });
+});
+
+describe("convidado além do principal (30/12/2026)", () => {
+  const extra = (adicionado: string, lembretes: Record<string, any> = {}) => ({ adicionado_em: BR(adicionado).toISOString(), lembretes });
+
+  it("recebe só as mensagens de convidado, com os lembretes dele e não os do principal", () => {
+    const g = { ...base, lembretes: feito("grav_recebido", "host_recebido", "grav_7d") };
+    expect(enviar(planoDoConvidadoExtra(g, extra("2026-10-15T18:00:00"), BR("2026-10-15T18:01:00")))).toEqual(["grav_recebido"]);
+    expect(enviar(planoDoConvidadoExtra(g, extra("2026-10-15T18:00:00", feito("grav_recebido")), BR("2026-10-29T09:00:00")))).toEqual(["grav_7d"]);
+  });
+
+  it("nada sai para ele antes de a gravação ser validada", () => {
+    expect(planoDoConvidadoExtra({ ...base, validado_em: null, dados_confirmados_em: null }, extra("2026-10-15T18:00:00"), BR("2026-10-15T18:01:00"))).toEqual([]);
+  });
+
+  it("entrou em cima da hora: confirmação sai, o que passou é pulado e a véspera segue", () => {
+    const p = planoDoConvidadoExtra(base, extra("2026-11-03T15:00:00"), BR("2026-11-03T15:01:00"));
+    expect(enviar(p)).toEqual(["grav_recebido"]);
+    expect(pular(p)).toEqual(["grav_3d", "grav_7d"]);
+    expect(enviar(planoDoConvidadoExtra(base, extra("2026-11-03T15:00:00", feito("grav_recebido")), BR("2026-11-04T10:00:00")))).toEqual(["grav_1d"]);
+  });
+
+  it("gravado: só o agradecimento de convidado", () => {
+    const g = { ...base, status: "gravado", gravado_em: BR("2026-11-05T15:00:00").toISOString() };
+    expect(enviar(planoDoConvidadoExtra(g, extra("2026-10-15T18:00:00"), BR("2026-11-05T15:01:00")))).toEqual(["agrad_convidado"]);
+  });
+
+  it("o plano do host não muda porque entrou outro convidado (nada é reenviado)", () => {
+    const g = { ...base, lembretes: feito("grav_recebido", "host_recebido") };
+    expect(planoDeLembretes(g, BR("2026-10-15T18:01:00"))).toEqual([]);
+  });
+
+  it("nomes e telefones para o host", () => {
+    expect(listaDeNomes(["Ana"])).toBe("Ana");
+    expect(listaDeNomes(["Ana", "Bia", "Caio"])).toBe("Ana, Bia e Caio");
+    expect(telefonesParaHost([{ nome: "Ana", telefone: "(46) 99999-0001" }])).toBe("(46) 99999-0001");
+    expect(telefonesParaHost([])).toBe(TELEFONE_CONVIDADO_AUSENTE);
+    expect(telefonesParaHost([{ nome: "Ana", telefone: "(46) 99999-0001" }, { nome: "Bia", telefone: "" }]))
+      .toBe("(46) 99999-0001 (Ana) e não informado (Bia)");
   });
 });
