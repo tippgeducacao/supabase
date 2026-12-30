@@ -1,10 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ementaDoSite } from './ementaDoSite';
 
 const tabelas: Record<string, Record<string, unknown>[]> = {
   crm_cadencia_pos_materiais: [{ curso_ids: ['sa', 'gpa'], ementa_slug: 'sanidade-avicola' }],
   comercial_cursos: [{ slug: 'medicina-felina', nome: 'Medicina Felina' }, { slug: 'sem-pdf', nome: 'Sem PDF' }],
-  ementa_cache: [{ slug: 'sanidade-avicola', caminho: 'sanidade-avicola.pdf' }, { slug: 'medicina-felina', caminho: 'medicina-felina.pdf' }],
 };
 const banco = {
   from: (t: string) => {
@@ -20,12 +19,15 @@ const banco = {
 };
 const ementa = (id: string, nome: string) => ementaDoSite(banco, { id, nome });
 
-describe('ementa do site no lugar do PDF comercial', () => {
+beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: !url.includes('sem-pdf') }))));
+afterEach(() => vi.unstubAllGlobals());
+
+describe('ementa com valor no lugar do PDF comercial', () => {
   it('acha pelo cadastro e, fora dele, pelo nome da pós', async () => {
     expect(await ementa('sa', 'PÓS | SANIDADE AVÍCOLA')).toEqual({
-      url: 'https://api.ppgeducacao.site/storage/v1/object/public/ementas/sanidade-avicola.pdf', nome_arquivo: 'Ementa Sanidade Avícola.pdf',
+      url: 'https://api.ppgeducacao.site/storage/v1/object/public/ementas/cronograma-sanidade-avicola-com-valor.pdf', nome_arquivo: 'Cronograma Sanidade Avícola.pdf',
     });
-    expect((await ementa('mf', 'MEDICINA FELINA'))?.url).toContain('medicina-felina.pdf');
+    expect((await ementa('mf', 'MEDICINA FELINA'))?.url).toContain('cronograma-medicina-felina-com-valor.pdf');
   });
 
   it('nunca manda a ementa de outra pós; sem ementa, null (vale o PDF comercial)', async () => {

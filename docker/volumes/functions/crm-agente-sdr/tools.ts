@@ -1312,6 +1312,7 @@ async function enviaInformacoes(supabase: any, input: any, ctx: CtxConversa, too
       // sai fora da janela de 24h → falha assíncrona 131047 (a IA acha que enviou).
       body: JSON.stringify({
         whatsapp: ctx.telefone, pos: p, conteudo,
+        material: 'ementa', // a ementa com valor, refeita sozinha; sem ela, o PDF comercial (os dois trazem o preço)
         wa_account_id: ctx.waAccountId,
         lead_id: ctx.leadId,
         oportunidade_id: ctx.oportunidadeId,

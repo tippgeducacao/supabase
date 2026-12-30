@@ -1,6 +1,8 @@
 /**
- * A ementa que os sites entregam (bucket `ementas`, refeita sozinha quando a grade muda), no lugar do PDF
- * comercial de `crm_materiais_pos`. Só quem pede `material: 'ementa'` (hoje, o chat do site; dono, 30/12/2026).
+ * A ementa COM VALOR que o job `ementas-cache` refaz sozinho (bucket `ementas`, preço do Pedagógico), no lugar do
+ * PDF comercial fixo de `crm_materiais_pos`. Só para quem pede `material: 'ementa'`: o João, no chat do site e no
+ * WhatsApp (dono, 30/12/2026). No WhatsApp o preço só chega à pessoa por este PDF, então sem a versão com valor
+ * vale o comercial, nunca a ementa sem preço.
  */
 // deno-lint-ignore no-explicit-any -- cliente do Supabase
 type Banco = { from: (tabela: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -26,12 +28,14 @@ export async function ementaDoSite(
     slug = ((paginas ?? []) as { slug: string; nome: string }[]).find((p) => chave(p.nome) === alvo)?.slug ?? null;
   }
   if (!slug) return null;
-  const { data: pdf } = await banco.from('ementa_cache').select('caminho').eq('slug', slug).maybeSingle();
-  if (!pdf?.caminho) return null;
+  const url = `${BUCKET}/cronograma-${slug}-com-valor.pdf`;
+  // Pós sem preço no Pedagógico não tem o arquivo.
+  const existe = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(4000) }).then((r) => r.ok, () => false);
+  if (!existe) return null;
   const nome = curso.nome.replace(/^\s*(?:p[oó]s|mba)\s*\|\s*/i, '').trim();
   return {
-    url: `${BUCKET}/${pdf.caminho}`,
-    nome_arquivo: `Ementa ${nome === nome.toUpperCase() ? titulo(nome) : nome}.pdf`,
+    url,
+    nome_arquivo: `Cronograma ${nome === nome.toUpperCase() ? titulo(nome) : nome}.pdf`,
   };
 }
 
