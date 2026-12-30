@@ -56,6 +56,7 @@ import { filtrarCatalogoPelaFormacao, LEITURA_FORMACAO_SYSTEM, evidenciasDaForma
 import { resultadoConfirmacao } from './confirmacaoAgendamento.ts';
 import { fatoDaColeta, graduacaoConhecida, proximoPassoDaColeta } from './proximoPassoColeta.ts';
 import { enviarPortfolio, passoAulaSemPos, pedidoDePortfolio } from './portfolio.ts';
+import { CANNABIS_MULTIPROFISSIONAL, CANNABIS_VETERINARIA, formacaoConhecida, opcoesDeCannabis, trocarPelaMultiprofissional } from './posDoMesmoTema.ts';
 import { desempatarPeloCadastro } from './posDoCadastro.ts';
 import {
   type ContextoElegibilidade, consultarAprovacao,
@@ -1549,6 +1550,15 @@ async function consultaPosDisponiveis(supabase: any, input: any, ctx: CtxConvers
   const portfolioEnviado = portfolioJaEnviado(ctx.historicoConversa ?? []);
   const doPortfolio = Boolean(troca) && portfolioEnviado;
   let resultado: any = await consultarCatalogo(supabase, consulta || troca, { porPalavras, peloAssunto, doPortfolio, portfolioEnviado });
+  // Cannabis tem duas pós: a formação que ele já disse define qual (posDoMesmoTema.ts).
+  if (resultado.status === 'produto_ambiguo' || (resultado.status === 'curso_confirmado' && resultado.curso?.id === CANNABIS_VETERINARIA.id)) {
+    const formacao = formacaoConhecida(ctx.modoTeste && ctx.fichaDeTeste ? ctx.fichaDeTeste : await buscarLead(supabase, ctx.remotejid).catch(() => null));
+    if (resultado.status === 'produto_ambiguo') resultado = { ...resultado, ...opcoesDeCannabis(formacao) };
+    else if (trocarPelaMultiprofissional(resultado.curso.id, consulta || troca, formacao)) {
+      const multi: any = await consultarCatalogo(supabase, CANNABIS_MULTIPROFISSIONAL.id, { porPalavras });
+      if (multi.status === 'curso_confirmado') resultado = multi;
+    }
+  }
   if (troca) {
     resultado = await desempatarPeloCadastro(resultado, {
       pedido: troca, historico: ctx.historicoConversa ?? [],

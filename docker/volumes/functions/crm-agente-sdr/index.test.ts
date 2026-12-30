@@ -1200,7 +1200,7 @@ describe('pedido de valor: a ferramenta decide e a fala sai em código', () => {
       fronteiras.fatos.mockResolvedValue({ convite_feito: false, lead_quer_horario: false, cabe_convite_agora: o.lido ?? true });
       vi.mocked(fetch).mockImplementation(async (_url, init) => {
         const corpo = JSON.parse(String(init?.body));
-        saiu.push(corpo.tipo === 'text' ? corpo.conteudo : `(${corpo.tipo})`);
+        saiu.push(corpo.tipo === 'text' ? corpo.conteudo : corpo.interactive_url ? `${corpo.conteudo} ${corpo.interactive_url}` : `(${corpo.tipo})`);
         return new Response(JSON.stringify({ success: true }));
       });
       fronteiras.enviar.mockImplementation(async (_ctx, fala: string) => { saiu.push(fala); return { aceitos: 1, estado: 'aceito', canal: 'texto' }; });

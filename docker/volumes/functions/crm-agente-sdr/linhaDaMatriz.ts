@@ -13,6 +13,9 @@ export const soParaVeterinario = (linha: LinhaDaMatriz) => {
   const inteiras = formacoesDaLista(linha.pode_fazer);
   return inteiras.length === 1 && inteiras[0] === 'medicina veterinaria' && formacoesDaLista(linha.parcialmente_aceitas).length === 0;
 };
+/** "Outras graduações (…)" na lista: qualquer graduação é aceita com conferência. Curso técnico e quem não se formou, não. */
+export const aceitaOutrasGraduacoes = (linha: LinhaDaMatriz, formacao: string) => /outras gradua[cç][oõ]es/i.test(String(linha.parcialmente_aceitas ?? ''))
+  && !/tecnic|sem gradua|ensino medio|estudante|cursando|incomplet|nao (inform|identific)/.test(chaveFormacao(formacao));
 export const semPontuacao = (s: unknown) => chaveFormacao(String(s ?? '').replace(/^\s*(?:P[ÓO]S|MBA)\s*\|\s*/i, ''))
   .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 /**
@@ -27,8 +30,11 @@ export const linhaDoCurso = (cursos: LinhaDaMatriz[] | null | undefined, curso: 
   const compacto = (s: string) => s.replace(/ /g, '');
   const igual = (cursos ?? []).find((c) => compacto(semPontuacao(c.pos_graduacao)) === compacto(pedido));
   if (igual) return igual;
+  // Cannabis tem duas pós (30/12/2026): só o pedido que diz "multiprofissional" é a multiprofissional.
+  const multi = (s: string) => /multiprofissional/.test(s);
   return (cursos ?? [])
     .map((c) => ({ c, nome: semPontuacao(c.pos_graduacao) }))
+    .filter((x) => multi(x.nome) === multi(pedido) || (!multi(x.nome) && !/cannabis/.test(pedido)))
     .filter((x) => x.nome && (pedido === x.nome || pedido.includes(x.nome) || x.nome.includes(pedido)))
     .sort((a, b) => b.nome.length - a.nome.length)[0]?.c;
 };

@@ -10,6 +10,7 @@ import { phoneVariants, canonicalConversationPhone } from "./telefoneConversa.ts
 import { autorDaMensagemAgendada, confirmarAutoriaAposEco } from "./autoria.ts";
 import { bloqueioJuridico } from "./juridico.ts";
 import { textoVozIaParaPersistir } from "./textoVozIa.ts";
+import { anexoDoBotaoDeLink, type BotaoDeLink, interativoDoBotaoDeLink, lerBotaoDeLink, textoDoBotaoDeLink } from "./botaoDeLink.ts";
 import { linhaDaMensagemReagida } from "./linhaDaReacao.ts";
 import { conferirLinhaAoVivo } from "./linhaAoVivo.ts";
 import { JANELA_MIDIA_MS, JANELA_MIDIA_TELA_MS, midiaComJanela, PRAZO_MIDIA_UAZAPI_MS } from "./midiaComJanela.ts";
@@ -21,7 +22,7 @@ import { MidiaInvalida } from "../_shared/midiaRecebida.ts";
 import { criarMidiaEnvio, ehEnvioAutomatico, type MidiaEnvio } from "../_shared/midiaEnvioAutorizada.ts";
 import { conferirUrlPublica } from "../_shared/urlMidiaPublica.ts";
 import { linkDaAgendaNoEnvio, linkDeAgendamentoComNumero } from "../_shared/agendaLeadLink.ts";
-import { marcarComponentsDoModelo, marcarLinksNoTexto, utmDoWhatsapp } from "../_shared/utmEnvio.ts";
+import { marcarComponentsDoModelo, marcarLink, marcarLinksNoTexto, utmDoWhatsapp } from "../_shared/utmEnvio.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -549,6 +550,10 @@ Deno.serve(async (req) => {
       interactive_buttons,
       interactive_list_button,
       interactive_sections,
+      //   cta_url → interactive_url + interactive_url_botao + interactive_imagem (opcional): botaoDeLink.ts
+      interactive_url,
+      interactive_url_botao,
+      interactive_imagem,
     } = body ?? {};
 
     // UTM nos links de site nosso que saem sem marca (17/11/2026, `_shared/utmEnvio.ts`): todo envio de WhatsApp passa
@@ -574,6 +579,7 @@ Deno.serve(async (req) => {
     if (tipo === "reaction" && (!String(reaction_message_id ?? "").trim() || !String(conteudo ?? "").trim())) {
       return json({ error: "reaction_message_id e conteudo (emoji) são obrigatórios para tipo reaction" }, 400);
     }
+    let botaoDeLink: BotaoDeLink | null = null;
     if (tipo === "interactive") {
       if (!String(conteudo ?? "").trim()) {
         return json({ error: "conteudo (corpo) obrigatório para tipo interactive" }, 400);
@@ -598,8 +604,13 @@ Deno.serve(async (req) => {
         if (secs.some((s: any) => (s?.rows ?? []).some((r: any) => !String(r?.title ?? "").trim()))) {
           return json({ error: "cada opção da lista precisa de um título" }, 400);
         }
+      } else if (interactive_tipo === "cta_url") {
+        const url = marcarLink(String(interactive_url ?? ""), utmWa);
+        const lido = lerBotaoDeLink({ conteudo, interactive_url: url, interactive_url_botao, interactive_imagem, interactive_footer });
+        if ("erro" in lido) return json({ error: lido.erro }, 400);
+        botaoDeLink = lido;
       } else {
-        return json({ error: "interactive_tipo deve ser 'button' ou 'list'" }, 400);
+        return json({ error: "interactive_tipo deve ser 'button', 'list' ou 'cta_url'" }, 400);
       }
     }
 
@@ -1129,7 +1140,9 @@ Deno.serve(async (req) => {
       const bodyText = String(conteudo).slice(0, 1024);
       const footerText = String(interactive_footer ?? "").trim();
       const footerObj = footerText ? { footer: { text: footerText.slice(0, 60) } } : {};
-      if (interactive_tipo === "button") {
+      if (botaoDeLink) {
+        waPayload = { messaging_product: "whatsapp", to, type: "interactive", interactive: interativoDoBotaoDeLink(botaoDeLink) };
+      } else if (interactive_tipo === "button") {
         const buttons = (interactive_buttons as any[]).slice(0, 3).map((b, i) => ({
           type: "reply",
           reply: {
@@ -1311,6 +1324,7 @@ Deno.serve(async (req) => {
     else if (tipo === "sticker") conteudoPersist = "";
     else if (tipo === "image" || tipo === "video") conteudoPersist = String(conteudo ?? "").trim(); // legenda (ou vazio)
     else if (tipo === "reaction") conteudoPersist = `[reacao]${String(conteudo)}`;
+    else if (botaoDeLink) conteudoPersist = textoDoBotaoDeLink(botaoDeLink);
     else if (tipo === "interactive") {
       // No thread, mostra o corpo + as opções enviadas (os botões/lista em si só aparecem
       // no WhatsApp do contato), pra o operador ver o que mandou.
@@ -1373,7 +1387,9 @@ Deno.serve(async (req) => {
               : templateHeaderMedia.tipo === "video" ? "header.mp4"
               : "header.pdf",
           }]
-        // text/template(sem mídia)/reaction/interactive não têm anexo: [] (default da
+        : botaoDeLink
+        ? anexoDoBotaoDeLink(botaoDeLink)
+        // text/template(sem mídia)/reaction/interactive (botões e lista) não têm anexo: [] (default da
         // coluna, jsonb NOT NULL DEFAULT '[]') — nunca null, pra casar com o contrato.
         : [];
 

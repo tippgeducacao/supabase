@@ -7,6 +7,7 @@
 
 // deno-lint-ignore-file no-explicit-any
 import { cortar } from './textoSeguro.ts';
+import { type Balao, comCartoes, foiRecusado } from './cartaoDoLink.ts';
 import { trocarMarcadores } from './prefixoFixo.ts';
 import type { CtxConversa } from './tools.ts';
 import type { Telemetria } from './eventos.ts';
@@ -380,15 +381,16 @@ export function calcularDelaySegundos(mensagem: string): number {
   return Math.round(delay * 10) / 10;
 }
 
-async function enviarChunk(ctx: CtxConversa, conteudo: string): Promise<{ ok: boolean; status: number; erro?: string; desconhecido?: boolean }> {
+type Enviado = { ok: boolean; status: number; erro?: string; desconhecido?: boolean };
+
+async function enviarChunk(ctx: CtxConversa, mensagem: Record<string, unknown>): Promise<Enviado> {
   const res = await fetch(SEND_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${SERVICE_ROLE}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       telefone: ctx.telefone,
-      tipo: 'text',
+      ...mensagem,
       origem: 'ia',
-      conteudo,
       wa_account_id: ctx.waAccountId,
       lead_id: ctx.leadId,
       oportunidade_id: ctx.oportunidadeId,
@@ -400,6 +402,20 @@ async function enviarChunk(ctx: CtxConversa, conteudo: string): Promise<{ ok: bo
     return { ok: false, status: res.status, erro: `HTTP ${res.status}: ${cortar(corpo, 500)}` };
   }
   return { ok: true, status: res.status };
+}
+
+/** O cartão do link quando há um; recusado, os mesmos balões em texto. */
+async function enviarBalao(ctx: CtxConversa, balao: Balao): Promise<Enviado> {
+  if (balao.cartao) {
+    const env = await enviarChunk(ctx, balao.cartao);
+    if (env.ok || !foiRecusado(env.status)) return env;
+  }
+  let env: Enviado = { ok: false, status: 0 };
+  for (const conteudo of balao.textos) {
+    env = await enviarChunk(ctx, { tipo: 'text', conteudo });
+    if (!env.ok) break;
+  }
+  return env;
 }
 
 // Envia a resposta completa: fraciona, espera o "tempo de digitação" e manda.
@@ -435,7 +451,8 @@ export async function enviarResposta(
     });
     return { aceitos: 0, canal: 'texto', estado: 'cancelado' };
   }
-  const chunks = await fracionarResposta(textoLimpo);
+  const baloes = comCartoes(await fracionarResposta(textoLimpo));
+  const chunks = baloes.map((b) => b.textos.join('\n\n'));
   await tel?.capturarEtapa?.('preparar_resposta', { texto: textoLimpo, metodo: 'codigo' }, { mensagens: chunks });
   tel?.registrar('resposta_chunks', {
     total: chunks.length,
@@ -453,7 +470,7 @@ export async function enviarResposta(
   let cancelado = false;
   let desconhecido = false;
   let primeiro = true;
-  for (const chunk of chunks) {
+  for (const [i, chunk] of chunks.entries()) {
     // ⚠️ O "tempo de digitação" vale ENTRE os balões, NUNCA antes do primeiro: o lead
     // já esperou o debounce + a geração do LLM, então essa espera extra só atrasava a
     // resposta e alargava a janela em que o supervisor pode matar o worker — deixando
@@ -471,7 +488,7 @@ export async function enviarResposta(
       });
       break;
     }
-    const env = await enviarChunk(ctx, chunk);
+    const env = await enviarBalao(ctx, baloes[i]);
     await tel?.capturarEtapa?.('envio_whatsapp', { texto: chunk, delay_s: delay }, { ok: env.ok, status: env.status, desconhecido: env.desconhecido === true });
     if (env.ok) {
       enviados++;

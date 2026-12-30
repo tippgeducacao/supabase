@@ -126,7 +126,8 @@ export function portfolioJaEnviado(historico: readonly { role?: string; content?
     if (m?.role !== 'assistant') return false;
     const t = typeof m.content === 'string' ? m.content
       : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === 'text' ? b.text : '')).join(' ') : '';
-    return /te enviei (?:aqui )?o portf[oó]lio|solicitou o envio do documento "portf[oó]lio/i.test(t);
+    // [INSTAGRAM]: o sistema mandou o PDF na resposta ao recibo e contou na nota (_shared/igWhatsapp.ts).
+    return /te enviei (?:aqui )?o portf[oó]lio|solicitou o envio do documento "portf[oó]lio|^\[INSTAGRAM\][\s\S]*enviando agora o portf[oó]lio/i.test(t);
   });
 }
 

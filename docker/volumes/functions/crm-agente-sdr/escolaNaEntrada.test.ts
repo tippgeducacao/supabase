@@ -24,6 +24,8 @@ const banco = (template: string | null, o: { chave?: boolean; id?: string; em?: 
   }) } as any;
 };
 const lead = (extra: object = {}) => ({ nome: 'ana souza', remotejid: '55@s', contexto_campanha: { persona: 'escola' }, jornada: pecas.jornada, ...extra });
+/** O que o lead lê: o texto, ou o cartão com o endereço do botão (cartaoDoLink.ts). */
+const lido = (corpo: any) => corpo.interactive_url ? `${corpo.conteudo} ${corpo.interactive_url}` : corpo.conteudo;
 const payload = (conteudo: string, id = 'in.1', conta = FLAVIA) => ({ id, telefone: '5546999990000', remotejid: '55@s', conteudo, wa_account_id: conta });
 const tel = { registrar: vi.fn() };
 const aceita = () => vi.fn(async () => ({ ok: true })) as any;
@@ -35,7 +37,7 @@ describe('o link na porta de entrada', () => {
     const mandar = aceita();
     await linkDaEscolaNaEntrada(banco(MODELO_DO_LINK), payload('Receber meu link'), lead({ pausa_ia: true }), tel, mandar);
     expect(mandar).toHaveBeenCalledTimes(1);
-    expect(mandar.mock.calls[0][1].conteudo).toBe(`Ana, seu acesso à Escola de Especialização já está liberado, é só entrar por aqui: ${LINK_DA_ESCOLA}`);
+    expect(lido(mandar.mock.calls[0][1])).toBe(`Ana, seu acesso à Escola de Especialização já está liberado, é só entrar por aqui: ${LINK_DA_ESCOLA}`);
     expect(pecas.jornada.escola).toMatchObject({ modelo_id: 'wamid.M', link_msg: 'in.1' });
     expect(pecas.historico[0]).toContain('academy.ppgvet.com.br/escola#entrar');
   });
@@ -110,7 +112,7 @@ describe('o link na porta de entrada', () => {
     const mandar = aceita();
     pecas.jornada = { escola: { modelo_id: 'velho', modelo_em: '2026-12-22T12:00:00Z', link_em: '2026-12-22T12:01:00Z', aberta_em: '2026-12-22T12:02:00Z' } };
     await linkDaEscolaNaEntrada(banco(MODELO_DO_LINK, { chave: false }), payload('oi', 'in.1', 'conta-da-ana'), lead(), tel, mandar);
-    expect(mandar.mock.calls[0][1].conteudo).toContain('https://academy.ppgvet.com.br/escola/passaporte');
+    expect(lido(mandar.mock.calls[0][1])).toContain('https://academy.ppgvet.com.br/escola/passaporte');
     expect(pecas.jornada.escola.modelo_id).toBe('wamid.M');
     expect(pecas.jornada.escola.aberta_em).toBeUndefined();
   });
@@ -150,7 +152,7 @@ describe('a rodada', () => {
   /** `saiu` = o que o lead recebeu do código, na ordem. */
   const rodar = async (falas: string[], escola: object, extra: object = {}, aceito = true) => {
     const saiu: string[] = [];
-    const mandar = vi.fn(async (_c: unknown, corpo: any) => { saiu.push(corpo.conteudo); return aceito ? { ok: true } : { ok: false, erro: 'HTTP 500' }; }) as any;
+    const mandar = vi.fn(async (_c: unknown, corpo: any) => { saiu.push(lido(corpo)); return aceito ? { ok: true } : { ok: false, erro: 'HTTP 500' }; }) as any;
     const audio = vi.fn(async () => { saiu.push('(áudio)'); });
     pecas.jornada = { escola };
     const fluxo = (await escolaDaRodada(banco(MODELO_DO_LINK), lead(), { telefone: '55', waAccountId: FLAVIA })).fluxo!;

@@ -19,6 +19,7 @@ import { cabeOLinkAntes, LINK_ANTES } from './escolaAntes.ts';
 import type { Telemetria } from './eventos.ts';
 import { registrarNaJornada } from './fichaAtendimento.ts';
 import { cabeOLink, comABoasVindas, ehBotaoDoLink, estadoDaEscola, falaDoLink, LINK_DA_ESCOLA, textoDoLead, type EstadoDaEscola } from './fluxoDaEscola.ts';
+import { cartaoDoLink } from './cartaoDoLink.ts';
 import { gravarMensagem, type Msg } from './historico.ts';
 
 export type Conversa = { telefone: string; waAccountId: string | null; leadId: string | null; oportunidadeId: string | null };
@@ -51,7 +52,10 @@ export async function enviarOLink(supabase: any, o: {
   // Marcado antes de enviar: o segundo toque, que chega enquanto o link sai, já encontra a marca.
   await anotar({ link_em: new Date(inicio).toISOString(), ...(o.msgId === undefined ? {} : { link_msg: o.msgId }) });
   const texto = falaDoLink(extrairPrimeiroNome(o.nome as string), o.link);
-  const envio = await mandar(conversa, { tipo: 'text', conteudo: texto });
+  // Imagem com botão (cartaoDoLink.ts); recusado, o texto com o link.
+  const cartao = cartaoDoLink(texto);
+  let envio = await mandar(conversa, cartao ?? { tipo: 'text', conteudo: texto });
+  if (cartao && !envio.ok && /^HTTP 4\d\d$/.test(envio.erro ?? '')) envio = await mandar(conversa, { tipo: 'text', conteudo: texto });
   tel.registrar('escola_link', { enviado: envio.ok, clique: o.porque === 'toque' }, Date.now() - inicio, envio.erro);
   if (!envio.ok) {
     await anotar({ link_em: estado.link_em, link_msg: estado.link_msg }); // sem a marca, a próxima mensagem dele tenta de novo

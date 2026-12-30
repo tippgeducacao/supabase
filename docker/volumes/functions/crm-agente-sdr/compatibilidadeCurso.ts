@@ -11,10 +11,11 @@ import {
 import { aplicarColetaNaJornada, carregarFicha, registrarNaJornada, type FichaCarregada } from './fichaAtendimento.ts';
 import { atualizarLead } from './historico.ts';
 import {
-  type LinhaComCurso, type LinhaDaMatriz, aceitaQualquerFormacao, chaveFormacao, formacoesDaLista, linhaDoCurso, semPontuacao, semRegraCadastrada,
+  aceitaOutrasGraduacoes, type LinhaComCurso, type LinhaDaMatriz, aceitaQualquerFormacao, chaveFormacao, formacoesDaLista, linhaDoCurso, semPontuacao, semRegraCadastrada,
   soParaVeterinario,
 } from './linhaDaMatriz.ts';
 import { selecionarProvedorDoLead } from './pilotoOpenai.ts';
+import { CANNABIS_MULTIPROFISSIONAL } from './posDoMesmoTema.ts';
 import { MATRIZ_SYSTEM, MATRIZ_USER_TEMPLATE } from './prompts.ts';
 import type { CtxConversa } from './tools.ts';
 
@@ -166,6 +167,20 @@ export function alternativasPelaTabela(resultado: any, cursos: LinhaDaMatriz[] |
   // fixa passa a dizer isso) e não lista outras pós: quem quer cannabis não está atrás de suínos.
   if (linhaPedida && soParaVeterinario(linhaPedida) && resultado.e_medico_veterinario !== true) {
     const exclusiva = `A pós de ${resultado.curso_solicitado} é exclusiva para Médicos Veterinários.`;
+    // 30/12/2026: a Cannabis tem uma segunda pós, do mesmo tema, para as outras formações.
+    const doTema = /cannabis/.test(pedida) ? linhaDoCurso(cursos, CANNABIS_MULTIPROFISSIONAL.nome) : undefined;
+    const aceitaNoTema = doTema && doTema !== linhaPedida
+      && (aceitaInteira(doTema) || aceitaOutrasGraduacoes(doTema, formacao));
+    if (doTema && aceitaNoTema) {
+      const mensagem = `Para quem é de ${resultado.formacao_identificada}, a pós é a de ${doTema.pos_graduacao}.`;
+      return {
+        ...resultado, curso_exclusivo_veterinario: true, curso_alternativo: doTema.pos_graduacao, curso_alternativo_recomendado: true,
+        mensagem_para_lead: mensagem, output: mensagem,
+        ...(soInformar ? {} : { instrucao: 'NÃO encerre nem pause: há outra pós do MESMO tema que aceita a formação dele. Apresente-a em uma '
+          + `frase (${doTema.pos_graduacao}) e pergunte se quer conhecer. Se ele aceitar, troque o curso com consulta_pos_disponiveis `
+          + '(trocar_para) e verifique a compatibilidade de novo. Só se ele recusar, siga o encerramento de formação incompatível.' }),
+      };
+    }
     return {
       ...resultado, curso_exclusivo_veterinario: true, mensagem_para_lead: exclusiva, output: exclusiva,
       ...(soInformar ? {} : { instrucao: 'Diga ao lead, em uma frase, que essa pós é exclusiva para médicos veterinários e encerre com '
