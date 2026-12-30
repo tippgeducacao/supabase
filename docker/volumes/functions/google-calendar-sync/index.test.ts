@@ -11,13 +11,25 @@ type Linha = Record<string, unknown>
 const f = vi.hoisted(() => ({
   integracoes: [] as Array<Record<string, unknown>>,
   updates: [] as Array<{ id: unknown; patch: Record<string, unknown> }>,
+  // upserts no cache de eventos: um item por chamada (o lote inteiro)
+  upsertsCache: [] as Array<Array<Record<string, unknown>>>,
+  // o que a leitura de eventos do Google devolve
+  eventos: [] as Array<Record<string, unknown>>,
+  urlsEventos: [] as string[],
   fetch: vi.fn(),
 }))
 
 // PostgREST falso: aplica eq/neq/not-is-null sobre `f.integracoes` e registra os UPDATEs.
 function resolver(tabela: string, chamadas: Chamada[]) {
   const nomes = chamadas.map(([n]) => n)
-  if (tabela !== 'calendar_integrations') return { data: [], error: null } // cache de eventos
+  if (tabela !== 'calendar_integrations') { // cache de eventos
+    const upsert = chamadas.find(([n]) => n === 'upsert')
+    if (upsert) {
+      const carga = upsert[1][0]
+      f.upsertsCache.push((Array.isArray(carga) ? carga : [carga]) as Array<Record<string, unknown>>)
+    }
+    return { data: [], error: null }
+  }
   if (nomes.includes('update')) {
     const patch = chamadas.find(([n]) => n === 'update')![1][0] as Record<string, unknown>
     const id = chamadas.find(([n, a]) => n === 'eq' && a[0] === 'id')?.[1][1]
@@ -101,6 +113,9 @@ beforeEach(() => {
   vi.resetAllMocks()
   f.integracoes = []
   f.updates = []
+  f.upsertsCache = []
+  f.eventos = []
+  f.urlsEventos = []
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   f.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -111,7 +126,8 @@ beforeEach(() => {
     }
     const auth = (init?.headers as Record<string, string> | undefined)?.Authorization
     if (auth === 'Bearer at-sem-escopo') return new Response(JSON.stringify(SEM_ESCOPO), { status: 403 })
-    return Response.json({ items: [] })
+    f.urlsEventos.push(url)
+    return Response.json({ items: f.eventos })
   })
 })
 
@@ -237,6 +253,69 @@ describe('google-calendar-sync: erro de token vai para a linha (20/10/2026)', ()
     const [r] = await sincronizar({ integration_id: 'f' })
     expect(r).toMatchObject({ integration_id: 'f', ok: false, calendar_token_error: 'token_revoked' })
     expect(gravacoesDoErro()).toEqual([{ id: 'f', patch: { calendar_token_error: 'token_revoked' } }])
+  })
+})
+
+// 30/12/2026: a mesma agenda Google conectada mais de uma vez pela mesma conta. Só uma cópia
+// sincronizava; as outras seguiam mostrando no Calendário evento apagado ou remarcado.
+describe('google-calendar-sync: cópias da mesma agenda, lotes e janela (30/12/2026)', () => {
+  const evento = (id: string) => ({
+    id, status: 'confirmed', summary: `Evento ${id}`,
+    start: { dateTime: '2027-01-11T13:00:00Z' }, end: { dateTime: '2027-01-11T14:00:00Z' },
+  })
+  const gravadoEm = (integrationId: string) =>
+    f.upsertsCache.flat().filter((l) => l.integration_id === integrationId).map((l) => l.external_event_id)
+
+  it('a cópia da mesma conta recebe os eventos e o carimbo, sem testar o token dela', async () => {
+    f.integracoes = [
+      linha('a', 'rt-ok'),
+      // mesma agenda (a@group...), mesma conta, não selecionada e com o token revogado
+      linha('a2', 'rt-revogado', {
+        external_calendar_id: 'A@group.calendar.google.com', selected: false, calendar_token_error: 'token_revoked',
+      }),
+    ]
+    f.eventos = [evento('e1'), evento('e2')]
+    const [r] = await sincronizar()
+    expect(r).toMatchObject({ integration_id: 'a', ok: true, copias: ['a2'] })
+    expect(gravadoEm('a')).toEqual(['e1', 'e2'])
+    expect(gravadoEm('a2')).toEqual(['e1', 'e2'])
+    // carimbo na cópia, mas a marca de erro dela fica: o token da cópia não foi usado
+    expect(f.updates.filter((u) => u.id === 'a2')).toEqual([{ id: 'a2', patch: { last_synced_at: expect.any(String) } }])
+    const refreshes = f.fetch.mock.calls
+      .filter(([url]) => url === 'https://oauth2.googleapis.com/token')
+      .map(([, init]) => ((init as RequestInit).body as URLSearchParams).get('refresh_token'))
+    expect(refreshes).toEqual(['rt-ok'])
+  })
+
+  it('a mesma agenda por OUTRA conta não é cópia (o acesso pode ser outro)', async () => {
+    f.integracoes = [
+      linha('a', 'rt-ok'),
+      linha('b', 'rt-ok', { external_calendar_id: 'a@group.calendar.google.com', account_email: 'outra@exemplo.invalid', selected: false }),
+      linha('c', 'rt-ok', { external_calendar_id: 'a@group.calendar.google.com', selected: false, is_active: false }),
+    ]
+    f.eventos = [evento('e1')]
+    const [r] = await sincronizar({ integration_id: 'a' })
+    expect(r).toMatchObject({ integration_id: 'a', ok: true, copias: [] })
+    expect(gravadoEm('b')).toEqual([])
+    expect(gravadoEm('c')).toEqual([])
+  })
+
+  it('grava em lotes de 500 e não repete evento no mesmo lote', async () => {
+    f.integracoes = [linha('a', 'rt-ok')]
+    f.eventos = [...Array.from({ length: 1200 }, (_, i) => evento(`e${i}`)), evento('e0')]
+    const [r] = await sincronizar()
+    expect(r).toMatchObject({ ok: true, upserted: 1200 })
+    expect(f.upsertsCache.map((lote) => lote.length)).toEqual([500, 500, 200])
+  })
+
+  it('lê 12 meses à frente', async () => {
+    f.integracoes = [linha('a', 'rt-ok')]
+    const antes = Date.now()
+    await sincronizar()
+    const timeMax = Date.parse(new URL(f.urlsEventos[0]).searchParams.get('timeMax')!)
+    const dias = (timeMax - antes) / 86_400_000
+    expect(dias).toBeGreaterThan(364.9)
+    expect(dias).toBeLessThan(365.1)
   })
 })
 

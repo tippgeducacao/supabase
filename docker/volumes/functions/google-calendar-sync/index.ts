@@ -36,6 +36,12 @@ interface Integration {
 const COLUNAS_SYNC =
   'id, external_calendar_id, oauth_access_token, oauth_refresh_token, oauth_token_expires_at, account_email, owner_user_id, scope, scopes, is_primary, calendar_token_error';
 
+// Janela lida do Google. Até 30/12/2026 eram 180 dias à frente: o planejamento do ano seguinte
+// (aberturas do 2º semestre na agenda "Aberturas e Módulos Práticos") não chegava ao Calendário.
+const DIAS_PARA_TRAS = 30;
+const DIAS_PARA_FRENTE = 365;
+const TAMANHO_DO_LOTE = 500;
+
 /**
  * Grava o erro de TOKEN na linha (ver erroDeToken.ts) — só quando ele MUDA. Cada escrita mexe
  * no `updated_at`, e o polling da reconexão (`use-reconectar-google`) lê "escrita nova na
@@ -225,9 +231,8 @@ async function syncIntegration(admin: any, integ: Integration) {
 
   const calendarId = integ.external_calendar_id || 'primary';
 
-  // Fetch events from 30 days ago to 180 days ahead
-  const timeMin = new Date(Date.now() - 30 * 86400_000).toISOString();
-  const timeMax = new Date(Date.now() + 180 * 86400_000).toISOString();
+  const timeMin = new Date(Date.now() - DIAS_PARA_TRAS * 86400_000).toISOString();
+  const timeMax = new Date(Date.now() + DIAS_PARA_FRENTE * 86400_000).toISOString();
 
   const events: any[] = [];
   let pageToken: string | undefined = undefined;
@@ -248,12 +253,11 @@ async function syncIntegration(admin: any, integ: Integration) {
     pageToken = json.nextPageToken;
   } while (pageToken);
 
-  // Upsert into cache
-  let upserted = 0;
-  const vistos: string[] = [];
+  // Linhas do cache, iguais para todas as cópias desta agenda (só o integration_id muda).
+  // Por id: a mesma resposta não pode levar o evento duas vezes ao mesmo lote do upsert.
+  const porEvento = new Map<string, Record<string, unknown>>();
   for (const ev of events) {
-    if (ev.status === 'cancelled') continue;
-    vistos.push(ev.id);
+    if (ev.status === 'cancelled' || !ev.id) continue;
     const allDay = !!ev.start?.date;
     const startsAt = allDay
       ? new Date(`${ev.start.date}T00:00:00`).toISOString()
@@ -262,8 +266,7 @@ async function syncIntegration(admin: any, integ: Integration) {
       ? new Date(`${ev.end.date}T00:00:00`).toISOString()
       : new Date(ev.end.dateTime).toISOString();
 
-    const row = {
-      integration_id: integ.id,
+    porEvento.set(ev.id, {
       external_event_id: ev.id,
       title: ev.summary || '(sem título)',
       description: ev.description ?? null,
@@ -274,29 +277,81 @@ async function syncIntegration(admin: any, integ: Integration) {
       attendees: ev.attendees ?? null,
       meeting_link: ev.hangoutLink || ev.conferenceData?.entryPoints?.[0]?.uri || null,
       raw: ev,
-    };
+    });
+  }
+  const linhas = [...porEvento.values()];
+  const vistos = [...porEvento.keys()];
 
-    const { error } = await admin
-      .from('calendar_events_cache')
-      .upsert(row, { onConflict: 'integration_id,external_event_id' });
-    if (error) console.error('upsert failed', error, row.external_event_id);
-    else upserted++;
+  const upserted = await gravarEventos(admin, integ.id, linhas);
+  const removidos = await reconciliar(admin, integ.id, vistos, timeMin, timeMax);
+
+  // Mark synced — e limpa o erro de token: se chegou aqui, o token renovou e leu a agenda.
+  const agora = new Date().toISOString();
+  await admin
+    .from('calendar_integrations')
+    .update({ last_synced_at: agora, calendar_token_error: null })
+    .eq('id', integ.id);
+
+  // CÓPIAS (30/12/2026): a mesma agenda Google conectada mais de uma vez pela MESMA conta
+  // (reconexões, global + pessoal). O Calendário junta as cópias num item só do "Exibir agendas"
+  // e mostra os eventos de todas — a cópia que ninguém sincronizava seguia exibindo evento
+  // apagado ou remarcado desde a última vez que rodou (as da conta do programa estavam paradas
+  // em maio e agosto). Mesma conta = mesmo acesso, então os eventos lidos agora valem para elas.
+  // O carimbo vai, a marca de erro de token NÃO: o token da cópia não foi testado aqui.
+  const copias = await copiasDaAgenda(admin, integ, calendarId);
+  for (const copia of copias) {
+    try {
+      await gravarEventos(admin, copia.id, linhas);
+      await reconciliar(admin, copia.id, vistos, timeMin, timeMax);
+      await admin.from('calendar_integrations').update({ last_synced_at: agora }).eq('id', copia.id);
+    } catch (e) {
+      console.error('[calendar] cópia não atualizada', copia.id, e);
+    }
   }
 
-  // RECONCILIA: evento apagado no Google some da resposta (o list não devolve
-  // cancelado), e o upsert sozinho nunca removia nada -> a cópia ficava no cache
-  // pra sempre e vazava pras telas que leem o espelho (ex.: "Aulas de abertura").
-  //
-  // Só apaga DENTRO da janela que acabamos de buscar: todo evento com starts_at
-  // entre timeMin e timeMax necessariamente termina depois de timeMin, então o
-  // Google o teria devolvido se ainda existisse -> não estar na resposta = foi
-  // apagado/cancelado. Fora da janela nada é tocado.
-  //
-  // Seguro contra falha de API: qualquer erro no fetch/paginação dá throw acima,
-  // então nunca se chega aqui com uma lista parcial.
-  // O diff é calculado aqui (e o delete vai por id, em lotes) de propósito: um
-  // `not.in.(<todos os ids>)` viraria uma URL de dezenas de KB numa agenda cheia
-  // (>1000 eventos na janela) e estouraria o limite do PostgREST/Kong.
+  return { events: events.length, upserted, removidos, copias: copias.map((c) => c.id) };
+}
+
+/**
+ * Grava em LOTES (30/12/2026). Era um upsert por evento: com a agenda de 12 meses e as cópias,
+ * a rodada passava de milhares de chamadas ao banco. Lote que falha cai para um a um, para que um
+ * evento ruim não derrube os outros 499 (como era antes).
+ */
+async function gravarEventos(admin: any, integrationId: string, linhas: Array<Record<string, unknown>>) {
+  let gravados = 0;
+  for (let i = 0; i < linhas.length; i += TAMANHO_DO_LOTE) {
+    const lote = linhas.slice(i, i + TAMANHO_DO_LOTE).map((l) => ({ ...l, integration_id: integrationId }));
+    const { error } = await admin
+      .from('calendar_events_cache')
+      .upsert(lote, { onConflict: 'integration_id,external_event_id' });
+    if (!error) { gravados += lote.length; continue; }
+    console.error('[calendar] upsert do lote falhou, gravando um a um', integrationId, error);
+    for (const row of lote) {
+      const { error: erroLinha } = await admin
+        .from('calendar_events_cache')
+        .upsert(row, { onConflict: 'integration_id,external_event_id' });
+      if (erroLinha) console.error('upsert failed', erroLinha, row.external_event_id);
+      else gravados++;
+    }
+  }
+  return gravados;
+}
+
+// RECONCILIA: evento apagado no Google some da resposta (o list não devolve
+// cancelado), e o upsert sozinho nunca removia nada -> a cópia ficava no cache
+// pra sempre e vazava pras telas que leem o espelho (ex.: "Aulas de abertura").
+//
+// Só apaga DENTRO da janela que acabamos de buscar: todo evento com starts_at
+// entre timeMin e timeMax necessariamente termina depois de timeMin, então o
+// Google o teria devolvido se ainda existisse -> não estar na resposta = foi
+// apagado/cancelado. Fora da janela nada é tocado.
+//
+// Seguro contra falha de API: qualquer erro no fetch/paginação dá throw antes,
+// então nunca se chega aqui com uma lista parcial.
+// O diff é calculado aqui (e o delete vai por id, em lotes) de propósito: um
+// `not.in.(<todos os ids>)` viraria uma URL de dezenas de KB numa agenda cheia
+// (>1000 eventos na janela) e estouraria o limite do PostgREST/Kong.
+async function reconciliar(admin: any, integrationId: string, vistos: string[], timeMin: string, timeMax: string) {
   let removidos = 0;
   try {
     const vivos = new Set(vistos);
@@ -308,7 +363,7 @@ async function syncIntegration(admin: any, integ: Integration) {
       const { data: pagina, error: selErr } = await admin
         .from('calendar_events_cache')
         .select('id, external_event_id')
-        .eq('integration_id', integ.id)
+        .eq('integration_id', integrationId)
         .gte('starts_at', timeMin)
         .lte('starts_at', timeMax)
         .order('id')
@@ -331,16 +386,26 @@ async function syncIntegration(admin: any, integ: Integration) {
   } catch (e) {
     // Reconciliação é best-effort: falhar aqui não pode derrubar o sync (que já
     // gravou os eventos atuais).
-    console.error('reconcile failed', integ.id, e);
+    console.error('reconcile failed', integrationId, e);
   }
+  return removidos;
+}
 
-  // Mark synced — e limpa o erro de token: se chegou aqui, o token renovou e leu a agenda.
-  await admin
+/** Outras conexões ATIVAS da mesma conta Google para a mesma agenda (ver "CÓPIAS" acima). */
+async function copiasDaAgenda(admin: any, integ: Integration, calendarId: string) {
+  const alvo = calendarId.trim().toLowerCase();
+  if (!integ.account_email || !alvo || alvo === 'primary') return [] as Array<{ id: string }>;
+  const { data, error } = await admin
     .from('calendar_integrations')
-    .update({ last_synced_at: new Date().toISOString(), calendar_token_error: null })
-    .eq('id', integ.id);
-
-  return { events: events.length, upserted, removidos };
+    .select('id, external_calendar_id')
+    .eq('account_email', integ.account_email)
+    .eq('is_active', true);
+  if (error) {
+    console.error('[calendar] falha ao procurar cópias da agenda', integ.id, error);
+    return [] as Array<{ id: string }>;
+  }
+  return ((data ?? []) as Array<{ id: string; external_calendar_id: string | null }>)
+    .filter((r) => r.id !== integ.id && (r.external_calendar_id ?? '').trim().toLowerCase() === alvo);
 }
 
 Deno.serve(async (req) => {
@@ -404,6 +469,9 @@ Deno.serve(async (req) => {
       .not('oauth_refresh_token', 'is', null);
     toSync.push(...((siblings ?? []) as Integration[]));
   } else {
+    // Rodada completa = só as SELECIONADAS. As agendas que alguém vê no "Exibir agendas" vêm uma
+    // a uma, pelo cron `calendar-sync-agendas-vistas` (função do banco
+    // calendar_sincronizar_agendas_vistas, migration 20261231003000).
     const { data, error } = await admin
       .from('calendar_integrations')
       .select(COLUNAS_SYNC)
