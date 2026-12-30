@@ -17,18 +17,13 @@ import { linkEscolaWhatsapp } from "../crm-agente-sdr/escolaGratuita.ts";
  */
 export const IG_WA_ACCOUNT_ID = "ec23b8dc-1261-4809-b709-95d71b1c93f1";
 export const IG_WA_NUMERO_EXIBIDO = "(46) 9 9924-1126";
-/**
- * PPGVET Educação (BM 02), 46 9 9915-9811, dos vendedores. Quem escolhe entre os dois é a
- * ig_whatsapp_capturar: com a chave card_no_1_1 e o card em funil de vendedor, ela devolve este.
- */
-export const IG_WA_ACCOUNT_ID_VENDEDORES = "b3ee31b2-e160-4ccb-8488-5064468ae4ad";
 
 /**
- * Números em que a resposta da pessoa ainda pode liberar o PDF: os dois de hoje e o de antes de
+ * Números em que a resposta da pessoa ainda pode liberar o PDF: o atual e o de antes de
  * 03/11/2026 (PPGVET Educação - Pós-graduação, 46 9 9901-2001). Quem recebeu o recibo pelo
  * número antigo responde nele; sem isso o portfólio prometido nunca chegaria.
  */
-export const IG_WA_CONTAS_PORTFOLIO = [IG_WA_ACCOUNT_ID, "0a17bea3-869d-4a95-bbc7-d0a5755e5b05", IG_WA_ACCOUNT_ID_VENDEDORES];
+export const IG_WA_CONTAS_PORTFOLIO = [IG_WA_ACCOUNT_ID, "0a17bea3-869d-4a95-bbc7-d0a5755e5b05"];
 
 /**
  * Link que abre a conversa com o número do recibo já com o "Oi" digitado — no fim do

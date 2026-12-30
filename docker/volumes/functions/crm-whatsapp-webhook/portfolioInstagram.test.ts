@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ehRecusaDoRecibo, IG_AVISO_FORA_DO_PRAZO, IG_WA_ACCOUNT_ID, IG_WA_ACCOUNT_ID_VENDEDORES } from '../_shared/igWhatsapp';
+import { ehRecusaDoRecibo, IG_AVISO_FORA_DO_PRAZO, IG_WA_ACCOUNT_ID } from '../_shared/igWhatsapp';
 import { jidsDoLead, prepararPortfolioInstagram } from './portfolioInstagram';
 
 // Banco simulado: só o que o módulo toca (a RPC, a memória do agente e a devolução).
@@ -49,12 +49,6 @@ describe('recibo pelo número dos SDRs (03/11/2026)', () => {
 
   it('o recibo sai pelo PPG Educação (SDRs)', () => {
     expect(IG_WA_ACCOUNT_ID).toBe('ec23b8dc-1261-4809-b709-95d71b1c93f1');
-  });
-
-  it('quem recebeu o recibo pelo número dos vendedores ganha o PDF ao responder nele', async () => {
-    const { admin } = banco(PEND);
-    await (await prepararPortfolioInstagram(admin, entrada(enviar, { accountId: IG_WA_ACCOUNT_ID_VENDEDORES })));
-    expect(enviar).toHaveBeenCalledWith(expect.objectContaining({ wa_account_id: IG_WA_ACCOUNT_ID_VENDEDORES, tipo: 'document' }));
   });
 
   it('quem recebeu o recibo pelo número antigo ainda ganha o PDF ao responder nele', async () => {

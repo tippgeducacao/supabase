@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TEXTOS } from './fluxo';
-import { IG_WA_ACCOUNT_ID, IG_WA_ACCOUNT_ID_VENDEDORES } from '../_shared/igWhatsapp';
+import { IG_WA_ACCOUNT_ID } from '../_shared/igWhatsapp';
 
 // Exercita o ig-agente de ponta a ponta com banco, rede e classificador simulados:
 // nenhuma DM sai de verdade, nenhuma linha é escrita.
@@ -65,7 +65,6 @@ function builder(tabela: string) {
     else if (tabela === 'ig_contas') dado = e.conta;
     else if (tabela === 'ig_perfis') dado = e.perfil;
     else if (tabela === 'ig_contas_secrets') dado = e.segredo;
-    else if (tabela === 'crm_whatsapp_accounts') dado = q.filtros['eq:id'] === IG_WA_ACCOUNT_ID_VENDEDORES ? { numero_display: '46 9 9915-9811' } : null;
     else if (tabela === 'crm_agente_sdr_config') dado = { followup_secret: 'segredo-harness' };
     else if (tabela === 'ig_conversa_ia') {
       if (e.conversaComErro) return { data: null, error: { message: 'banco fora' } };
@@ -241,20 +240,6 @@ describe('ig-agente: o roteiro do direct', () => {
     expect(marcaDoRecibo()!.payload.recibo_enviado_em).toBeTruthy();
     expect(gravacaoDaEtapa()!.payload).toMatchObject({ fluxo_etapa: 'whatsapp_enviado', telefone: '5546999882268' });
     expect(liberacao().p_tools[0].whatsapp).toMatchObject({ ok: true, situacao: 'formado', etapa_crm: 'Formados', lead_id: 'lead-1' });
-  });
-
-  it('card no 1.1: o recibo sai pelo número dos vendedores e o link do direct abre nele (29/12/2026)', async () => {
-    Object.assign(mocks.estado.conversa!, { fluxo_etapa: 'pergunta_whatsapp', situacao: 'formado' });
-    mocks.estado.mensagens[0].conteudo = '46 9 9988-2268';
-    mocks.classificar.mockResolvedValue({ classificacao: neutra, erro: null });
-    const antes = mocks.rpc.getMockImplementation()!;
-    mocks.rpc.mockImplementation(async (nome: string, args: unknown) => (nome === 'ig_whatsapp_capturar'
-      ? { data: { lead_id: 'lead-1', oportunidade_id: 'op-1', wa_account_id: IG_WA_ACCOUNT_ID_VENDEDORES }, error: null }
-      : antes(nome, args)));
-    await inbound();
-    expect(JSON.parse(envioDoRecibo()![1].body).wa_account_id).toBe(IG_WA_ACCOUNT_ID_VENDEDORES);
-    expect(textosEnviados().join(' ')).toContain('https://wa.me/5546999159811?text=Oi');
-    expect(textosEnviados().join(' ')).not.toContain('5546999241126');
   });
 
   it('chave da área ligada: o que a pessoa disse vai para a conversa e para o campo do contato (30/12/2026)', async () => {

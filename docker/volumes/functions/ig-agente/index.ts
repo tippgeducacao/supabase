@@ -183,9 +183,9 @@ async function gravarAreaDaPos(c: Conversa, depois: EstadoRoteiro, leadId?: stri
 }
 
 // O link do fim do roteiro abre o número que manda o recibo — lido do cadastro da conta.
-async function linkDoRecibo(contaWa: string = IG_WA_ACCOUNT_ID): Promise<string> {
+async function linkDoRecibo(): Promise<string> {
   const { data } = await supabase.from("crm_whatsapp_accounts").select("numero_display")
-    .eq("id", contaWa).maybeSingle();
+    .eq("id", IG_WA_ACCOUNT_ID).maybeSingle();
   return linkDoWhatsapp(data?.numero_display ?? null);
 }
 
@@ -249,14 +249,13 @@ async function zerarConversa(c: Conversa) {
 }
 
 // ── WhatsApp capturado: CRM + RECIBO (25/09/2026) ─────────────────────────────
-// 1. lead + card no funil 1.5 INSTAGRAM na etapa de etapaCrmInstagram() e "Data prevista
-//    de formação" (RPC ig_whatsapp_capturar);
-// 2. o RECIBO (IG_RECIBO_TEMPLATE) pelo número dos SDRs, PPG Educação (desde 03/11/2026), ou
-//    pelo dos vendedores quando o card fica em funil de vendedor (chave card_no_1_1).
+// 1. lead + card no funil 1.7 INSTAGRAM na etapa de etapaCrmInstagram(), ou no 1.3 LEAD ORGÂNICO com a
+//    chave card_no_organico, e "Data prevista de formação" (RPC ig_whatsapp_capturar);
+// 2. o RECIBO (IG_RECIBO_TEMPLATE) pelo número dos SDRs, PPG Educação (desde 03/11/2026).
 //    O template do portfólio vira MARKETING em qualquer BM; o recibo é UTILIDADE. O PDF
 //    vai quando a pessoa responder no WhatsApp: crm-whatsapp-webhook → portfolioInstagram.ts.
 // Roda ANTES da resposta no direct: a IA só diz "te mandei" se o recibo saiu mesmo.
-type Captura = PlanoWhatsapp & { ok: boolean; erro: string | null; lead_id?: string; oportunidade_id?: string; wa_account_id?: string };
+type Captura = PlanoWhatsapp & { ok: boolean; erro: string | null; lead_id?: string; oportunidade_id?: string };
 
 async function capturarWhatsapp(c: Conversa, telefone: string, depois: EstadoRoteiro, plano: PlanoWhatsapp): Promise<Captura> {
   const falhou = (erro: string): Captura => {
@@ -276,8 +275,6 @@ async function capturarWhatsapp(c: Conversa, telefone: string, depois: EstadoRot
   if (erroCrm) return falhou(`CRM: ${erroCrm.message}`);
   const leadId = crm?.lead_id ? String(crm.lead_id) : undefined;
   const oportunidadeId = crm?.oportunidade_id ? String(crm.oportunidade_id) : undefined;
-  // Funil de vendedor: a função devolve o número dos vendedores; senão, o de sempre.
-  const contaWa = crm?.wa_account_id ? String(crm.wa_account_id) : IG_WA_ACCOUNT_ID;
   await gravarAreaDaPos(c, depois, leadId);
 
   try {
@@ -285,7 +282,7 @@ async function capturarWhatsapp(c: Conversa, telefone: string, depois: EstadoRot
       method: "POST",
       headers: { Authorization: `Bearer ${SERVICE_ROLE}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        wa_account_id: contaWa,
+        wa_account_id: IG_WA_ACCOUNT_ID,
         telefone,
         tipo: "template",
         template_name: IG_RECIBO_TEMPLATE,
@@ -319,7 +316,7 @@ async function capturarWhatsapp(c: Conversa, telefone: string, depois: EstadoRot
     .eq("conta_id", c.contaId).eq("igsid", c.igsid);
   if (erroMarca) log("recibo saiu, mas não gravou o pendente do PDF:", erroMarca.message);
   log("WhatsApp capturado: card no CRM e recibo enviado", JSON.stringify({ igsid: c.igsid, lead_id: leadId, oportunidade_id: oportunidadeId, etapa_crm: plano.etapa_crm }));
-  return { ...plano, ok: true, erro: null, lead_id: leadId, oportunidade_id: oportunidadeId, wa_account_id: contaWa };
+  return { ...plano, ok: true, erro: null, lead_id: leadId, oportunidade_id: oportunidadeId };
 }
 
 // ── Uma rodada: histórico → classificador → roteiro → balões → libera a trava ──
@@ -368,8 +365,7 @@ async function responderRodada(c: Conversa, tokenReserva: string, reserva: Reser
 
     // O que esta rodada responde = o que a pessoa mandou depois da última resposta.
     const { historico, novas, semFala } = separarNovas((linhas ?? []) as LinhaIg[], estado?.respondido_ate, estado?.historico_desde);
-    const linkWhatsapp = await linkDoRecibo();
-    const rodada = await pensarRodada({ estado: antes, historico, novas, semFala, nomePerfil: c.nome, linkWhatsapp, perguntaArea });
+    const rodada = await pensarRodada({ estado: antes, historico, novas, semFala, nomePerfil: c.nome, linkWhatsapp: await linkDoRecibo(), perguntaArea });
     if (rodada.erro) log("classificador:", rodada.erro);
     if (rodada.calada) log("mídia sem texto no meio do roteiro — a IA não responde", c.igsid);
     passo = rodada.passo;
@@ -393,10 +389,6 @@ async function responderRodada(c: Conversa, tokenReserva: string, reserva: Reser
         passo = { ...passo, mensagens: [TEXTOS.whatsappNaoFoi], proximaEtapa: "pergunta_whatsapp", telefone: undefined, enviarWhatsapp: false };
         baloes = [TEXTOS.whatsappNaoFoi];
         registro.proxima = passo.proximaEtapa;
-      } else if (captura.wa_account_id && captura.wa_account_id !== IG_WA_ACCOUNT_ID) {
-        // O recibo saiu pelo número dos vendedores: o link do direct abre a conversa nele.
-        const linkCerto = await linkDoRecibo(captura.wa_account_id);
-        baloes = baloes.map((b) => b.replaceAll(linkWhatsapp, linkCerto));
       }
     }
   } catch (e) {
