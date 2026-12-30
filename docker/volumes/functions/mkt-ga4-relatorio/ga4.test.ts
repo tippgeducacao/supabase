@@ -64,7 +64,7 @@ describe('mkt-ga4-relatorio', () => {
     expect(aula).toContain('"value":"aula.ppgvet.com.br"');
   });
 
-  it('página escolhida: filtra a página de entrada nos relatórios do site, com os endereços do mesmo slug', () => {
+  it('página escolhida: filtra quem passou por ela nos relatórios do site, com os endereços do mesmo slug', () => {
     const casa = (site: string, slug: string, caminho: string) => new RegExp(`^(?:${regexDaPagina(site, slug)})$`, 'i').test(caminho);
     expect(casa('site.ppgvet.com.br', 'pos-ca', '/pos-ca')).toBe(true);
     expect(casa('site.ppgvet.com.br', 'pos-ca', '/pos-ca/')).toBe(true);
@@ -78,7 +78,13 @@ describe('mkt-ga4-relatorio', () => {
     // Ponto no slug não vira "qualquer letra".
     expect(casa('site.ppgvet.com.br', 'a.b', '/axb')).toBe(false);
     const { lote, anterior } = montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'site.ppgvet.com.br', pagina: 'pos-ca' });
-    for (const r of [...lote.requests, ...anterior.requests]) expect(JSON.stringify(r.dimensionFilter)).toContain('landingPage');
+    // Quem PASSOU pela página, não só quem entrou por ela (podcast com mais leads do que pessoas, 30/12/2026).
+    for (const r of [...lote.requests, ...anterior.requests]) {
+      expect(JSON.stringify(r)).toContain('"pagePath"');
+      expect(JSON.stringify(r)).not.toContain('landingPage');
+    }
+    // Escola: a visita que entrou por outra página da Academy também conta na página escolhida.
+    expect(JSON.stringify(montarRelatorios({ inicio: '2026-11-01', fim: '2026-11-02', site: 'academy.ppgvet.com.br/escola', pagina: 'coop' }).lote)).not.toContain('landingPage');
   });
 
   it('detalhe do teste: só quando pedido; série acumulada desde o início, por página, aparelho, hoje e form_start só nas pós', () => {
@@ -250,7 +256,7 @@ describe('mkt-ga4-relatorio', () => {
     const inicio = JSON.stringify(filtroDaPagina('academy.ppgvet.com.br/escola', 'escola'));
     expect(inicio).toContain('notExpression');
     expect(filtroDaPagina('site.ppgvet.com.br', 'pos-sa')).toEqual({
-      filter: { fieldName: 'landingPage', stringFilter: { matchType: 'FULL_REGEXP', value: regexDaPagina('site.ppgvet.com.br', 'pos-sa'), caseSensitive: false } },
+      filter: { fieldName: 'pagePath', stringFilter: { matchType: 'FULL_REGEXP', value: regexDaPagina('site.ppgvet.com.br', 'pos-sa'), caseSensitive: false } },
     });
   });
 

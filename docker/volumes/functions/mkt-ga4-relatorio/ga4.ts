@@ -36,7 +36,8 @@ export interface PedidoGa4 {
   /** hostName exato (ex.: site.ppgvet.com.br); null = todos os sites. */
   site: string | null;
   /**
-   * Uma página do site (o `slug` da aba Páginas, `slugDaPagina`): filtra pela página de entrada. Só com `site`
+   * Uma página do site (o `slug` da aba Páginas, `slugDaPagina`): filtra por quem PASSOU pela página (`pagePath`, 30/12/2026;
+   * antes, pela de entrada: o podcast, aberto pelo menu, mostrava 7 das 20 pessoas e mais leads do que gente). Só com `site`
    * (a home de cada site tem o mesmo slug do subdomínio). null = o site inteiro (23/11/2026).
    */
   pagina?: string | null;
@@ -99,11 +100,13 @@ export function regexDaPagina(site: string, slug: string): string {
 const filtroCampo = (campo: string, valor: string): Filtro => ({
   filter: { fieldName: campo, stringFilter: { matchType: "EXACT", value: valor } },
 });
+/** `landingPage` = por onde a visita entrou; `pagePath` = a página em que a pessoa esteve. */
+type CampoPagina = "landingPage" | "pagePath";
 /** O site do menu. A Escola e a aula gratuita somam o endereço antigo (ver `ESCOLA` e `AULAS`, _shared/mktAnalytics.ts). */
-export function filtroDoSite(site: string): Filtro {
+export function filtroDoSite(site: string, campo: CampoPagina = "landingPage"): Filtro {
   if (site === AULAS) return { orGroup: { expressions: [filtroCampo("hostName", AULAS), filtroCampo("hostName", AULA_ANTIGA)] } };
   if (site !== ESCOLA) return filtroCampo("hostName", site);
-  const naAcademy = { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value: "/escola([/?#].*)?", caseSensitive: false } };
+  const naAcademy = { fieldName: campo, stringFilter: { matchType: "FULL_REGEXP", value: "/escola([/?#].*)?", caseSensitive: false } };
   return {
     orGroup: {
       expressions: [
@@ -115,11 +118,11 @@ export function filtroDoSite(site: string): Filtro {
 }
 
 /**
- * Uma página escolhida (`slug`), pela página de entrada. Na Escola, a página de hoje soma o endereço antigo que
+ * Uma página escolhida (`slug`): quem passou por ela, o mesmo que o CRM (o lead conta na página do formulário). Na Escola, a página de hoje soma o endereço antigo que
  * redireciona para ela (`caminhoNaEscolaDeHoje`): /escola/coop ← /ee-coop e /form-coop; /escola ← o resto do antigo.
  */
 export function filtroDaPagina(site: string, slug: string): Filtro {
-  const entrada = (regex: string): Filtro => ({ filter: { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value: regex, caseSensitive: false } } });
+  const entrada = (regex: string): Filtro => ({ filter: { fieldName: "pagePath", stringFilter: { matchType: "FULL_REGEXP", value: regex, caseSensitive: false } } });
   const hoje = entrada(regexDaPagina(site, slug));
   if (site !== ESCOLA) return hoje;
   const doAntigo = (f: Filtro): Filtro => ({ andGroup: { expressions: [filtroCampo("hostName", ESCOLA_ANTIGA), f] } });
@@ -159,8 +162,9 @@ export function montarRelatorios(p: PedidoGa4) {
   const semForaDoAnalytics: Filtro = {
     andGroup: { expressions: [{ notExpression: { filter: { fieldName: "hostName", inListFilter: { values: FORA_DO_ANALYTICS } } } }, semTeste] },
   };
+  const campo: CampoPagina = p.site && p.pagina ? "pagePath" : "landingPage";
   const daPagina: Filtro[] = p.site && p.pagina ? [filtroDaPagina(p.site, p.pagina)] : [];
-  const doSite: Filtro = p.site ? { andGroup: { expressions: [filtroDoSite(p.site), semTeste, ...daPagina] } } : semForaDoAnalytics;
+  const doSite: Filtro = p.site ? { andGroup: { expressions: [filtroDoSite(p.site, campo), semTeste, ...daPagina] } } : semForaDoAnalytics;
   const m = (...nomes: string[]) => nomes.map((name) => ({ name }));
   const porSessoes = [{ metric: { metricName: "sessions" }, desc: true }];
   const lote = {
@@ -184,7 +188,7 @@ export function montarRelatorios(p: PedidoGa4) {
         limit: 2000,
       },
       // bounceRate = visitas não engajadas (menos de 10 s, 1 página e sem evento-chave), em fração. Aba Páginas, 19/11.
-      { dateRanges, dimensions: m("hostName", "landingPage"), metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA, "bounceRate"), dimensionFilter: doSite, orderBys: porSessoes, limit: 2000 },
+      { dateRanges, dimensions: m("hostName", campo), metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA, "bounceRate"), dimensionFilter: doSite, orderBys: porSessoes, limit: 2000 },
       { dateRanges, dimensions: m("sessionDefaultChannelGroup"), metrics: m("sessions", "totalUsers", LEAD, TAXA_PESSOA), dimensionFilter: doSite, orderBys: porSessoes },
     ],
   };
@@ -199,7 +203,7 @@ export function montarRelatorios(p: PedidoGa4) {
   const anterior = {
     requests: [
       ...[lote.requests[0], lote.requests[1]].map((r) => ({ ...r, dateRanges: dateRangesAnt })), comecou(dateRanges), comecou(dateRangesAnt),
-      { ...comecou(dateRanges), dimensions: m("hostName", "landingPage"), limit: 2000 },
+      { ...comecou(dateRanges), dimensions: m("hostName", campo), limit: 2000 },
     ],
   };
   const doEvento = filtroCampo("eventName", "experience_impression");
@@ -476,7 +480,9 @@ export async function consultarGa4(token: string, p: PedidoGa4, guardado?: Guard
   const reais = ent ? linhas(ent as RelatorioGa4) : null;
   const titulosDoMenu = t ? linhas(t as RelatorioGa4) : [];
   const noAr = doMenu ? await paginasNoAr(p.site!, titulosDoMenu, sitemap).catch(() => []) : [];
-  const porEntrada = (r: RelatorioGa4 | undefined) => soEntradasReais(linhas(r ?? {}), reais).map(naEscolaDeHoje);
+  // Com página escolhida a linha é a própria página (`pagePath`), tenha a visita entrado por ela ou não.
+  const porEntrada = (r: RelatorioGa4 | undefined) =>
+    (p.pagina ? linhas(r ?? {}).map(({ caminho, ...l }) => ({ ...l, pagina: caminho })) : soEntradasReais(linhas(r ?? {}), reais)).map(naEscolaDeHoje);
   const [resumo, porDia, porUtm, porPagina, porCanal] = (l.reports ?? []) as RelatorioGa4[];
   const [resumoAnt, porDiaAnt, comecouAtual, comecouAnt, comecouPag] = (a.reports ?? []) as RelatorioGa4[];
   const total = (r: RelatorioGa4 | undefined, c: RelatorioGa4 | undefined): Resumo => {
