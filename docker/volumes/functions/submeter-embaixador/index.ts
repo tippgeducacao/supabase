@@ -2,7 +2,7 @@
 //
 // submeter-embaixador — inscrição no Programa de Embaixadores pela página
 // `ppgvet.com.br/embaixadores` (pedido do Marketing em 11/12/2026). Cada inscrição vira
-// uma tarefa em 📸 DEMANDAS MARKETING → "1-NOVAS TAREFAS", etapa "à fazer", prazo 11/01,
+// uma tarefa em 📸 DEMANDAS MARKETING → "EMBAIXADORES", etapa "A Fazer", prazo 11/01,
 // responsáveis Laura e Analice. Espelha `submeter-patrocinio`.
 //
 // Vídeo opcional desde 30/12/2026: a página não pede mais, o time pede depois (dono).
@@ -36,9 +36,9 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-// ── Destino: 📸 DEMANDAS MARKETING → 1-NOVAS TAREFAS → "à fazer"
-const LIST_ID = "3de5f2b1-17ba-40d7-b026-2bd4cca9b8b8";
-const STATUS_A_FAZER = "189823c0-de2b-4750-9b0d-7cd51a5dcc99";
+// ── Destino: 📸 DEMANDAS MARKETING → EMBAIXADORES → "A Fazer" (30/12/2026; antes, 1-NOVAS TAREFAS)
+const LIST_ID = "c18a2619-7c94-42f6-aa34-3e3613fded30";
+const STATUS_A_FAZER = "ab773ab1-e25f-4a56-b4cc-4a1aee3c5f1c";
 const LAURA_ID = "61dc434c-2d87-43a4-8a26-ac5f4008cc5f";
 const ANALICE_ID = "1c8d0078-8ee0-4c67-803e-81446a31bfe4";
 const ASSIGNEES = [LAURA_ID, ANALICE_ID];
