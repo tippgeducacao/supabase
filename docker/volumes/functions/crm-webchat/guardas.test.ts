@@ -6,6 +6,7 @@ import {
   despedidaDe,
   motivoDoEncerramento,
   notaDoNome,
+  textoDoSite,
   temLinkDeMeet,
   tirarNomeInventado,
 } from './guardas';
@@ -22,7 +23,7 @@ describe('despedida por motivo', () => {
 
   it('quem pede humano ouve que vai ser transferido (q-05)', () => {
     const d = despedidaDe({ tool: 'pausa_ia', input: { motivo: 'Lead pediu atendimento humano' } });
-    expect(d).toBe('claro, já te passo pra alguém do time aqui.');
+    expect(d).toBe('Claro, já te passo para alguém do time.');
   });
 
   it('quem já é aluno ouve o engano assumido (q-04)', () => {
@@ -59,7 +60,7 @@ describe('despedida por motivo', () => {
   // pausa_ia não é só despedida: cancelamento e remarcação passam por ela.
   it('cancelamento não vira despedida de desinteresse', () => {
     const d = despedidaDe({ tool: 'pausa_ia', input: { motivo: 'Lead pediu cancelamento ou remarcação' } });
-    expect(d).toBe('tranquilo, já vou verificar isso pra vc aqui.');
+    expect(d).toBe('Tranquilo, já vou verificar isso para você.');
   });
 
   it('motivo desconhecido preserva o texto do modelo em vez de chutar', () => {
@@ -189,6 +190,21 @@ describe('bloco de confirmação da reunião', () => {
   it('detecta quando o modelo já mandou o link sozinho', () => {
     expect(temLinkDeMeet(['pronto', 'link: https://meet.google.com/abc-defg-hij'])).toBe(true);
     expect(temLinkDeMeet(['tá tudo certo com sua reunião marcada pra hoje às 14h30'])).toBe(false);
+  });
+});
+
+describe('o texto como sai no site', () => {
+  it('tira o emoji e mantém texto, link, número e linhas', () => {
+    expect(textoDoSite(['fico à disposição se precisar. 🙌', '📅 06/01/2027\n👨‍💼 Monitor Ana', '👍'])).toEqual([
+      'fico à disposição se precisar.', '06/01/2027\nMonitor Ana',
+    ]);
+    expect(textoDoSite(['1 de 2: https://meet.google.com/abc-defg-hij'])).toEqual(['1 de 2: https://meet.google.com/abc-defg-hij']);
+  });
+
+  it('escreve por extenso e troca o endereço antigo da Escola, sem mexer em link', () => {
+    expect(textoDoSite(['Vc consegue hj no meet? A ppgvet te espera.'])).toEqual(['Você consegue hoje no Meet? A PPGVET te espera.']);
+    expect(textoDoSite(['aqui: https://escoladeespecializacao.ppgvet.com.br.'])).toEqual(['aqui: https://academy.ppgvet.com.br/escola.']);
+    expect(textoDoSite(['https://site.ppgvet.com.br/vc e a@ppgvet.com.br'])).toEqual(['https://site.ppgvet.com.br/vc e a@ppgvet.com.br']);
   });
 });
 

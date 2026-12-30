@@ -55,7 +55,7 @@ describe("convite pra continuar no WhatsApp", () => {
 describe("pedido de confirmação junto do cronograma", () => {
   it("termina puxando o “Consegue confirmar?” do template", () => {
     const f = frasePedidoCronograma("Sanidade Avícola");
-    expect(f).toContain("a pós em Sanidade Avícola");
+    expect(f).toContain("Segue o cronograma da pós em Sanidade Avícola, que você pediu no site");
     expect(f.trimEnd().endsWith(".")).toBe(true);
     expect(f).toContain("preciso saber se é essa mesmo a pós que te interessa");
   });

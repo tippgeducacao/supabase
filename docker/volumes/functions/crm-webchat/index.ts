@@ -23,6 +23,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { responderWebchat, aberturaWebchat } from "./agente.ts";
+import { icsDaReuniao } from "./agendaIcs.ts";
 import { processarRodadaWebchat } from "./rodada.ts";
 import { semearHistoricoWhatsApp } from "./continuidade.ts";
 // A ponte pro WhatsApp tem DUAS origens (a tool do João e o botão do atendente) e uma
@@ -85,7 +86,10 @@ const MAX_MSGS_HORA_GLOBAL = Number(Deno.env.get("WEBCHAT_MAX_MSGS_HORA_GLOBAL")
 const ORIGENS_DOS_SITES = [
   "https://site.ppgvet.com.br",
   "https://site.ppgeducacao.com.br",
-  "https://escoladeespecializacao.ppgvet.com.br",
+  "https://academy.ppgvet.com.br", // Academy, Escola e Trilhas (os endereços antigos só redirecionam)
+  "https://aulas.ppgvet.com.br",
+  "https://blog.ppgvet.com.br",
+  "https://links.ppgvet.com.br",
 ];
 const ORIGENS_DO_ENV = (Deno.env.get("WEBCHAT_ALLOWED_ORIGINS") ?? "")
   .split(",").map((s) => s.trim().toLowerCase().replace(/\/$/, "")).filter(Boolean);
@@ -326,8 +330,8 @@ async function responderComoJoao(
       if (pres && (pres.chat_visivel === false || presencaVelha)) {
         const primeiro = (pres.nome ?? "").trim().split(/\s+/)[0];
         await pushParaSessao(supabase, sessaoId, {
-          title: "💬 João te respondeu",
-          body: `${primeiro ? primeiro + ", a" : "A"} resposta chegou — volte pra conversa quando puder.`,
+          title: "João te respondeu",
+          body: `${primeiro ? primeiro + ", a" : "A"} resposta chegou. Volte para a conversa quando puder.`,
           url: pres.origem_url || "/",
           tag: "ppgwc-nova-mensagem",
         });
@@ -478,7 +482,7 @@ async function acaoIniciar(body: Record<string, unknown>, req: Request) {
     return json({ ok: true, sessao_id: data.id, escolher_pos: true });
   }
 
-  let chunks: string[] = [`Oi, ${nome.split(" ")[0]}! 👋 Que bom te ver por aqui. Me conta: qual pós ou área você tem em mente?`];
+  let chunks: string[] = [`Oi, ${nome.split(" ")[0]}! Que bom te ver por aqui. Me conta: qual pós ou área você tem em mente?`];
   try {
     chunks = await aberturaWebchat(nome, texto(body.curso, 120) || null, produto);
   } catch (e) {
@@ -771,7 +775,7 @@ async function acaoTesteIniciar(body: Record<string, unknown>, req: Request) {
     return json({ ok: false, erro: "erro_interno" }, 500);
   }
 
-  let chunks = [`Oi, ${nome.split(" ")[0]}! 👋 Me conta como posso te ajudar.`];
+  let chunks = [`Oi, ${nome.split(" ")[0]}! Me conta como posso te ajudar.`];
   try {
     chunks = await aberturaWebchat(nome, curso, produto);
   } catch (e) {
@@ -1206,6 +1210,18 @@ async function renovarLinksDoLead<T extends { anexos?: unknown }>(mensagens: T[]
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "GET") {
+    const ics = icsDaReuniao(new URL(req.url).searchParams);
+    if (!ics) return json({ ok: false, erro: "metodo" }, 405);
+    return new Response(ics, {
+      headers: {
+        "Content-Type": "text/calendar; charset=utf-8",
+        "Content-Disposition": 'inline; filename="reuniao.ics"',
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex",
+      },
+    });
+  }
   if (req.method !== "POST") return json({ ok: false, erro: "metodo" }, 405);
 
   let body: Record<string, unknown>;

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LINK_ESCOLA_GRATUITA } from '../crm-agente-sdr/escolaGratuita';
+import { LINK_ESCOLA } from './guardas';
 import type { Estagio, Produto } from './agente';
 import { type EstadoElegibilidade, VERSAO_REGRA_ELEGIBILIDADE } from '../crm-agente-sdr/elegibilidadeAgendamento';
 
@@ -153,7 +153,7 @@ describe('aberturaWebchat: canal final obrigatório', () => {
   ])('usa apenas fallback determinístico quando recebe $caso', async ({ caso: _caso, ...respostaModelo }) => {
     responderEnvio(respostaModelo);
     const chunks = await aberturaWebchat('Visitante Teste', null);
-    expect(chunks.join(' ')).toContain('qual área vc tá querendo');
+    expect(chunks.join(' ')).toContain('qual área você tá querendo');
     expect(chunks.join(' ')).not.toMatch(/PUBLICÁVEL|lead|thinking|decidir/);
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     expect(mocks.executarTool).not.toHaveBeenCalled();
@@ -167,7 +167,7 @@ describe('aberturaWebchat: canal final obrigatório', () => {
   it('resposta HTTP de erro não é aproveitada mesmo com campo final aparente', async () => {
     responderEnvio({ stop_reason: 'tool_use', content: [mensagemFinal('TEXTO DO ERRO NÃO PUBLICÁVEL')] }, 400);
     const chunks = await aberturaWebchat('Visitante Teste', null);
-    expect(chunks.join(' ')).toContain('qual área vc tá querendo');
+    expect(chunks.join(' ')).toContain('qual área você tá querendo');
     expect(chunks.join(' ')).not.toContain('TEXTO DO ERRO');
   });
 });
@@ -187,7 +187,7 @@ describe('responderWebchat: encerramento completo', () => {
     mocks.principal.mockResolvedValue({ content: [], stop_reason: 'end_turn', canal_resposta: { motivo } });
     const resposta = await rodar('pausa_ia', { tipo: 'nao_perturbe' });
     expect(resposta.chunks[0]).toContain('agradeço sua preferência');
-    expect(resposta.chunks[1]).toContain(LINK_ESCOLA_GRATUITA);
+    expect(resposta.chunks[1]).toContain(LINK_ESCOLA);
     expect(mocks.principal.mock.calls[1][0].tools).toEqual([]);
   });
 
@@ -226,7 +226,7 @@ describe('responderWebchat: encerramento completo', () => {
 
   it('pedido de humano recebe a transferência sem convite de despedida', async () => {
     const resposta = await rodar('pausa_ia', { motivo: 'Lead pediu atendimento humano' });
-    expect(resposta.chunks).toEqual(['claro, já te passo pra alguém do time aqui.']);
+    expect(resposta.chunks).toEqual(['Claro, já te passo para alguém do time.']);
     expect(mocks.principal).toHaveBeenCalledTimes(2);
   });
 
@@ -235,23 +235,23 @@ describe('responderWebchat: encerramento completo', () => {
     expect(resposta.chunks).toEqual(['seguimos por aqui.']);
     const contexto = mocks.principal.mock.calls[1][0].contextoTemporal;
     expect(contexto).toContain('Isto NÃO é despedida');
-    expect(contexto).not.toContain(LINK_ESCOLA_GRATUITA);
+    expect(contexto).not.toContain(LINK_ESCOLA);
 
     mocks.principal.mockResolvedValue({ content: [], stop_reason: 'end_turn', canal_resposta: { motivo: 'silencio_explicito' } });
-    expect((await rodar('pausa_ia', { motivo: 'Lead pediu ligação' })).chunks).toEqual(['claro, já te passo pra alguém do time aqui.']);
+    expect((await rodar('pausa_ia', { motivo: 'Lead pediu ligação' })).chunks).toEqual(['Claro, já te passo para alguém do time.']);
   });
 
   it('desinteresse na pós recebe despedida e biblioteca gratuita', async () => {
     const resposta = await rodar('pausa_ia', { motivo: 'Lead demonstrou desinteresse' });
     expect(resposta.chunks[0]).toContain('agradeço sua preferência');
-    expect(resposta.chunks[1]).toContain(LINK_ESCOLA_GRATUITA);
+    expect(resposta.chunks[1]).toContain(LINK_ESCOLA);
   });
 
   it('quem já está na Escola encerra sem convite para entrar nela', async () => {
     const resposta = await rodar('pausa_ia', { motivo: 'Lead demonstrou desinteresse' }, { produto: 'escola' });
     expect(resposta.chunks).toHaveLength(1);
     expect(resposta.chunks[0]).toContain('agradeço sua preferência');
-    expect(resposta.chunks.join(' ')).not.toContain(LINK_ESCOLA_GRATUITA);
+    expect(resposta.chunks.join(' ')).not.toContain(LINK_ESCOLA);
   });
 });
 

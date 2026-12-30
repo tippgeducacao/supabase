@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
         .eq("sessao_id", s.sessao_id);
       const payload = {
         title: "PPG Educação",
-        body: `Oi${saud}! Vamos continuar? Ainda dá tempo de garantir seu horário. 👨‍🏫`,
+        body: `Oi${saud}! Vamos continuar? Ainda dá tempo de garantir seu horário.`,
         url: s.origem_url || "/",
         icon: "/favicon.ico",
       };
@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
     // 2) fallback WhatsApp (iPhone / quem não optou / push falhou)
     if (!sucesso) {
       const curso = limparCurso(s.curso) || "nossa pós";
-      const texto = `Oi${saud}! 👋 A gente começou a conversar sobre a ${curso} e você precisou sair. Quando puder, é só me responder por aqui que a gente continua. 🙂`;
+      const texto = `Oi${saud}! A gente começou a conversar sobre a ${curso} e você precisou sair. Quando puder, é só me responder por aqui que a gente continua.`;
       if (await enviarWhatsapp(s.telefone, texto)) { porWhatsapp++; sucesso = true; }
     }
 

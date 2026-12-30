@@ -107,7 +107,7 @@ export function filtrarLinkMatricula(chunks: string[], ultimaMsgLead: string): s
 /** Fallback estático da abertura (sem chave da Anthropic ou erro na chamada). */
 export function fallbackAberturaEscola(primeiroNome: string, cursoLimpo: string): string {
   // 1º parágrafo = só a saudação (vira o 1º balão em dividirAberturaEm2), 2º = a oferta.
-  const oi = primeiroNome ? `oi, ${primeiroNome}, tudo bem?` : "oi, tudo bem?";
+  const oi = primeiroNome ? `Oi, ${primeiroNome}, tudo bem?` : "Oi, tudo bem?";
   const pos = cursoLimpo ? ` sobre a pós em ${cursoLimpo}` : " sobre a pós";
-  return `${oi} 👋\n\nvi que vc tá aqui na Escola — que tal uma conversa rápida no meet com um monitor especialista${pos}? posso já ver um horário pra vc?`;
+  return `${oi}\n\nVi que você tá aqui na Escola. Que tal uma conversa rápida no Google Meet com um monitor especialista${pos}? Posso já ver um horário pra você?`;
 }

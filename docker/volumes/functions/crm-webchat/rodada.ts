@@ -3,6 +3,7 @@
 // registro virava outbound. A reserva e a publicação agora são atômicas no banco.
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import type { responderWebchat, WebchatToolChamada } from "./agente.ts";
+import { textoDoSite } from "./guardas.ts";
 
 export type ClienteRodada = Pick<SupabaseClient, "from" | "rpc">;
 export type SessaoDaRodada = {
@@ -74,7 +75,7 @@ export async function carregarHistoricoRecente(
   })).filter((m) => m.text);
 }
 
-export const FALA_DA_FALHA = "Tive um problema técnico aqui e não consigo responder agora 😕 "
+export const FALA_DA_FALHA = "Tive um problema técnico aqui e não consigo responder agora. "
   + "Já passei sua conversa para um monitor, que vai falar com você pelo WhatsApp que você informou.";
 
 export async function processarRodadaWebchat(
@@ -120,7 +121,7 @@ export async function processarRodadaWebchat(
         p_sessao_id: sessaoId,
         p_token: token,
         p_ultimo_inbound_id: reserva.ultimo_inbound_id,
-        p_chunks: resposta.chunks,
+        p_chunks: textoDoSite(resposta.chunks),
         p_estagio: resposta.estagio,
         p_tools: resposta.tools,
         p_erro: erro,

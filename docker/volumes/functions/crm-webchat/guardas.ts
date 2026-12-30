@@ -10,8 +10,9 @@
 // ../crm-agente-sdr/ (mesmo padrão do escolaGratuita.ts, que este agente já importa de lá).
 // Reexportados aqui pra que o resto do webchat continue enxergando um lugar só.
 export type { Encerramento } from '../crm-agente-sdr/encerramento.ts';
+import { type Encerramento, motivoDoEncerramento, type MotivoEncerramento } from '../crm-agente-sdr/encerramento.ts';
 export {
-  alguemDoTimeAssume, ehDespedidaDeVerdade, motivoDoEncerramento, despedidaDe, DESPEDIDA_GENERICA, INSTRUCAO_POS_PASSAGEM, PASSAGEM_PARA_O_TIME,
+  alguemDoTimeAssume, ehDespedidaDeVerdade, motivoDoEncerramento, INSTRUCAO_POS_PASSAGEM,
 } from '../crm-agente-sdr/encerramento.ts';
 export { notaDoNome } from '../crm-agente-sdr/nomeDoLead.ts';
 
@@ -22,7 +23,34 @@ export { notaDoNome } from '../crm-agente-sdr/nomeDoLead.ts';
 // MODELO escolheu o texto errado tendo o certo no roteiro; no último saiu o texto fixo do
 // código. Por isso o texto passou a ser NOSSO, sempre: o modelo decide qual é a situação
 // (chamando a tool com o tipo/motivo certo), a frase quem escolhe é esta função.
-// A tabela e a seleção agora moram no módulo compartilhado encerramento.ts.
+// A seleção mora no módulo compartilhado encerramento.ts; as frases do site são estas, em português escrito
+// (dono, 30/12/2026). O WhatsApp segue com as dele.
+const DESPEDIDAS: Record<Exclude<MotivoEncerramento, 'ligacao'>, string> = {
+  sem_graduacao: 'Nossas pós seguem o modelo lato sensu, que pede graduação completa para a matrícula. '
+    + 'Fique à vontade para nos procurar quando concluir, vai ser um prazer marcar essa conversa.',
+  sem_graduacao_na_area: 'Nossas pós seguem o modelo lato sensu, que pede graduação completa para a matrícula. '
+    + 'Vou passar seu contato para alguém do time falar com você.',
+  sem_agenda: 'Só um momento, por favor.',
+  humano: 'Claro, já te passo para alguém do time.',
+  aluno: 'Esse convite era para quem ainda não é aluno, desculpa a confusão. '
+    + 'Vou te direcionar para alguém do suporte, que cuida da sua turma.',
+  incompativel: 'Essa pós aceita algumas formações específicas, e a sua graduação não está entre elas. '
+    + 'Fique à vontade para nos procurar futuramente, vai ser um prazer te ajudar.',
+  proxima_turma: 'Fechado, deixo anotado para te chamar quando abrir a próxima turma. Obrigado.',
+  cancelamento: 'Tranquilo, já vou verificar isso para você.',
+  desinteresse: 'Tranquilo, agradeço sua preferência pelo Grupo PPG e fico à disposição se precisar.',
+};
+export const DESPEDIDA_GENERICA = DESPEDIDAS.desinteresse;
+export const PASSAGEM_PARA_O_TIME = DESPEDIDAS.humano;
+
+export function despedidaDe(e: Encerramento | null): string | null {
+  const motivo = e && motivoDoEncerramento(e);
+  return motivo && motivo !== 'ligacao' ? DESPEDIDAS[motivo] : null;
+}
+
+export const LINK_ESCOLA = 'https://academy.ppgvet.com.br/escola';
+export const CONVITE_DA_ESCOLA = 'Antes de você ir, um presente: a PPGVET tem uma biblioteca aberta e gratuita, '
+  + `com mais de 10 cursos, artigos, e-books e certificados. Aproveite: ${LINK_ESCOLA}`;
 
 // ── 2. O material vai pro WhatsApp, não pro chat ───────────────────────────────
 // cron-04: "Consegui te mandar aqui, oh" e "já te mandei ali em cima". O PDF sai por
@@ -135,16 +163,35 @@ export function blocoConfirmacao(resultado: string): string | null {
   if (!/^https?:\/\//.test(link)) return null;
   return [
     "Horário reservado pra você:",
-    `📅 ${data.trim()} de Brasília`,
-    `👨‍💼 Monitor ${monitor.trim()}`,
-    `🔗 Link do meet: ${link.trim()}`,
+    `Data: ${data.trim()} de Brasília`,
+    `Monitor: ${monitor.trim()}`,
+    `Link do Meet: ${link.trim()}`,
     "",
-    "Se não conseguir comparecer me avisa com 2h de antecedência para eu remanejar esse horário, "
-    + "e qualquer dúvida é só me chamar por aqui.",
+    "Se não conseguir comparecer, me avise com 2h de antecedência para eu remarcar. Qualquer dúvida, é só me chamar por aqui.",
   ].join("\n");
 }
 
 /** O link já está em alguma das falas que vão sair? */
 export function temLinkDeMeet(chunks: string[]): boolean {
   return chunks.some((c) => /meet\.google\.com\/\S+/i.test(c));
+}
+
+// ── 5. O texto como sai no site ────────────────────────────────────────────────
+// Dono, 30/12/2026: sem emoji, sem abreviação e com o endereço atual da Escola (o antigo só redireciona). O roteiro
+// já pede; aqui vale para tudo que a IA escreve. Maiúscula, travessão e "!" são do humanizarTexto.
+const RE_EMOJI = /[ \t]*(?:\p{Emoji_Presentation}|[\u{1F300}-\u{1FAFF}]|\u{FE0F}|\u{200D})+/gu;
+const RE_ESCOLA_ANTIGA = /https?:\/\/escoladeespecializacao\.ppgvet\.com\.br\/?(?![\w-])/gi;
+const POR_EXTENSO: Record<string, string> = { vc: 'você', vcs: 'vocês', hj: 'hoje', tb: 'também', tbm: 'também', meet: 'Meet', ppgvet: 'PPGVET' };
+// Palavra inteira, fora de link e e-mail.
+const RE_ABREVIADA = /(?<![\p{L}\d./@_-])(vcs?|hj|tbm?|meet|ppgvet)(?![\p{L}\d/@_-]|\.\p{L})/giu;
+
+export function textoDoSite(chunks: string[]): string[] {
+  return chunks.map((c) => c
+    .replace(RE_EMOJI, '').replace(/^[ \t]+/gm, '')
+    .replace(RE_ESCOLA_ANTIGA, LINK_ESCOLA)
+    .replace(RE_ABREVIADA, (p) => {
+      const cheia = POR_EXTENSO[p.toLowerCase()];
+      return p[0] === p[0].toUpperCase() ? cheia[0].toUpperCase() + cheia.slice(1) : cheia;
+    })
+    .trim()).filter(Boolean);
 }

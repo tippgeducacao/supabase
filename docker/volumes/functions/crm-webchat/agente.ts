@@ -16,7 +16,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { WEBCHAT_QUALIFICADOR, WEBCHAT_VALIDACAO } from "./prompts-webchat.ts";
 import { carregarDiasSemAtendimento, montarContextoTemporal, renderPrompt } from "../crm-agente-sdr/contexto.ts";
 import { INSTRUCAO_MEMORIA_HUMANA } from "../crm-agente-sdr/memoriaHumana.ts";
-import { comPresenteEscola, LINK_ESCOLA_GRATUITA } from "../crm-agente-sdr/escolaGratuita.ts";
+import { comPresenteEscola } from "../crm-agente-sdr/escolaGratuita.ts";
 import { carregarTools, chamarAgentePrincipal, chamarRouter } from "../crm-agente-sdr/agente.ts";
 import { type CtxConversa, executarTool, montarToolResults } from "../crm-agente-sdr/tools.ts";
 import { avaliarEvidenciaSemGraduacao, bloqueioSemEvidenciaGraduacao } from "../crm-agente-sdr/evidenciaFormacao.ts";
@@ -44,6 +44,7 @@ import { anotarFalhaCoberta, comReserva } from "./reservaDeProvedor.ts";
 import {
   alguemDoTimeAssume,
   blocoConfirmacao,
+  CONVITE_DA_ESCOLA,
   corrigirCanal,
   DESPEDIDA_GENERICA,
   despedidaDe,
@@ -52,6 +53,7 @@ import {
   INSTRUCAO_POS_PASSAGEM,
   notaDoNome,
   PASSAGEM_PARA_O_TIME,
+  textoDoSite,
   temLinkDeMeet,
   tirarNomeInventado,
 } from "./guardas.ts";
@@ -185,7 +187,7 @@ async function emChunks(texto: string, nome: string | null = null): Promise<stri
 // Abertura → SEMPRE 2 balões, de forma DETERMINÍSTICA (sem o fracionador/LLM): quebra pelos
 // parágrafos (saudação + oferta) ou, se vier num parágrafo só, na 1ª fronteira de frase.
 function dividirAberturaEm2(texto: string, nome: string | null = null): string[] {
-  const t = comNomeDoLeadEmMaiuscula(humanizarTexto(texto || ""), nome).trim();
+  const t = textoDoSite([comNomeDoLeadEmMaiuscula(humanizarTexto(texto || ""), nome)])[0];
   if (!t) return []; // só raciocínio (<thinking>) ou vazio → quem chama usa o fallback
   const paras = t.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
   if (paras.length >= 2) return [paras[0], paras.slice(1).join("\n\n")];
@@ -467,8 +469,8 @@ export async function aberturaWebchat(nome: string, curso: string | null, produt
     // ⚠️ Fallback estático (só entra se a chamada ao modelo falhar). Também não pode fingir
     // que sabe a pós: sem curso na sessão, ele PERGUNTA a área em vez de afirmar interesse.
     : limparCurso(curso)
-      ? `Oi${primeiro ? ", " + primeiro : ""}, tudo bem? Vi que vc tá de olho na pós em ${limparCurso(curso)}. Que tal uma conversa rápida no Google Meet com um monitor especialista pra te mostrar tudo? Topa que eu já procuro um horário?`
-      : `Oi${primeiro ? ", " + primeiro : ""}, tudo bem? Me conta rapidinho qual área vc tá querendo, pra eu te falar da pós certa: bovinos e leite, aves, suínos, peixes, animais de companhia, gestão e agronegócio, ou saúde e alimentos?`;
+      ? `Oi${primeiro ? ", " + primeiro : ""}, tudo bem? Vi que você tá de olho na pós em ${limparCurso(curso)}. Que tal uma conversa rápida no Google Meet com um monitor especialista pra te mostrar tudo? Topa que eu já procuro um horário?`
+      : `Oi${primeiro ? ", " + primeiro : ""}, tudo bem? Me conta rapidinho qual área você tá querendo, pra eu te falar da pós certa: bovinos e leite, aves, suínos, peixes, animais de companhia, gestão e agronegócio, ou saúde e alimentos?`;
   if (!ANTHROPIC_KEY) return dividirAberturaEm2(fallback, nome);
   try {
     // Abertura usa só o canal local de resposta, sem ferramentas de negócio.
@@ -529,10 +531,10 @@ function instrucaoPosPausa(produto: Produto): string {
     // ⛔ a pessoa JÁ está dentro da Escola — convidá-la pra lá seria absurdo.
     ? "NÃO convide pra Escola de Especialização nem mande link dela: a pessoa já está dentro."
     : "Se ainda não convidou nesta conversa, inclua o presente da Escola: "
-      + `"a ppgvet tem uma biblioteca aberta e gratuita, com mais de 10 cursos, artigos, e-books e certificados — aproveita: ${LINK_ESCOLA_GRATUITA}"`;
+      + `"${CONVITE_DA_ESCOLA}"`;
   return [
     "[SISTEMA — você acabou de encerrar/pausar este atendimento. NÃO relate isso e NÃO descreva o estado do atendimento.]",
-    'Escreva SÓ a despedida curta ao visitante, no seu tom (ex.: "tranquilo, agradeço sua preferência pelo Grupo PPG e fico à disposição se precisar").',
+    'Escreva SÓ a despedida curta ao visitante, no seu tom (ex.: "Tranquilo, agradeço sua preferência pelo Grupo PPG e fico à disposição se precisar").',
     presente,
     'NUNCA escreva frases como "sem resposta necessária", "atendimento pausado" ou "nenhuma ação necessária": elas aparecem na tela do visitante.',
     "Se a despedida já foi enviada nesta conversa, responda com texto vazio.",
@@ -559,7 +561,7 @@ export async function responderWebchat(
   const chamadas: WebchatToolChamada[] = [];
   const raw: Msg[] = history.map((m) => ({ role: m.role, content: m.text })).filter((m) => m.content);
   if (!ANTHROPIC_KEY || !raw.length) {
-    return { chunks: ["Pode me contar um pouco mais sobre o que você procura? 😊"], estagio: estagioSalvo, tools: chamadas };
+    return { chunks: ["Pode me contar um pouco mais sobre o que você procura?"], estagio: estagioSalvo, tools: chamadas };
   }
   // A conversa do webchat começa com a ABERTURA (assistant); a Anthropic exige início
   // 'user'. Prepende um marcador de abertura (o limparParaRouter/sanitizarHistorico do
@@ -648,7 +650,7 @@ export async function responderWebchat(
       if (!despedida && resp.canal_resposta && !textoDe(blocos)) {
         return { chunks: [], estagio, tools: chamadas };
       }
-      const fallback = encerramento ? DESPEDIDA_GENERICA : "Pode me contar um pouco mais? 😊";
+      const fallback = encerramento ? DESPEDIDA_GENERICA : "Pode me contar um pouco mais?";
       let chunks = despedida ? [despedida] : await emChunks(textoDe(blocos) || fallback, nome);
       if (!chunks.length) chunks = [fallback];
       if (despedida) console.log(`[crm-webchat] despedida determinística: ${encerramento?.tool}`);
@@ -658,10 +660,7 @@ export async function responderWebchat(
       // humano ou cancelamento não está indo embora, alguém do time vai assumir.
       // ⛔ Não vale pro produto 'escola': a pessoa já está dentro da biblioteca.
       if (despedida && produto !== "escola" && ehDespedidaDeVerdade(encerramento)) {
-        chunks.push(
-          "antes de te deixar ir, um presente: a ppgvet tem uma biblioteca aberta e gratuita, "
-          + `com mais de 10 cursos, artigos, e-books e certificados — aproveita: ${LINK_ESCOLA_GRATUITA}`,
-        );
+        chunks.push(CONVITE_DA_ESCOLA);
       }
       // ESCOLA: link de matrícula só sai se a pessoa pediu (régua em código — ver escola.ts).
       if (produto === "escola") {
@@ -753,5 +752,5 @@ export async function responderWebchat(
     }
     messages.push({ role: "user", content: montarToolResults(outputs) });
   }
-  return { chunks: ["Deixa eu confirmar uma coisa aqui rapidinho e já te falo. 🙌"], estagio, tools: chamadas };
+  return { chunks: ["Deixa eu confirmar uma coisa aqui rapidinho e já te falo."], estagio, tools: chamadas };
 }

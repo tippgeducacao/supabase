@@ -39,7 +39,7 @@ function comoSeChama(pos: string): string {
  * algo que "Consegue confirmar?" complete, senão a última linha fica órfã ("confirmar o quê?").
  */
 export function frasePedidoCronograma(curso: string): string {
-  return `Segue o cronograma ${comoSeChama(curso)}, que vc pediu no site. Pra eu seguir com o seu atendimento, `
+  return `Segue o cronograma d${comoSeChama(curso)}, que você pediu no site. Para eu seguir com o seu atendimento, `
     + "preciso saber se é essa mesmo a pós que te interessa.";
 }
 
