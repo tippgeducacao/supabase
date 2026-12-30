@@ -24,6 +24,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { responderWebchat, aberturaWebchat } from "./agente.ts";
 import { icsDaReuniao } from "./agendaIcs.ts";
+import { enviarLeadDoChat } from "./metaLead.ts";
 import { processarRodadaWebchat } from "./rodada.ts";
 import { semearHistoricoWhatsApp } from "./continuidade.ts";
 // A ponte pro WhatsApp tem DUAS origens (a tool do João e o botão do atendente) e uma
@@ -345,6 +346,14 @@ async function responderComoJoao(
 
 // ── ações ────────────────────────────────────────────────────────────────────
 
+/** O token da conta que já manda as etapas do CRM à Meta (meta-crm-capi). Não sai do servidor. */
+async function tokenDaMeta(): Promise<string | null> {
+  const { data } = await supabase.from("meta_accounts").select("access_token")
+    .eq("ad_account_id", Deno.env.get("META_CRM_AD_ACCOUNT") || "1187337038878748")
+    .eq("is_active", true).maybeSingle();
+  return (data as { access_token?: string } | null)?.access_token ?? null;
+}
+
 async function acaoIniciar(body: Record<string, unknown>, req: Request) {
   const nome = texto(body.nome, 80);
   const telefone = telefoneValido(texto(body.telefone, 30));
@@ -470,6 +479,12 @@ async function acaoIniciar(body: Record<string, unknown>, req: Request) {
     ? captarPosDaPagina({ nome, telefone, origem_url: origemUrl, pagina: texto(body.pagina, 200) || null },
       texto(body.curso, 120), produto, leadDaSessao)
     : Promise.resolve();
+  const meta = leadDaSessao
+    ? enviarLeadDoChat({
+      nome, telefone, curso: texto(body.curso, 120) || null, url: origemUrl, ip,
+      userAgent: texto(req.headers.get("user-agent"), 500), meta: body.meta,
+    }, tokenDaMeta)
+    : Promise.resolve();
 
   // Abertura PROATIVA do João (já puxa conversa com uma pergunta, referenciando o curso
   // da LP) — em vez de um "oi" genérico. Síncrona: quando o iniciar retorna, já está na
@@ -479,6 +494,7 @@ async function acaoIniciar(body: Record<string, unknown>, req: Request) {
   // abertura é a mensagem PRONTA de 'escolher_pos' — determinística e sem custo de
   // modelo. A abertura por IA segue valendo quando a LP informa o curso e na Escola.
   if (produto === "pos" && !texto(body.curso, 120)) {
+    await meta;
     return json({ ok: true, sessao_id: data.id, escolher_pos: true });
   }
 
@@ -495,7 +511,7 @@ async function acaoIniciar(body: Record<string, unknown>, req: Request) {
     await syncSac(data.id, "outbound", "ia", chunk);
   }
 
-  await captacao;
+  await Promise.all([captacao, meta]);
   return json({ ok: true, sessao_id: data.id });
 }
 

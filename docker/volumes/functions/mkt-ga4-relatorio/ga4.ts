@@ -4,7 +4,7 @@
 // exp_variant_string pode não existir, e um erro derrubaria o lote inteiro).
 // Sem Deno.* de propósito: roda no vitest e na prévia local (Node).
 import { periodoAnterior } from "../_shared/periodoAnterior.ts";
-import { ACADEMY, AULA_ANTIGA, AULAS, BLOG, ESCOLA, ESCOLA_ANTIGA, motivoSemLead, naPaginaDeHoje, PAGINAS_SEM_LEAD, parteDaAcademy, SIGLAS_DA_ESCOLA_ANTIGA, SO_ACADEMY, TRILHAS, TRILHAS_ANTIGA } from "../_shared/mktAnalytics.ts";
+import { ACADEMY, AULA_ANTIGA, AULAS, BLOG, ESCOLA, ESCOLA_ANTIGA, motivoSemLead, naPaginaDeHoje, PAGINAS_RENOMEADAS, PAGINAS_SEM_LEAD, parteDaAcademy, SIGLAS_DA_ESCOLA_ANTIGA, SO_ACADEMY, TRILHAS, TRILHAS_ANTIGA } from "../_shared/mktAnalytics.ts";
 
 export const PROPRIEDADE_GA4 = "559939938";
 export const ESCOPO_GA4 = "https://www.googleapis.com/auth/analytics.readonly";
@@ -164,7 +164,10 @@ export function filtroDoSite(site: string): Filtro {
  * o resto do antigo; /trilhas/<slug> (formulário) ← /form-<slug>; `<slug>-ler` = /trilhas/<slug>/ler (leitura) ← /trilha-<slug>.
  */
 export function filtroDaPagina(site: string, slug: string): Filtro {
-  if (site.split("/")[0] !== ACADEMY) return naUrl(site === AULAS ? [AULAS, AULA_ANTIGA] : site, regexDaPagina(site, slug));
+  if (site.split("/")[0] !== ACADEMY) {
+    const antigas = PAGINAS_RENOMEADAS.filter((p) => p.para === slug && p.hosts.includes(site)).map((p) => regexDaPagina(site, p.de));
+    return naUrl(site === AULAS ? [AULAS, AULA_ANTIGA] : site, [regexDaPagina(site, slug), ...antigas].join("|"));
+  }
   const trilha = slug.replace(/-ler$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const leitura = slug.endsWith("-ler");
   const naAcademy = naUrl(ACADEMY, leitura ? `/trilhas/${trilha}/.+` : regexDaPagina(site, slug));
@@ -309,7 +312,7 @@ export function soEntradasReais(porPagina: LinhaGa4[], entradas: LinhaGa4[] | nu
   return porPagina.filter((l) => reais.has(`${l.host}|${l.pagina}`));
 }
 
-/** A linha do endereço antigo da Escola ou das Trilhas vira a página de hoje (`naPaginaDeHoje`). */
+/** A linha do endereço antigo (Escola, Trilhas ou página renomeada) vira a página de hoje (`naPaginaDeHoje`). */
 export function linhaDeHoje(l: LinhaGa4): LinhaGa4 {
   if (l.pagina === "(not set)") return l;
   const hoje = naPaginaDeHoje(String(l.host ?? "").toLowerCase().replace(/^www\./, ""), String(l.pagina ?? ""));

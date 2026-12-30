@@ -342,6 +342,18 @@ describe('mkt-ga4-relatorio', () => {
     expect(linhaDeHoje(deHoje)).toBe(deHoje);
   });
 
+  it('Mundo Pet: /petfood conta em /mundopet na PPGVET e no Links, na linha e no filtro', () => {
+    for (const host of ['site.ppgvet.com.br', 'links.ppgvet.com.br']) {
+      expect(linhaDeHoje({ host, pagina: '/petfood/', sessoes: 2 })).toEqual({ host, pagina: '/mundopet', sessoes: 2 });
+      const f = filtroDaPagina(host, 'mundopet') as { filter: { stringFilter: { value: string } } };
+      const re = new RegExp(`^(?:${f.filter.stringFilter.value})$`, 'i');
+      for (const c of ['/petfood', '/mundopet/', '/petfood?utm_source=x']) expect(re.test(host + c)).toBe(true);
+      expect(re.test(`${host}/suinocast`)).toBe(false);
+    }
+    // No blog, /pet-food é assunto, não o podcast.
+    expect(linhaDeHoje({ host: 'blog.ppgvet.com.br', pagina: '/pet-food' }).pagina).toBe('/pet-food');
+  });
+
   it('Escola: a página escolhida soma o endereço antigo; fora da Escola, só o caminho', () => {
     const coop = texto(filtroDaPagina('academy.ppgvet.com.br/escola', 'coop'));
     expect(coop).toContain('escoladeespecializacao.ppgvet.com.br');

@@ -269,6 +269,7 @@ async function webchatEnviaInformacoes(
       headers: { Authorization: `Bearer ${SDR_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         whatsapp: telefone, pos, conteudo,
+        material: "ementa", // o PDF dos sites: leve, sempre em dia e sem preço
         template_name: WEBCHAT_TEMPLATE_CRONOGRAMA,
         template_lang: "pt_BR",
         template_params: [(nome || "").trim().split(/\s+/)[0] || "tudo bem", frasePedidoCronograma(pos)],

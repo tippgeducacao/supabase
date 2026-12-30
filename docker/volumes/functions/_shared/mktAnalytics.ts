@@ -161,10 +161,22 @@ export function parteDaAcademy(host: string, caminho: string): string | null {
   return /^\/escola([/?#]|$)/i.test(caminho) ? ESCOLA : /^\/trilhas([/?#]|$)/i.test(caminho) ? TRILHAS : SO_ACADEMY;
 }
 
-/** Endereço antigo da Escola ou das Trilhas → a página de hoje; null = o endereço já é o de hoje. */
+/**
+ * Página que mudou de endereço dentro do mesmo site (301): o antigo conta na de hoje, uma opção só no menu (pedido do dono,
+ * 30/12/2026). Espelho: `slug_pag` do `mkt_analytics_crm` (migration 20261231020000). Mudou aqui, mude lá.
+ */
+export const PAGINAS_RENOMEADAS: { hosts: string[]; de: string; para: string }[] = [
+  { hosts: ['site.ppgvet.com.br', 'links.ppgvet.com.br'], de: 'petfood', para: 'mundopet' }, // Pet Food virou Mundo Pet
+];
+
+/** Endereço antigo (Escola, Trilhas ou página renomeada) → a página de hoje; null = o endereço já é o de hoje. */
 export function naPaginaDeHoje(host: string, caminho: string): { host: string; pagina: string } | null {
   if (host === ESCOLA_ANTIGA) return { host: ACADEMY, pagina: caminhoNaEscolaDeHoje(caminho) };
-  if (host !== TRILHAS_ANTIGA) return null;
+  if (host !== TRILHAS_ANTIGA) {
+    const slug = caminho.replace(/[?#].*$/, '').replace(/^\/|\/+$/g, '').toLowerCase();
+    const nova = PAGINAS_RENOMEADAS.find((p) => p.de === slug && p.hosts.includes(host));
+    return nova ? { host, pagina: `/${nova.para}` } : null;
+  }
   const m = caminho.match(/^\/(form|trilha)-([^/?#]+)/i);
   return { host: ACADEMY, pagina: m ? `/trilhas/${m[2].toLowerCase()}${m[1].toLowerCase() === 'trilha' ? '/ler' : ''}` : '/trilhas' };
 }
@@ -335,7 +347,6 @@ const NOME_FIXO: Record<string, string> = {
   podcasts: 'Podcasts',
   maisrumen: 'Podcast +Rúmen',
   mundopet: 'Podcast Mundo Pet',
-  petfood: 'Podcast Mundo Pet (endereço antigo)',
   oaviario: 'Podcast O Aviário',
   suinocast: 'Podcast SuinoCast',
   coop: 'Cooperativas',

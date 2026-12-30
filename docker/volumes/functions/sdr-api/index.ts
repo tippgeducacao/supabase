@@ -22,6 +22,7 @@ import { AcessoNegado, exigirAcesso } from '../_shared/acesso.ts'
 import { confirmarAgendaV1, horariosAgendaV1, preflightAgendaV1, problemaAgendaV1, UUID_AGENDA } from './agendaV1.ts'
 import { atualizarDadosAcademicosV1 } from './dadosAcademicosV1.ts'
 import { consultarElegibilidadeV1 } from './elegibilidadeV1.ts'
+import { ementaDoSite } from './ementaDoSite.ts'
 import { consultarEntregaCronograma, type ReferenciaCronograma } from './cronogramaEntrega.ts'
 
 const corsHeaders = {
@@ -479,6 +480,14 @@ async function handleEnviaInformacoes(_sdrId: string, body: any): Promise<Respon
   const { data: info, error } = await supabase.rpc('fn_sdr_api_info_pos', { p_pos: pos })
   if (error) return json(500, { error: error.message })
   if (!info?.success) return json(statusForCode(info?.code), { error: info?.error, code: info?.code })
+
+  if (querCronograma && body?.material === 'ementa') {
+    try {
+      info.cronograma = (await ementaDoSite(supabase, SUPABASE_URL, info.curso ?? {})) ?? info.cronograma
+    } catch (e) {
+      console.error('[sdr-api] ementa do site (segue com o PDF comercial):', e instanceof Error ? e.message : String(e))
+    }
+  }
 
   let envio: ResultadoMaterial = resultadoMaterial('nao_solicitado')
   let referencia: ReferenciaCronograma = { waMessageId: null, waAccountId: null, waConexaoId: null }
