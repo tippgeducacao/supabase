@@ -3,6 +3,7 @@
 // (batchRunReports aceita até 5 relatórios; o de experimento vai à parte porque a dimensão
 // exp_variant_string pode não existir, e um erro derrubaria o lote inteiro).
 // Sem Deno.* de propósito: roda no vitest e na prévia local (Node).
+import { periodoAnterior } from "../_shared/periodoAnterior.ts";
 import { ACADEMY, AULA_ANTIGA, AULAS, BLOG, ESCOLA, ESCOLA_ANTIGA, motivoSemLead, naPaginaDeHoje, PAGINAS_SEM_LEAD, parteDaAcademy, SIGLAS_DA_ESCOLA_ANTIGA, SO_ACADEMY, TRILHAS, TRILHAS_ANTIGA } from "../_shared/mktAnalytics.ts";
 
 export const PROPRIEDADE_GA4 = "559939938";
@@ -174,27 +175,7 @@ export function filtroDaPagina(site: string, slug: string): Filtro {
   return algum(naAcademy, naUrl(TRILHAS_ANTIGA, `/${leitura ? "trilha" : "form"}-${trilha}/*`));
 }
 
-/**
- * O período da comparação "↑↓ contra o anterior" (decisão do usuário, 18/11/2026). Dono único: o CRM usa as mesmas datas.
- * - Mês inteiro (1 ao último dia) → o mês inteiro antes (outubro → setembro).
- * - Começa no dia 1 sem fechar o mês (Este mês) → os mesmos dias do mês anterior (1–17/11 → 1–17/10; o dia que o mês
- *   anterior não tem para no último dia dele).
- * - O resto (7 dias, calendário) → o mesmo número de dias, logo antes.
- */
-export function periodoAnterior(p: PedidoGa4): { inicio: string; fim: string } {
-  const dia = 864e5;
-  const ini = new Date(`${p.inicio}T00:00:00Z`), fim = new Date(`${p.fim}T00:00:00Z`);
-  const ymd = (d: Date) => d.toISOString().slice(0, 10);
-  const ultimoDia = (ano: number, mes: number) => new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate();
-  const mesmoMes = ini.getUTCFullYear() === fim.getUTCFullYear() && ini.getUTCMonth() === fim.getUTCMonth();
-  if (ini.getUTCDate() === 1 && mesmoMes) {
-    const ano = ini.getUTCFullYear(), mes = ini.getUTCMonth() - 1;
-    const fimDoMes = fim.getUTCDate() === ultimoDia(ini.getUTCFullYear(), ini.getUTCMonth());
-    const ate = fimDoMes ? ultimoDia(ano, mes) : Math.min(fim.getUTCDate(), ultimoDia(ano, mes));
-    return { inicio: ymd(new Date(Date.UTC(ano, mes, 1))), fim: ymd(new Date(Date.UTC(ano, mes, ate))) };
-  }
-  return { inicio: ymd(new Date(ini.getTime() - (fim.getTime() - ini.getTime()) - dia)), fim: ymd(new Date(ini.getTime() - dia)) };
-}
+export { periodoAnterior };
 
 export function montarRelatorios(p: PedidoGa4) {
   const dateRanges = [{ startDate: p.inicio, endDate: p.fim }];
