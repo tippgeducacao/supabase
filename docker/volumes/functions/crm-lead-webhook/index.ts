@@ -71,7 +71,7 @@ import { corrigirEmail, registrarEmailCorrigido } from "../_shared/dominioEmail.
 import { aplicarCursoDaInscricao } from "./cursoDaInscricao.ts";
 import { receberComArquivos } from "./arquivosWebhook.ts";
 import { etapaPorCampo } from "./arquivosValidacao.ts";
-import { decidirAvanco, etapasDeOrigem } from "./avancarCard.ts";
+import { decidirPelaLista, type EtapaDaLista, etapasDeOrigem } from "./avancarCard.ts";
 import { nomeComPrefixo } from "./prefixoNome.ts";
 import { profissaoNovaDoCadastro } from "./profissaoDoCadastro.ts";
 import { grupoContaComoLead } from "./entradaDoLead.ts";
@@ -1523,10 +1523,9 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
           if (antErr) throw antErr;
           if (anterior?.id) {
             const { data: ordens, error: ordErr } = await admin
-              .from("crm_funis_etapas").select("id, ordem").in("id", [anterior.etapa_id, p.etapaId]);
+              .from("crm_funis_etapas").select("id, ordem, papel").in("id", [...new Set([...origens, p.etapaId])]);
             if (ordErr) throw ordErr;
-            const ordemDe = (id: string) => (ordens ?? []).find((e: any) => e.id === id)?.ordem ?? null;
-            const mover = decidirAvanco(ordemDe(anterior.etapa_id), ordemDe(p.etapaId)) === "mover";
+            const mover = decidirPelaLista(anterior.etapa_id, p.etapaId, (ordens ?? []) as EtapaDaLista[]) === "mover";
             // Checkout: o card da pós guarda o título dele (o curso); a coluna já diz "Checkout".
             const manterTitulo = !!posCk;
             const { error: avErr } = await admin

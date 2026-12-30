@@ -21,3 +21,20 @@ export function decidirAvanco(ordemAtual: number | null | undefined, ordemDestin
   if (typeof ordemAtual !== "number" || typeof ordemDestino !== "number") return "recadastro";
   return ordemAtual < ordemDestino ? "mover" : "recadastro";
 }
+
+export interface EtapaDaLista { id: string; ordem: number | null; papel?: string | null }
+
+/**
+ * Respondeu, Temporizados e Arquivados (`papel` preenchido) ficam no fim do quadro, mas não são
+ * o fim do caminho: a ordem delas não diz se o card está antes ou depois da etapa da ação.
+ * Dali o card só anda para a ÚLTIMA etapa da lista (ex.: Comprou); nas outras, recadastro.
+ */
+export function decidirPelaLista(etapaAtual: string, etapaDestino: string, etapas: EtapaDaLista[]): "mover" | "recadastro" {
+  const atual = etapas.find((e) => e.id === etapaAtual);
+  const destino = etapas.find((e) => e.id === etapaDestino);
+  if (!atual?.papel) return decidirAvanco(atual?.ordem, destino?.ordem);
+  const ordemDestino = destino?.ordem;
+  if (typeof ordemDestino !== "number") return "recadastro";
+  return etapas.every((e) => !!e.papel || e.id === etapaDestino || (typeof e.ordem === "number" && e.ordem < ordemDestino))
+    ? "mover" : "recadastro";
+}
