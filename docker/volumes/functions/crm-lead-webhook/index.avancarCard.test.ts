@@ -7,6 +7,7 @@ let atender: (req: Request) => Promise<Response>;
 let gravacoes: Record<string, Array<Record<string, unknown>>>;
 let filtrosCard: Array<Record<string, unknown>>;
 let cardAnterior: Record<string, unknown> | null;
+let cardRepetido: Record<string, unknown> | null;
 let integracao: Record<string, unknown>;
 
 const FUNIL = "10ffe911-792a-4ed0-bf5c-39232c268117";
@@ -28,6 +29,7 @@ beforeEach(() => {
   gravacoes = {};
   filtrosCard = [];
   cardAnterior = null;
+  cardRepetido = null;
   integracao = {
     id: "integracao-edital", slug: "teste", nome: "Edital sintético", secret: "segredo-sintetico", ativa: true,
     field_mapping: { nome: "lead.nome", email: "lead.email" },
@@ -47,6 +49,11 @@ beforeEach(() => {
         filtrosCard.push({ ...filtros });
         return { data: cardAnterior, error: null };
       }
+      // Busca do "nao criar repetidas": o banco falso respeita o filtro de arquivada, como o real.
+      if (tabela === "crm_oportunidades" && operacao === "select" && filtros.or_origem) {
+        const some = cardRepetido?.arquivada === true && filtros.eq_arquivada === false;
+        return { data: some ? null : cardRepetido, error: null };
+      }
       if (tabela === "crm_funis_etapas") {
         const ids = (filtros.in_id as string[] | undefined) ?? [];
         return { data: ids.map((id) => ({ id, ordem: ORDEM[id] })), error: null };
@@ -56,8 +63,9 @@ beforeEach(() => {
     };
     const consulta: Record<string, unknown> = {
       select: () => consulta, gt: () => consulta, lt: () => consulta, order: () => consulta,
-      limit: () => consulta, match: () => consulta, or: () => consulta, neq: () => consulta,
+      limit: () => consulta, match: () => consulta, neq: () => consulta,
       is: () => consulta, ilike: () => consulta, not: () => consulta,
+      or: (f: string) => { if (f.includes("origem_")) filtros.or_origem = f; return consulta; },
       eq: (c: string, v: unknown) => { filtros[`eq_${c}`] = v; return consulta; },
       in: (c: string, v: unknown) => { filtros[`in_${c}`] = v; return consulta; },
       insert: (valor: Record<string, unknown>) => { operacao = "insert"; (gravacoes[tabela] ??= []).push(valor); return consulta; },
@@ -123,6 +131,28 @@ describe("Criar oportunidade com 'trazer o card destas etapas'", () => {
     await enviar();
     expect(filtrosCard).toEqual([]);
     expect(gravacoes.crm_oportunidades).toHaveLength(1);
+  });
+});
+
+describe("Não criar repetidas × card arquivado", () => {
+  beforeEach(() => {
+    const params = (integracao.config as any).acoes.itens[0].params;
+    delete params.avancarDe;
+    params.naoCriarRepetidas = true;
+  });
+
+  it("card aberto e à vista: marca recadastro nele e não cria outro", async () => {
+    cardRepetido = { id: "card-visivel", recadastros: 1, arquivada: false };
+    expect(await enviar()).toMatchObject({ ok: true, oportunidade_id: "card-visivel" });
+    expect(gravacoes["crm_oportunidades:update"][0]).toMatchObject({ recadastros: 2 });
+    expect(gravacoes.crm_oportunidades).toBeUndefined();
+  });
+
+  it("card arquivado não segura o retorno: nasce card novo e o arquivado fica como está", async () => {
+    cardRepetido = { id: "card-arquivado", recadastros: 1, arquivada: true };
+    await enviar();
+    expect(gravacoes.crm_oportunidades).toHaveLength(1);
+    expect(gravacoes["crm_oportunidades:update"]).toBeUndefined();
   });
 });
 

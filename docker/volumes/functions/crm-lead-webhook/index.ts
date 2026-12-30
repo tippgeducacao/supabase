@@ -1571,6 +1571,8 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
             .select("id, recadastros")
             .eq("lead_id", leadId)
             .eq("status", "aberta")
+            // Card arquivado nao aparece no quadro: marcar o recadastro nele escondia o retorno.
+            .eq("arquivada", false)
             .or(orFilter)
             .order("criada_em", { ascending: false })
             .limit(1)
