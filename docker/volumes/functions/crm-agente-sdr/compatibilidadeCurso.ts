@@ -291,6 +291,7 @@ export async function verificarCompatibilidade(
       const respondido = {
         formacao: concluida === 'nao' ? '' : nomeDeGraduacao(input?.formacao_academica),
         graduacao_concluida: concluida, tempo_formacao: input?.conclusao_graduacao_bruta,
+        ...(concluida === 'cursando' ? { conclusao_prevista: input?.conclusao_graduacao } : {}),
       };
       // Ensaio (modoTeste): o lead não existe no banco. A ficha é a do simulador, em memória, e nada é gravado.
       const memoria = ctx.modoTeste ? ctx.fichaDeTeste : undefined;

@@ -235,6 +235,7 @@ async function mockTool(nome: string, input: any, mocks: any, ficha: FichaSimula
         ficha.jornada = aplicarColetaNaJornada(ficha.jornada, {
           formacao: concluida === 'nao' ? '' : nomeDeGraduacao(input?.formacao_academica),
           graduacao_concluida: concluida, tempo_formacao: input?.conclusao_graduacao_bruta,
+          ...(concluida === 'cursando' ? { conclusao_prevista: input?.conclusao_graduacao } : {}),
         });
         const dados = prepararAvaliacao(fichaDaMemoria(ficha, ficha.inicioRodada), null, String(input?.curso_interesse ?? ''));
         const falta = oQueFalta(dados, ficha.jornada.coleta?.graduacao);

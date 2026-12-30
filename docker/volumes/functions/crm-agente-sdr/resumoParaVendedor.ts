@@ -14,7 +14,7 @@ export type LeadSdrParaResumo = {
   experiencia_area?: string | null;
   formacao_academica?: string | null;
   jornada?: {
-    coleta?: { graduacao?: string; graduacao_concluida?: string; tempo_formacao?: string | null; area_atuacao?: string;
+    coleta?: { graduacao?: string; graduacao_concluida?: string; tempo_formacao?: string | null; conclusao_prevista?: string; area_atuacao?: string;
       atua_na_area?: string; possui_pos?: string; qual_pos?: string };
     objecoes?: Record<string, number>;
     cronograma?: { enviado_em?: string };
@@ -40,7 +40,7 @@ export function resumoParaVendedor(l: LeadSdrParaResumo | null | undefined): Res
   const linhas: string[] = [];
   const graduacao = limpo(c.graduacao || l.formacao_academica);
   if (graduacao) {
-    const extra = [CONCLUSAO[c.graduacao_concluida ?? ''], limpo(c.tempo_formacao, 60)]
+    const extra = [CONCLUSAO[c.graduacao_concluida ?? ''], limpo(c.tempo_formacao, 60), c.conclusao_prevista ? `previsão ${c.conclusao_prevista}` : '']
       .filter(Boolean).join(', ');
     linhas.push(`Formação: ${graduacao}${extra ? ` (${extra})` : ''}`);
   }

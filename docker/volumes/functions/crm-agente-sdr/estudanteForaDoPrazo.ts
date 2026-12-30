@@ -21,7 +21,7 @@ export const CHAVE_ESTUDANTE_PAUSA = 'estudante_pausa';
 /** A mesma pergunta que a verificação já manda a IA fazer (elegibilidadeFormatura.ts). */
 export const PERGUNTA_SO_A_DATA = 'em que mês e ano vc termina a graduação, mais ou menos?';
 
-type Coleta = { graduacao?: string | null; graduacao_concluida?: string | null; tempo_formacao?: string | null; atualizado_em?: string | null } | null | undefined;
+type Coleta = { graduacao?: string | null; graduacao_concluida?: string | null; tempo_formacao?: string | null; conclusao_prevista?: string | null; atualizado_em?: string | null } | null | undefined;
 export type PrazoDoEstudante = { prazo: 'longe'; meses: number } | { prazo: 'cabe' } | { prazo: 'sem_data' };
 
 /** null = não é estudante, pelo que a ficha já anotou. */
@@ -31,7 +31,7 @@ export function prazoDoEstudante(coleta: Coleta, agora: Date = new Date()): Praz
   const tempo = String(coleta?.tempo_formacao ?? '').trim();
   // "Em 2 anos" conta de quando ele disse, não de hoje.
   const dito = Date.parse(String(coleta?.atualizado_em ?? ''));
-  const { leitura, veredito } = avaliarConclusao(tempo, null, Number.isFinite(dito) ? new Date(dito) : agora);
+  const { leitura, veredito } = avaliarConclusao(tempo, coleta?.conclusao_prevista, Number.isFinite(dito) ? new Date(dito) : agora);
   const data = leitura.tipo === 'data' ? leitura.data : null;
   if (concluida !== 'cursando' && !(data && data > agora)) return null;
   if (!data) return { prazo: 'sem_data' };

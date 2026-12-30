@@ -210,6 +210,17 @@ function lerConclusaoDoTexto(bruto: unknown, agora: Date): LeituraConclusao {
     return { tipo: 'data', data: fimDoMes(Number(nomeMesAno[2]), mes), via: 'mes por extenso' };
   }
 
+  // 1b'. Mês com o ano em dois dígitos ou como "ano que vem" (30/12/2026): "dezembro de 28", "agosto/27", "12/27",
+  //      "dezembro do ano que vem" perdiam o ano e viravam o próximo dezembro. Só anos 25–39, como no "28.2".
+  const mesAnoCurto = t.match(new RegExp(`\\b(${RE_MES})\\s*(?:de\\s+|[/-]\\s*)?(2[5-9]|3\\d)\\b(?!\\s*(?:dias?|anos?|meses|/))`))
+    ?? t.match(/(?:^|[^\d/])(0?[1-9]|1[0-2])\/(2[5-9]|3\d)(?![\d/])/);
+  if (mesAnoCurto) {
+    const mes = /^\d/.test(mesAnoCurto[1]) ? Number(mesAnoCurto[1]) : mesDaPalavra(mesAnoCurto[1]);
+    return { tipo: 'data', data: fimDoMes(2000 + Number(mesAnoCurto[2]), mes), via: 'mes e ano curto' };
+  }
+  const mesDoAnoQueVem = t.match(new RegExp(`\\b(${RE_MES})\\s*,?\\s*(?:d?[oe]\\s+)?(?:ano\\s+(?:que|q)\\s+vem|proximo\\s+ano)\\b`));
+  if (mesDoAnoQueVem) return { tipo: 'data', data: fimDoMes(anoAtual + 1, mesDaPalavra(mesDoAnoQueVem[1])), via: 'mes do ano que vem' };
+
   // 1c. Só o ano: "2028", "em 2027".
   const soAno = t.match(/\b(20\d{2})\b/);
   if (soAno) return { tipo: 'data', data: fimDoMes(Number(soAno[1]), 12), via: 'ano' };
@@ -302,13 +313,22 @@ function lerConclusaoDoTexto(bruto: unknown, agora: Date): LeituraConclusao {
   return { tipo: 'ilegivel' };
 }
 
+const falaDaColacao = (bruto: unknown): boolean => /\b(?:colacao|colo|cola|colar|colando)\b/.test(normalizar(bruto));
+
+/** O MM/AAAA que a IA entendeu da conversa. Mês que já passou não é previsão de quem ainda cursa: não vale. */
+function dataDaConversa(normalizado: unknown, agora: Date): (LeituraConclusao & { tipo: 'data' }) | null {
+  const m = normalizar(normalizado).match(/^(0?[1-9]|1[0-2])\/(20\d{2})$/);
+  const data = m ? fimDoMes(Number(m[2]), Number(m[1])) : null;
+  return data && data >= agora ? { tipo: 'data', data, via: 'conversa' } : null;
+}
+
 export type VereditoConclusao = 'apto' | 'fora_do_prazo' | 'indeterminado';
 
 /**
  * Veredito de PRAZO do estudante, decidido em código.
  *
  * @param bruto        o que o lead respondeu, literal ("2 semestre", "termino em 2028")
- * @param normalizado  o MM/AAAA que o modelo entendeu (só é usado se o bruto não fechar)
+ * @param normalizado  o MM/AAAA que o modelo entendeu da conversa inteira; quando existe, vale sobre a frase solta
  *
  * Regra da ambiguidade: se o BRUTO é posição no curso, o veredito é `indeterminado`
  * mesmo com um `normalizado` bonito — foi exatamente assim que a Edinara passou (o modelo
@@ -323,23 +343,19 @@ export function avaliarConclusao(
   const doLead = lerConclusao(bruto, agora);
   if (doLead.tipo === 'posicao_no_curso') return { veredito: 'indeterminado', leitura: doLead, limite, anoAssumido: false };
 
-  // 21/09/2026, caso Paulo Renato: "quando conclui?" → "Ano que vem" → "em que mês?" → "Outubro".
-  // O bruto da última resposta era só o MÊS; o ano foi ASSUMIDO (outubro/2026, ainda não passou)
-  // e o estudante de 2027 saiu como apto — com o modelo tendo mandado 10/2027 e até
-  // `estudante_fora_do_prazo`. Reunião marcada, no-show. Quando o ano do bruto é assumido e o
-  // normalizado traz o MESMO mês com ano explícito MAIS TARDE, vale o normalizado: o ano veio
-  // de outra fala do lead. (O caminho Edinara segue fechado: posição no curso retorna antes.)
-  const ASSUMIDO = ['mes sem ano', 'conclusao com mes'];
-  let leitura: LeituraConclusao = doLead.tipo === 'data' ? doLead : lerConclusao(normalizado, agora);
-  let anoAssumido = leitura.tipo === 'data' && ASSUMIDO.includes(String(leitura.via));
-  if (doLead.tipo === 'data' && anoAssumido) {
-    const doModelo = lerConclusao(normalizado, agora);
-    if (doModelo.tipo === 'data' && !ASSUMIDO.includes(String(doModelo.via))
-        && doModelo.data.getUTCMonth() === doLead.data.getUTCMonth() && doModelo.data > doLead.data) {
-      leitura = doModelo;
-      anoAssumido = false;
-    }
-  }
+  // 30/12/2026: "ainda não, vou concluir ano que vem" → "em que mês de 2027?" → "no fim do ano". A IA mandou 12/2027 e o
+  // código, relendo só a última frase, trocou por 12/2026: estudante aprovado e reunião marcada. Em 288 respostas de
+  // 30 dias a data da IA divergiu da frase 31 vezes e estava certa ("Dezembro de 28" virava 12/2026). A IA leu a
+  // conversa inteira; a frase solta, não. Então a data completa dela é a que vale, e a frase só decide quando ela falta.
+  // Continuam pela frase: posição no curso (acima, caso Edinara) e colação de grau, que não é o fim do curso. Se a frase
+  // traz as duas, a data da IA só vale no mesmo mês do fim do curso ("Dezembro mas colo grau só em fevereiro de 2028").
+  const dita = dataDaConversa(normalizado, agora);
+  const doFimDoCurso = !falaDaColacao(bruto) || (doLead.tipo === 'data' && !doLead.soColacao
+    && doLead.via !== 'curso_terminado_falta_colacao' && doLead.data.getUTCMonth() === dita?.data.getUTCMonth());
+  const daConversa = doFimDoCurso ? dita : null;
+  const leitura: LeituraConclusao = daConversa ?? (doLead.tipo === 'data' ? doLead : lerConclusao(normalizado, agora));
+  // Sem a data da IA, o ano de "outubro" foi o código que supôs.
+  const anoAssumido = leitura.tipo === 'data' && ['mes sem ano', 'conclusao com mes'].includes(leitura.via);
   if (leitura.tipo !== 'data') return { veredito: 'indeterminado', leitura, limite, anoAssumido: false };
   // Só a colação foi dita: ela é sempre depois do fim do curso. Dentro do prazo, aprova; muito além dele, reprova;
   // no intervalo (até ${MESES_ENTRE_FIM_E_COLACAO} meses depois do limite) o curso pode terminar a tempo, então pergunta o fim do curso.

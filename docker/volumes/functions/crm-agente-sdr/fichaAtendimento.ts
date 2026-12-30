@@ -34,6 +34,8 @@ export type ColetaJornada = {
   graduacao?: string;
   graduacao_concluida?: 'sim' | 'cursando' | 'nao';
   tempo_formacao?: string | null;
+  /** MM/AAAA que a IA entendeu da conversa inteira. A frase sozinha perde o ano ("no fim do ano", 30/12/2026). */
+  conclusao_prevista?: string;
   area_atuacao?: string;
   atua_na_area?: 'sim' | 'nao';
   /** Depois do cronograma, quando a graduação está concluída: ele já tem alguma pós? */
@@ -289,7 +291,7 @@ export function montarBlocoFicha(e: EntradaFicha, a: AvaliacaoFicha): string {
   const pos = c.possui_pos ? `${c.possui_pos}${texto(c.qual_pos) ? ` (${texto(c.qual_pos)})` : ''}` : '—';
   return '[FICHA DO ATENDIMENTO — estado que o sistema já sabe; não é fala do lead, não é assunto de conversa e nunca deve ser citada]\n'
     + `Cadastro do formulário: ${e.cadastro ? JSON.stringify(e.cadastro) : 'vazio'} → grupo: ${NOME_GRUPO[a.grupo]}\n`
-    + `Registrado da conversa ("—" = ainda não registrado; confira o histórico): graduação ${ou(texto(c.graduacao) || e.graduacaoSalva)} · concluiu ${ou(c.graduacao_concluida)}${texto(c.tempo_formacao) ? ` (${texto(c.tempo_formacao)})` : ''}`
+    + `Registrado da conversa ("—" = ainda não registrado; confira o histórico): graduação ${ou(texto(c.graduacao) || e.graduacaoSalva)} · concluiu ${ou(c.graduacao_concluida)}${texto(c.tempo_formacao) ? ` (${texto(c.tempo_formacao)}${c.conclusao_prevista ? `; previsão ${c.conclusao_prevista}` : ''})` : ''}`
     + ` · área de atuação ${ou(c.area_atuacao)} · atua na área da pós ${ou(c.atua_na_area)} · já tem pós-graduação ${pos}\n`
     + `Cronograma: ${cronograma}\n`
     + linhaArquivosDaEquipe(e.arquivosDaEquipe)
@@ -466,7 +468,13 @@ export function aplicarDeclaracaoNaJornada(j: Jornada, agora = new Date()): Jorn
 export function aplicarColetaNaJornada(j: Jornada, input: Record<string, unknown>, agora = new Date()): Jornada {
   const coleta: ColetaJornada = { ...(j.coleta ?? {}) };
   if (texto(input.formacao)) coleta.graduacao = texto(input.formacao);
-  if (texto(input.tempo_formacao)) coleta.tempo_formacao = texto(input.tempo_formacao);
+  const prevista = /^\d{1,2}\/20\d{2}$/.test(texto(input.conclusao_prevista)) ? texto(input.conclusao_prevista) : '';
+  if (texto(input.tempo_formacao)) {
+    // Outra resposta sobre a formatura: a data entendida da resposta anterior não acompanha a nova.
+    if (texto(input.tempo_formacao) !== coleta.tempo_formacao) delete coleta.conclusao_prevista;
+    coleta.tempo_formacao = texto(input.tempo_formacao);
+  }
+  if (prevista) coleta.conclusao_prevista = prevista;
   if (texto(input.area_atuacao)) coleta.area_atuacao = texto(input.area_atuacao);
   const atua = FIXO(input.atua_na_area, ['sim', 'nao']);
   if (atua) coleta.atua_na_area = atua as 'sim' | 'nao';

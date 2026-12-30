@@ -24,7 +24,7 @@ export type AvaliacaoPreparada =
   }
   | {
     ficha: FichaCarregada;
-    input: { curso_interesse: string; formacao_academica: string; contexto_qualificacao: 'sem_graduacao' | 'estudante' | 'normal'; conclusao_graduacao_bruta?: string };
+    input: { curso_interesse: string; formacao_academica: string; contexto_qualificacao: 'sem_graduacao' | 'estudante' | 'normal'; conclusao_graduacao_bruta?: string; conclusao_graduacao?: string };
     evidencia: { conclusao: string; graduacaoConcluida: string | null; pergunta: string | null };
   };
 
@@ -42,7 +42,7 @@ export function prepararAvaliacao(ficha: FichaCarregada, conclusaoDoCrm: unknown
   let avaliacao = avaliarFicha(entrada);
   const { perguntaDoCadastro } = avaliacao;
   const agora = new Date();
-  const previsao = conclusao ? avaliarConclusao(conclusao, null, agora).leitura : null;
+  const previsao = conclusao ? avaliarConclusao(conclusao, coleta.conclusao_prevista, agora).leitura : null;
   const estudante = !avaliacao.semGraduacao && !avaliacao.graduacaoConcluida && (
     coleta.graduacao_concluida === 'cursando' || avaliacao.grupo === 'estudante'
     || previsao?.tipo === 'posicao_no_curso' || (previsao?.tipo === 'data' && previsao.data > agora)
@@ -69,7 +69,7 @@ export function prepararAvaliacao(ficha: FichaCarregada, conclusaoDoCrm: unknown
       curso_interesse: curso,
       formacao_academica: formacao ?? 'Sem formação superior',
       contexto_qualificacao: avaliacao.semGraduacao ? 'sem_graduacao' : estudante ? 'estudante' : 'normal',
-      ...(estudante ? { conclusao_graduacao_bruta: conclusao } : {}),
+      ...(estudante ? { conclusao_graduacao_bruta: conclusao, ...(coleta.conclusao_prevista ? { conclusao_graduacao: coleta.conclusao_prevista } : {}) } : {}),
     },
     evidencia: { conclusao, graduacaoConcluida: coleta.graduacao_concluida ?? null, pergunta: avaliacao.perguntaConfirmacaoFormacao },
   };
