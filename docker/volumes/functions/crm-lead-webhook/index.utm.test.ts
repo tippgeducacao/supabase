@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Teste não permite rede externa"); }));
   cliente.rpc.mockImplementation(async (nome: string) => { throw new Error(`RPC não esperada: ${nome}`); });
   cliente.from.mockImplementation((tabela: string) => {
-    if (!["crm_webhook_integrations", "crm_webhook_escutas", "leads", "lead_oportunidades", "crm_whatsapp_accounts", "crm_webhook_logs", "crm_lead_atividades"].includes(tabela)) throw new Error(`Tabela não esperada: ${tabela}`);
+    if (!["crm_webhook_integrations", "crm_webhook_escutas", "leads", "lead_oportunidades", "crm_whatsapp_accounts", "crm_webhook_logs", "crm_webhook_envios_em_curso", "crm_lead_atividades"].includes(tabela)) throw new Error(`Tabela não esperada: ${tabela}`);
     let operacao = "select";
     const resultado = (unico = false) => {
       if (tabela === "crm_webhook_integrations") return { data: integracao, error: null };

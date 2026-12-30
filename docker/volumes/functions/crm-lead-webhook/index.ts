@@ -80,6 +80,7 @@ import { rotearSites } from "./roteador.ts";
 import { donoDoIndicado } from "./donoDoIndicado.ts";
 import { prepararPosDoCheckout, type PosDoCheckout } from "./posDoCheckout.ts";
 import { contextoDepoisDaInscricao, contextoDoProduto } from "./personaDoProduto.ts";
+import { acharEnvioAnterior } from "./envioEmCurso.ts";
 import { esperaAManha, guardarPrimeiraMensagem, tituloDaMensagemGuardada } from "./primeiraMensagem.ts";
 import { repeteABoasVindas, TITULO_DA_BOAS_VINDAS_NAO_REPETIDA } from "./boasVindasRepetida.ts";
 import { ligarIaDeQuemVoltou } from "./ligarIaDeQuemVoltou.ts";
@@ -587,15 +588,7 @@ async function receberWebhook(req: Request, arquivosConferidos = false): Promise
   const idExterno = asString((payload as Record<string, any>)?.dados_completos?.id, 200);
   if (idExterno && String(queryParams.force ?? "") !== "1") {
     try {
-      const { data: jaProcessado } = await admin
-        .from("crm_webhook_logs")
-        .select("id, criado_em, resultado")
-        .eq("integration_id", integration.id)
-        .eq("payload->dados_completos->>id", idExterno)
-        .in("status", ["ok", "duplicado"])
-        .order("criado_em", { ascending: true })
-        .limit(1)
-        .maybeSingle();
+      const jaProcessado = await acharEnvioAnterior(admin, integration.id, idExterno);
       if (jaProcessado) {
         // Formulários que confirmam o recibo precisam dos mesmos vínculos quando
         // a resposta original se perde na rede. Opt-in preserva o retorno legado.
