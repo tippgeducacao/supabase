@@ -5,13 +5,14 @@
 // uma tarefa em 📸 DEMANDAS MARKETING → "1-NOVAS TAREFAS", etapa "à fazer", prazo 11/01,
 // responsáveis Laura e Analice. Espelha `submeter-patrocinio`.
 //
+// Vídeo opcional desde 30/12/2026: a página não pede mais, o time pede depois (dono).
 // O vídeo (até 1 min) NÃO passa por esta edge: arquivo de celular passa de 100 MB.
 //   1) POST { acao: "link-do-video", nome, tipo, tamanho }
 //      → { ok, caminho, url }: link assinado para o navegador subir o vídeo DIRETO no
 //        storage (PUT, multipart, como o `uploadToSignedUrl` do supabase-js).
-//   2) POST { acao: "inscrever", nome, email, telefone, instagram, video_caminho | video_link,
+//   2) POST { acao: "inscrever", nome, email, telefone, instagram, video_caminho? | video_link?,
 //             pagina, utm_*, id_envio, isca }
-//      → { ok, protocolo } — confere o vídeo subido (existe e ≤ 500 MB) e cria a tarefa.
+//      → { ok, protocolo } — confere o vídeo subido, se veio (existe e ≤ 500 MB), e cria a tarefa.
 //
 // ⚠️ O link assinado não limita tamanho (o bucket aceita 5 GB). O que segura o disco:
 // teto por IP, chave `INSCRICOES_ABERTAS` (fecha quando o dono pedir) e TETO_DA_PASTA_BYTES (25 GB) na pasta inteira.

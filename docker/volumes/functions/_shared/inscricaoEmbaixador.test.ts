@@ -34,10 +34,15 @@ describe("inscrição de embaixador", () => {
     expect(lerInscricao({ ...base, video_link: "", video_caminho: "gt-task-attachments/apoio/x.pdf" })).toHaveProperty("erro");
   });
 
-  it("limpa os campos e exige vídeo ou link https", () => {
+  it("limpa os campos, aceita sem vídeo e recusa link que não é https", () => {
     const i = lerInscricao(base);
     expect(i).toMatchObject({ email: "ana@exemplo.com", telefone: "5541999990000", instagram: "ana_clara.vet" });
-    expect(lerInscricao({ ...base, video_link: "" })).toEqual({ erro: "Envie o vídeo ou o link dele." });
+    const semVideo = lerInscricao({ ...base, video_link: "" });
+    if ("erro" in semVideo) throw new Error(semVideo.erro);
+    expect(semVideo).toMatchObject({ videoCaminho: null, videoLink: null });
+    const html = descricaoDaTarefa(semVideo, { videoUrl: null, videoNome: "", protocolo: "EMB-1", recebidoEm: "agora" });
+    expect(html).toContain("pedir depois");
+    expect(html).not.toContain('href=""');
     expect(lerInscricao({ ...base, video_link: "javascript:alert(1)" })).toHaveProperty("erro");
     expect(lerInscricao({ ...base, pagina: "javascript:alert(1)" })).toMatchObject({ pagina: "" });
   });

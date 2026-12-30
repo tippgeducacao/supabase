@@ -3,7 +3,7 @@
 // `submeter-embaixador`. Puro (sem Deno nem DOM) para rodar no vitest.
 import { escaparHtml } from "./escaparHtml.ts";
 
-/** Chave manual: a página diz "até 10/01/2027", mas só fecha quando o dono pedir (22/12/2026).
+/** Chave manual: a página diz "até 11/01/2027", mas só fecha quando o dono pedir (22/12/2026).
  *  Fechar = `false` aqui e no site (`paginappgvet` `src/lib/inscricaoEmbaixador.ts`). */
 export const INSCRICOES_ABERTAS: boolean = true;
 
@@ -76,7 +76,7 @@ export function lerInscricao(corpo: Record<string, unknown>): Inscricao | { erro
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { erro: "E-mail inválido." };
   if (!/^\d{8,15}$/.test(telefone)) return { erro: "Telefone inválido." };
   if (!/^[a-z0-9._]{1,30}$/.test(instagram)) return { erro: "@ do Instagram inválido." };
-  if (!videoCaminho && !videoLink) return { erro: "Envie o vídeo ou o link dele." };
+  // Sem vídeo também vale: a página não pede mais, o time pede depois (dono, 30/12/2026).
   // Só caminho que esta edge mesma gerou (sem subir de pasta).
   if (videoCaminho && !new RegExp(`^${PASTA_DOS_VIDEOS}/[a-f0-9]{16}-[A-Za-z0-9_-]+\\.[a-z0-9]+$`).test(videoCaminho))
     return { erro: "Vídeo inválido." };
@@ -118,7 +118,9 @@ export function descricaoDaTarefa(
   const video = extras.videoUrl
     ? `<p><a href="${escaparHtml(extras.videoUrl)}" target="_blank" rel="noopener" data-attachment-kind="video" ` +
       `data-attachment-name="${escaparHtml(extras.videoNome)}">🎬 ${escaparHtml(extras.videoNome)}</a></p>`
-    : `<p>🔗 ${link(i.videoLink ?? "")}</p>`;
+    : i.videoLink
+      ? `<p>🔗 ${link(i.videoLink)}</p>`
+      : `<p>Não veio na inscrição: pedir depois.</p>`;
   const origem = [
     i.pagina ? li("Página", link(i.pagina)) : "",
     ...Object.entries(i.utms).map(([k, v]) => li(escaparHtml(k), escaparHtml(v))),
