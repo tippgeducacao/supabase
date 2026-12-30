@@ -101,7 +101,7 @@ const NOME: Record<string, string> = {
   bounceRate: "rejeicao",
 };
 
-type Filtro = Record<string, unknown>;
+export type Filtro = Record<string, unknown>;
 
 /**
  * As páginas de entrada que viram o mesmo `slug` (espelho de `slugDaPagina`, _shared/mktAnalytics.ts): o último pedaço
@@ -112,21 +112,21 @@ export function regexDaPagina(site: string, slug: string): string {
   const pedaco = `(.*/)?${esc}(\\.[a-z0-9]+)?/*`;
   return site.split(".")[0] === slug ? `/*|${pedaco}` : pedaco;
 }
-const filtroCampo = (campo: string, valor: string): Filtro => ({
+export const filtroCampo = (campo: string, valor: string): Filtro => ({
   filter: { fieldName: campo, stringFilter: { matchType: "EXACT", value: valor } },
 });
 /**
  * Página por `fullPageUrl` (host + caminho + busca): o GA4 aceita 9 campos por consulta, contando os do filtro, e a das UTMs já
  * usa 5. Host e caminho num campo só cabem junto com o robô e a página sem lead.
  */
-const naUrl = (hosts: string | string[], caminho: string): Filtro => ({
+export const naUrl = (hosts: string | string[], caminho: string): Filtro => ({
   filter: { fieldName: "fullPageUrl", stringFilter: { matchType: "FULL_REGEXP", caseSensitive: false,
     value: `(${[hosts].flat().map((h) => h.replace(/\./g, "\\.")).join("|")})(${caminho})([?#].*)?` } },
 });
 /** Qualquer página do site. */
 const noHost = (...hosts: string[]) => naUrl(hosts, "(/.*)?");
-const todos = (...expressions: Filtro[]): Filtro => ({ andGroup: { expressions } });
-const algum = (...expressions: Filtro[]): Filtro => ({ orGroup: { expressions } });
+export const todos = (...expressions: Filtro[]): Filtro => ({ andGroup: { expressions } });
+export const algum = (...expressions: Filtro[]): Filtro => ({ orGroup: { expressions } });
 const nao = (f: Filtro): Filtro => ({ notExpression: f });
 const umDe = (campo: string, valores: string[]): Filtro => ({ filter: { fieldName: campo, inListFilter: { values: valores } } });
 
@@ -134,6 +134,8 @@ const doRobo = algum(
   umDe("screenResolution", ROBO.telas),
   todos(umDe("country", PAISES_DOS_CENTROS), umDe("screenResolution", ROBO.telasFingidas)),
 );
+/** Toda consulta de visita parte daqui: sem robô e sem a nossa visita de teste. */
+export const semRoboNemTeste = todos(nao(umDe("sessionManualSource", ORIGENS_DE_TESTE)), nao(doRobo));
 /** Tudo que aconteceu numa página sem lead, menos o próprio lead (webchat). */
 const emPaginaSemLead = todos(
   algum(...PAGINAS_SEM_LEAD.map((g) => naUrl(g.hosts, `/(${Object.keys(g.paginas).join("|")})(/.*)?`))),
@@ -199,8 +201,7 @@ export function montarRelatorios(p: PedidoGa4) {
   const ant = periodoAnterior(p);
   const dateRangesAnt = [{ startDate: ant.inicio, endDate: ant.fim }];
   const visitaValida = todos(
-    nao(umDe("sessionManualSource", ORIGENS_DE_TESTE)),
-    nao(doRobo),
+    semRoboNemTeste,
     // Escolhida no menu, a página sem lead mostra os números dela.
     ...(motivoSemLead(p.site, p.pagina ?? null) ? [] : [nao(emPaginaSemLead)]),
   );
@@ -400,7 +401,7 @@ export interface Guardado {
   gravar(chave: { inicio: string; site: string }, pontos: Map<string, LinhaGa4[]>): Promise<void>;
 }
 
-interface RelatorioGa4 {
+export interface RelatorioGa4 {
   dimensionHeaders?: { name: string }[];
   metricHeaders?: { name: string }[];
   /** Relatório sem dimensão (o total) vem sem dimensionValues. */

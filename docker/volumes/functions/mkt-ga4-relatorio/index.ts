@@ -4,6 +4,8 @@
 // e por página de entrada, e quem viu cada versão dos testes A/B (experience_impression). O lado
 // do CRM (lead confirmado, reunião, matrícula) vem da RPC mkt_analytics_crm, direto do front.
 //
+// Com `podcasts: true`: visualizações e cliques das páginas de podcast e dos patrocinadores (podcasts.ts).
+//
 // Quem pode chamar: colaborador logado com mkt_analytics_pode() (Marketing ou diretoria), a
 // mesma regra da RPC. Credencial: a chave da conta de serviço que já está no vault
 // ('google_datamanager_sa', gsc-claude@claudecode-512217, leitora da propriedade GA4).
@@ -15,6 +17,7 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { tokenDaContaDeServico } from "../_shared/googleContaServico.ts";
 import { consultarGa4, ESCOPO_GA4, validarPedido } from "./ga4.ts";
 import { guardadoNoBanco } from "./guardado.ts";
+import { consultarPodcasts } from "./podcasts.ts";
 
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -29,9 +32,12 @@ Deno.serve(async (req) => {
     return respostaAcessoNegado(e, corsHeaders);
   }
 
-  let pedido;
+  let pedido, dosPodcasts = false;
   try {
-    pedido = validarPedido(await req.json().catch(() => null));
+    const corpo = await req.json().catch(() => null);
+    pedido = validarPedido(corpo);
+    // Dashboard de Podcasts (30/12/2026): exposição dos podcasts e dos patrocinadores nos sites.
+    dosPodcasts = corpo?.podcasts === true;
   } catch (e) {
     return json({ erro: (e as Error).message }, 400);
   }
@@ -42,6 +48,7 @@ Deno.serve(async (req) => {
     if (error) throw error;
     if (typeof saTexto !== "string" || !saTexto) return json({ erro: "Sem a chave do Google no vault" }, 503);
     const token = await tokenDaContaDeServico(JSON.parse(saTexto), ESCOPO_GA4);
+    if (dosPodcasts) return json(await consultarPodcasts(token, pedido));
     return json(await consultarGa4(token, pedido, guardadoNoBanco(supabase)));
   } catch (e) {
     // O detalhe fica só no log: erro de JSON.parse da chave pode trazer um pedaço dela.
