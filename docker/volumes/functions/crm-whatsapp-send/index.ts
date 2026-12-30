@@ -14,6 +14,7 @@ import { anexoDoBotaoDeLink, type BotaoDeLink, interativoDoBotaoDeLink, lerBotao
 import { linhaDaMensagemReagida } from "./linhaDaReacao.ts";
 import { conferirLinhaAoVivo } from "./linhaAoVivo.ts";
 import { JANELA_MIDIA_MS, JANELA_MIDIA_TELA_MS, midiaComJanela, PRAZO_MIDIA_UAZAPI_MS } from "./midiaComJanela.ts";
+import { gravarMensagemDeSaida } from "./gravarMensagemDeSaida.ts";
 import { atualizarStatusWaConexao } from "../_shared/waConexaoStatus.ts";
 // `whatsapp-anexos` passa a privado (30/10/2026): todo link do nosso storage que a edge BAIXA
 // (media_id) ou REPASSA (link de reserva, cabeçalho de template, linha Web) é assinado antes
@@ -427,7 +428,7 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
       enviado_por_id: p.enviadoPorId ?? null,
       enviado_por_nome: p.enviadoPorNome ?? null,
     };
-    const { error: msgErr } = await admin.from("crm_whatsapp_messages").insert({
+    await gravarMensagemDeSaida(admin, {
       provider: conex.provider,
       wa_conexao_id: p.conexaoId,
       wa_account_id: null,
@@ -442,18 +443,16 @@ async function enviarViaConexao(midia: MidiaEnvio, admin: any, p: {
       status_entrega: result.ok ? "sent" : "failed",
       erro: result.ok ? null : { provider_response: result.raw },
       metadata: metadataSaida,
+    }, {
+      enviadaEm: nowIso,
+      rotulo: "insert (conexao)",
+      // O eco da própria linha gravou antes: só confirma a autoria. A mensagem já saiu, então falha
+      // de contexto não pode responder erro de envio e induzir quem chamou a repetir para o lead.
+      jaGravada: (erro) => confirmarAutoriaAposEco(admin, {
+        erro, aceito: result.ok, waMessageId: result.externalId,
+        conexaoId: p.conexaoId, metadata: metadataSaida,
+      }),
     });
-    if (msgErr) {
-      console.error("[crm-whatsapp-send] insert (conexao) erro:", msgErr.message);
-      // A mensagem já saiu: falha de contexto não pode responder erro de envio e
-      // induzir o atendente/dispatcher a repetir a mensagem para o lead.
-      try {
-        await confirmarAutoriaAposEco(admin, {
-          erro: msgErr, aceito: result.ok, waMessageId: result.externalId,
-          conexaoId: p.conexaoId, metadata: metadataSaida,
-        });
-      } catch { console.error("[crm-whatsapp-send] autoria do eco não sincronizada"); }
-    }
 
     if (!result.ok) {
       // 422 (NUNCA 502/504): o Cloudflare na frente da api. substitui 502/504 da
@@ -1394,7 +1393,7 @@ Deno.serve(async (req) => {
         : [];
 
     // Persiste mensagem no CRM
-    const { error: msgErr } = await admin.from("crm_whatsapp_messages").insert({
+    await gravarMensagemDeSaida(admin, {
       wa_account_id: accountId,
       lead_id: lead_id ?? null,
       oportunidade_id: oportunidade_id ?? null,
@@ -1416,8 +1415,7 @@ Deno.serve(async (req) => {
         ...(sac_v2_automacao_id ? { sac_v2_automacao_id: String(sac_v2_automacao_id) } : {}),
         ...(enviadoPorId ? { enviado_por_id: enviadoPorId, enviado_por_nome: enviadoPorNome } : {}),
       },
-    });
-    if (msgErr) console.error("[crm-whatsapp-send] insert erro:", msgErr.message);
+    }, { enviadaEm: nowIso, rotulo: "insert" });
 
     // Semeia o histórico do agente com o template enviado (role=assistant) — contexto da IA.
     // SEMPRE que o envio à Meta deu OK: usa o texto real quando temos o corpo (custom/cache/
