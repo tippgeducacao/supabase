@@ -32,6 +32,7 @@ import { lerEtapa } from './etapa.ts';
 import { FRASE_AGENDA_V1, FRASE_AGENDA_V2, INSTRUCAO_BASE_FORA_V2, INSTRUCAO_CONDICAO_V2, INSTRUCAO_TEMPO_V2 } from './regrasV2.ts';
 import { chaveDeEnsaioLigada } from './respostaAutomatica.ts';
 import { CHAVE_ESTUDANTE_PAUSA, retornoDaFormatura } from './estudanteForaDoPrazo.ts';
+import { agendarRetornoDaOutraPos, CHAVE_OUTRA_POS_RETORNO, encerrarOutraPosFechada, INSTRUCAO_PERGUNTA_DO_FIM, passoDaOutraPos, PERGUNTA_FIM_DA_OUTRA_POS } from './outraPosEmAndamento.ts';
 import { CHAVE_HORARIOS_DO_MESMO_DIA } from './followupToques.ts';
 import { carregarFusoDoLead, fatoDoFusoNaAgenda, horaDeLaNaLinha, type FusoDoLead } from './fusoDoLead.ts';
 import { conferirHorarioDaFerramenta } from './travasDeterministicas.ts';
@@ -1059,6 +1060,29 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
   }
 }
 
+/**
+ * Outra pós em andamento (outraPosEmAndamento.ts, chave outra_pos_retorno): pergunta quando termina, agenda o retorno ou encerra.
+ * null = segue pela linha de antes: chave desligada, chat do site, teste, reunião marcada, a vez do argumento ou falha ao gravar.
+ */
+async function passoComRetorno(supabase: any, input: any, tipo: string, vezes: number, ctx: CtxConversa): Promise<Record<string, unknown> | null> {
+  if (ctx.canal === 'webchat' || ctx.modoTeste || !await chaveDeEnsaioLigada(supabase, CHAVE_OUTRA_POS_RETORNO, ctx.telefone)) return null;
+  try {
+    const p = passoDaOutraPos({ tipo, vezesCursando: vezes, termino: input?.termino_outra_pos, historico: ctx.historicoConversa ?? [] });
+    if (!p || p.passo === 'argumento' || (await carregarFicha(supabase, ctx))?.entrada.agendado === true) return null;
+    if (p.passo === 'pergunta') return { resposta_objecao: comNomeDoLead(PERGUNTA_FIM_DA_OUTRA_POS, ctx.nome), instrucao: INSTRUCAO_PERGUNTA_DO_FIM };
+    if (p.passo === 'retorno') return await agendarRetornoDaOutraPos(supabase, { telefone: ctx.telefone, dias: p.dias, semData: p.semData });
+    const linha = await objecaoPorTipo(supabase, input, tipo, ctx, tipo);
+    const fala = String(linha?.resposta_objecao ?? '').trim();
+    if (!fala) return null;
+    const fim = await encerrarOutraPosFechada(supabase, { telefone: ctx.telefone, fala,
+      desligarFollowup: () => atualizarLead(supabase, ctx.remotejid, { followup_ativado: false, followup_desligado_motivo: 'fechou_em_outra_pos' }) });
+    return { ...linha, ...fim };
+  } catch (e) {
+    console.error('[crm-agente-sdr] outra pós em andamento:', (e as Error)?.message ?? e);
+    return null;
+  }
+}
+
 async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ctx?: CtxConversa) {
   try {
     // "Outra pós" (09/12/2026, objecoesPorTipo.ts): a situação vem lida pela IA e escolhe a linha. Quem cursa outra
@@ -1084,6 +1108,8 @@ async function consultaObjecoes(supabase: any, input: any, toolUseId: string, ct
             return nova;
           });
         } catch (e) { console.error('[crm-agente-sdr] jornada (outra pós):', (e as Error)?.message ?? e); }
+        const passo = await passoComRetorno(supabase, input, tipoLido, vezes, ctx);
+        if (passo) return { ...passo, situacao: tipoLido, id: toolUseId };
         const outraPos = await objecaoPorTipo(supabase, input, tipoLido, ctx, chaveDaOutraPos(tipoLido, vezes));
         if (outraPos) return { ...outraPos, situacao: tipoLido, id: toolUseId };
       }

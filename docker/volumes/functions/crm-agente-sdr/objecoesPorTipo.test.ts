@@ -118,6 +118,8 @@ describe('outra pós: a linha de cada situação e o fecho', () => {
   it('cursando: rotina na 1ª vez, despedida depois; as outras duas são a própria chave', () => {
     expect(chaveDaOutraPos('outra_pos_cursando', 1)).toBe('objecao_rotina_estudo');
     expect(chaveDaOutraPos('outra_pos_cursando', 2)).toBe('outra_pos_fechou_em_outra');
+    // Chave outra_pos_retorno desligada: "só depois de terminar" vale como cursando.
+    expect(chaveDaOutraPos('outra_pos_depois_de_terminar', 1)).toBe('objecao_rotina_estudo');
     expect(chaveDaOutraPos('outra_pos_fechou_em_outra', 1)).toBe('outra_pos_fechou_em_outra');
     expect(chaveDaOutraPos('outra_pos_ja_concluiu', 3)).toBe('outra_pos_ja_concluiu');
     expect(ehOutraPos('objecao_duvida')).toBe(false);

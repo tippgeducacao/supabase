@@ -202,6 +202,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "objecao_desconfianca",
             "objecao_duvida",
             "outra_pos_cursando",
+            "outra_pos_depois_de_terminar",
             "outra_pos_fechou_em_outra",
             "outra_pos_ja_concluiu",
             "pergunta_condicao",
@@ -212,11 +213,15 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "pergunta_instituicao"
           ],
           "type": "string",
-          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
+          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_depois_de_terminar' (cursa outra e só faria a nossa depois de terminar, ou respondeu quando termina), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
         },
         "mensagem_lead": {
           "type": "string",
           "description": "A mensagem EXATA e completa do lead, do jeito que ele escreveu, sem reformular. É essa frase que busca a melhor resposta no RAG por similaridade de significado — então mande o texto cru. Ex: 'não tenho tempo agora', 'quanto custa essa pós?', 'prefiro por whatsapp', 'vou ver com minha esposa', 'nunca ouvi falar de vocês'."
+        },
+        "termino_outra_pos": {
+          "type": "string",
+          "description": "Quando ele termina a outra pós, só se ele disse: MM/AAAA (só o ano = 12/AAAA; meio do ano = 06/AAAA). nao_sabe se ele disse que não sabe."
         },
         "curso_consulta": {
           "type": "string",
@@ -383,6 +388,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "objecao_desconfianca",
             "objecao_duvida",
             "outra_pos_cursando",
+            "outra_pos_depois_de_terminar",
             "outra_pos_fechou_em_outra",
             "outra_pos_ja_concluiu",
             "pergunta_condicao",
@@ -393,11 +399,15 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "pergunta_instituicao"
           ],
           "type": "string",
-          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
+          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_depois_de_terminar' (cursa outra e só faria a nossa depois de terminar, ou respondeu quando termina), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
         },
         "mensagem_lead": {
           "type": "string",
           "description": "A mensagem EXATA e completa do lead, do jeito que ele escreveu, sem reformular. É essa frase que busca a melhor resposta no RAG por similaridade de significado — então mande o texto cru. Ex: 'não tenho tempo agora', 'quanto custa essa pós?', 'prefiro por whatsapp', 'vou ver com minha esposa', 'nunca ouvi falar de vocês'."
+        },
+        "termino_outra_pos": {
+          "type": "string",
+          "description": "Quando ele termina a outra pós, só se ele disse: MM/AAAA (só o ano = 12/AAAA; meio do ano = 06/AAAA). nao_sabe se ele disse que não sabe."
         },
         "curso_consulta": {
           "type": "string",
@@ -817,6 +827,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "objecao_desconfianca",
             "objecao_duvida",
             "outra_pos_cursando",
+            "outra_pos_depois_de_terminar",
             "outra_pos_fechou_em_outra",
             "outra_pos_ja_concluiu",
             "pergunta_condicao",
@@ -827,11 +838,15 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "pergunta_instituicao"
           ],
           "type": "string",
-          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
+          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_depois_de_terminar' (cursa outra e só faria a nossa depois de terminar, ou respondeu quando termina), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
         },
         "mensagem_lead": {
           "type": "string",
           "description": "A mensagem EXATA e completa do lead, do jeito que ele escreveu, sem reformular. É essa frase que busca a melhor resposta no RAG por similaridade de significado — então mande o texto cru. Ex: 'não tenho tempo agora', 'quanto custa essa pós?', 'prefiro por whatsapp', 'vou ver com minha esposa', 'nunca ouvi falar de vocês'."
+        },
+        "termino_outra_pos": {
+          "type": "string",
+          "description": "Quando ele termina a outra pós, só se ele disse: MM/AAAA (só o ano = 12/AAAA; meio do ano = 06/AAAA). nao_sabe se ele disse que não sabe."
         },
         "curso_consulta": {
           "type": "string",
@@ -1272,6 +1287,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "objecao_desconfianca",
             "objecao_duvida",
             "outra_pos_cursando",
+            "outra_pos_depois_de_terminar",
             "outra_pos_fechou_em_outra",
             "outra_pos_ja_concluiu",
             "pergunta_condicao",
@@ -1282,11 +1298,15 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "pergunta_instituicao"
           ],
           "type": "string",
-          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
+          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_depois_de_terminar' (cursa outra e só faria a nossa depois de terminar, ou respondeu quando termina), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
         },
         "mensagem_lead": {
           "type": "string",
           "description": "A mensagem EXATA e completa do lead, do jeito que ele escreveu, sem reformular. É essa frase que busca a melhor resposta no RAG por similaridade de significado — então mande o texto cru. Ex: 'não tenho tempo agora', 'quanto custa essa pós?', 'prefiro por whatsapp', 'vou ver com minha esposa', 'nunca ouvi falar de vocês'."
+        },
+        "termino_outra_pos": {
+          "type": "string",
+          "description": "Quando ele termina a outra pós, só se ele disse: MM/AAAA (só o ano = 12/AAAA; meio do ano = 06/AAAA). nao_sabe se ele disse que não sabe."
         },
         "curso_consulta": {
           "type": "string",
@@ -1495,6 +1515,7 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "objecao_desconfianca",
             "objecao_duvida",
             "outra_pos_cursando",
+            "outra_pos_depois_de_terminar",
             "outra_pos_fechou_em_outra",
             "outra_pos_ja_concluiu",
             "pergunta_condicao",
@@ -1505,11 +1526,15 @@ export const FERRAMENTAS: Record<string, ToolLuna> = {
             "pergunta_instituicao"
           ],
           "type": "string",
-          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
+          "description": "Classifique a fala do lead. ⚠️ ESTA CLASSIFICAÇÃO FILTRA A BUSCA: a quebra devolvida vem do grupo que você escolher, então rótulo errado devolve resposta de outro assunto. Opções: 'objecao_tempo' (sem tempo/ocupado/correria), 'objecao_canal' (prefere whatsapp/não quer reunião), 'pergunta_preco' (rótulo legado; pergunta de valor integral vai em envia_informacoes), 'objecao_financeira' (o lead diz que NÃO CONSEGUE PAGAR: 'não tenho condições', 'essa parcela eu não consigo assumir', 'tô desempregado/entre empregos', 'fora do meu orçamento' — é dor de dinheiro, NÃO é pergunta de preço, e mandar o valor cheio aqui piora), 'objecao_adiamento' (adiamento com objeção explícita a tratar; simples pedido de tempo não chama esta ferramenta), 'adiamento_com_prazo' (adiou e já disse quando: semana que vem, depois de fevereiro, ano que vem), 'adiamento_motivo_pessoal' (adiou por problema pessoal: saúde, gravidez, luto, enchente, aperto), 'objecao_desconfianca' (é golpe?/nunca ouvi falar/é confiável?), 'objecao_duvida' (vale a pena?/será que faço), 'outra_pos_cursando' (está cursando outra pós agora), 'outra_pos_depois_de_terminar' (cursa outra e só faria a nossa depois de terminar, ou respondeu quando termina), 'outra_pos_fechou_em_outra' (fechou ou vai começar esta mesma pós em outra instituição), 'outra_pos_ja_concluiu' (já concluiu uma pós), 'pergunta_condicao' (tem desconto/bolsa/promoção/condição), 'pergunta_reajuste' (pergunta do reajuste: se o preço vai subir, quando reajusta, até quando vale o valor de 2026), 'pergunta_matricula_na_reuniao' (pergunta se a reunião já é para fechar, se é para fazer a matrícula, se é obrigado a se matricular), 'objecao_terceiro' (vou ver com esposa/marido/sócio/chefe/família), 'pergunta_modalidade' (rótulo legado; consulte modalidade em consulta_pos_disponiveis), 'pergunta_instituicao' (quem é a PPG/de onde são/é reconhecida)."
         },
         "mensagem_lead": {
           "type": "string",
           "description": "A mensagem EXATA e completa do lead, do jeito que ele escreveu, sem reformular. É essa frase que busca a melhor resposta no RAG por similaridade de significado — então mande o texto cru. Ex: 'não tenho tempo agora', 'quanto custa essa pós?', 'prefiro por whatsapp', 'vou ver com minha esposa', 'nunca ouvi falar de vocês'."
+        },
+        "termino_outra_pos": {
+          "type": "string",
+          "description": "Quando ele termina a outra pós, só se ele disse: MM/AAAA (só o ano = 12/AAAA; meio do ano = 06/AAAA). nao_sabe se ele disse que não sabe."
         },
         "curso_consulta": {
           "type": "string",

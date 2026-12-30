@@ -8,6 +8,8 @@
 // Desde 14/09/2026, o texto dos encerramentos conhecidos também é compartilhado:
 // o preâmbulo da tool é interno, nunca uma despedida (incidente Adriana).
 
+import { DESPEDIDA_RETORNO_COM_DATA, DESPEDIDA_RETORNO_SEM_DATA, TIPO_OUTRA_POS_FECHADA } from './outraPosEmAndamento.ts';
+
 /** Sinal de que uma tool de encerramento rodou nesta rodada. */
 export type Encerramento = { tool: string; input: Record<string, unknown> };
 
@@ -152,6 +154,9 @@ function respostaV1DoEncerramento(e: Encerramento | null,
     return 'como a pós é lato sensu e exige graduação concluída pra matrícula, não vou marcar a reunião agora. '
       + 'deixo anotado pra te procurar quando estiver mais perto de se formar. bons estudos.';
   }
+  // Outra pós (outraPosEmAndamento.ts, 30/12/2026): quem volta quando terminar e quem fechou em outra (a fala da tabela).
+  if (e?.tool === 'agendar_retorno' && e.input.tipo === 'outra_pos') return e.input.sem_data === true ? DESPEDIDA_RETORNO_SEM_DATA : DESPEDIDA_RETORNO_COM_DATA;
+  if (e?.tool === 'pausa_ia' && e.input.tipo === TIPO_OUTRA_POS_FECHADA) return String(e.input.despedida ?? '').trim() || null;
   return despedidaDe(e);
 }
 

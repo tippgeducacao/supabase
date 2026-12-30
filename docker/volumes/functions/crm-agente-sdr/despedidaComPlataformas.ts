@@ -19,6 +19,7 @@
 // Chave de ensaio `despedida_com_plataformas` (crm_agente_sdr_config): nasce desligada, com lista de telefones.
 
 import { ehDespedidaDeVerdade, motivoDoEncerramento, type Encerramento } from './encerramento.ts';
+import { TIPO_OUTRA_POS_FECHADA } from './outraPosEmAndamento.ts';
 
 export const CHAVE_DESPEDIDA_COM_PLATAFORMAS = 'despedida_com_plataformas';
 
@@ -44,7 +45,9 @@ export function jaMandouAsPlataformas(texto: string | null | undefined): boolean
 /** A conversa acabou sem reunião e ninguém do time assume: despedida reconhecida ou estudante fora do prazo. */
 export function levaAsPlataformas(e: Encerramento | null): boolean {
   if (!e) return false;
-  if (e.tool === 'agendar_retorno') return e.input?.tipo === 'formatura';
+  // 30/12/2026: quem volta quando terminar a outra pós, e quem fechou em outra, também vai embora sem reunião.
+  if (e.tool === 'agendar_retorno') return e.input?.tipo === 'formatura' || e.input?.tipo === 'outra_pos';
+  if (e.tool === 'pausa_ia' && e.input?.tipo === TIPO_OUTRA_POS_FECHADA) return true;
   return ehDespedidaDeVerdade(e);
 }
 

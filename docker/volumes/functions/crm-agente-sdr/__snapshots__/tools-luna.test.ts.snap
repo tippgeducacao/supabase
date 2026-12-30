@@ -45,6 +45,9 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "mensagem_lead": {
             "type": "string",
           },
+          "termino_outra_pos": {
+            "type": "string",
+          },
           "tipo_objecao": {
             "enum": [
               "objecao_tempo",
@@ -57,6 +60,7 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
               "objecao_desconfianca",
               "objecao_duvida",
               "outra_pos_cursando",
+              "outra_pos_depois_de_terminar",
               "outra_pos_fechou_em_outra",
               "outra_pos_ja_concluiu",
               "pergunta_condicao",
@@ -441,6 +445,9 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "mensagem_lead": {
             "type": "string",
           },
+          "termino_outra_pos": {
+            "type": "string",
+          },
           "tipo_objecao": {
             "enum": [
               "objecao_tempo",
@@ -453,6 +460,7 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
               "objecao_desconfianca",
               "objecao_duvida",
               "outra_pos_cursando",
+              "outra_pos_depois_de_terminar",
               "outra_pos_fechou_em_outra",
               "outra_pos_ja_concluiu",
               "pergunta_condicao",
@@ -602,6 +610,9 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "mensagem_lead": {
             "type": "string",
           },
+          "termino_outra_pos": {
+            "type": "string",
+          },
           "tipo_objecao": {
             "enum": [
               "objecao_tempo",
@@ -614,6 +625,7 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
               "objecao_desconfianca",
               "objecao_duvida",
               "outra_pos_cursando",
+              "outra_pos_depois_de_terminar",
               "outra_pos_fechou_em_outra",
               "outra_pos_ja_concluiu",
               "pergunta_condicao",
@@ -984,6 +996,9 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "mensagem_lead": {
             "type": "string",
           },
+          "termino_outra_pos": {
+            "type": "string",
+          },
           "tipo_objecao": {
             "enum": [
               "objecao_tempo",
@@ -996,6 +1011,7 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
               "objecao_desconfianca",
               "objecao_duvida",
               "outra_pos_cursando",
+              "outra_pos_depois_de_terminar",
               "outra_pos_fechou_em_outra",
               "outra_pos_ja_concluiu",
               "pergunta_condicao",
@@ -1427,6 +1443,9 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
           "mensagem_lead": {
             "type": "string",
           },
+          "termino_outra_pos": {
+            "type": "string",
+          },
           "tipo_objecao": {
             "enum": [
               "objecao_tempo",
@@ -1439,6 +1458,7 @@ exports[`ferramentas da Luna: contrato com o código > nome, parâmetros, tipos,
               "objecao_desconfianca",
               "objecao_duvida",
               "outra_pos_cursando",
+              "outra_pos_depois_de_terminar",
               "outra_pos_fechou_em_outra",
               "outra_pos_ja_concluiu",
               "pergunta_condicao",

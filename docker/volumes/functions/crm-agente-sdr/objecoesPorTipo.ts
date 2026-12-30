@@ -44,14 +44,16 @@ export const PERGUNTAS_COM_LINHA_PROPRIA: Record<string, string> = { [TIPO_PERGU
  * fala: em 48h a linha de dúvida ("vou ser sincero: o quanto vale depende…") saiu 26 vezes, as 26 para quem tinha
  * dito que já faz, já fez ou já fechou outra pós ("já assinei com outra instituição").
  */
-export const TIPOS_OUTRA_POS = ['outra_pos_cursando', 'outra_pos_fechou_em_outra', 'outra_pos_ja_concluiu'] as const;
+export const TIPOS_OUTRA_POS = ['outra_pos_cursando', 'outra_pos_depois_de_terminar', 'outra_pos_fechou_em_outra', 'outra_pos_ja_concluiu'] as const;
 export const ehOutraPos = (tipo: string) => (TIPOS_OUTRA_POS as readonly string[]).includes(tipo);
 
 /**
  * A linha de cada situação. Cursando: uma tentativa com o argumento da rotina; se ele já ouviu e recusou, despedida.
  * Fechou a mesma pós em outro lugar: despedida, sem argumento. Já concluiu uma pós: pergunta se busca outra área.
+ * Com a chave `outra_pos_retorno`, quem decide antes é outraPosEmAndamento.ts; aqui, "só depois de terminar" vale como cursando.
  */
 export function chaveDaOutraPos(tipo: string, vezesCursando: number): string {
+  if (tipo === 'outra_pos_depois_de_terminar') return chaveDaOutraPos('outra_pos_cursando', vezesCursando);
   if (tipo === 'outra_pos_cursando') return vezesCursando > 1 ? 'outra_pos_fechou_em_outra' : 'objecao_rotina_estudo';
   return tipo;
 }
