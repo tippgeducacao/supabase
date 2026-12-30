@@ -5,6 +5,7 @@
 // e fazemos follow-ups (a cada 3 dias, máx 3 tentativas) enquanto a fase não muda.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { resolverCampoProfessor } from "../_shared/pedProfessorCampos.ts";
+import { nomeDaPosParaProfessor } from "../_shared/nomeDaPos.ts";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 
 const corsHeaders = {
@@ -66,7 +67,8 @@ function buildVar(name: string, ctx: { professor: any; modulo: any; pos: any; co
   switch (name) {
     case "nome_professor": return firstName(ctx.professor?.nome);
     case "instituicao": return ctx.pos?.instituicao ?? "PPGVET Educação";
-    case "pos_graduacao": return ctx.pos?.nome ?? "";
+    // sem "MBA em" e sem o código da edição (30/12/2026): a mesma regra da régua (ped_pos_nome_para_professor)
+    case "pos_graduacao": return nomeDaPosParaProfessor(ctx.pos?.nome);
     case "modulo": return moduloLabel;
     case "data_gravacao": return formatDatePtBR(ctx.convite?.data_gravacao ?? ctx.modulo?.data_agendada ?? null);
     case "valor": return ctx.convite?.valor != null ? Number(ctx.convite.valor).toFixed(2).replace(".", ",") : "";
@@ -135,6 +137,27 @@ Deno.serve(async (req) => {
         const { data: professor } = await supabase.from("ped_professores").select("*").eq("id", convite.professor_atual_id).maybeSingle();
         if (!professor) throw new Error("professor não encontrado");
         const { data: pos } = await supabase.from("ped_pos_graduacoes").select("id,nome,instituicao,link_sala_meet").eq("id", modulo.pos_graduacao_id).maybeSingle();
+
+        // Convite que não deve sair (30/12/2026): pós arquivada, módulo gravado, usa a gravação de outro
+        // curso ou "É a mesma gravação?" sem resposta na planilha. Os botões da Fila já recusam antes de
+        // chamar aqui (e mudam o status antes), então a conferência é só do cron: no clique, uma falha
+        // desta consulta deixaria o card em "Convite enviado" sem nada ter saído.
+        if (!onlyConviteId && convite.status === "fase1_convite_enviado") {
+          const { data: travas, error: tErr } = await supabase.rpc("_ped_gravacao_convite_travas", { p_convite_id: convite.id });
+          const trava = (travas ?? []).find((t: any) => t.bloqueia);
+          if (tErr || trava) {
+            if (tErr) console.error("dispatch-gravacao-convite: travas", convite.id, tErr.message);
+            detail.skipped = tErr ? "trava_indisponivel" : "convite_travado";
+            if (trava) {
+              detail.motivo = trava.motivo;
+              // o lote pega os 50 mais antigos: sem empurrar, 50 travados prenderiam a fila para sempre
+              await supabase.from("ped_convites_gravacao")
+                .update({ proxima_acao_em: new Date(Date.now() + 24 * 3600 * 1000).toISOString() })
+                .eq("id", convite.id).eq("status", "fase1_convite_enviado");
+            }
+            details.push(detail); continue;
+          }
+        }
 
         const cadencia = STATUS_TO_CADENCIA[convite.status];
         // .limit(1): se duas versões ficarem com a mesma cadência (aprovadas juntas), o .maybeSingle()
