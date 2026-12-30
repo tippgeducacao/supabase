@@ -43,7 +43,9 @@ const SITE_DA_LIGACAO: Record<Ligacao["tipo"], string[]> = {
 // e a tag do evento (padrão das fichas "Feira Nordeste | Pós | …" e "Simpósio Brasil | Pós | …", 2026). Evento de outro
 // tipo (RH, como o PPGVET Day; parceiros) fica com o time.
 const TEMPLATE_DO_MODELO: Partial<Record<Ligacao["tipo"], string>> = { aula: "aula_inscricao_confirmada_utility", trilha: "prova_08_doc", curso: "prova_07" };
-const FUNIL_DO_MODELO: Partial<Record<Ligacao["tipo"], string>> = { aula: "1.2 LEAD AULA", trilha: "1.8 EBOOK", curso: "1.2 LEAD AULA" };
+// Pelo id: o nome e o número do funil mudam (reorganização de 29/12/2026).
+const FUNIL_LEAD_AULA = "a2c3c1cb-6a8d-47ce-9f76-ee024f7b5a8a", FUNIL_EBOOK = "a6a56dfa-6f8a-4e18-8eb7-0e12ce726b0f";
+const FUNIL_DO_MODELO: Partial<Record<Ligacao["tipo"], string>> = { aula: FUNIL_LEAD_AULA, trilha: FUNIL_EBOOK, curso: FUNIL_LEAD_AULA };
 const DOMINIO_TRILHAS = "https://trilhas.ppgvet.com.br";
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -233,10 +235,9 @@ async function modeloDa(admin: Db, l: Ligacao, posDaTrilha: string | null) {
   }
   // Card no funil da casa: a NR 01 e o guia do Fórum (B2B) usam o mesmo template, mas outro funil.
   const funil = FUNIL_DO_MODELO[l.tipo];
-  const { data: f } = funil ? await admin.from("crm_funis").select("id").eq("nome", funil).maybeSingle() : { data: null };
   return candidatas.find((c) => {
     const config = (c.config ?? {}) as Json;
-    return modeloServe(l.tipo, config) && (!funil || (f && doTipo(config, "criar_oportunidade")[0]?.funilId === f.id));
+    return modeloServe(l.tipo, config) && (!funil || doTipo(config, "criar_oportunidade")[0]?.funilId === funil);
   }) ?? null;
 }
 
