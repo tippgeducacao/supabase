@@ -10,6 +10,8 @@
 /** Somam entre pedaços do período. */
 export const METRICAS_SOMAVEIS = [
   "views", "likes", "comments", "shares", "saves", "replies", "reposts", "total_interactions", "profile_links_taps",
+  // Visitas ao perfil. Nunca somar o `profile_views` do ig_profile_metrics_daily: cada linha lá já é o total de 30 dias (30/12/2026).
+  "profile_views",
 ] as const;
 /** Contam pessoa única: só valem com o período inteiro numa consulta (até 30 dias). */
 export const METRICAS_UNICAS = ["reach", "accounts_engaged"] as const;
@@ -64,6 +66,16 @@ export function somarQuebras(listas: { chave: string; valor: number }[][]): Reco
 export function somar(alvo: Record<string, number>, mais: Record<string, number>) {
   for (const [k, v] of Object.entries(mais)) alvo[k] = (alvo[k] ?? 0) + v;
   return alvo;
+}
+
+/**
+ * Soma os pedaços do período. Métrica que faltou em algum pedaço (a Meta recusou ou falhou) sai do total: a tela mostra "—" em vez
+ * de um número menor que o real sem aviso.
+ */
+export function somarPedacos(parciais: Record<string, number>[]): Record<string, number> {
+  const total = parciais.reduce<Record<string, number>>((t, p) => somar(t, p), {});
+  for (const k of Object.keys(total)) if (parciais.some((p) => !(k in p))) delete total[k];
+  return total;
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;

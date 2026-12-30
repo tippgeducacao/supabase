@@ -8,7 +8,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { exigirAcesso, respostaAcessoNegado } from "../_shared/acesso.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import {
-  erroDoPedido, lerMetricas, lerQuebra, METRICAS_SOMAVEIS, METRICAS_UNICAS, pedacosDoPeriodo, somar, somarQuebras, type Pedaco,
+  erroDoPedido, lerMetricas, lerQuebra, METRICAS_SOMAVEIS, METRICAS_UNICAS, pedacosDoPeriodo, somarPedacos, somarQuebras, type Pedaco,
 } from "./insights.ts";
 
 const META_API = "https://graph.facebook.com/v21.0";
@@ -73,10 +73,7 @@ Deno.serve(async (req) => {
       const tk = c.access_token as string;
       const u = c.ig_user_id as string;
 
-      const totais: Record<string, number> = {};
-      for (const parcial of await Promise.all(pedacos.map((p) => metricasDoPedaco(u, tk, METRICAS_SOMAVEIS, p, erros)))) {
-        somar(totais, parcial);
-      }
+      const totais = somarPedacos(await Promise.all(pedacos.map((p) => metricasDoPedaco(u, tk, METRICAS_SOMAVEIS, p, erros))));
       // Pessoa única não soma entre pedaços: só com o período numa consulta só.
       const unicas = umPedaco ? await metricasDoPedaco(u, tk, METRICAS_UNICAS, pedacos[0], erros) : {};
       const p0 = pedacos[0];

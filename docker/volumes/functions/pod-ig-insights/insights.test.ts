@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { erroDoPedido, lerMetricas, lerQuebra, pedacosDoPeriodo, somar, somarQuebras } from "./insights";
+import { erroDoPedido, lerMetricas, lerQuebra, METRICAS_SOMAVEIS, pedacosDoPeriodo, somar, somarPedacos, somarQuebras } from "./insights";
 
 describe("pod-ig-insights", () => {
   it("30 dias cabem num pedaço; 31 viram dois, sem buraco nem sobreposição", () => {
@@ -34,6 +34,9 @@ describe("pod-ig-insights", () => {
 
   it("soma os pedaços", () => {
     expect(somar({ views: 1 }, { views: 2, likes: 1 })).toEqual({ views: 3, likes: 1 });
+    // Pedaço que falhou tira a métrica do total: "—", nunca um número menor sem aviso.
+    expect(somarPedacos([{ views: 1, likes: 1 }, { views: 2 }])).toEqual({ views: 3 });
+    expect(METRICAS_SOMAVEIS).toContain('profile_views');
   });
 
   it("valida o pedido", () => {
