@@ -5,12 +5,15 @@
 // deno-lint-ignore no-explicit-any -- cliente do Supabase
 type Banco = { from: (tabela: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** Endereço público: o `SUPABASE_URL` do servidor é interno (kong) e sairia quebrado na conversa da equipe. */
+const BUCKET = 'https://api.ppgeducacao.site/storage/v1/object/public/ementas';
+
 /** "PÓS | MEDICINA FELINA", "Pós-Graduação em Medicina Felina" → "medicina felina". */
 const chave = (nome: string) => nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/^\s*(?:pos|mba)\s*\|\s*/, '').replace(/^pos-graduacao em\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 export async function ementaDoSite(
-  banco: Banco, urlBase: string, curso: { id?: string | null; nome?: string | null },
+  banco: Banco, curso: { id?: string | null; nome?: string | null },
 ): Promise<{ url: string; nome_arquivo: string } | null> {
   if (!curso.id || !curso.nome) return null;
   const { data: cadastro } = await banco.from('crm_cadencia_pos_materiais').select('curso_ids, ementa_slug');
@@ -27,7 +30,7 @@ export async function ementaDoSite(
   if (!pdf?.caminho) return null;
   const nome = curso.nome.replace(/^\s*(?:p[oó]s|mba)\s*\|\s*/i, '').trim();
   return {
-    url: `${urlBase}/storage/v1/object/public/ementas/${pdf.caminho}`,
+    url: `${BUCKET}/${pdf.caminho}`,
     nome_arquivo: `Ementa ${nome === nome.toUpperCase() ? titulo(nome) : nome}.pdf`,
   };
 }

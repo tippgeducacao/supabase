@@ -18,12 +18,12 @@ const banco = {
     return q;
   },
 };
-const ementa = (id: string, nome: string) => ementaDoSite(banco, 'https://x', { id, nome });
+const ementa = (id: string, nome: string) => ementaDoSite(banco, { id, nome });
 
 describe('ementa do site no lugar do PDF comercial', () => {
   it('acha pelo cadastro e, fora dele, pelo nome da pós', async () => {
     expect(await ementa('sa', 'PÓS | SANIDADE AVÍCOLA')).toEqual({
-      url: 'https://x/storage/v1/object/public/ementas/sanidade-avicola.pdf', nome_arquivo: 'Ementa Sanidade Avícola.pdf',
+      url: 'https://api.ppgeducacao.site/storage/v1/object/public/ementas/sanidade-avicola.pdf', nome_arquivo: 'Ementa Sanidade Avícola.pdf',
     });
     expect((await ementa('mf', 'MEDICINA FELINA'))?.url).toContain('medicina-felina.pdf');
   });

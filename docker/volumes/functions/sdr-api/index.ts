@@ -483,7 +483,7 @@ async function handleEnviaInformacoes(_sdrId: string, body: any): Promise<Respon
 
   if (querCronograma && body?.material === 'ementa') {
     try {
-      info.cronograma = (await ementaDoSite(supabase, SUPABASE_URL, info.curso ?? {})) ?? info.cronograma
+      info.cronograma = (await ementaDoSite(supabase, info.curso ?? {})) ?? info.cronograma
     } catch (e) {
       console.error('[sdr-api] ementa do site (segue com o PDF comercial):', e instanceof Error ? e.message : String(e))
     }
