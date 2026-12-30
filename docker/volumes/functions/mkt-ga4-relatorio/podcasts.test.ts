@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chaveDoLink, montarResposta, patrocinadoresDaPagina, PATROCINADOR_NO_LINKTREE_DESDE, PODCASTS, relatoriosDosPodcasts, temCarrossel } from './podcasts';
-import { lugaresDoPodcast, patrocinadoresNosSites } from '../../../src/components/metricas-marketing/podcasts/nosSites';
+import { chaveDoLink, montarResposta, patrocinadoresDaPagina, PODCASTS, relatoriosDosPodcasts } from './podcasts';
+import { cliquesPorPatrocinador, visualizacoesNosSites } from '../../../src/components/metricas-marketing/podcasts/nosSites';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
@@ -27,11 +27,9 @@ describe('podcasts nos sites', () => {
     expect(patrocinadoresDaPagina(html)).toEqual([{ chave: 'elanco.com', nome: 'Elanco' }, { chave: 'x.com.br', nome: 'A & B' }]);
   });
 
-  it('consultas: sem robô, no máximo 9 campos, e o Linktree com patrocinador só desde o carrossel', () => {
-    const antes = relatoriosDosPodcasts({ inicio: '2026-10-01', fim: '2026-12-29' });
-    expect(antes).toHaveLength(3);
+  it('consultas: sem robô e no máximo 9 campos', () => {
     const depois = relatoriosDosPodcasts({ inicio: '2026-12-01', fim: '2027-01-15' });
-    expect(depois[3].dateRanges).toEqual([{ startDate: PATROCINADOR_NO_LINKTREE_DESDE, endDate: '2027-01-15' }]);
+    expect(depois).toHaveLength(3);
     for (const q of depois) {
       const f = JSON.stringify(q.dimensionFilter);
       expect(f).toContain('2000x2000');
@@ -45,26 +43,24 @@ describe('podcasts nos sites', () => {
       vistas([['site.ppgvet.com.br', '/oaviario', 60, 39], ['links.ppgvet.com.br', '/oaviario', 32, 29], ['links.ppgvet.com.br', '/podcasts', 160, 148], ['escoladeespecializacao.ppgvet.com.br', '/ee-qsaoa', 94, 66], ['site.ppgvet.com.br', '/suinocast', 61, 38]]),
       cliques([['site.ppgvet.com.br', '/oaviario', 'https://akso.com.br/x', 2], ['site.ppgvet.com.br', '/oaviario', 'https://www.youtube.com/@oaviariopodcast', 9], ['escoladeespecializacao.ppgvet.com.br', '/ee-qsaoa', 'https://akso.com.br/', 1]]),
       rel(['eventName', 'customEvent:pos', 'customEvent:rotulo'], ['eventCount', 'totalUsers'], [['podcast_exibido', 'qsaoa', '', 6, 4], ['podcast_exibido', 'sa', '', 3, 3], ['patrocinador_clique', 'sa', 'https://akso.com.br/', 2, 1]]),
-      vistas([['links.ppgvet.com.br', '/oaviario', 5, 5], ['site.ppgvet.com.br', '/oaviario', 7, 7]]),
     ], [marca, marca, [], null]);
-    expect(r.podcasts[0]).toMatchObject({ ppgvet: { visualizacoes: 60, pessoas: 39 }, linktree: { visualizacoes: 32, pessoas: 29 }, linktree_com_patrocinador: 5 });
+    expect(r.podcasts[0]).toMatchObject({ ppgvet: { visualizacoes: 60, pessoas: 39 }, linktree: { visualizacoes: 32, pessoas: 29 } });
     // Escola: página pública até 30/11 + área do aluno desde 30/12, por pós; a que não teve visita aparece zerada.
     expect(r.escola).toHaveLength(10);
     expect(r.escola!.find((e) => e.sigla === 'qsaoa')).toEqual({ sigla: 'qsaoa', canais: [aviario, suino], visualizacoes: 100, pessoas: 70 });
     expect(r.escola_incompleta).toBe(true);
-    const lugares = lugaresDoPodcast(r, aviario, new Map([['sa', 'Sanidade Avícola']]));
-    expect(lugares.map((l) => [l.onde, l.visualizacoes, l.cliques])).toEqual([['PPGVET', 60, 2], ['Linktree', 32, 0], ['Escola · Sanidade Avícola', 3, 2], ['Escola · QSAOA', 100, 1], ['Escola · GPERA', 0, 0]]);
     expect(r.lista_do_linktree.visualizacoes).toBe(160);
     expect(r.patrocinadores_completos).toBe(false);
-    expect(patrocinadoresNosSites(r, [aviario, suino])).toEqual([{ chave: 'akso.com.br', nome: 'Akso', canais: [aviario, suino], ppgvet: 121, linktree: 5, escola: 103, cliques: 5 }]);
-    expect(patrocinadoresNosSites(r, [suino])[0]).toMatchObject({ ppgvet: 61, cliques: 1 });
+    // Pós com os dois podcasts: a visualização e o clique contam uma vez no total.
+    expect(visualizacoesNosSites(r, [aviario])).toBe(60 + 32 + 100 + 3);
+    expect(visualizacoesNosSites(r, [aviario, suino])).toBe(60 + 32 + 61 + 100 + 3);
+    expect(cliquesPorPatrocinador(r, [aviario, suino])).toEqual([{ chave: 'akso.com.br', nome: 'Akso', canais: [aviario, suino], cliques: 5 }]);
+    expect(cliquesPorPatrocinador(r, [suino])[0].cliques).toBe(1);
     // De 01 a 29/12 a Escola não foi medida: null, nunca 0.
     expect(montarResposta({ inicio: '2026-12-01', fim: '2026-12-29' }, [vistas([]), cliques([])], [[], [], [], []]).escola).toBeNull();
   });
 
-  it('marca que trocou de endereço é a mesma empresa; carrossel do Linktree só com link sponsored no ar', () => {
+  it('marca que trocou de endereço é a mesma empresa', () => {
     expect(chaveDoLink('https://www.ndsamericas.com/')).toBe(chaveDoLink('https://www.rumen.it/en'));
-    expect(temCarrossel('<a href="https://x.com" rel="noopener sponsored">')).toBe(true);
-    expect(temCarrossel('<a href="https://x.com" rel="noopener">')).toBe(false);
   });
 });
