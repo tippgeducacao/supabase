@@ -8,7 +8,7 @@ export const DICIONARIO: Verbete[] = [
   ["Mais Rúmen Podcast", "Nossas marcas", "Rúmen com acento. @maisrumenpc.", {"Mais Rumen": "Mais Rúmen", "Mais Rumem": "Mais Rúmen"}],
   ["SuinoCast", "Nossas marcas", "S e C maiúsculos, junto. @suinocast.", {"Suíno Cast": "SuinoCast", "SuínoCast": "SuinoCast", "Suinocast": "SuinoCast"}],
   ["O Aviário Podcast", "Nossas marcas", "Aviário com acento. @oaviariopodcast.", {"O Aviario": "O Aviário"}],
-  ["Pet Food Podcast", "Nossas marcas", "@petfoodpodcast. Vai se chamar Mundo Pet em 2027; até lá, o nome é este."],
+  ["Mundo Pet Podcast", "Nossas marcas", "O Pet Food Podcast mudou de nome em 30/12/2026: agora é sempre Mundo Pet. O @ ainda é @petfoodpodcast."],
   ["PPGVET", "Nossas marcas", "Tudo maiúsculo. @ppgvet_oficial.", {"PPGVet": "PPGVET", "Ppgvet": "PPGVET"}],
   ["PPG Educação", "Nossas marcas", "@ppg.educacao."],
   ["Academia Suína", "Nossas marcas", "Suína com acento. @academiasuina.", {"Academia Suina": "Academia Suína"}],

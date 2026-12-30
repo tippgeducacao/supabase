@@ -19,8 +19,10 @@ export const PODCASTS = [
   { slug: "oaviario", canal: "UCqlrJUVWoiL3OR0aRPtVcDQ", escola: ["sa", "qsaoa", "gpera"] },
   { slug: "suinocast", canal: "UCYuW646nKFKfTI7oZ9Z3gnQ", escola: ["ps", "qsaoa", "gpera"] },
   { slug: "maisrumen", canal: "UCiVOioHPrfqKjTMOu5gMygg", escola: ["rngb", "ngb", "cmcb"] },
-  { slug: "petfood", canal: "UCvDAErl1ZtaRYnsNpnSqeIg", escola: ["suz", "cbea", "cmmv"] },
+  { slug: "mundopet", canal: "UCvDAErl1ZtaRYnsNpnSqeIg", escola: ["suz", "cbea", "cmmv"] },
 ] as const;
+/** O Pet Food virou Mundo Pet em 30/12/2026 (301): a visita e o clique de antes contam no mesmo podcast. */
+const SLUG_ANTIGO: Record<string, string> = { petfood: "mundopet" };
 
 /** Escola: último dia da página pública medida e o dia em que a tag entrou na pós aberta do aluno. */
 export const ESCOLA_MEDIDA_ATE = "2026-11-30";
@@ -91,9 +93,10 @@ export function patrocinadoresDaPagina(html: string): Patrocinador[] {
 }
 
 const nas = (campo: "slug" | "escola") => [...new Set(PODCASTS.flatMap((p) => p[campo]))].join("|");
+const PAGINAS = [nas("slug"), ...Object.keys(SLUG_ANTIGO)].join("|");
 const ondeAparece = (fim: string) => algum(
-  naUrl(PPGVET, `/(${nas("slug")})/*`),
-  naUrl(LINKS, `/(${nas("slug")}|podcasts)/*`),
+  naUrl(PPGVET, `/(${PAGINAS})/*`),
+  naUrl(LINKS, `/(${PAGINAS}|podcasts)/*`),
   // /form-<sigla> era só o formulário, sem a seção.
   naUrl(ESCOLA_ANTIGA, `/ee-(${nas("escola")})/*`),
   // Antes da tag na pós aberta, só visita perdida de quem veio de outra página: não é medição.
@@ -126,7 +129,7 @@ const canaisDaPos = (sigla: string) => PODCASTS.filter((p) => (p.escola as reado
 function lugar(host: unknown, caminho: unknown): { site: SiteDoPodcast; canais: string[]; sigla?: string } | null {
   const fim = String(caminho).toLowerCase().replace(/\/+$/, "").slice(1);
   if (host === ESCOLA_ANTIGA || host === ACADEMY) { const sigla = fim.replace(/^(ee-|escola\/passaporte\/)/, ""); return { site: "escola", canais: canaisDaPos(sigla), sigla }; }
-  const p = PODCASTS.find((x) => x.slug === fim);
+  const p = PODCASTS.find((x) => x.slug === (SLUG_ANTIGO[fim] ?? fim));
   return p ? { site: host === LINKS ? "linktree" : "ppgvet", canais: [p.canal] } : null;
 }
 

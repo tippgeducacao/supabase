@@ -51,7 +51,7 @@ export const EMPRESA = "PPGVET Serviços de Ensino LTDA · CNPJ 45.524.281/0001-
  * Reconhece pelo nome ("Mais Rúmen - …") ou pela pasta "Podcast" da tela de Templates.
  */
 export function ehModeloPodcast(nome?: string | null, pasta?: string | null): boolean {
-  return /^(O Aviário|Mais Rúmen|Pet Food|SuinoCast) - /.test(nome ?? "") || pasta?.trim().toLowerCase() === "podcast";
+  return /^(O Aviário|Mais Rúmen|Mundo Pet|Pet Food|SuinoCast) - /.test(nome ?? "") || pasta?.trim().toLowerCase() === "podcast";
 }
 
 interface Logo { arquivo: string; largura: number; altura: number; alt: string }
@@ -76,7 +76,7 @@ export const PRODUTOS: Record<ProdutoEmail, { nome: string; motivo: string; logo
   maisrumen: { nome: "Mais Rúmen", motivo: "Você recebeu porque se cadastrou para receber os episódios do podcast Mais Rúmen.", logo: { arquivo: "maisrumen.png", largura: 84, altura: 48, alt: "Mais Rúmen" } },
   oaviario: { nome: "O Aviário", motivo: "Você recebeu porque se cadastrou para receber os episódios do podcast O Aviário.", logo: { arquivo: "oaviario.png", largura: 78, altura: 48, alt: "O Aviário" } },
   suinocast: { nome: "SuinoCast", motivo: "Você recebeu porque se cadastrou para receber os episódios do podcast SuinoCast.", logo: { arquivo: "suinocast.png", largura: 94, altura: 48, alt: "SuinoCast" } },
-  petfood: { nome: "Pet Food", motivo: "Você recebeu porque se cadastrou para receber os episódios do podcast Pet Food.", logo: { arquivo: "petfood.png", largura: 80, altura: 48, alt: "Pet Food" } },
+  petfood: { nome: "Mundo Pet", motivo: "Você recebeu porque se cadastrou para receber os episódios do podcast Mundo Pet.", logo: { arquivo: "petfood.png", largura: 78, altura: 48, alt: "Mundo Pet" } },
   escola: { nome: "Escola de Especialização", motivo: "Você recebeu porque se inscreveu na Escola de Especialização.", logo: { arquivo: "escola-de-especializacao.png", largura: 64, altura: 48, alt: "Escola de Especialização PPGVET" } },
   academy: { nome: "PPGVET Academy", motivo: "Você recebeu porque tem uma conta na PPGVET Academy.", logo: { arquivo: "ppgvet-academy.png", largura: 130, altura: 40, alt: "PPGVET Academy" } },
 };

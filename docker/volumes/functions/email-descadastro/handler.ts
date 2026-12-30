@@ -77,7 +77,7 @@ const TIPOS: Record<string, { nome: string; apoio: string; logo?: number; icone?
   maisrumen: { nome: "Mais Rúmen", apoio: "Pecuária", logo: 34 },
   oaviario: { nome: "O Aviário", apoio: "Avicultura", logo: 37 },
   suinocast: { nome: "SuinoCast", apoio: "Suinocultura", logo: 31 },
-  petfood: { nome: "Pet Food", apoio: "Nutrição pet", logo: 36 },
+  petfood: { nome: "Mundo Pet", apoio: "Universo pet", logo: 37 },
   aulas: { nome: "Aulas e eventos gratuitos", apoio: "Convites para as aulas ao vivo", icone: AGENDA },
   novidades: { nome: "Novidades das pós", apoio: "Turmas novas, condições e a Escola de Especialização", icone: FORMATURA },
   consultor: { nome: "Contato do consultor", apoio: "Sobre a pós que você pediu para conhecer", icone: CONVERSA },

@@ -40,6 +40,14 @@ describe('podcasts nos sites', () => {
     }
   });
 
+  it('Mundo Pet: /mundopet e o endereço antigo /petfood contam no mesmo podcast', () => {
+    const linha = (caminho: string, n: number) => ({ dimensionValues: [{ value: 'site.ppgvet.com.br' }, { value: caminho }], metricValues: [{ value: String(n) }, { value: String(n) }] });
+    const vistas = { dimensionHeaders: [{ name: 'hostName' }, { name: 'pagePath' }], metricHeaders: [{ name: 'screenPageViews' }, { name: 'totalUsers' }], rows: [linha('/petfood', 5), linha('/mundopet', 7)] };
+    expect(JSON.stringify(relatoriosDosPodcasts({ inicio: '2026-12-01', fim: '2027-01-15' }))).toContain('mundopet|petfood');
+    const r = montarResposta({ inicio: '2026-12-01', fim: '2027-01-15' }, [vistas, {}] as never, []);
+    expect(r.podcasts.find((p) => p.canal === 'UCvDAErl1ZtaRYnsNpnSqeIg')!.ppgvet.visualizacoes).toBe(12);
+  });
+
   it('junta por site e podcast; página da Escola com dois podcasts não conta visualização nem clique em dobro na marca', () => {
     const marca = [{ chave: 'akso.com.br', nome: 'Akso' }];
     const r = montarResposta({ inicio: '2026-11-01', fim: '2026-12-31' }, [

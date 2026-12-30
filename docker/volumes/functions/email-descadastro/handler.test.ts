@@ -183,7 +183,7 @@ describe("página de preferências (28/12/2026)", () => {
     const html = await (await enviar(db)).text();
     expect(html).toMatch(/value="suinocast" checked/);
     expect(html).toMatch(/value="aulas">/);
-    expect(html).not.toContain("Pet Food");
+    expect(html).not.toContain("Mundo Pet");
     expect(html).toContain("Parar de receber tudo");
     expect(html).toContain('name="tipos" value="suinocast,aulas,consultor"');
     expect(chamadas).toEqual([["email_preferencias_ler", { p_email: email }]]);
