@@ -56,6 +56,7 @@ import { aulaV2Ligada, contextoAulaV2, toolsDaAulaV2 } from './aulaV2.ts';
 import { comBlocoDaEscola, comLinkPedido, comPresenteNaDespedida, jaTemOPresente, LINK_ESCOLA_GRATUITA } from './escolaGratuita.ts';
 import { CHAVE_DESPEDIDA_COM_PLATAFORMAS, comPlataformasNaDespedida } from './despedidaComPlataformas.ts';
 import { CHAVE_FORA_DO_ASSUNTO, comForaDoAssunto } from './foraDoAssunto.ts';
+import { criarPerguntaUnica } from './perguntaUnicaDaRodada.ts';
 import { encerramentoDeclarado, incompativelSemFato, INSTRUCAO_POS_PASSAGEM, motivoDoEncerramento, posExclusivaDaConversa, posReprovadaDaConversa, respostaDoEncerramento, toolConcluida, type Encerramento } from './encerramento.ts';
 import {
   AVISO_CONFIRMACAO_ENTREGUE, confirmacaoDaReuniao, repeteConfirmacao, textoConfirmacaoAgendamento, textoHorarioTravado, type ConfirmacaoAgendamento,
@@ -1397,6 +1398,8 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
   };
 
   const consultasDaRodada = ctx.ficha ? new MemoriaDeConsultas() : null;
+  // Objeção e agenda na mesma rodada: uma pergunta só, a do horário (perguntaUnicaDaRodada.ts).
+  const comPerguntaUnica = criarPerguntaUnica();
   // Avisos da leitura do Jev: valem para todas as voltas desta rodada (a Luna pode chamar tools antes de falar).
   let avisosDaLeitura: string[] = [];
   // ═══ NÓ 8 · LOOP DA IA (n8n: AI Agent) ═══════════════════════════════════════
@@ -1745,7 +1748,7 @@ async function rodadaAgente(remotejid: string, itensDoLote: any[], tel: Telemetr
         const repetida = consultasDaRodada?.repetida(tu.name, tu.input) ?? false;
         const output = repetida
           ? { id: tu.id, resultado: AVISO_CONSULTA_REPETIDA }
-          : await executarFerramenta(tu, ctx);
+          : comPerguntaUnica(await executarFerramenta(tu, ctx) as Record<string, unknown>);
         await observarSemInterromper(observarModelo, { tipo: 'ferramenta', pedido: { tool: tu.name, input: tu.input },
           enviado: {}, resposta: output, provedor: 'executor' });
         tel.registrar('tool_exec', {

@@ -1053,6 +1053,8 @@ export async function objecaoPorTipo(supabase: any, input: any, tipo: string, ct
       fechoDaAgenda: daAgenda.length ? fechoDaQuebra(daAgenda, hojeIso) : '', audioPrevisto: ctx.audioDeAberturaPrevisto === true });
     return { resposta_objecao: comNomeDoLead(r.texto, ctx.nome), instrucao: instrucaoDaObjecao(r.origem_cta),
       objecao: chave, origem_cta: r.origem_cta, explicou_reuniao: r.explicou_reuniao,
+      // A pergunta que fecha o texto: sai quando a mesma rodada traz horários da agenda (perguntaUnicaDaRodada.ts).
+      ...(r.cta.includes('?') ? { pergunta_final: comNomeDoLead(r.cta, ctx.nome) } : {}),
       // Os horários oferecidos vão no campo de onde a trava de horário e a criação da reunião leem.
       ...(r.origem_cta === 'horario_da_agenda' ? { slots_raw: slotsDe(daAgenda) } : {}) };
   } catch (e) {
