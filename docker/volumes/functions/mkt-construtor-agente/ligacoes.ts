@@ -485,9 +485,9 @@ async function dadosDaAula(admin: Db, l: Ligacao, config: Json) {
   const nomeDaPos = String((rotas?.[0] as Json | undefined)?.curso ?? "").replace(/^MBA (em )?/i, "");
   if (!nomeDaPos && !l.segmento) throw new Error(`não achei a pós ${l.pos} (rota ppgvet pos ${l.pos})`);
   const seg = await segmentoDe(admin, ["[Aulas] ", "Aulas | "], nomeDaPos, l.segmento);
-  // Etapa própria de uma aula ("Aula | Piscicultura 01/12") não serve para outra: vai para "Novo Lead Aula".
+  // Etapa própria de uma aula ("Aula | Piscicultura 01/12") não serve para outra: vai para a entrada do funil.
   const funil = doTipo(config, "criar_oportunidade")[0]?.funilId;
-  const { data: etapa } = await admin.from("crm_funis_etapas").select("id").eq("funil_id", funil).eq("nome", "Novo Lead Aula").maybeSingle();
+  const { data: etapa } = await admin.from("crm_funis_etapas").select("id").eq("funil_id", funil).in("nome", ["Novo lead", "Novo Lead Aula"]).limit(1).maybeSingle();
   return { segmento: seg.id, segmentoNome: seg.nome, etapa: etapa?.id ? String(etapa.id) : null };
 }
 
