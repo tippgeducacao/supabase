@@ -77,7 +77,11 @@ export async function sincronizarReunioes(
     const antesDaRemocao = await repositorio.buscarReuniao(espelho.agendamento_id, config.user_id);
     if (antesDaRemocao && !reuniaoCancelada(antesDaRemocao.status)) continue;
     // Lead convidado pelo sistema recebe o cancelamento do Google; sem convite, silêncio.
-    const avisoCancelamento = original.json.extendedProperties?.private?.ppg_convidado ? 'all' : 'none';
+    // Reunião que já terminou também sai em silêncio: excluir uma cópia repetida não pode
+    // mandar "cancelada" ao cliente que participou.
+    const fim = Date.parse(original.json?.end?.dateTime ?? '');
+    const jaTerminou = Number.isFinite(fim) && fim < agora();
+    const avisoCancelamento = original.json.extendedProperties?.private?.ppg_convidado && !jaTerminou ? 'all' : 'none';
     const res = original.ok && original.json.status !== 'cancelled'
       ? await google(cred, `/${encodeURIComponent(espelho.external_event_id)}?sendUpdates=${avisoCancelamento}`, 'DELETE')
       : { ok: true, status: 204 };

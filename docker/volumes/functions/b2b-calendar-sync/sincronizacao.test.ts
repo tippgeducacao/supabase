@@ -108,10 +108,12 @@ function ambiente({ jaNoGoogle = true }: { jaNoGoogle?: boolean } = {}) {
       external_event_id: idEventoB2B(reuniaoInicial.id, config.user_id), geracao: 0, estado: 'pendente',
     });
   }
+  // Relógio fixo, antes da reunião de teste: o aviso de cancelamento depende de ela já ter terminado.
+  const relogio = { agora: Date.parse('2026-09-12T14:00:00Z') };
   const rodar = () => sincronizarReunioes(config, { accessToken: 'simulado', calendarId: 'agenda@example.test' }, {
-    repositorio: banco, google: google.cliente,
+    repositorio: banco, google: google.cliente, agora: () => relogio.agora,
   });
-  return { banco, google, rodar };
+  return { banco, google, rodar, relogio };
 }
 
 describe('sincronização B2B com banco e Google simulados', () => {
@@ -386,6 +388,16 @@ describe('sincronização B2B com banco e Google simulados', () => {
       semConvite.banco.reuniao.status = 'cancelado';
       await semConvite.rodar();
       expect(avisos(semConvite.google)).toEqual(['POST:none', 'DELETE:none']);
+    });
+
+    it('reunião excluída depois de ter acontecido sai da agenda sem avisar o lead', async () => {
+      const { banco, google, rodar, relogio } = ambiente();
+      banco.reuniao.convidado_email = 'lead@empresa.com';
+      await rodar();
+      relogio.agora = Date.parse('2026-09-14T15:00:01Z');
+      banco.reunioes.clear();
+      await rodar();
+      expect(avisos(google)).toEqual(['POST:all', 'DELETE:none']);
     });
 
     it('convida todos os e-mails da lista e o cancelamento avisa', async () => {
