@@ -396,6 +396,10 @@ async function criarEventoEntrevista(
 // Nem toda mensagem pede resposta. "Perfeito", "obrigada", um 🙏: responder a isso é o que
 // faz o agente parecer um robô ansioso, e foi assim que ele mandou "até segunda" numa
 // segunda-feira só para não deixar a última palavra com a candidata.
+// MAS o "ok" no meio da coleta não é fim de conversa (31/12/2026): o Wellington respondeu "Ok"
+// ao rh_02 ("pode me responder por aqui que eu sigo com o seu cadastro na hora") e o agente
+// ficou quieto, porque esta descrição listava "ok" como silêncio sem exceção. Faltava ele
+// dizer se conhecia alguém da PPG, e a conversa morreu ali. Outros 5 desde outubro.
 // Quem escreve querendo DAR AULA não está na esteira de vagas. Pedir cidade e "3
 // habilidades" dessa pessoa é constrangedor e não serve para nada. O que serve é o Lattes
 // e a área, e é isso que se pede — ANTES de chamar esta ferramenta, porque ela move o card
@@ -429,11 +433,35 @@ const TOOL_PROFESSOR = {
   },
 } as const;
 
+// Botões do disparo de virada 2026/27 (rh_38, rh_39, rh_40) que NÃO pedem conversa. Quem
+// toca neles é movido pela `rh_virada_2027_tick` (QUALIFICADOS VENDAS / DESQUALIFICADOS) e
+// não deve ouvir o agente: em Contato 03 ele está ativo e responderia por cima, ou chamaria
+// encerrar_contato, que bloqueia a pessoa em TODOS os números da casa. Os textos têm de ser
+// os mesmos da migration 20261231143545 e dos botões aprovados na Meta (guarda no teste
+// agenteRhOkNaColeta.test.ts). Escritos já normalizados (minúsculo, sem acento).
+const BOTOES_VIRADA_SEM_AGENTE = ['seguir recebendo vagas', 'tirar meu nome'];
+// O valor de `_rh_virada_2027` de quem tocou "Quero me candidatar": libera o gate de origem.
+const RESPOSTA_VIRADA_CANDIDATO = 'Quer se candidatar';
+// O clique em botão de modelo chega CITANDO o modelo (msg.context.id), e o webhook grava
+// `[Em resposta à mensagem: "<texto do modelo>"] Tirar meu nome`: tira a citação antes.
+const normalizarBotao = (t: string) =>
+  t.replace(/^\[Em resposta à mensagem: "[\s\S]*"\]\s*/, '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+
 const TOOL_QUIETO = {
   name: 'nao_responder',
   description:
     'Use em DOIS casos. Primeiro: a mensagem não pede nada, é agradecimento, "ok", ' +
-    '"perfeito", confirmação, emoji sozinho. Segundo, e mais importante: você NÃO SABE a ' +
+    '"perfeito", confirmação, emoji sozinho, E não falta nada do cadastro para você ' +
+    'perguntar. Se ainda falta algum dado, um "ok", "sim", "pode", "tenho interesse", "quero ' +
+    'me candidatar", uma saudação ou um emoji NÃO são motivo para ficar quieto: são a deixa ' +
+    'para você fazer, curta, a próxima pergunta que falta. Vale principalmente quando a última ' +
+    'mensagem nossa foi automática pedindo para a pessoa responder: ela respondeu, e agora é a ' +
+    'sua vez. Essa deixa NÃO vale, e você fica quieto, quando: a mensagem é resposta automática ' +
+    'de ausência ou de horário de atendimento; a pessoa recusou ou adiou ("agora não", "por ' +
+    'enquanto não", "obrigado, mas não"); ela disse que vai mandar o currículo ou a informação ' +
+    'daqui a pouco e ainda não mandou; ou ela está esperando a equipe sobre a entrevista. ' +
+    'Segundo, e mais importante: você NÃO SABE a ' +
     'resposta e responder seria chutar. Nesse caso não invente, não desconverse e não ' +
     'prometa que alguém retorna: apenas fique quieto, que uma pessoa do RH assume a ' +
     'conversa. Chamar isto encerra o turno sem enviar mensagem nenhuma. Ficar em silêncio ' +
@@ -679,7 +707,22 @@ async function processar(payload: any, profundidade = 0) {
     const { data: temArea } = await supabase
       .from('crm_campo_valores').select('id')
       .eq('lead_id', leadId).eq('campo_id', campoArea.id).maybeSingle();
+    // Quem tocou "Quero me candidatar" no disparo da virada 2026/27 também é candidato, mesmo
+    // sem área: os da Indicação nunca escolheram uma, e carimbar "Administrativo" de padrão
+    // faria o rh_03 dizer "sua inscrição para Administrativo" a quem não se inscreveu nela.
+    // O valor é gravado pela rh_virada_2027_tick (migration 20261231143545).
+    let candidatoDaVirada = false;
     if (!temArea) {
+      const { data: campoVirada } = await supabase
+        .from('crm_campos').select('id').eq('alias', '_rh_virada_2027').maybeSingle();
+      if (campoVirada?.id) {
+        const { data: virada } = await supabase
+          .from('crm_campo_valores').select('value_text')
+          .eq('lead_id', leadId).eq('campo_id', campoVirada.id).maybeSingle();
+        candidatoDaVirada = virada?.value_text === RESPOSTA_VIRADA_CANDIDATO;
+      }
+    }
+    if (!temArea && !candidatoDaVirada) {
       await evento('pulado:origem', { telefone, lead_id: leadId, oportunidade_id: card.oportunidade_id });
       return;
     }
@@ -721,6 +764,22 @@ async function processar(payload: any, profundidade = 0) {
       : Infinity;
     if (idadeH > JANELA_HORAS) {
       await evento('pulado:janela', { telefone, lead_id: leadId, oportunidade_id: card.oportunidade_id, idadeH });
+      return;
+    }
+
+    // Botão do disparo de virada que não pede conversa: quem decide o destino é a
+    // rh_virada_2027_tick, e o agente fica fora (ver BOTOES_VIRADA_SEM_AGENTE). Olha TODO
+    // inbound desde a nossa última saída, não só o último: um "obrigado" logo depois do
+    // "Tirar meu nome" seria, sozinho, a deixa para a próxima pergunta da coleta.
+    const idxUltimaNossa = conversa.map((m: any) => m.direcao).lastIndexOf('outbound');
+    const botaoDeSaida = conversa.slice(idxUltimaNossa + 1)
+      .find((m: any) => m.direcao === 'inbound'
+        && BOTOES_VIRADA_SEM_AGENTE.includes(normalizarBotao(String(m.conteudo ?? ''))));
+    if (!ehFollowup && botaoDeSaida) {
+      await evento('pulado:botao_virada', {
+        telefone, lead_id: leadId, oportunidade_id: card.oportunidade_id,
+        botao: String(botaoDeSaida.conteudo ?? '').slice(-40),
+      });
       return;
     }
 
