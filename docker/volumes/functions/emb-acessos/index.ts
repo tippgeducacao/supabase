@@ -18,6 +18,8 @@ import {
   arquivoDoDataUrl, caminhoDoComprovante, statusDoErroDoBanco, TIPOS_COMPROVANTE,
 } from "../_shared/embNotaFiscal.ts";
 import { normalizarWhatsapp } from "../_shared/embaixadorCadastro.ts";
+import { horarioDeWhatsapp, INTERVALO_DO_PEDIDO_MS, textoDoPedidoDeConfirmacao } from "../_shared/embPedirConfirmacao.ts";
+import { carregarLinhaWeb, enviarPelaLinha } from "../emb-avisos/linhaWeb.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,6 +36,8 @@ interface Corpo {
   email?: string;
   whatsapp?: string;
   embaixador_id?: string;
+  /** reenviar_confirmacao: manda também o WhatsApp, pela linha dos avisos (botão "Pedir confirmação"). */
+  com_whatsapp?: boolean;
   arquivo?: string;
   data?: string;
   /** pagamento_*: a linha de emb_fechamentos (embaixador × mês). */
@@ -142,12 +146,22 @@ Deno.serve(async (req) => {
     // confirmado). O link antigo que não foi usado é desligado: vale só o mais novo, por 7 dias.
     if (corpo.acao === "reenviar_confirmacao") {
       if (!corpo.embaixador_id || !UUID.test(corpo.embaixador_id)) return json({ error: "Embaixador inválido." }, 400);
-      const { data: emb } = await admin.from("emb_embaixadores").select("id, nome, email, status, user_id, email_confirmado_em")
+      const { data: emb } = await admin.from("emb_embaixadores").select("id, nome, email, whatsapp, status, user_id, email_confirmado_em")
         .eq("id", corpo.embaixador_id).maybeSingle();
       if (!emb) return json({ error: "Embaixador não encontrado." }, 404);
       if (emb.email_confirmado_em) return json({ error: "Este e-mail já foi confirmado. Recarregue a página." }, 409);
       if (!["onboarding", "ativo"].includes(emb.status) || !emb.user_id) {
         return json({ error: "Só para quem já respondeu o formulário e ainda não confirmou o e-mail." }, 409);
+      }
+      // 31/12/2026: com WhatsApp. As recusas vêm antes de desligar o link antigo.
+      const comWhatsapp = corpo.com_whatsapp === true;
+      if (comWhatsapp) {
+        if (!horarioDeWhatsapp()) return json({ error: "O WhatsApp sai só das 8h às 21h (horário de Brasília)." }, 409);
+        const { data: recente, error: eRecente } = await admin.from("emb_registros").select("id")
+          .eq("embaixador_id", emb.id).eq("acao", "reenviou_confirmacao_email").contains("detalhe", { whatsapp_enviado: true })
+          .gte("criado_em", new Date(Date.now() - INTERVALO_DO_PEDIDO_MS).toISOString()).limit(1);
+        if (eRecente) return json({ error: "Não foi possível conferir o último pedido. Tente de novo." }, 503);
+        if (recente?.length) return json({ error: "Esta pessoa já recebeu o pedido há menos de 1 hora." }, 409);
       }
       await admin.from("emb_convites").update({ ativo: false })
         .eq("embaixador_id", emb.id).eq("motivo", "confirmar_email").eq("usos", 0);
@@ -159,8 +173,20 @@ Deno.serve(async (req) => {
       if (error) return json({ error: error.message }, 500);
       const link = linkDoToken(origem, "confirmar_email", token);
       const enviado = await enviarEmailDoEmbaixador(admin, { para: emb.email, nome: emb.nome, link, motivo: "confirmar_email", chave: conv.id });
-      await registrar(emb.id, "reenviou_confirmacao_email", emb.nome, { email_enviado: enviado });
-      return json({ ok: true, link, email_enviado: enviado });
+      let whatsappEnviado: boolean | null = null;
+      if (comWhatsapp) {
+        whatsappEnviado = false;
+        const { data: cfg } = await admin.from("emb_whatsapp_config").select("ligado, wa_conexao_id").eq("id", 1).maybeSingle();
+        const linha = emb.whatsapp && cfg?.ligado && cfg.wa_conexao_id ? await carregarLinhaWeb(admin, cfg.wa_conexao_id) : null;
+        if (linha) {
+          const erro = await enviarPelaLinha(linha, emb.whatsapp, textoDoPedidoDeConfirmacao(emb.nome, link));
+          if (erro) console.error("[emb-acessos] pedido de confirmação", emb.id, erro);
+          whatsappEnviado = !erro;
+        } else console.error("[emb-acessos] pedido de confirmação sem linha ou sem número", emb.id);
+      }
+      await registrar(emb.id, "reenviou_confirmacao_email", emb.nome,
+        { email_enviado: enviado, ...(comWhatsapp ? { whatsapp_enviado: whatsappEnviado } : {}) });
+      return json({ ok: true, link, email_enviado: enviado, whatsapp_enviado: whatsappEnviado });
     }
 
     // --- Contrato assinado (PDF) -------------------------------------------------------------------
