@@ -325,6 +325,21 @@ function calendarioProximosDias(fechados: DiaSemAtendimento[] = []): string {
   return linhas.join('\n');
 }
 
+/**
+ * Recesso da equipe (31/12/2026, pedido do Gustavo): evento especial com "recesso" no título. Vale do 1º dia
+ * fechado até a volta, e por isso o fim de semana no meio também conta: a lista do banco traz os últimos 4 dias.
+ */
+function blocoRecesso(fechados: DiaSemAtendimento[], hojeIso: string): string {
+  for (const f of fechados) {
+    if (f.data > hojeIso || !/\brecesso\b/i.test(f.motivo ?? '')) continue;
+    const volta = proximoDia(dataDoIso(f.data).getUTCDay(), fechados, f.data);
+    if (!volta || volta.iso <= hojeIso) continue;
+    return `\n\n**A EQUIPE ESTÁ EM ${rotuloMotivo(f.motivo).toUpperCase()} e volta na ${NOME_DIA[volta.d]}, ${ddmmaaaa(volta.iso)}. Até lá nenhum monitor atende, liga ou faz reunião; você continua respondendo normalmente.`
+      + ' Se o lead perguntar por atendimento, ligação, monitor ou horário antes disso, conte que a equipe está em recesso e diga o dia da volta. A conversa com o monitor pode ser marcada a partir desse dia, consultando a agenda.**';
+  }
+  return '';
+}
+
 /** O aviso dos dias fechados desta semana, logo depois da grade (a grade diz "segunda: 10:00…"). '' sem nenhum. */
 function blocoDiasSemAtendimento(fechados: DiaSemAtendimento[], diaSemana: number, hojeIso: string): string {
   const proximos = fechados.filter((f) => f.data >= hojeIso && f.data <= isoMaisDias(hojeIso, 7));
@@ -333,7 +348,7 @@ function blocoDiasSemAtendimento(fechados: DiaSemAtendimento[], diaSemana: numbe
   const prox = proximoDia(diaSemana, fechados, hojeIso);
   return `\n\n**DIAS SEM ATENDIMENTO (exceção à grade acima): ${nomes}. Nesses dias não existe conversa com o monitor: não ofereça horário neles.`
     + (prox ? ` O próximo dia com atendimento depois de hoje é ${NOME_DIA[prox.d]}, ${ddmmaaaa(prox.iso)}.` : '')
-    + ' Se o lead pedir um desses dias, diga que nesse dia não tem atendimento (cite o motivo só se for feriado) e ofereça os horários do próximo dia com atendimento, consultando a agenda.**';
+    + ' Se o lead pedir um desses dias, diga que nesse dia não tem atendimento (cite o motivo só se for feriado ou recesso) e ofereça os horários do próximo dia com atendimento, consultando a agenda.**';
 }
 
 /**
@@ -358,7 +373,7 @@ export function montarContextoTemporal(fechados: DiaSemAtendimento[] = []): stri
 
   return `**AGORA: ${dataFormatada} às ${fmt(hora, minuto)}**
 **DIA DA SEMANA: ${DIAS_SEMANA[dia]}**
-${status.mensagem}
+${status.mensagem}${blocoRecesso(fechados, iso)}
 
 **PRÓXIMOS DIAS (data = dia da semana — use ESTA tabela, NUNCA calcule de cabeça):**
 ${calendarioProximosDias(fechados)}

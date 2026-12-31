@@ -70,6 +70,27 @@ describe('dias sem atendimento no contexto da IA', () => {
     expect(texto).toContain('SOMENTE PARA A CONVERSA COM O MONITOR: nenhum');
   });
 
+  it('recesso de fim de ano: a IA sabe do recesso até a volta, inclusive no fim de semana', () => {
+    vi.useFakeTimers();
+    const RECESSO = [
+      { data: '2026-12-31', motivo: 'recesso de fim de ano' }, { data: '2027-01-01', motivo: 'recesso de fim de ano' },
+    ];
+    const FRASE = 'A EQUIPE ESTÁ EM RECESSO DE FIM DE ANO e volta na segunda-feira, 04/01/2027.';
+    // Quinta 31/12, sexta 01/01, sábado 02/01 e domingo 03/01, sempre 15h de Brasília.
+    for (const dia of ['2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']) {
+      vi.setSystemTime(new Date(`${dia}T18:00:00Z`));
+      expect(montarContextoTemporal(RECESSO)).toContain(FRASE);
+    }
+    // Véspera e dia da volta: não está em recesso.
+    for (const dia of ['2026-12-30', '2027-01-04']) {
+      vi.setSystemTime(new Date(`${dia}T18:00:00Z`));
+      expect(montarContextoTemporal(RECESSO)).not.toContain('A EQUIPE ESTÁ EM');
+    }
+    // Feriado comum não vira recesso.
+    vi.setSystemTime(new Date('2026-10-12T13:00:00Z'));
+    expect(montarContextoTemporal(FERIADO)).not.toContain('A EQUIPE ESTÁ EM');
+  });
+
   it('dia fechado fora dos próximos 7 dias não gera aviso', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-10T15:55:00Z'));
